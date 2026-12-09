@@ -313,7 +313,6 @@
                 android:clickable="true"
                 android:elevation="200dp"
                 android:focusable="true"
-                android:paddingVertical="10dp"
                 android:stateListAnimator="@xml/anim_scale"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent">
