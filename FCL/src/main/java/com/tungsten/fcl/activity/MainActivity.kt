@@ -318,18 +318,20 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                         }
 
                         6 -> {
-                            refreshMenuView(null)
+                            refreshMenuView(accountMenu)
+                            accountMenu.setSelected(true)
                             title.setTextWithAnim(getString(R.string.account))
                         }
 
                         7 -> {
-                            refreshMenuView(null)
+                            refreshMenuView(versionMenu)
+                            versionMenu.setSelected(true)
                             title.setTextWithAnim(getString(R.string.version))
                         }
                     }
                 }
                 // 点击左侧菜单项：始终播放选中动画（已选中时重复点击也能触发），选中与切换逻辑沿用 setSelected
-                listOf(home, manage, download, controller, multiplayer, setting).forEach { menu ->
+                listOf(home, manage, download, controller, multiplayer, setting, accountMenu, versionMenu).forEach { menu ->
                     menu.setOnClickListener {
                         playMenuAnim(menu)
                         menu.setSelected(true)
@@ -341,6 +343,8 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 controller.setOnSelectListener(this@MainActivity)
                 multiplayer.setOnSelectListener(this@MainActivity)
                 setting.setOnSelectListener(this@MainActivity)
+                accountMenu.setOnSelectListener(this@MainActivity)
+                versionMenu.setOnSelectListener(this@MainActivity)
                 home.setSelected(true)
                 home.setOnLongClickListener {
                     shareLogFile(this@MainActivity, FCLPath.getLatestGameLog())
@@ -674,6 +678,16 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 setting -> {
                     title.setTextWithAnim(getString(R.string.setting))
                     uiManager.switchUI(uiManager.settingUI)
+                }
+
+                accountMenu -> {
+                    title.setTextWithAnim(getString(R.string.account))
+                    uiManager.switchUI(uiManager.accountUI)
+                }
+
+                versionMenu -> {
+                    title.setTextWithAnim(getString(R.string.version))
+                    uiManager.switchUI(uiManager.versionUI)
                 }
             }
         }
