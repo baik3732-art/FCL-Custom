@@ -280,6 +280,8 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 uiManager.init()
                 // 滑动切换页面时同步左侧菜单高亮与标题（复用 setSelected 触发 onSelect 的机制）
                 uiManager.pageSelectedListener = { position ->
+                    // 首页保持纯背景构图；其他功能页仍显示原有动态标题。
+                    title.visibility = if (position == 0) View.GONE else View.VISIBLE
                     when (position) {
                         0 -> {
                             refreshMenuView(home)
