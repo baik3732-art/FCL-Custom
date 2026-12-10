@@ -18,7 +18,7 @@
         android:id="@+id/left_menu"
         android:layout_width="wrap_content"
         android:layout_height="0dp"
-        android:background="@drawable/bg_game_menu"
+        android:background="@android:color/transparent"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:elevation="100dp"
@@ -214,8 +214,9 @@
                     android:layout_marginTop="4dp"
                     android:singleLine="true"
                     android:text="@string/account_state_no_account"
-                    android:textSize="16sp"
-                    android:textStyle="bold"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="normal"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toBottomOf="@id/avatar"
@@ -326,9 +327,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="22dp"
                 android:layout_marginBottom="18dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:paddingHorizontal="18dp"
-                android:paddingVertical="12dp"
+                android:background="@drawable/bg_start_outline"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp"
                 android:clickable="true"
                 android:elevation="200dp"
                 android:focusable="true"
@@ -361,7 +362,7 @@
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toEndOf="@id/icon_start"
                     app:layout_constraintTop_toTopOf="parent"
-                    app:use_theme_color="true" />
+                    app:use_theme_color="false" />
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
