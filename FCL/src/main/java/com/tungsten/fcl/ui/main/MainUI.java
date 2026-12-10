@@ -23,6 +23,7 @@ import com.tungsten.fcllibrary.component.theme.ThemeEngine;
 import com.tungsten.fcllibrary.component.ui.FCLCommonUI;
 
 
+// FCL-Custom is a personal launcher: remote announcements are intentionally disabled.
 public class MainUI extends FCLCommonUI {
 
     /** 皮肤模型预览视图（public 供引导遮罩以它为高亮目标） */
