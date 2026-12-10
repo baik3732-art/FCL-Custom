@@ -145,3 +145,16 @@ GitHub Releases 不等同于专门的 Minecraft 模组目录，不能把所有 R
 ## 12. 当前状态说明
 
 本文件只记录产品和技术规划，不代表上述功能已经实现。下一步应先实现 Phase 1，并在每个阶段通过 GitHub Actions 与 Android 真机测试后再推进。
+
+
+## Search-first resource center UI update (2026-12-10)
+
+The resource center is being redesigned around a single Google-style search entry rather than the original FCL filter-column layout:
+
+- One prominent in-app search field; no user-facing search-engine selector.
+- Popular quick-search chips: Sodium, Iris Shaders, Create, JEI, Xaero's Minimap, Distant Horizons, EMF, ETF. Selecting a chip reuses the active resource type, version, loader, and existing repository search flow.
+- Compact horizontal filters retain source, Minecraft version, loader (for mods), category, and sort controls.
+- Search results occupy the full remaining width; existing result details, favorites, dependency resolution, and download/install callbacks remain the intended backend.
+- Current code path aggregates Modrinth and CurseForge through FCL's existing repository abstractions. Bing web discovery and strict site/page filtering remain a separate follow-up implementation; they are not claimed as implemented by this UI change.
+
+This UI change is a search-first presentation layer over existing FCL repository APIs. It does not yet add a Bing API or guarantee that all arbitrary web results are classified as mods.

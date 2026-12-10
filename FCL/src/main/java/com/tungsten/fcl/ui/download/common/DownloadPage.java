@@ -8,6 +8,8 @@ import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_WORLD;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.ScrollView;
@@ -268,6 +270,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         boolean chinese = LocaleUtils.isChinese(getContext());
         translate.setVisibility((mod || pageId == PAGE_ID_DOWNLOAD_MODPACK) && chinese ? View.VISIBLE : View.GONE);
         nameEditText.setHint(supportChinese.get() ? getContext().getString(R.string.search_hint_chinese) : getContext().getString(R.string.search_hint_english));
+        initHotSearches();
         if (mod) {
             binding.modloader.setSelection(searchState.modLoaderPosition);
             applyModLoader(searchState.modLoaderPosition);
@@ -917,6 +920,43 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         modLoaderList.add("Quilt");
         binding.modloader.setItems(modLoaderList);
         binding.modloader.setOnItemSelectedListener((index, item) -> applyModLoader(index));
+    }
+
+    /**
+     * Google 风格资源搜索首页的热门关键词快捷入口。
+     * 点击后复用当前资源类型、版本、加载器与原有搜索/下载流程。
+     */
+    private void initHotSearches() {
+        LinearLayoutCompat hotSearches = findViewById(R.id.hot_searches);
+        if (hotSearches == null) return;
+        hotSearches.removeAllViews();
+        String[] queries = new String[] {
+                "Sodium", "Iris Shaders", "Create", "JEI",
+                "Xaero's Minimap", "Distant Horizons", "EMF", "ETF"
+        };
+        for (String query : queries) {
+            FCLButton chip = new FCLButton(getContext());
+            chip.setText(query);
+            chip.setTextSize(12);
+            chip.setSingleLine(true);
+            chip.setPadding(14, 7, 14, 7);
+            GradientDrawable background = new GradientDrawable();
+            background.setShape(GradientDrawable.RECTANGLE);
+            background.setCornerRadius(24 * getResources().getDisplayMetrics().density);
+            background.setColor(0x1FFFFFFF);
+            background.setStroke(Math.max(1, (int) getResources().getDisplayMetrics().density), 0x66FFFFFF);
+            chip.setBackground(background);
+            LinearLayoutCompat.LayoutParams params = new LinearLayoutCompat.LayoutParams(
+                    LinearLayoutCompat.LayoutParams.WRAP_CONTENT,
+                    LinearLayoutCompat.LayoutParams.WRAP_CONTENT);
+            params.setMargins(0, 0, (int) (8 * getResources().getDisplayMetrics().density), 0);
+            hotSearches.addView(chip, params);
+            chip.setOnClickListener(view -> {
+                nameEditText.setText(query);
+                pageOffset.set(0);
+                search();
+            });
+        }
     }
 
     /**

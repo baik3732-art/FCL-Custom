@@ -4,154 +4,145 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@android:color/transparent"
-    android:paddingStart="10dp"
-    android:paddingTop="10dp"
-    android:paddingEnd="10dp">
+    android:paddingStart="12dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="12dp">
 
+    <!-- 搜索优先布局：输入框、热门词与筛选位于顶部，结果列表占据剩余空间 -->
     <ScrollView
         android:id="@+id/search_layout"
         android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:layout_marginBottom="10dp"
-        android:background="@drawable/bg_container_white"
+        android:layout_height="174dp"
+        android:background="@android:color/transparent"
+        android:fillViewport="false"
         android:scrollbars="none"
-        app:layout_constraintBottom_toTopOf="@id/install_modpack"
+        app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintWidth_percent="0.3">
+        app:layout_constraintTop_toTopOf="parent">
 
         <androidx.appcompat.widget.LinearLayoutCompat
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="10dp">
+            android:paddingBottom="4dp">
+
+            <androidx.appcompat.widget.LinearLayoutCompat
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.tungsten.fcllibrary.component.view.FCLEditText
+                    android:id="@+id/name"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:hint="搜索 Minecraft 模组、光影、资源包……"
+                    android:imeOptions="actionSearch"
+                    android:singleLine="true"
+                    android:textSize="14sp"
+                    app:auto_edit_tint="true" />
+
+                <com.tungsten.fcllibrary.component.view.FCLButton
+                    android:id="@+id/search"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="8dp"
+                    android:minWidth="64dp"
+                    android:singleLine="true"
+                    android:text="搜索"
+                    app:ripple="true" />
+            </androidx.appcompat.widget.LinearLayoutCompat>
 
             <com.tungsten.fcllibrary.component.view.FCLTextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:singleLine="true"
-                android:text="@string/mods_name"
+                android:layout_marginTop="5dp"
+                android:text="热门搜索"
+                android:textSize="12sp"
                 app:auto_text_tint="true" />
 
-            <com.tungsten.fcllibrary.component.view.FCLEditText
-                android:id="@+id/name"
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginTop="3dp"
+                android:scrollbars="none">
+
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/hot_searches"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:imeOptions="actionSearch"
-                android:singleLine="true"
-                android:textSize="13sp"
-                app:auto_edit_tint="true" />
+                android:layout_marginTop="3dp"
+                android:scrollbars="none">
+
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <com.tungsten.fcllibrary.component.view.FCLSpinner
+                        android:id="@+id/download_source"
+                        android:layout_width="112dp"
+                        android:layout_height="wrap_content" />
+
+                    <com.tungsten.fcllibrary.component.view.FCLSpinner
+                        android:id="@+id/game_version"
+                        android:layout_width="104dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp" />
+
+                    <com.tungsten.fcllibrary.component.view.FCLSpinner
+                        android:id="@+id/modloader"
+                        android:layout_width="104dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:visibility="gone" />
+
+                    <com.tungsten.fcllibrary.component.view.FCLSpinner
+                        android:id="@+id/category"
+                        android:layout_width="112dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp" />
+
+                    <com.tungsten.fcllibrary.component.view.FCLSpinner
+                        android:id="@+id/sort"
+                        android:layout_width="112dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
+            </HorizontalScrollView>
 
             <com.tungsten.fcllibrary.component.view.FCLTextView
                 android:id="@+id/download_source_text"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:singleLine="true"
-                android:text="@string/settings_launcher_download_source"
-                app:auto_text_tint="true" />
-
-            <com.tungsten.fcllibrary.component.view.FCLSpinner
-                android:id="@+id/download_source"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp" />
-
-            <com.tungsten.fcllibrary.component.view.FCLTextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:singleLine="true"
-                android:text="@string/world_game_version"
-                app:auto_text_tint="true" />
-
-            <com.tungsten.fcllibrary.component.view.FCLSpinner
-                android:id="@+id/game_version"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp" />
-
-            <com.tungsten.fcllibrary.component.view.FCLTextView
-                android:id="@+id/modloaderText"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:singleLine="true"
-                android:text="@string/modloader"
-                android:visibility="gone"
-                app:auto_text_tint="true" />
-
-            <com.tungsten.fcllibrary.component.view.FCLSpinner
-                android:id="@+id/modloader"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_width="1dp"
+                android:layout_height="1dp"
                 android:visibility="gone" />
 
             <com.tungsten.fcllibrary.component.view.FCLTextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:singleLine="true"
-                android:text="@string/mods_category"
-                app:auto_text_tint="true" />
-
-            <com.tungsten.fcllibrary.component.view.FCLSpinner
-                android:id="@+id/category"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp" />
-
-            <com.tungsten.fcllibrary.component.view.FCLTextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:singleLine="true"
-                android:text="@string/search_sort"
-                app:auto_text_tint="true" />
-
-            <com.tungsten.fcllibrary.component.view.FCLSpinner
-                android:id="@+id/sort"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp" />
-
+                android:id="@+id/modloaderText"
+                android:layout_width="1dp"
+                android:layout_height="1dp"
+                android:text="加载器"
+                android:visibility="gone" />
         </androidx.appcompat.widget.LinearLayoutCompat>
-
     </ScrollView>
-
-    <com.tungsten.fcllibrary.component.view.FCLButton
-        android:id="@+id/install_modpack"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="10dp"
-        android:singleLine="true"
-        android:text="@string/install_modpack"
-        android:visibility="gone"
-        app:layout_constraintBottom_toTopOf="@id/search"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintWidth_percent="0.3"
-        app:ripple="true" />
-
-    <com.tungsten.fcllibrary.component.view.FCLButton
-        android:id="@+id/search"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="8dp"
-        android:singleLine="true"
-        android:text="@string/search"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintWidth_percent="0.3"
-        app:ripple="true" />
 
     <androidx.coordinatorlayout.widget.CoordinatorLayout
         android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_marginStart="10dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="5dp"
+        app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toEndOf="@id/search_layout">
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/search_layout">
 
         <com.mio.ui.widget.FCLAppBarLayout
             android:layout_width="match_parent"
@@ -163,15 +154,25 @@
                 android:id="@+id/list_layout"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center_vertical"
                 android:orientation="horizontal"
                 app:layout_scrollFlags="scroll|enterAlways|snap">
+
+                <com.tungsten.fcllibrary.component.view.FCLButton
+                    android:id="@+id/install_modpack"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:singleLine="true"
+                    android:text="@string/install_modpack"
+                    android:visibility="gone"
+                    app:ripple="true" />
 
                 <com.tungsten.fcllibrary.component.view.FCLButton
                     android:id="@+id/translate"
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:layout_gravity="center"
-                    android:layout_marginEnd="5dp"
+                    android:layout_marginEnd="6dp"
                     android:drawableStart="@drawable/ic_translation"
                     android:drawablePadding="0dp"
                     android:padding="0dp"
@@ -183,8 +184,7 @@
                 <com.tungsten.fcllibrary.component.view.FCLTextView
                     android:id="@+id/page"
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_gravity="center"
+                    android:layout_height="40dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_container_white"
                     android:gravity="center"
@@ -196,9 +196,8 @@
                     android:id="@+id/previous"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:layout_marginStart="10dp"
-                    android:padding="10dp"
+                    android:layout_marginStart="6dp"
+                    android:padding="8dp"
                     android:text="@string/search_previous_page"
                     app:auto_padding="false"
                     app:ripple="true" />
@@ -207,9 +206,8 @@
                     android:id="@+id/next"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:layout_marginStart="10dp"
-                    android:padding="10dp"
+                    android:layout_marginStart="4dp"
+                    android:padding="8dp"
                     android:text="@string/search_next_page"
                     app:auto_padding="false"
                     app:ripple="true" />
@@ -218,9 +216,8 @@
                     android:id="@+id/first"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:layout_marginStart="10dp"
-                    android:padding="10dp"
+                    android:layout_marginStart="4dp"
+                    android:padding="8dp"
                     android:text="@string/search_first_page"
                     app:auto_padding="false"
                     app:ripple="true" />
@@ -229,25 +226,21 @@
                     android:id="@+id/last"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:layout_marginStart="10dp"
-                    android:padding="10dp"
+                    android:layout_marginStart="4dp"
+                    android:padding="8dp"
                     android:text="@string/search_last_page"
                     app:auto_padding="false"
                     app:ripple="true" />
-
             </androidx.appcompat.widget.LinearLayoutCompat>
         </com.mio.ui.widget.FCLAppBarLayout>
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/list"
-            android:layout_marginTop="5dp"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:layout_marginTop="5dp"
             app:layout_behavior="@string/appbar_scrolling_view_behavior" />
-
     </androidx.coordinatorlayout.widget.CoordinatorLayout>
-
 
     <com.tungsten.fcllibrary.component.view.FCLProgressBar
         android:id="@+id/progress"
@@ -255,8 +248,8 @@
         android:layout_height="wrap_content"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toEndOf="@id/search_layout"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/search_layout" />
 
     <com.tungsten.fcllibrary.component.view.FCLImageButton
         android:id="@+id/retry"
@@ -265,7 +258,7 @@
         android:src="@drawable/ic_baseline_refresh_24"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toEndOf="@id/search_layout"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/search_layout" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>
