@@ -7,6 +7,8 @@ import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_SHADER_PA
 import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_WORLD;
 
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -21,6 +23,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.tungsten.fcl.R;
+import com.tungsten.fcl.activity.WebActivity;
 import com.tungsten.fcl.databinding.PageDownloadBinding;
 import com.tungsten.fcl.game.LocalizedRemoteModRepository;
 import com.tungsten.fcl.setting.DownloadProviders;
@@ -845,6 +848,39 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
 
         search = findViewById(R.id.search);
         search.setOnClickListener(this);
+        // 长按统一搜索按钮：使用 Bing 网页发现补充搜索；正常点击仍只走 Modrinth/CurseForge 结构化 API。
+        // site 限定仅是搜索约束，不把普通网页结果伪装成可安装模组。
+        search.setOnLongClickListener(view -> {
+            String keyword = Objects.requireNonNull(nameEditText.getText()).toString().trim();
+            if (keyword.isEmpty()) {
+                Toast.makeText(getContext(), "请先输入资源名称，再长按搜索进行网页发现", Toast.LENGTH_SHORT).show();
+                return true;
+            }
+            String resourceType;
+            switch (pageId) {
+                case PAGE_ID_DOWNLOAD_MODPACK:
+                    resourceType = "Minecraft modpack";
+                    break;
+                case PAGE_ID_DOWNLOAD_RESOURCE_PACK:
+                    resourceType = "Minecraft resource pack texture pack";
+                    break;
+                case PAGE_ID_DOWNLOAD_SHADER_PACK:
+                    resourceType = "Minecraft shader shaders";
+                    break;
+                case PAGE_ID_DOWNLOAD_WORLD:
+                    resourceType = "Minecraft world map";
+                    break;
+                default:
+                    resourceType = "Minecraft mod";
+                    break;
+            }
+            String bingQuery = resourceType + " " + keyword
+                    + " (site:modrinth.com OR site:curseforge.com OR site:github.com)";
+            Intent intent = new Intent(getActivity(), WebActivity.class);
+            intent.putExtra("url", "https://www.bing.com/search?q=" + Uri.encode(bingQuery));
+            getActivity().startActivity(intent);
+            return true;
+        });
         installModpack = findViewById(R.id.install_modpack);
         installModpack.setOnClickListener(this);
         translate = findViewById(R.id.translate);
