@@ -206,13 +206,8 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
         binding.apply {
             uiLayout.post {
                 ThemeEngine.getInstance().registerEvent(leftMenu) {
-                    leftMenu.background = GradientDrawable().apply {
-                        setColor(ThemeEngine.getInstance().getTheme().getColor())
-                        shape = GradientDrawable.RECTANGLE
-                        ConvertUtils.dip2px(this@MainActivity, 8f).toFloat().apply {
-                            cornerRadii = floatArrayOf(0f, 0f, this, this, this, this, 0f, 0f)
-                        }
-                    }
+                    // Keep the navigation rail transparent so the Minecraft scene remains visible.
+                    leftMenu.background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
                 }
 
                 account.setOnClickListener(this@MainActivity)
