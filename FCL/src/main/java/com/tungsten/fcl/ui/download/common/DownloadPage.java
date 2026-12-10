@@ -942,14 +942,14 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             chip.setPadding(14, 7, 14, 7);
             GradientDrawable background = new GradientDrawable();
             background.setShape(GradientDrawable.RECTANGLE);
-            background.setCornerRadius(24 * getResources().getDisplayMetrics().density);
+            background.setCornerRadius(24 * getContext().getResources().getDisplayMetrics().density);
             background.setColor(0x1FFFFFFF);
-            background.setStroke(Math.max(1, (int) getResources().getDisplayMetrics().density), 0x66FFFFFF);
+            background.setStroke(Math.max(1, (int) getContext().getResources().getDisplayMetrics().density), 0x66FFFFFF);
             chip.setBackground(background);
             LinearLayoutCompat.LayoutParams params = new LinearLayoutCompat.LayoutParams(
                     LinearLayoutCompat.LayoutParams.WRAP_CONTENT,
                     LinearLayoutCompat.LayoutParams.WRAP_CONTENT);
-            params.setMargins(0, 0, (int) (8 * getResources().getDisplayMetrics().density), 0);
+            params.setMargins(0, 0, (int) (8 * getContext().getResources().getDisplayMetrics().density), 0);
             hotSearches.addView(chip, params);
             chip.setOnClickListener(view -> {
                 nameEditText.setText(query);
