@@ -330,7 +330,7 @@
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="8dp"
                 android:clickable="true"
-                android:elevation="200dp"
+                android:elevation="24dp"
                 android:focusable="true"
                 android:stateListAnimator="@xml/anim_scale"
                 app:layout_constraintBottom_toBottomOf="parent"
