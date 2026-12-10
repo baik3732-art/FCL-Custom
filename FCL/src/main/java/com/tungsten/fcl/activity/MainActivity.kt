@@ -138,6 +138,8 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
 
     var mediaPlayer: MediaPlayer? = null
     private var videoPosition = 0
+    private var videoPrepared = false
+    private var activityResumed = false
 
     /** 右列内容当前是否为下载面板（true 时波浪/账号等让位给任务列表） */
     private var downloadPanelOpen = false
@@ -579,9 +581,10 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
     }
 
     override fun onPause() {
+        activityResumed = false
         super.onPause()
         _uiManager?.onPause()
-        if (shouldPlayVideo() && binding.videoView.isPlaying) {
+        if (shouldPlayVideo() && videoPrepared && binding.videoView.isPlaying) {
             videoPosition = binding.videoView.currentPosition
             binding.videoView.pause()
         }
@@ -589,8 +592,9 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
 
     override fun onResume() {
         super.onResume()
+        activityResumed = true
         _uiManager?.onResume()
-        if (shouldPlayVideo() && !binding.videoView.isPlaying) {
+        if (shouldPlayVideo() && videoPrepared && !binding.videoView.isPlaying) {
             binding.videoView.seekTo(videoPosition)
             binding.videoView.start()
         }
@@ -627,10 +631,9 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
         if (isChangingConfigurations) {
             ViewModelProvider(this).get(DownloadSearchViewModel::class.java).releaseAdapters()
         }
-        if (shouldPlayVideo()) {
-            mediaPlayer = null
-            binding.videoView.stopPlayback()
-        }
+        videoPrepared = false
+        mediaPlayer = null
+        binding.videoView.stopPlayback()
     }
 
     override fun onSelect(view: FCLMenuView) {
@@ -1257,24 +1260,36 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
     }
 
     fun setupLiveBackground() {
+        videoPrepared = false
         if (shouldPlayVideo()) {
+            // Keep the static theme image underneath the video as a graceful fallback.
             binding.videoView.visibility = View.VISIBLE
-            binding.videoView.setVideoPath(FCLPath.LIVE_BACKGROUND_PATH)
-            binding.videoView.setOnPreparedListener {
-                mediaPlayer = it
-                it.isLooping = true
+            binding.videoView.setOnPreparedListener { player ->
+                mediaPlayer = player
+                videoPrepared = true
+                player.isLooping = true
                 setLiveBackgroundVolume()
-                binding.videoView.start()
+                if (activityResumed) {
+                    if (videoPosition > 0) binding.videoView.seekTo(videoPosition)
+                    binding.videoView.start()
+                }
             }
             binding.videoView.setOnCompletionListener {
-                binding.videoView.seekTo(0)
-                binding.videoView.start()
+                if (activityResumed && videoPrepared) {
+                    binding.videoView.seekTo(0)
+                    binding.videoView.start()
+                }
             }
             binding.videoView.setOnErrorListener { _, _, _ ->
+                // Hide a failed video surface so the static theme background remains visible.
+                videoPrepared = false
                 mediaPlayer = null
-                return@setOnErrorListener true
+                binding.videoView.visibility = View.GONE
+                true
             }
+            binding.videoView.setVideoPath(FCLPath.LIVE_BACKGROUND_PATH)
         } else {
+            videoPrepared = false
             mediaPlayer = null
             binding.videoView.visibility = View.GONE
             binding.videoView.stopPlayback()
