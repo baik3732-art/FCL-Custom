@@ -1250,40 +1250,12 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
     }
 
     fun setupLiveBackground() {
+        // This launcher uses the supplied static Minecraft artwork; do not let an old
+        // FCL live-background video cover it.
         videoPrepared = false
-        if (shouldPlayVideo()) {
-            // Keep the static theme image underneath the video as a graceful fallback.
-            binding.videoView.visibility = View.VISIBLE
-            binding.videoView.setOnPreparedListener { player ->
-                mediaPlayer = player
-                videoPrepared = true
-                player.isLooping = true
-                setLiveBackgroundVolume()
-                if (activityResumed) {
-                    if (videoPosition > 0) binding.videoView.seekTo(videoPosition)
-                    binding.videoView.start()
-                }
-            }
-            binding.videoView.setOnCompletionListener {
-                if (activityResumed && videoPrepared) {
-                    binding.videoView.seekTo(0)
-                    binding.videoView.start()
-                }
-            }
-            binding.videoView.setOnErrorListener { _, _, _ ->
-                // Hide a failed video surface so the static theme background remains visible.
-                videoPrepared = false
-                mediaPlayer = null
-                binding.videoView.visibility = View.GONE
-                true
-            }
-            binding.videoView.setVideoPath(FCLPath.LIVE_BACKGROUND_PATH)
-        } else {
-            videoPrepared = false
-            mediaPlayer = null
-            binding.videoView.visibility = View.GONE
-            binding.videoView.stopPlayback()
-        }
+        mediaPlayer = null
+        binding.videoView.stopPlayback()
+        binding.videoView.visibility = View.GONE
     }
 
     fun setLiveBackgroundVolume() {
