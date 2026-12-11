@@ -57,7 +57,6 @@ import com.mio.util.hasStringId
 import com.mio.util.pixelAwareIcon
 import com.tungsten.fcl.R
 import com.tungsten.fcl.databinding.ActivityMainBinding
-import com.tungsten.fcl.control.MultiplayerDialog
 import com.tungsten.fcl.game.TexturesLoader
 import com.tungsten.fcl.setting.Accounts
 import com.tungsten.fcl.setting.ConfigHolder
@@ -224,15 +223,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 goSetting.setOnClickListener(this@MainActivity)
                 start.setOnClickListener(this@MainActivity)
                 multiplayerButton.setOnClickListener {
-                    val metrics = resources.displayMetrics
-                    val dialogWidth = (metrics.widthPixels * 0.82f).toInt()
-                    val dialogHeight = (metrics.heightPixels * 0.86f).toInt()
-                    MultiplayerDialog(
-                        this@MainActivity,
-                        this@MainActivity,
-                        dialogWidth,
-                        dialogHeight
-                    ).show()
+                    UIManager.instance.switchUI(UIManager.instance.multiplayerUI)
                 }
                 start.setOnLongClickListener { view ->
                     // RendererSelectDialog 回调前已把选择写入版本设置（usesGlobal 时实为全局设置），
