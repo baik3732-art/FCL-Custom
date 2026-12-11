@@ -1208,7 +1208,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 objectAnimator.interpolator(BounceInterpolator()).startAfter((index + 1) * 100L)
             }
             AnimUtil.playTranslationX(
-                listOf(home, manage, download, controller, multiplayer, setting, back),
+                listOf(home, manage, download, controller, setting, back),
                 speed * 100L,
                 -100f,
                 0f
