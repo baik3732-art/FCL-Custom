@@ -222,6 +222,10 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 }
                 goSetting.setOnClickListener(this@MainActivity)
                 start.setOnClickListener(this@MainActivity)
+                multiplayerButton.setOnClickListener {
+                    title.setTextWithAnim(getString(R.string.terracotta))
+                    uiManager.switchUI(uiManager.multiplayerUI)
+                }
                 start.setOnLongClickListener { view ->
                     // RendererSelectDialog 回调前已把选择写入版本设置（usesGlobal 时实为全局设置），
                     // 旧值须在对话框打开前捕获，取消时回滚才有效
@@ -305,8 +309,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                         }
 
                         4 -> {
-                            refreshMenuView(multiplayer)
-                            multiplayer.setSelected(true)
+                            title.setTextWithAnim(getString(R.string.terracotta))
                         }
 
                         5 -> {
@@ -328,7 +331,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                     }
                 }
                 // 点击左侧菜单项：始终播放选中动画（已选中时重复点击也能触发），选中与切换逻辑沿用 setSelected
-                listOf(home, manage, download, controller, multiplayer, setting, accountMenu, versionMenu).forEach { menu ->
+                listOf(home, manage, download, controller, setting, accountMenu, versionMenu).forEach { menu ->
                     menu.setOnClickListener {
                         playMenuAnim(menu)
                         menu.setSelected(true)
@@ -338,7 +341,6 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 manage.setOnSelectListener(this@MainActivity)
                 download.setOnSelectListener(this@MainActivity)
                 controller.setOnSelectListener(this@MainActivity)
-                multiplayer.setOnSelectListener(this@MainActivity)
                 setting.setOnSelectListener(this@MainActivity)
                 accountMenu.setOnSelectListener(this@MainActivity)
                 versionMenu.setOnSelectListener(this@MainActivity)
@@ -425,7 +427,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                             add(
                                 GuideStep(
                                     GuideTag.Multiplayer,
-                                    multiplayer,
+                                    multiplayerButton,
                                     getString(R.string.guide_multiplayer)
                                 )
                             )
@@ -666,11 +668,6 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 controller -> {
                     title.setTextWithAnim(getString(R.string.controller))
                     uiManager.switchUI(uiManager.controllerUI)
-                }
-
-                multiplayer -> {
-                    title.setTextWithAnim(getString(R.string.terracotta))
-                    uiManager.switchUI(uiManager.multiplayerUI)
                 }
 
                 setting -> {
@@ -1203,7 +1200,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 objectAnimator.interpolator(BounceInterpolator()).startAfter((index + 1) * 100L)
             }
             AnimUtil.playTranslationY(
-                listOf(home, manage, download, controller, multiplayer, setting, back),
+                listOf(home, manage, download, controller, setting, back),
                 speed * 100L,
                 -300f,
                 0f
