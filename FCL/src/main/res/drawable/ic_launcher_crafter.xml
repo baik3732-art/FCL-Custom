@@ -4,25 +4,34 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minecraft Crafter: metal casing, copper crafting grid, and redstone indicators. -->
-    <path android:fillColor="#26343A" android:pathData="M54,12 L91,31 L54,51 L17,31 Z"/>
-    <path android:fillColor="#56636A" android:pathData="M17,31 L54,51 L54,94 L17,74 Z"/>
-    <path android:fillColor="#3B484F" android:pathData="M54,51 L91,31 L91,74 L54,94 Z"/>
-    <path android:fillColor="#202B30" android:pathData="M54,12 L91,31 L54,51 L17,31 Z" android:strokeColor="#172126" android:strokeWidth="1.5"/>
-    <!-- Copper-toned 3 x 3 crafting panel on the top. -->
-    <path android:fillColor="#B86F3E" android:pathData="M54,17 L79,30 L54,43 L29,30 Z"/>
-    <path android:fillColor="#D58A4B" android:pathData="M54,20 L73,30 L54,40 L35,30 Z"/>
-    <path android:strokeColor="#74452E" android:strokeWidth="2" android:pathData="M41.5,26.5 L66.5,39.5 M48,23 L73,36 M54,20 L54,40 M35,30 L73,30 M41.5,33.5 L66.5,20.5"/>
-    <path android:strokeColor="#E9A968" android:strokeWidth="1.2" android:pathData="M54,20 L54,40 M35,30 L73,30"/>
-    <!-- Recessed crafting grid on the front face. -->
-    <path android:fillColor="#263238" android:pathData="M25,40 L48,52 L48,79 L25,67 Z"/>
-    <path android:fillColor="#899398" android:pathData="M28,43 L45,52 L45,75 L28,66 Z"/>
-    <path android:fillColor="#37464C" android:pathData="M30,45 L36,48 L36,54 L30,51 Z M38,49 L43,52 L43,58 L38,55 Z M30,54 L36,57 L36,63 L30,60 Z M38,58 L43,61 L43,67 L38,64 Z M30,63 L36,66 L36,72 L30,69 Z"/>
-    <path android:strokeColor="#1D292E" android:strokeWidth="1.4" android:pathData="M36.5,47.5 L36.5,71.5 M28,54.5 L45,63.5 M28,60.5 L45,69.5"/>
-    <!-- Redstone output side: unmistakable red indicator pixels and dark sockets. -->
-    <path android:fillColor="#202B30" android:pathData="M61,54 L84,42 L84,68 L61,80 Z"/>
-    <path android:fillColor="#7B3430" android:pathData="M66,56 L72,53 L72,60 L66,63 Z M76,51 L82,48 L82,55 L76,58 Z M66,67 L72,64 L72,71 L66,74 Z"/>
-    <path android:fillColor="#D34B3F" android:pathData="M67,56 L71,54 L71,59 L67,61 Z M77,51 L81,49 L81,54 L77,56 Z M67,67 L71,65 L71,70 L67,72 Z"/>
-    <path android:strokeColor="#829096" android:strokeWidth="1.2" android:pathData="M54,51 L54,94 M17,31 L17,74 M91,31 L91,74"/>
-    <path android:fillColor="#26343A" android:pathData="M17,74 L54,94 L91,74 L91,80 L54,101 L17,80 Z"/>
+    <!-- Vanilla Minecraft Crafter: isometric cube, grey metal top, red 3x3 grid,
+         wooden side panels and the dark item-output slot. -->
+    <!-- Left/front metal face -->
+    <path android:fillColor="#555555" android:pathData="M12,37 L53,58 L53,99 L12,78 Z"/>
+    <path android:fillColor="#777777" android:pathData="M17,42 L47,58 L47,90 L17,74 Z"/>
+    <path android:fillColor="#666666" android:pathData="M21,46 L26,49 L26,77 L21,74 Z M31,51 L36,54 L36,82 L31,79 Z M41,56 L45,58 L45,86 L41,84 Z"/>
+    <path android:fillColor="#8A8A8A" android:pathData="M14,39 L18,41 L18,76 L14,74 Z M27,46 L30,48 L30,80 L27,78 Z M38,52 L41,54 L41,85 L38,83 Z"/>
+    <path android:fillColor="#444444" android:pathData="M12,73 L53,94 L53,100 L12,79 Z"/>
+    <!-- Right wooden output face -->
+    <path android:fillColor="#80623A" android:pathData="M53,58 L96,36 L96,78 L53,100 Z"/>
+    <path android:fillColor="#9A7845" android:pathData="M58,61 L91,44 L91,75 L58,92 Z"/>
+    <path android:fillColor="#6E512F" android:pathData="M58,62 L63,60 L63,90 L58,92 Z M86,47 L91,44 L91,75 L86,78 Z"/>
+    <path android:fillColor="#B18A50" android:pathData="M64,62 L69,59 L69,86 L64,89 Z M76,56 L81,53 L81,80 L76,83 Z"/>
+    <!-- Dark output slot on the wooden side -->
+    <path android:fillColor="#302719" android:pathData="M70,65 L82,59 L82,77 L70,83 Z"/>
+    <path android:fillColor="#171512" android:pathData="M73,66 L79,63 L79,75 L73,78 Z"/>
+    <path android:fillColor="#B18A50" android:pathData="M67,63 L70,62 L70,83 L67,85 Z"/>
+    <!-- Metal top slab -->
+    <path android:fillColor="#777777" android:pathData="M53,8 L99,32 L53,57 L7,33 Z"/>
+    <path android:fillColor="#999999" android:pathData="M53,13 L91,33 L53,53 L15,33 Z"/>
+    <path android:fillColor="#B0B0B0" android:pathData="M53,13 L91,33 L53,53 L15,33 Z"/>
+    <path android:fillColor="#777777" android:pathData="M53,13 L59,16 L21,36 L15,33 Z M91,33 L85,36 L53,53 L53,47 Z"/>
+    <!-- Recessed redstone crafting grid on top -->
+    <path android:fillColor="#3C171A" android:pathData="M53,18 L82,33 L53,48 L24,33 Z"/>
+    <path android:fillColor="#777777" android:pathData="M53,22 L61,26 L53,30 L45,26 Z M38,30 L46,34 L38,38 L30,34 Z M68,30 L76,34 L68,38 L60,34 Z M53,34 L61,38 L53,42 L45,38 Z M38,22 L46,26 L38,30 L30,26 Z M68,22 L76,26 L68,30 L60,26 Z"/>
+    <path android:fillColor="#A0A0A0" android:pathData="M53,22 L61,26 L53,30 L45,26 Z M38,30 L46,34 L38,38 L30,34 Z M68,30 L76,34 L68,38 L60,34 Z M53,34 L61,38 L53,42 L45,38 Z"/>
+    <!-- Pixel-like metallic rim and red corner indicators -->
+    <path android:fillColor="#5C5C5C" android:pathData="M7,33 L15,37 L15,43 L7,39 Z M91,36 L99,32 L99,39 L91,43 Z"/>
+    <path android:fillColor="#5B1B20" android:pathData="M48,10 L59,15 L53,18 L42,13 Z M91,31 L99,35 L93,39 L85,35 Z"/>
+    <path android:strokeColor="#3D3D3D" android:strokeWidth="2" android:pathData="M12,37 L53,58 L96,36 M53,58 L53,99"/>
 </vector>
