@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name_import">安装整合包</string>
-    <string name="splash_agreement">FCL-Custom 需要存储权限来管理 Minecraft 游戏文件并保证启动器正常运行。</string>
-    <string name="splash_permission_msg">需要存储权限，请授予 FCL-Custom 启动器访问权限。</string>
+    <string name="splash_agreement">启动器需要访问 Minecraft 游戏文件，以便管理游戏版本、安装资源并正常启动游戏。此权限仅用于相关文件操作。</string>
+    <string name="splash_permission_msg">需要文件访问权限，请在系统设置中授予启动器访问权限。</string>
     <string name="splash_permission_grant">授予</string>
     <string name="splash_permission_title">需要存储权限</string>
     <string name="splash_permission_close">关闭应用</string>
