@@ -532,16 +532,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         RemoteModRepository.SearchResult result = repository.search(downloadProvider, userGameVersion, toSingleSourceCategory(category), pageOffset, SEARCH_PAGE_SIZE, searchFilter, sort, RemoteModRepository.SortOrder.DESC);
                         outcome = new SearchOutcome((ArrayList<RemoteMod>) result.getResults().collect(Collectors.toList()), result.getTotalPages(), null);
                     }
+                    // 不要在搜索结果阶段逐个请求每个项目的全部版本：
+                    // 聚合搜索每页最多 60 个项目，这会额外触发大量网络请求并拖慢列表展示。
+                    // 加载器兼容性在项目详情页加载版本后判断，并优先推荐匹配的版本。
                     ArrayList<RemoteMod> list = outcome.mods();
-                    if (pageId == PAGE_ID_DOWNLOAD_MOD && selectedModLoader != null) {
-                        list = (ArrayList<RemoteMod>) list.parallelStream().filter(mod -> {
-                            try {
-                                return mod.getData().loadVersions(repositoryFor(mod)).flatMap(v -> v.loaders().stream()).collect(Collectors.toCollection(ArrayList::new)).contains(selectedModLoader);
-                            } catch (Throwable ignore) {
-                            }
-                            return true;
-                        }).collect(Collectors.toList());
-                    }
                     pageCount.set(outcome.totalPages());
                     return outcome.withMods(list);
                 })
