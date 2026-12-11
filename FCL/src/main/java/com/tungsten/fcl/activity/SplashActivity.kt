@@ -71,6 +71,11 @@ class SplashActivity : FCLActivity() {
         showStorageNotice()
     }
 
+    // 保留旧协议 Fragment 的回调兼容性；正常启动流程已不再展示旧协议页。
+    fun onLegalAgreementAccepted() {
+        showStorageNotice()
+    }
+
     /** 存储权限说明（仅首次）→ 权限检查 → 初始化 */
     private fun showStorageNotice() {
         if (sharedPreferences.getBoolean("isAgree", false)) {
@@ -122,7 +127,7 @@ class SplashActivity : FCLActivity() {
 
     fun start() {
         // init 协程可能在 Activity 转后台（onSaveInstanceState 之后）才恢复，Splash 流程无需保留事务状态，允许状态丢失。
-        // 用户协议与隐私政策已在启动流程最前面确认，这里直接进入运行库安装
+        // 启动流程已跳过旧协议页，这里直接进入运行库安装
         supportFragmentManager.beginTransaction()
             .setCustomAnimations(R.anim.frag_start_anim, R.anim.frag_stop_anim)
             .replace(R.id.fragment, RuntimeFragment::class.java, null)
