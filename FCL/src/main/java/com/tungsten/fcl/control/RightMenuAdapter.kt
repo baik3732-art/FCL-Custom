@@ -37,7 +37,7 @@ enum class RightMenuCategory(@param:StringRes val titleRes: Int) {
 /** 右菜单功能项标签，交互回调按此分发 */
 enum class RightMenuTag {
     // 功能
-    LOCK_VIEW, HIDE_VIEW, SHOW_FPS, OPEN_MULTIPLAYER, OPEN_QUICK_INPUT, OPEN_SEND_KEY, FULLSCREEN,
+    LOCK_VIEW, HIDE_VIEW, SHOW_FPS, OPEN_QUICK_INPUT, OPEN_SEND_KEY, FULLSCREEN,
     SOFT_KEYBOARD_ADJUST, IME_MAGNIFIER_AUTO_SHOW,
     ITEM_BAR_WIDTH, ITEM_BAR_HEIGHT, WINDOW_SCALE, CURSOR_OFFSET,
 
@@ -113,10 +113,6 @@ class RightMenuAdapter(
     private val screenWidth = getScreenWidth()
     private val screenHeight = getScreenHeight()
     private val density = context.resources.displayMetrics.density
-    private val multiplayerEnabled =
-        context.getSharedPreferences("third_party", Context.MODE_PRIVATE)
-            .getBoolean("terracotta", false)
-
     private val typeSwitch = 1
     private val typeButton = 2
     private val typeSpinner = 3
@@ -164,14 +160,6 @@ class RightMenuAdapter(
                 RightMenuTag.SHOW_FPS,
                 longClick = true
             ),
-            if (!gameMenu.isSimulated && multiplayerEnabled) {
-                Row.ButtonRow(
-                    R.string.terracotta_menu,
-                    listOf(R.string.terracotta_menu_open to RightMenuTag.OPEN_MULTIPLAYER)
-                )
-            } else {
-                null
-            },
             Row.ButtonRow(
                 R.string.menu_settings_quick_input,
                 listOf(R.string.menu_settings_quick_input_button to RightMenuTag.OPEN_QUICK_INPUT)
