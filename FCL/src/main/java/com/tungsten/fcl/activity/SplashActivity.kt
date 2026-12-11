@@ -24,11 +24,9 @@ import com.mio.util.getFileName
 import com.mio.util.getSystemDnsServerAddresses
 import com.tungsten.fcl.R
 import com.tungsten.fcl.databinding.ActivitySplashBinding
-import com.tungsten.fcl.fragment.EulaFragment
 import com.tungsten.fcl.fragment.RuntimeFragment
 import com.tungsten.fcl.setting.ConfigHolder
 import com.tungsten.fcl.setting.Controllers
-import com.tungsten.fcl.util.LegalAgreement
 import com.tungsten.fcl.util.RuntimeUtils
 import com.tungsten.fclauncher.utils.FCLPath
 import com.tungsten.fclcore.util.Logging
@@ -69,22 +67,7 @@ class SplashActivity : FCLActivity() {
         ImageUtil.loadInto(
             binding.background, ThemeEngine.getInstance().getTheme().getBackground(this)
         )
-        // 启动流程第一步：确认用户协议与隐私政策。同意前不申请权限、不联网
-        if (LegalAgreement.isAccepted(this)) {
-            showStorageNotice()
-        } else {
-            supportFragmentManager.beginTransaction()
-                .setCustomAnimations(R.anim.frag_start_anim, R.anim.frag_stop_anim)
-                .replace(R.id.fragment, EulaFragment::class.java, null)
-                .commitAllowingStateLoss()
-        }
-    }
-
-    /** 确认页点击同意后由 EulaFragment 回调：移除确认页，继续权限申请与初始化 */
-    fun onLegalAgreementAccepted() {
-        supportFragmentManager.findFragmentById(R.id.fragment)?.let {
-            supportFragmentManager.beginTransaction().remove(it).commitAllowingStateLoss()
-        }
+        // 跳过原版 FCL 用户协议确认页，直接进入必要的文件访问权限说明与启动初始化。
         showStorageNotice()
     }
 
