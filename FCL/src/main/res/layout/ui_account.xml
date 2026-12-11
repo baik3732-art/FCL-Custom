@@ -6,6 +6,7 @@
     android:padding="10dp">
 
     <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/account_actions"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:orientation="vertical"
@@ -135,7 +136,7 @@
         android:layout_width="0dp"
         android:layout_height="match_parent"
         app:layout_constraintEnd_toStartOf="@id/account_skin_viewer"
-        app:layout_constraintStart_toEndOf="@id/offline"
+        app:layout_constraintStart_toEndOf="@id/account_actions"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintWidth_percent="0.48" />
 
