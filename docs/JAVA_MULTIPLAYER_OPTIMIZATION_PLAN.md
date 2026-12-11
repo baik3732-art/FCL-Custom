@@ -6,6 +6,38 @@ Prioritize Minecraft Java Edition multiplayer between Android devices in differe
 
 This document records a source audit and an implementation plan. It is not a claim that multiplayer has been fixed or verified on physical devices.
 
+## MCTier-inspired product direction
+
+Use the public MCTier project as a feature and workflow reference only. Do not copy its first-party implementation into FCL-Custom. Keep the existing Terracotta + EasyTier Android networking backend unless tests demonstrate a concrete reason to replace it. The target remains Minecraft Java Edition multiplayer, not a full MCTier collaboration suite.
+
+### Entry-point decision (implemented in this change)
+
+- The launcher home screen has the only launcher-level multiplayer entry: a compact button at the bottom of the home screen.
+- Remove the multiplayer item from the left navigation rail.
+- Remove the multiplayer action from the in-game FCL floating menu. Multiplayer setup and connection management now begin in the launcher before entering the game.
+- Use an original crafting-table launcher icon; do not reuse the FCL icon artwork.
+
+### Features worth adapting
+
+1. **Lobby convenience:** make host/create and guest/join the two obvious primary actions; add QR/invite-link sharing only after the existing invite-code flow is stable.
+2. **Connection health:** show separate relay availability, VPN/tunnel state, peer reachability, latency and packet loss when the backend exposes reliable measurements. Never label a Minecraft server as reachable merely because the overlay peer responds.
+3. **Minecraft quick connect:** detect the host's LAN world and actual game port where possible; otherwise provide a clear copyable virtual-address:port field. Do not assume port 25565 for LAN-opened worlds.
+4. **Recovery:** preserve entered room codes, retry transient relay-list failures, expire stale node metadata, and make reconnect/disconnect state explicit.
+5. **Convenience history:** consider recent/favorite rooms after a stable room identity and secure local storage format exist.
+
+Do not add MCTier-only voice, screen sharing, file sharing, public lobby plaza, or remote-control features to this launcher. They are outside the requested Minecraft Java multiplayer scope and would increase permissions, maintenance, and performance costs.
+
+### Implementation status
+
+- [x] Home-only multiplayer entry and removal of duplicate launcher/in-game menu entries.
+- [x] Crafting-table adaptive launcher icon.
+- [x] Relay-node list cache expires after five minutes; failed fetches are not cached as permanent empty results, so later host/join attempts retry. A previous successful list is used as a temporary fallback during a transient outage.
+- [ ] VPN service idempotency and pending-request timeout/rejection paths.
+- [ ] Java TCP port reachability diagnostics, distinct from overlay connectivity.
+- [ ] Minecraft LAN-world discovery and quick-connect flow.
+- [ ] QR/invite-link sharing, recent rooms and favorites.
+- [ ] Two-device, different-network verification.
+
 ## Current implementation found in ui-redesign
 
 - `FCL/src/main/java/com/tungsten/fcl/ui/multiplayer/MultiplayerUI.java` exposes Terracotta settings, host/guest tutorials, and log export. The EasyTier item currently opens the EasyTier website rather than providing in-app network diagnostics.
