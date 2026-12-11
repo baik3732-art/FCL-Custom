@@ -88,14 +88,11 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
             @Override
             public void onViewAttachedToWindow(@NonNull View view) {
                 Accounts.selectedAccountProperty().addListener(accountListener);
-                skinLoader.load(Accounts.getSelectedAccount(), false);
-                if (!ThemeEngine.getInstance().getTheme().isCloseSkinModel()) {
-                    skinViewer.setVisibility(View.VISIBLE);
-                    skinViewer.onResume();
-                } else {
-                    skinViewer.onPause();
-                    skinViewer.setVisibility(View.GONE);
-                }
+                // 强制重新读取当前账号皮肤：页面离开期间账号皮肤可能已更新。
+                skinLoader.load(Accounts.getSelectedAccount(), true);
+                // 账号页是专门的皮肤查看位置，不受首页皮肤模型隐藏设置影响。
+                skinViewer.setVisibility(View.VISIBLE);
+                skinViewer.onResume();
             }
 
             @Override
