@@ -142,6 +142,7 @@
 
     <com.mio.skin.SkinViewer
         android:id="@+id/account_skin_viewer"
+        android:visibility="gone"
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:layout_marginStart="4dp"
