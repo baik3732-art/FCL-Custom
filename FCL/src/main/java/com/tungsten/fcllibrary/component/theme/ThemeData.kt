@@ -111,10 +111,14 @@ data class ThemeData(
                     context.getSharedPreferences("theme", Context.MODE_PRIVATE)
                         .contains("theme_color")
             val effective = if (migrated) migrateFromSharedPreferences(context) else pref
+            // FCL-Custom 用户提供的主界面背景作为默认背景；用户在设置中自定义的亮/暗背景仍优先。
+            val customDefault = ConvertUtils.getBitmapFromRes(
+                context, R.drawable.file_0000000047408212b84cfe798a234b15
+            )
             val lt = ImageUtil.load(context.filesDir.absolutePath + "/background/lt.png")
-                .orElse(ConvertUtils.getBitmapFromRes(context, R.drawable.background_light))
+                .orElse(customDefault)
             val dk = ImageUtil.load(context.filesDir.absolutePath + "/background/dk.png")
-                .orElse(ConvertUtils.getBitmapFromRes(context, R.drawable.background_dark))
+                .orElse(customDefault)
             return ThemeData(
                 effective.color, effective.colorDark, effective.color2, effective.color2Dark,
                 effective.fullscreen, effective.closeSkinModel, effective.animationSpeed,
