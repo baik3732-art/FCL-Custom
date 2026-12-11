@@ -77,22 +77,9 @@
             android:padding="4dp"
             android:layout_marginTop="4dp"
             android:src="@drawable/ic_baseline_videogame_asset_24"
-            app:layout_constraintBottom_toTopOf="@id/multiplayer"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/download" />
-
-        <com.tungsten.fcllibrary.component.view.FCLMenuView
-            android:id="@+id/multiplayer"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:padding="4dp"
-            android:layout_marginTop="4dp"
-            android:src="@drawable/ic_outline_account_tree_24"
             app:layout_constraintBottom_toTopOf="@id/setting"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/controller" />
+            app:layout_constraintTop_toBottomOf="@id/download" />
 
         <com.tungsten.fcllibrary.component.view.FCLMenuView
             android:id="@+id/setting"
@@ -105,7 +92,7 @@
             android:src="@drawable/ic_baseline_settings_24"
             app:layout_constraintBottom_toTopOf="@id/back"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/multiplayer" />
+            app:layout_constraintTop_toBottomOf="@id/controller" />
 
         <com.tungsten.fcllibrary.component.view.FCLMenuView
             android:id="@+id/account_menu"
@@ -325,7 +312,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="22dp"
-                android:layout_marginBottom="18dp"
+                android:layout_marginBottom="8dp"
                 android:background="@drawable/bg_start_outline"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="8dp"
@@ -333,7 +320,7 @@
                 android:elevation="24dp"
                 android:focusable="true"
                 android:stateListAnimator="@xml/anim_scale"
-                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintBottom_toTopOf="@id/multiplayer_button"
                 app:layout_constraintEnd_toEndOf="parent">
 
                 <com.tungsten.fcllibrary.component.view.FCLImageView
@@ -361,6 +348,38 @@
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toEndOf="@id/icon_start"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:use_theme_color="false" />
+
+            </androidx.constraintlayout.widget.ConstraintLayout>
+
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/multiplayer_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="22dp"
+                android:layout_marginBottom="18dp"
+                android:background="@drawable/bg_start_outline"
+                android:clickable="true"
+                android:focusable="true"
+                android:elevation="24dp"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="7dp"
+                android:stateListAnimator="@xml/anim_scale"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent">
+
+                <com.tungsten.fcllibrary.component.view.FCLTextView
+                    android:id="@+id/text_multiplayer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="联机"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="13sp"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent"
                     app:use_theme_color="false" />
 
