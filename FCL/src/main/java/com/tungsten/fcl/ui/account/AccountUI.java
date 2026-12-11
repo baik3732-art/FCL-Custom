@@ -1,20 +1,32 @@
 package com.tungsten.fcl.ui.account;
 
+import android.app.Activity;
 import android.content.Context;
 import android.view.View;
 import android.widget.ListView;
 
+import androidx.annotation.NonNull;
 import androidx.appcompat.widget.LinearLayoutCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.mio.skin.AnimationDialog;
+import com.mio.skin.SkinRenderer;
+import com.mio.skin.SkinTextureLoader;
+import com.mio.skin.SkinViewer;
 import com.tungsten.fcl.R;
 import com.tungsten.fcl.setting.Accounts;
+import com.tungsten.fclcore.auth.Account;
+import com.tungsten.fclcore.fakefx.beans.InvalidationListener;
 import com.tungsten.fclcore.task.Task;
+import com.tungsten.fcllibrary.component.theme.ThemeEngine;
 import com.tungsten.fcllibrary.component.ui.FCLCommonUI;
 
 import java.util.ArrayList;
 import java.util.stream.Collectors;
+
+import static com.mio.skin.SkinAnimationsKt.restoreSkinSettings;
+import static com.mio.skin.SkinAnimationsKt.saveSkinSettings;
 
 public class AccountUI extends FCLCommonUI implements View.OnClickListener {
 
@@ -24,6 +36,13 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
 
     private RecyclerView recyclerView;
     private AccountListAdapter accountListAdapter;
+    private SkinViewer skinViewer;
+    private SkinRenderer skinRenderer;
+    private SkinTextureLoader skinLoader;
+
+    private final InvalidationListener accountListener = observable -> {
+        if (skinLoader != null) skinLoader.load(Accounts.getSelectedAccount(), false);
+    };
 
     public AccountUI(Context context, int id) {
         super(context, id);
@@ -46,7 +65,50 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
         ListView serverListView = findViewById(R.id.server_list);
         serverListView.setAdapter(new ServerListAdapter(getContext()));
 
-        // 首次创建即刷新账户列表（原 onStart 生命周期，页面随重建重新初始化）
+        skinViewer = findViewById(R.id.account_skin_viewer);
+        skinRenderer = new SkinRenderer(getContext());
+        skinViewer.setRenderer(skinRenderer, 5f);
+        skinLoader = new SkinTextureLoader(skinRenderer);
+        skinLoader.load(Accounts.getSelectedAccount(), false);
+        restoreSkinSettings(getContext(), skinRenderer);
+        skinViewer.setOnTwoFingerTap(() -> {
+            Context context = getContext();
+            if (context instanceof Activity && !((Activity) context).isDestroyed() && !((Activity) context).isFinishing()) {
+                new AnimationDialog(context, skinRenderer.getAnimation(), skinRenderer.getOverlayEnabled(), animation -> {
+                    skinRenderer.playAnimation(animation);
+                    saveSkinSettings(context, skinRenderer);
+                }, enabled -> {
+                    skinRenderer.setOverlayEnabled(enabled);
+                    saveSkinSettings(context, skinRenderer);
+                }).show();
+            }
+        });
+
+        getContentView().addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(@NonNull View view) {
+                Accounts.selectedAccountProperty().addListener(accountListener);
+                skinLoader.load(Accounts.getSelectedAccount(), false);
+                if (!ThemeEngine.getInstance().getTheme().isCloseSkinModel()) {
+                    skinViewer.setVisibility(View.VISIBLE);
+                    skinViewer.onResume();
+                } else {
+                    skinViewer.onPause();
+                    skinViewer.setVisibility(View.GONE);
+                }
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(@NonNull View view) {
+                Accounts.selectedAccountProperty().removeListener(accountListener);
+                if (skinLoader != null) skinLoader.release();
+                if (skinViewer != null) {
+                    skinViewer.onPause();
+                    skinViewer.setVisibility(View.GONE);
+                }
+            }
+        });
+
         loadAccounts();
     }
 
