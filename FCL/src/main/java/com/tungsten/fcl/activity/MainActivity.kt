@@ -309,6 +309,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                         }
 
                         4 -> {
+                            refreshMenuView(null)
                             title.setTextWithAnim(getString(R.string.terracotta))
                         }
 
