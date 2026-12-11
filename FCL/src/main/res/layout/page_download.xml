@@ -52,6 +52,16 @@
                     android:singleLine="true"
                     android:text="搜索"
                     app:ripple="true" />
+
+                <com.tungsten.fcllibrary.component.view.FCLButton
+                    android:id="@+id/bing_search"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="4dp"
+                    android:minWidth="52dp"
+                    android:singleLine="true"
+                    android:text="Bing"
+                    app:ripple="true" />
             </androidx.appcompat.widget.LinearLayoutCompat>
 
             <com.tungsten.fcllibrary.component.view.FCLTextView
