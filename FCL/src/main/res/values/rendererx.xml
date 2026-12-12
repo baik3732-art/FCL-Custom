@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_fcl_renderer_fcl_renderer_x">Mobile GLES backend with adaptive shader cache (experimental)</string>
+    <string name="settings_fcl_renderer_fcl_renderer_x">FCL Renderer X · OpenGL ES (experimental)</string>
 </resources>
