@@ -8,6 +8,6 @@
     <string name="legal_disagree">不同意并退出</string>
     <string name="legal_load_failed">无法读取该文件，请重新安装 FCL-Custom。</string>
     <string name="legal_withdraw">撤回同意</string>
-    <string name="legal_withdraw_confirm">撤回同意后，FCL-Custom 会立即退出，下次启动时需要重新同意才能继续使用。本机上的游戏文件、账户和设置不会被删除；如需删除，请在系统设置中清除 FCL-Custom 的数据或卸载 FCL。</string>
+    <string name="legal_withdraw_confirm">撤回同意后，FCL-Custom 会立即退出，下次启动时需要重新同意才能继续使用。本机上的游戏文件、账户和设置不会被删除；如需删除，请在系统设置中清除 FCL-Custom 的数据或卸载 FCL-Custom。</string>
     <string name="legal_withdraw_positive">撤回并退出</string>
 </resources>
