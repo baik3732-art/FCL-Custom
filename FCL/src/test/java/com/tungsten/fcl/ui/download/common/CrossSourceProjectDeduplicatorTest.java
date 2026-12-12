@@ -14,7 +14,7 @@ public class CrossSourceProjectDeduplicatorTest {
     public void mergesEqualNormalizedSlugOnlyAcrossProviders() {
         assertTrue(CrossSourceProjectDeduplicator.isSameCrossSourceProject(
                 "Xaeros-Minimap", UPDATED, true,
-                "xaeros_minimap", UPDATED.plusSeconds(60), false));
+                "xaeros-minimap", UPDATED.plusSeconds(60), false));
     }
 
     @Test
@@ -46,6 +46,14 @@ public class CrossSourceProjectDeduplicatorTest {
         assertFalse(CrossSourceProjectDeduplicator.isSameCrossSourceProject(
                 "same-project", UPDATED, true,
                 "same-project", UPDATED.plusSeconds(7L * 24 * 60 * 60 + 1), false));
+    }
+
+
+    @Test
+    public void doesNotCollapseDifferentSlugSeparators() {
+        assertFalse(CrossSourceProjectDeduplicator.isSameCrossSourceProject(
+                "project-one", UPDATED, true,
+                "project_one", UPDATED.plusSeconds(60), false));
     }
 
     @Test

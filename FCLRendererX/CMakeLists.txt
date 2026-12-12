@@ -3,16 +3,6 @@ project(fclrendererx LANGUAGES C CXX)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-# GitHub/device test APKs use the custom "fordebug" Android build type, which
-# Gradle maps to CMake Debug. Upstream MobileGlues disables its optimized flags
-# for Debug; use -O2 here so test-package FPS is not measured with native -O0.
-# The default -g/debug symbols remain enabled, and Release builds are unchanged.
-if (ANDROID AND CMAKE_BUILD_TYPE STREQUAL "Debug")
-    set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG} -O2" CACHE STRING "FCL Renderer X debug C flags" FORCE)
-    set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O2" CACHE STRING "FCL Renderer X debug C++ flags" FORCE)
-    message(STATUS "FCL Renderer X: Android Debug native build uses -O2 with debug symbols.")
-endif()
-
 if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/MobileGlues/MobileGlues-cpp/CMakeLists.txt")
     message(FATAL_ERROR "FCL Renderer X source is missing. The build workflow must checkout the pinned MobileGlues source first.")
 endif()

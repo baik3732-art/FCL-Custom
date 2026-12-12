@@ -2,6 +2,7 @@ package com.tungsten.fcl.ui.download.common;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Locale;
 
 /**
  * Conservative identity matching for Modrinth/CurseForge search aggregation.
@@ -20,14 +21,9 @@ final class CrossSourceProjectDeduplicator {
         if (slug == null) {
             return null;
         }
-        StringBuilder normalized = new StringBuilder(slug.length());
-        for (int i = 0; i < slug.length(); i++) {
-            char c = slug.charAt(i);
-            if (Character.isLetterOrDigit(c)) {
-                normalized.append(Character.toLowerCase(c));
-            }
-        }
-        return normalized.length() == 0 ? null : normalized.toString();
+        String normalized = slug.trim().toLowerCase(Locale.ROOT);
+        // Keep punctuation intact: deleting separators could falsely equate distinct slugs.
+        return normalized.isEmpty() ? null : normalized;
     }
 
     static boolean isSameCrossSourceProject(
