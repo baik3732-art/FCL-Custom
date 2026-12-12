@@ -54,6 +54,16 @@
                     app:ripple="true" />
 
                 <com.tungsten.fcllibrary.component.view.FCLButton
+                    android:id="@+id/toggle_filters"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="4dp"
+                    android:minWidth="48dp"
+                    android:singleLine="true"
+                    android:text="筛选"
+                    app:ripple="true" />
+
+                <com.tungsten.fcllibrary.component.view.FCLButton
                     android:id="@+id/bing_search"
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"

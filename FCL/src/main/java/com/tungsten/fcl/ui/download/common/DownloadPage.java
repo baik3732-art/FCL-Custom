@@ -17,6 +17,7 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.ScrollView;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
 import androidx.appcompat.widget.LinearLayoutCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -133,6 +134,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private RemoteModListAdapter adapter;
 
     private ScrollView searchLayout;
+    private FCLButton filterToggle;
+    private int searchHeaderExpandedHeight;
+    private int searchHeaderCollapsedHeight;
+    private int searchHeaderCollapseOffset;
+    private int searchHeaderLastAppliedHeight;
 
     private FCLEditText nameEditText;
     private FCLTextView sourceText;
@@ -507,6 +513,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     }
 
     public void search(String userGameVersion, Object category, int pageOffset, String searchFilter, RemoteModRepository.SortType sort) {
+        expandSearchHeader();
         retrySearch = null;
         setLoading(true);
         if (executor != null && !executor.isCancelled()) {
@@ -845,6 +852,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         search.setOnClickListener(this);
         bingSearch = findViewById(R.id.bing_search);
         bingSearch.setOnClickListener(view -> openBingSearch());
+        filterToggle = findViewById(R.id.toggle_filters);
+        filterToggle.setOnClickListener(view -> expandSearchHeader());
         installModpack = findViewById(R.id.install_modpack);
         installModpack.setOnClickListener(this);
         translate = findViewById(R.id.translate);
@@ -864,6 +873,21 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         first = findViewById(R.id.first);
         last = findViewById(R.id.last);
         recyclerView = findViewById(R.id.list);
+        float density = getContext().getResources().getDisplayMetrics().density;
+        searchHeaderExpandedHeight = searchLayout.getLayoutParams().height;
+        searchHeaderCollapsedHeight = Math.min(searchHeaderExpandedHeight, Math.round(120 * density));
+        searchHeaderCollapseOffset = 0;
+        searchHeaderLastAppliedHeight = searchHeaderExpandedHeight;
+        recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                if (dy == 0 || searchHeaderExpandedHeight <= searchHeaderCollapsedHeight)
+                    return;
+                int range = searchHeaderExpandedHeight - searchHeaderCollapsedHeight;
+                searchHeaderCollapseOffset = Math.max(0, Math.min(range, searchHeaderCollapseOffset + dy));
+                applySearchHeaderHeight(searchHeaderExpandedHeight - searchHeaderCollapseOffset);
+            }
+        });
         progressBar = findViewById(R.id.progress);
         retry = findViewById(R.id.retry);
         next.setOnClickListener(this);
@@ -920,6 +944,25 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         modLoaderList.add("Quilt");
         binding.modloader.setItems(modLoaderList);
         binding.modloader.setOnItemSelectedListener((index, item) -> applyModLoader(index));
+    }
+
+    /**
+     * Gradually reclaim vertical space as the results list scrolls.
+     * The compact height deliberately keeps the search row and hot-search chips visible.
+     */
+    private void applySearchHeaderHeight(int height) {
+        if (height == searchHeaderLastAppliedHeight)
+            return;
+        android.view.ViewGroup.LayoutParams params = searchLayout.getLayoutParams();
+        params.height = height;
+        searchLayout.setLayoutParams(params);
+        searchHeaderLastAppliedHeight = height;
+    }
+
+    /** Restore the full header so the user can reach all filters or start a new query. */
+    private void expandSearchHeader() {
+        searchHeaderCollapseOffset = 0;
+        applySearchHeaderHeight(searchHeaderExpandedHeight);
     }
 
     /**

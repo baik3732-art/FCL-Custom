@@ -19,11 +19,18 @@ if (TARGET fclrendererx)
         "${CMAKE_CURRENT_SOURCE_DIR}/MobileGlues/MobileGlues-cpp/include"
     )
     set_target_properties(fclrendererx PROPERTIES OUTPUT_NAME "fclrendererx")
+    if (ANDROID)
+        # Debug CI builds must not benchmark an unoptimized native renderer.
+        target_compile_options(fclrendererx PRIVATE "$<$<CONFIG:Debug>:-O2>")
+    endif()
 elseif (TARGET mobileglues)
     target_include_directories(mobileglues PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/MobileGlues/MobileGlues-cpp/include"
     )
     set_target_properties(mobileglues PROPERTIES OUTPUT_NAME "fclrendererx")
+    if (ANDROID)
+        target_compile_options(mobileglues PRIVATE "$<$<CONFIG:Debug>:-O2>")
+    endif()
 else()
     message(FATAL_ERROR "The FCL Renderer X native target was not created by the pinned source tree.")
 endif()

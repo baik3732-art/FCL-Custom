@@ -52,13 +52,13 @@ static size_t fclrx_auto_glsl_cache_size() {
         raise SystemExit("Could not find the expected settings.cpp helper anchor.")
     source = source.replace(helper_anchor, helper_anchor + "\n" + helper, 1)
 
-if "FCL_RENDERER_X_AUTO_CACHE" not in source:
+if "FCL Renderer X default adaptive cache profile" not in source:
     if cache_anchor not in source:
         raise SystemExit("Could not find the expected GLSL cache configuration block.")
     cache_patch = cache_anchor + """
-    int fclrxAutoCache = 0;
-    if (GetEnvVarBool("FCL_RENDERER_X_AUTO_CACHE", &fclrxAutoCache, 0) &&
-        fclrxAutoCache && maxGlslCacheSize == 0) {
+    // FCL Renderer X default adaptive cache profile.
+    // A positive cache size supplied in config.json remains authoritative.
+    if (maxGlslCacheSize == 0) {
         maxGlslCacheSize = fclrx_auto_glsl_cache_size();
         LOG_V("[FCL Renderer X] Adaptive GLSL translation cache: %zu MB",
               maxGlslCacheSize / (1024u * 1024u))

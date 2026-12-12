@@ -183,14 +183,14 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
         Task.supplyAsync(() -> addon.getData().loadVersions(repository).collect(Collectors.toList()))
                 .whenComplete(Schedulers.androidUIThread(), (result, exception) -> {
-                    if (exception == null) {
+                    setLoading(false);
+                    if (exception == null && result != null) {
                         this.allVersions = result;
                         reloadVersions();
                         checkInstalled();
                     } else {
                         setFailed();
                     }
-                    setLoading(false);
                 }).start();
     }
 
@@ -210,7 +210,8 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         setScreenshotLoading(true);
 
         Task.supplyAsync(() -> addon.getData().loadScreenshots(repository)).whenComplete(Schedulers.androidUIThread(), ((result, exception) -> {
-            if (exception == null) {
+            setScreenshotLoading(false);
+            if (exception == null && result != null) {
                 if (result.isEmpty()) {
                     screenshotNoResult.setVisibility(View.VISIBLE);
                 } else {
@@ -221,7 +222,6 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
             } else {
                 setScreenshotFailed();
             }
-            setScreenshotLoading(false);
         })).start();
     }
 

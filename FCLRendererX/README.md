@@ -23,6 +23,10 @@ An explicit non-zero `maxGlslCacheSize` remains authoritative. The adaptive cach
 
 The initial FCL profile uses conservative GLES 3 settings. ANGLE, no-error mode, timer-query extras, compute-shader extras, DSA extras and FSR1 are not forced on. The old MobileGlues renderer remains separately selectable as a fallback.
 
+## Android performance profile
+
+The native translation target is compiled with `-O2` for Debug builds as well as the standard Release optimization profile. This avoids benchmarking the experimental renderer with an unoptimized Debug-native library. The adaptive GLSL cache is enabled when no positive cache size is configured; an explicit user cache size is preserved. These changes aim to reduce CPU-side translation overhead and repeat shader-translation stalls, but do not guarantee higher average FPS on every GPU or game workload.
+
 ## Build and license
 
 The CI workflow checks out the pinned native source and its submodules, applies the FCL adaptation, copies the upstream LGPL-2.1 license and third-party notice into the Android library assets, then builds the native library for FCL's ABI variants.
