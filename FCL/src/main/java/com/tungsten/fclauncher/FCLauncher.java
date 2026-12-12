@@ -4,8 +4,10 @@ import static android.content.Context.MODE_PRIVATE;
 import static com.tungsten.fclauncher.utils.Architecture.ARCH_X86;
 import static com.tungsten.fclauncher.utils.Architecture.is64BitsDevice;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.ConfigurationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -69,6 +71,17 @@ public class FCLauncher {
         log(bridge, "Architecture: " + Architecture.archAsString(Architecture.getDeviceArchitecture()));
         log(bridge, "CPU: " + getSocName());
         log(bridge, "Android SDK: " + Build.VERSION.SDK_INT);
+        ActivityManager activityManager = (ActivityManager) config.getContext().getSystemService(Context.ACTIVITY_SERVICE);
+        ConfigurationInfo deviceConfiguration = activityManager == null
+                ? null : activityManager.getDeviceConfigurationInfo();
+        int declaredGlesVersion = deviceConfiguration == null ? 0 : deviceConfiguration.reqGlEsVersion;
+        String declaredGlesText = declaredGlesVersion == 0
+                ? "unknown/not reported"
+                : String.format(Locale.ROOT, "%d.%d",
+                        (declaredGlesVersion >>> 16) & 0xffff,
+                        (declaredGlesVersion >>> 8) & 0xff);
+        log(bridge, "OpenGL ES (Android-reported): " + declaredGlesText
+                + " (declared device capability; not a live EGL probe)");
         log(bridge, "Language: " + Locale.getDefault());
 
         PackageManager pm = config.getContext().getPackageManager();

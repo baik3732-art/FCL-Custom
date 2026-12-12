@@ -1,0 +1,57 @@
+package com.tungsten.fcl.ui.download.common;
+
+import org.junit.Test;
+
+import java.time.Instant;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class CrossSourceProjectDeduplicatorTest {
+    private static final Instant UPDATED = Instant.parse("2026-12-01T12:00:00Z");
+
+    @Test
+    public void mergesEqualNormalizedSlugOnlyAcrossProviders() {
+        assertTrue(CrossSourceProjectDeduplicator.isSameCrossSourceProject(
+                "Xaeros-Minimap", UPDATED, true,
+                "xaeros_minimap", UPDATED.plusSeconds(60), false));
+    }
+
+    @Test
+    public void doesNotMergeDifferentSlugsEvenWhenTitlesMayMatch() {
+        assertFalse(CrossSourceProjectDeduplicator.isSameCrossSourceProject(
+                "minimap-alpha", UPDATED, true,
+                "minimap-beta", UPDATED.plusSeconds(60), false));
+    }
+
+    @Test
+    public void doesNotMergeTwoEntriesFromTheSameProvider() {
+        assertFalse(CrossSourceProjectDeduplicator.isSameCrossSourceProject(
+                "same-project", UPDATED, true,
+                "same-project", UPDATED.plusSeconds(60), true));
+    }
+
+    @Test
+    public void requiresBothUpdateTimestamps() {
+        assertFalse(CrossSourceProjectDeduplicator.isSameCrossSourceProject(
+                "same-project", null, true,
+                "same-project", UPDATED, false));
+    }
+
+    @Test
+    public void sevenDayBoundaryIsInclusiveButAnythingLaterIsNot() {
+        assertTrue(CrossSourceProjectDeduplicator.isSameCrossSourceProject(
+                "same-project", UPDATED, true,
+                "same-project", UPDATED.plusSeconds(7L * 24 * 60 * 60), false));
+        assertFalse(CrossSourceProjectDeduplicator.isSameCrossSourceProject(
+                "same-project", UPDATED, true,
+                "same-project", UPDATED.plusSeconds(7L * 24 * 60 * 60 + 1), false));
+    }
+
+    @Test
+    public void rejectsEmptyOrPunctuationOnlySlugs() {
+        assertFalse(CrossSourceProjectDeduplicator.isSameCrossSourceProject(
+                "!!!", UPDATED, true,
+                "???", UPDATED, false));
+    }
+}

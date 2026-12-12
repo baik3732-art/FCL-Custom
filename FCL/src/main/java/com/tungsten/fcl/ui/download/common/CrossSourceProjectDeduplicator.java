@@ -1,0 +1,56 @@
+package com.tungsten.fcl.ui.download.common;
+
+import java.time.Duration;
+import java.time.Instant;
+
+/**
+ * Conservative identity matching for Modrinth/CurseForge search aggregation.
+ *
+ * <p>Titles are not unique identifiers. Only an equal normalized slug, opposite
+ * providers, and known update timestamps within the seven-day merge window are
+ * enough evidence to hide one cross-provider duplicate.</p>
+ */
+final class CrossSourceProjectDeduplicator {
+    private static final Duration MAX_UPDATE_DISTANCE = Duration.ofDays(7);
+
+    private CrossSourceProjectDeduplicator() {
+    }
+
+    static String normalizeSlug(String slug) {
+        if (slug == null) {
+            return null;
+        }
+        StringBuilder normalized = new StringBuilder(slug.length());
+        for (int i = 0; i < slug.length(); i++) {
+            char c = slug.charAt(i);
+            if (Character.isLetterOrDigit(c)) {
+                normalized.append(Character.toLowerCase(c));
+            }
+        }
+        return normalized.length() == 0 ? null : normalized.toString();
+    }
+
+    static boolean isSameCrossSourceProject(
+            String firstSlug,
+            Instant firstModified,
+            boolean firstIsCurseForge,
+            String secondSlug,
+            Instant secondModified,
+            boolean secondIsCurseForge) {
+        if (firstIsCurseForge == secondIsCurseForge
+                || firstModified == null
+                || secondModified == null) {
+            return false;
+        }
+
+        String firstKey = normalizeSlug(firstSlug);
+        String secondKey = normalizeSlug(secondSlug);
+        if (firstKey == null || !firstKey.equals(secondKey)) {
+            return false;
+        }
+
+        return Duration.between(firstModified, secondModified)
+                .abs()
+                .compareTo(MAX_UPDATE_DISTANCE) <= 0;
+    }
+}
