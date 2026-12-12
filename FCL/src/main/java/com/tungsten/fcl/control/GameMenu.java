@@ -1363,6 +1363,7 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
                 break;
             case REQUEST_MAX_REFRESH_RATE:
                 menuSetting.setRequestMaxRefreshRate(checked);
+                menuSetting.setRequestMaxRefreshRateConfigured(true);
                 if (getActivity() instanceof JVMActivity jvmActivity) {
                     jvmActivity.applyMaxRefreshRatePolicy();
                 }

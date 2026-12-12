@@ -107,13 +107,16 @@ class MenuSetting {
             changed()
         }
 
-    /** 游戏运行时请求系统切到同分辨率最高刷新率档位（关闭则回落系统自适应刷新） */
-    var isRequestMaxRefreshRate: Boolean = true
+    /** 默认遵循系统自适应刷新；只有用户主动开启后才请求最高刷新率档位 */
+    var isRequestMaxRefreshRate: Boolean = false
         set(value) {
             if (field == value) return
             field = value
             changed()
         }
+
+    /** 用于把旧版本“默认开启”的刷新率请求迁移为关闭；新版本用户主动选择后持久化 */
+    var isRequestMaxRefreshRateConfigured: Boolean = false
 
     var menuPositionX: Double = 0.5
         set(value) {
@@ -404,6 +407,7 @@ class MenuSetting {
                 addProperty("autoShowLog", src.isAutoShowLog)
                 addProperty("performanceMode", src.isPerformanceMode)
                 addProperty("requestMaxRefreshRate", src.isRequestMaxRefreshRate)
+                addProperty("requestMaxRefreshRateConfigured", src.isRequestMaxRefreshRateConfigured)
                 addProperty("menuPositionX", src.menuPositionX)
                 addProperty("menuPositionY", src.menuPositionY)
                 addProperty("disableGesture", src.isDisableGesture)
@@ -461,7 +465,13 @@ class MenuSetting {
                 ms.isShowLog = json["showLog"]?.asBoolean ?: false
                 ms.isAutoShowLog = json["autoShowLog"]?.asBoolean ?: false
                 ms.isPerformanceMode = json["performanceMode"]?.asBoolean ?: false
-                ms.isRequestMaxRefreshRate = json["requestMaxRefreshRate"]?.asBoolean ?: true
+                // 旧版本默认强制最高刷新率，可能与部分设备的帧调度冲突；旧配置未显式选择时迁移为系统自适应
+                ms.isRequestMaxRefreshRateConfigured = json["requestMaxRefreshRateConfigured"]?.asBoolean ?: false
+                ms.isRequestMaxRefreshRate = if (ms.isRequestMaxRefreshRateConfigured) {
+                    json["requestMaxRefreshRate"]?.asBoolean ?: false
+                } else {
+                    false
+                }
                 ms.menuPositionX = json["menuPositionX"]?.asDouble ?: 0.5
                 ms.menuPositionY = json["menuPositionY"]?.asDouble ?: 0.5
                 ms.isDisableGesture = json["disableGesture"]?.asBoolean ?: false
