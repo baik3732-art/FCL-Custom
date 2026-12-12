@@ -356,6 +356,10 @@ object RendererPlugin : AbstractPlugin<Renderer>() {
     @JvmStatic
     fun isSfpewLayerEnabled(renderer: Renderer): Boolean {
         if (fpeEmulatorModPresent) return false
+        // A/B diagnostic build: Renderer X bypasses the extra SFPEW wrapper.
+        // Its native backend is MobileGlues-derived and exports its own GL/EGL entry points.
+        // Keep MobileGlues and every other renderer on the existing compatibility policy.
+        if (renderer.id == Renderer.ID_FCL_RENDERER_X) return false
         if (renderer.path.isEmpty()) {
             return renderer.id !in FPE_CAPABLE_BUILTIN_IDS
         }
