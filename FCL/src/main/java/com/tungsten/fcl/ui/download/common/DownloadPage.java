@@ -82,7 +82,6 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -204,8 +203,17 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      */
     public void switchType(int pageId) {
         this.pageId = pageId;
-        // 按模式获取搜索状态（各模式独立，避免恢复/写入到其他模式的状态）
-        searchState = new ViewModelProvider(getActivity()).get(DownloadSearchViewModel.class).getState(pageId);
+        // 按模式获取搜索状态。离开旧模式时使其在途请求失效，避免快速切回后旧响应覆盖新页面。
+        DownloadSearchViewModel.State nextState =
+                new ViewModelProvider(getActivity()).get(DownloadSearchViewModel.class).getState(pageId);
+        if (searchState != null && searchState != nextState) {
+            searchState.requestGeneration++;
+            searchState.loading = false;
+            if (executor != null && !executor.isCancelled()) {
+                executor.cancel();
+            }
+        }
+        searchState = nextState;
 
         // 数据源
         switch (pageId) {
@@ -522,26 +530,45 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         searchState.loading = true;
         searchState.failed = false;
         int searchPageId = pageId;
-        // 回调落地前可能已 switchType 换模式（searchState 字段指向别的模式），过期路径的相位回写必须用发起时捕获的状态
         DownloadSearchViewModel.State startState = searchState;
+        long requestGeneration = ++startState.requestGeneration;
+
+        // 在后台线程启动前固定本次请求的来源与仓库。切换来源/模式时，旧请求不能偷读新页面的可变字段。
+        String selectedSource = downloadSource.get();
+        boolean aggregateSearch = searchPageId != PAGE_ID_DOWNLOAD_WORLD
+                && getContext().getString(R.string.mods_aggregate).equals(selectedSource);
+        boolean modrinthSourceSelected = searchPageId != PAGE_ID_DOWNLOAD_WORLD
+                && getContext().getString(R.string.mods_modrinth).equals(selectedSource);
+        RemoteModRepository selectedRepository = searchPageId == PAGE_ID_DOWNLOAD_WORLD
+                ? repository
+                : modrinthSourceSelected ? aggregateModrinthRepository : aggregateCurseRepository;
+        RemoteModRepository curseSearchRepository = aggregateCurseRepository;
+        RemoteModRepository modrinthSearchRepository = aggregateModrinthRepository;
+        RemoteModRepository.Category selectedCategory = toSingleSourceCategory(category, modrinthSourceSelected);
+
         executor = Task.supplyAsync(() -> {
                     SearchOutcome outcome;
-                    if (isAggregate()) {
-                        outcome = searchAggregated(userGameVersion, category instanceof DownloadCategory dc ? dc : null, pageOffset, searchFilter, sort);
+                    if (aggregateSearch) {
+                        outcome = searchAggregated(curseSearchRepository, modrinthSearchRepository,
+                                userGameVersion, category instanceof DownloadCategory dc ? dc : null,
+                                pageOffset, searchFilter, sort);
                     } else {
-                        RemoteModRepository.SearchResult result = repository.search(downloadProvider, userGameVersion, toSingleSourceCategory(category), pageOffset, SEARCH_PAGE_SIZE, searchFilter, sort, RemoteModRepository.SortOrder.DESC);
+                        RemoteModRepository.SearchResult result = selectedRepository.search(
+                                downloadProvider, userGameVersion, selectedCategory, pageOffset,
+                                SEARCH_PAGE_SIZE, searchFilter, sort, RemoteModRepository.SortOrder.DESC);
                         outcome = new SearchOutcome((ArrayList<RemoteMod>) result.getResults().collect(Collectors.toList()), result.getTotalPages(), null);
                     }
                     // 不要在搜索结果阶段逐个请求每个项目的全部版本：
                     // 聚合搜索每页最多 60 个项目，这会额外触发大量网络请求并拖慢列表展示。
                     // 加载器兼容性在项目详情页加载版本后判断，并优先推荐匹配的版本。
-                    ArrayList<RemoteMod> list = outcome.mods();
-                    pageCount.set(outcome.totalPages());
-                    return outcome.withMods(list);
+                    return outcome;
                 })
                 .whenComplete(Schedulers.androidUIThread(), (outcome, exception) -> {
-                    // 模式已切换时跳过过期回调，避免旧模式结果覆盖当前页面；
-                    // 相位复位到发起模式，否则该模式的 loading 永久滞留（切回时无法据此等待/重搜）
+                    // 同一模式内的新请求拥有更高序号；旧网络响应即使无法及时取消，也不得回写列表或 loading。
+                    if (startState.requestGeneration != requestGeneration) {
+                        return;
+                    }
+                    // 模式已切换时跳过过期回调。模式切换时已复位该状态的 loading。
                     if (searchPageId != pageId) {
                         startState.loading = false;
                         return;
@@ -550,28 +577,28 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         // 任务被取消（重新搜索/切换模式发起了新任务）：不改变界面状态
                         return;
                     }
-                    searchState.loading = false;
-                    // 宿主 Activity 已销毁（切换缩放/语言重建后在途回调落地）：旧页面视图不可再驱动，
-                    // 仅保存结果供重建后的页面恢复
+                    startState.loading = false;
+                    // 宿主 Activity 已销毁（切换缩放/语言重建后在途回调落地）：只保存纯数据，不再访问旧视图。
                     if (getActivity().isDestroyed() || getActivity().isFinishing()) {
                         if (exception == null) {
-                            searchState.result = outcome.mods();
-                            searchState.pageCount = pageCount.get();
+                            startState.result = outcome.mods();
+                            startState.pageCount = outcome.totalPages();
                         } else {
-                            searchState.failed = true;
-                            searchState.result = null;
-                            searchState.pageCount = -1;
+                            startState.failed = true;
+                            startState.result = null;
+                            startState.pageCount = -1;
                         }
                         return;
                     }
                     setLoading(false);
                     if (exception == null) {
+                        pageCount.set(outcome.totalPages());
                         // 保存搜索结果与 adapter，切回该模式时直接恢复显示
-                        searchState.failed = false;
-                        searchState.result = outcome.mods();
-                        searchState.pageCount = pageCount.get();
+                        startState.failed = false;
+                        startState.result = outcome.mods();
+                        startState.pageCount = outcome.totalPages();
                         adapter = createAdapter(outcome.mods());
-                        searchState.adapter = adapter;
+                        startState.adapter = adapter;
                         recyclerView.setLayoutManager(new LinearLayoutManager(getContext()));
                         recyclerView.setAdapter(adapter);
                         if (outcome.partialWarning() != null) {
@@ -579,11 +606,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         }
                     } else {
                         setFailed();
-                        searchState.failed = true;
+                        startState.failed = true;
                         pageCount.set(-1);
-                        searchState.result = null;
-                        searchState.pageCount = -1;
-                        searchState.adapter = null;
+                        startState.result = null;
+                        startState.pageCount = -1;
+                        startState.adapter = null;
                         retrySearch = () -> search(userGameVersion, category, pageOffset, searchFilter, sort);
                     }
                 }).executor(true);
@@ -596,16 +623,20 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      * 单源失败不阻断另一源（降级为单源结果并提示），双源均失败时抛出异常。
      * 参考 ResourceSearcher（https://github.com/Meloong-Git/PCL/blob/main/Plain%20Craft%20Launcher%202/Modules/Resource/ResourceSearcher.vb）
      */
-    private SearchOutcome searchAggregated(String userGameVersion, @Nullable DownloadCategory category, int pageOffset, String searchFilter, RemoteModRepository.SortType sort) throws IOException {
+    private SearchOutcome searchAggregated(RemoteModRepository curseSearchRepository,
+                                           RemoteModRepository modrinthSearchRepository,
+                                           String userGameVersion, @Nullable DownloadCategory category,
+                                           int pageOffset, String searchFilter,
+                                           RemoteModRepository.SortType sort) throws IOException {
         // 「全部」或未选分类时两源都搜；单侧分类只搜拥有它的源
         CompletableFuture<RemoteModRepository.SearchResult> curseFuture = category == null || category.isAll() || category.getCfId() != null
                 ? CompletableFuture.supplyAsync(
-                        () -> searchUnchecked(aggregateCurseRepository, downloadProvider, userGameVersion, toCurseCategory(category), pageOffset, searchFilter, sort),
+                        () -> searchUnchecked(curseSearchRepository, downloadProvider, userGameVersion, toCurseCategory(category), pageOffset, searchFilter, sort),
                         Schedulers.io())
                 : null;
         CompletableFuture<RemoteModRepository.SearchResult> modrinthFuture = category == null || category.isAll() || category.getMrId() != null
                 ? CompletableFuture.supplyAsync(
-                        () -> searchUnchecked(aggregateModrinthRepository, downloadProvider, userGameVersion, toModrinthCategory(category), pageOffset, searchFilter, sort),
+                        () -> searchUnchecked(modrinthSearchRepository, downloadProvider, userGameVersion, toModrinthCategory(category), pageOffset, searchFilter, sort),
                         Schedulers.io())
                 : null;
 
@@ -642,10 +673,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         List<RemoteMod> curseMods = curseResult == null ? List.of() : curseResult.getResults().collect(Collectors.toList());
         List<RemoteMod> modrinthMods = modrinthResult == null ? List.of() : modrinthResult.getResults().collect(Collectors.toList());
         ArrayList<RemoteMod> merged = new ArrayList<>(curseMods.size() + modrinthMods.size());
-        Map<String, Instant> seenKeys = new HashMap<>();
+        Map<String, List<SeenProject>> seenProjects = new HashMap<>();
         for (int i = 0; i < Math.max(curseMods.size(), modrinthMods.size()); i++) {
-            if (i < curseMods.size()) addIfDistinct(merged, seenKeys, curseMods.get(i));
-            if (i < modrinthMods.size()) addIfDistinct(merged, seenKeys, modrinthMods.get(i));
+            if (i < curseMods.size()) addIfDistinct(merged, seenProjects, curseMods.get(i));
+            if (i < modrinthMods.size()) addIfDistinct(merged, seenProjects, modrinthMods.get(i));
         }
 
         int totalPages = Math.max(curseResult == null ? 0 : curseResult.getTotalPages(), modrinthResult == null ? 0 : modrinthResult.getTotalPages());
@@ -659,11 +690,14 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     }
 
     /** 单源检索的分类参数：世界模式为原生分类直传，本地化模式按当前下载源取统一条目的对应平台 id */
-    private RemoteModRepository.Category toSingleSourceCategory(Object entry) {
+    private RemoteModRepository.Category toSingleSourceCategory(Object entry, boolean modrinthSourceSelected) {
         if (entry instanceof RemoteModRepository.Category nativeCategory) {
             return nativeCategory;
         }
-        return isModrinthSourceSelected() ? toModrinthCategory(entry) : toCurseCategory(entry);
+        if (entry instanceof CategoryIndented indented) {
+            return indented.category();
+        }
+        return modrinthSourceSelected ? toModrinthCategory(entry) : toCurseCategory(entry);
     }
 
     /** 统一分类条目转 CurseForge 检索分类（无对应分类返回 null；检索时读取 self 的 id） */
@@ -716,21 +750,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         }
     }
 
-    /** 条目唯一键：仅保留字母数字并转小写（空串返回 null，表示不参与去重） */
-    private static String normalizeKey(String value) {
-        if (value == null) return null;
-        StringBuilder result = new StringBuilder(value.length());
-        for (char c : value.toCharArray()) {
-            if (Character.isLetterOrDigit(c)) result.append(Character.toLowerCase(c));
-        }
-        String normalized = result.toString();
-        return normalized.isEmpty() ? null : normalized;
-    }
-
-    /** 跨平台重复条目的合并窗口：最近更新时间相差不超过该天数才视为同一工程的同步数据（PCL 的保守合并策略） */
-    private static final long MERGE_WINDOW_DAYS = 7;
-
-    /** 条目的最近更新时间（用于跨平台合并的同步性确认；数据不可得返回 null） */
+    /** 条目最近更新时间；数据不可得时返回 null，宁可保留两条来源记录也不误合并。 */
     private static Instant lastModified(RemoteMod mod) {
         Object data = mod.getData();
         if (data instanceof CurseAddon addon) {
@@ -742,36 +762,30 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return null;
     }
 
+    private record SeenProject(Instant modified, boolean curseForge) {}
+
     /**
-     * 跨平台合并判定：归一化后的 slug 或标题一致，且两平台最近更新时间相差不超过
-     * {@link #MERGE_WINDOW_DAYS} 天（同一工程的同步数据）才隐藏其一（保留先出现的条目）；
-     * 数据不同步或时间不可得时两个平台的条目都显示，由用户自行选择前置/依赖更完整的源。
+     * 只在两平台 slug 一致、来源不同且更新时间相差不超过 7 天时合并。
+     * 不再用标题作为项目身份：不同作者的同名模组不应被静默隐藏。
      */
-    private static void addIfDistinct(ArrayList<RemoteMod> merged, Map<String, Instant> seenKeys, RemoteMod mod) {
-        String slugKey = normalizeKey(mod.getSlug());
-        String titleKey = normalizeKey(mod.getTitle());
-        String hit = null;
-        if (slugKey != null && seenKeys.containsKey("slug:" + slugKey)) {
-            hit = "slug:" + slugKey;
-        } else if (titleKey != null && seenKeys.containsKey("title:" + titleKey)) {
-            hit = "title:" + titleKey;
-        }
-        if (hit != null) {
-            Instant existing = seenKeys.get(hit);
-            Instant modified = lastModified(mod);
-            if (existing == null || modified == null
-                    || Math.abs(Duration.between(existing, modified).toDays()) > MERGE_WINDOW_DAYS) {
-                merged.add(mod);
-            }
-            return;
-        }
+    private static void addIfDistinct(ArrayList<RemoteMod> merged,
+                                      Map<String, List<SeenProject>> seenBySlug,
+                                      RemoteMod mod) {
+        String slugKey = CrossSourceProjectDeduplicator.normalizeSlug(mod.getSlug());
         Instant modified = lastModified(mod);
-        if (slugKey != null) {
-            seenKeys.put("slug:" + slugKey, modified);
+        boolean curseForge = mod.getData() instanceof CurseAddon;
+        if (slugKey != null && modified != null) {
+            List<SeenProject> seen = seenBySlug.computeIfAbsent(slugKey, ignored -> new ArrayList<>());
+            for (SeenProject existing : seen) {
+                if (CrossSourceProjectDeduplicator.isSameCrossSourceProject(
+                        slugKey, existing.modified(), existing.curseForge(),
+                        slugKey, modified, curseForge)) {
+                    return;
+                }
+            }
+            seen.add(new SeenProject(modified, curseForge));
         }
-        if (titleKey != null) {
-            seenKeys.put("title:" + titleKey, modified);
-        }
+        // slug 缺失、更新时间缺失、来源相同或跨平台时间相差过大：保留条目，不冒险隐藏。
         merged.add(mod);
     }
 
@@ -975,10 +989,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 resourceType = "Minecraft modpack";
                 break;
             case PAGE_ID_DOWNLOAD_RESOURCE_PACK:
-                resourceType = "Minecraft resource pack texture pack";
+                resourceType = "Minecraft resource pack";
                 break;
             case PAGE_ID_DOWNLOAD_SHADER_PACK:
-                resourceType = "Minecraft shader shaders";
+                resourceType = "Minecraft shader pack";
                 break;
             case PAGE_ID_DOWNLOAD_WORLD:
                 resourceType = "Minecraft world map";

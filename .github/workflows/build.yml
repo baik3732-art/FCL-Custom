@@ -54,6 +54,10 @@ jobs:
           java-version: 17
           cache: "gradle"
 
+      - name: Run JVM regression tests
+        if: ${{ matrix.arch == 'arm64' }}
+        run: ./gradlew :FCL:testFordebugUnitTest --no-daemon
+
       - name: Build release apk
         if: ${{ github.repository_owner == 'FCL-Team' && github.event_name != 'pull_request' }}
         run: |
