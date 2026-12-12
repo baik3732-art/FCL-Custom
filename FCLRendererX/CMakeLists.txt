@@ -11,9 +11,18 @@ endif()
 # FCL-maintained source tree. CMAKE_PROJECT_NAME names the library target here.
 add_subdirectory(MobileGlues/MobileGlues-cpp)
 
+# The upstream CMakeLists uses CMAKE_SOURCE_DIR/include. When nested inside this
+# wrapper, CMAKE_SOURCE_DIR points at FCLRendererX rather than MobileGlues-cpp.
+# Add the upstream public headers explicitly so MG/*, GL/* and KHR/* resolve.
 if (TARGET fclrendererx)
+    target_include_directories(fclrendererx PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/MobileGlues/MobileGlues-cpp/include"
+    )
     set_target_properties(fclrendererx PROPERTIES OUTPUT_NAME "fclrendererx")
 elseif (TARGET mobileglues)
+    target_include_directories(mobileglues PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/MobileGlues/MobileGlues-cpp/include"
+    )
     set_target_properties(mobileglues PROPERTIES OUTPUT_NAME "fclrendererx")
 else()
     message(FATAL_ERROR "The FCL Renderer X native target was not created by the pinned source tree.")
