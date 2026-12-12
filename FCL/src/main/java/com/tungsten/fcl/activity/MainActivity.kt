@@ -202,7 +202,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
             uiLayout.post {
                 ThemeEngine.getInstance().registerEvent(leftMenu) {
                     // Keep the navigation rail transparent so the Minecraft scene remains visible.
-                    leftMenu.background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+                    leftMenu.setBackgroundResource(R.drawable.bg_left_navigation_glass)
                 }
 
                 account.setOnClickListener(this@MainActivity)
