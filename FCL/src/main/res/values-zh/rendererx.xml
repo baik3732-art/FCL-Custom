@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_fcl_renderer_fcl_renderer_x">移动 GLES 后端，带自适应着色器缓存（实验版）</string>
+    <string name="settings_fcl_renderer_fcl_renderer_x">FCL Renderer X · OpenGL ES（实验版）</string>
 </resources>
