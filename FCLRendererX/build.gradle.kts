@@ -11,6 +11,14 @@ android {
         minSdk = 26
     }
 
+    // FCL app module builds a custom "fordebug" variant. Provide the same
+    // library variant so Gradle can resolve :FCLRendererX without fallback ambiguity.
+    buildTypes {
+        create("fordebug") {
+            initWith(getByName("debug"))
+        }
+    }
+
     externalNativeBuild {
         cmake {
             path = file("CMakeLists.txt")
