@@ -138,7 +138,7 @@
         app:layout_constraintEnd_toStartOf="@id/account_skin_viewer"
         app:layout_constraintStart_toEndOf="@id/account_actions"
         app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintWidth_percent="0.48" />
+        app:layout_constraintWidth_percent="0.50" />
 
     <com.mio.skin.SkinViewer
         android:id="@+id/account_skin_viewer"
@@ -152,6 +152,6 @@
         app:layout_constraintHeight_percent="0.82"
         app:layout_constraintStart_toEndOf="@id/recycler_view"
         app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintWidth_percent="0.25" />
+        app:layout_constraintWidth_percent="0.22" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>
