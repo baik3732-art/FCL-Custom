@@ -446,9 +446,9 @@ object RendererPlugin : AbstractPlugin<Renderer>() {
                     type = EnvType.CUSTOMIZABLE,
                     title = "maxGlslCacheSize",
                     description = context.getString(R.string.renderer_config_mg_glslcache_desc),
-                    defaultValue = "32",
+                    defaultValue = "0",
                     enabled = true,
-                    value = prefs["maxGlslCacheSize"] ?: "32"
+                    value = prefs["maxGlslCacheSize"] ?: "0"
                 ),
                 EnvSpec(
                     key = "enableExtTimerQuery",
