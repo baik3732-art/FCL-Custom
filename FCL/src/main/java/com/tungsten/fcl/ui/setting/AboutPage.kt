@@ -1,9 +1,7 @@
 package com.tungsten.fcl.ui.setting
 
 import android.content.Context
-import android.content.Intent
 import android.content.res.ColorStateList
-import android.net.Uri
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -67,8 +65,7 @@ class AboutPage(context: Context?, id: Int) : FCLPage(context, id, R.layout.page
         val item = LINKS[linkIndex]
         when {
             item.document != null -> showLegalDocument(item.document)
-            item.link == null -> joinQQGroup(QQ_GROUP_KEY)
-            else -> openLink(context, item.link)
+            item.link != null -> openLink(context, item.link)
         }
     }
 
@@ -114,19 +111,7 @@ class AboutPage(context: Context?, id: Int) : FCLPage(context, id, R.layout.page
         }
     }
 
-    private fun joinQQGroup(key: String) {
-        val intent = Intent().apply {
-            data = Uri.parse(
-                "mqqopensdkapi://bizAgent/qm/qr?url=http%3A%2F%2Fqm.qq.com%2Fcgi-bin%2Fqm%2Fqr%3Ffrom%3Dapp%26p%3Dandroid%26jump_from%3Dwebapi%26k%3D" + key
-            )
-        }
-        try {
-            context.startActivity(intent)
-        } catch (ignored: Exception) {
-        }
-    }
-
-    /** 链接行：标题资源与跳转链接（null 表示跳转 QQ 群），document 非空时改为查看协议文档；条目顺序即显示顺序 */
+    /** FCL-Custom 自有 GitHub 入口与本地法律文档。 */
     private data class LinkItem(val titleRes: Int, val link: String?, val document: LegalAgreement.Document? = null)
 
     private class AboutAdapter(
@@ -184,15 +169,11 @@ class AboutPage(context: Context?, id: Int) : FCLPage(context, id, R.layout.page
     companion object {
         private const val TYPE_DESC = 0
         private const val TYPE_LINK = 1
-        private const val QQ_GROUP_KEY = "9_Mnxe5x1l6L7giLuRYQyBh0iWBgCUbw"
-
         private val LINKS = listOf(
-            LinkItem(R.string.about_launcher, "https://fcl-team.github.io/"),
-            LinkItem(R.string.about_developer, "https://github.com/FCL-Team"),
-            LinkItem(R.string.community_discord, "https://discord.gg/ffhvuXTwyV"),
-            LinkItem(R.string.community_qq, null),
-            LinkItem(R.string.about_sponsor, "https://afdian.com/@tungs"),
-            LinkItem(R.string.about_source, "https://github.com/FCL-Team/FoldCraftLauncher"),
+            LinkItem(R.string.about_custom_repository, "https://github.com/baik3732-art/FCL-Custom"),
+            LinkItem(R.string.about_custom_releases, "https://github.com/baik3732-art/FCL-Custom/releases"),
+            LinkItem(R.string.about_custom_feedback, "https://github.com/baik3732-art/FCL-Custom/issues"),
+            LinkItem(R.string.about_upstream_source, "https://github.com/FCL-Team/FoldCraftLauncher"),
             LinkItem(R.string.legal_eula, null, LegalAgreement.Document.EULA),
             LinkItem(R.string.legal_privacy, null, LegalAgreement.Document.PRIVACY_POLICY)
         )
