@@ -31,6 +31,22 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
+      - name: Checkout FCL Renderer X source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: FCL-Team/MobileGlues
+          ref: f0b7e9b7f95c66ab67b599ac0762a96e9aadb1eb
+          path: FCLRendererX/MobileGlues
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Apply FCL Renderer X native profile and licenses
+        run: |
+          python3 FCLRendererX/apply_fclrx_patch.py
+          mkdir -p FCLRendererX/src/main/assets/licenses
+          cp FCLRendererX/MobileGlues/LICENSE FCLRendererX/src/main/assets/licenses/MobileGlues-LGPL-2.1.txt
+          cp FCLRendererX/THIRD_PARTY_NOTICES.md FCLRendererX/src/main/assets/licenses/THIRD_PARTY_NOTICES.md
+
       - name: Set up JDK 17
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:

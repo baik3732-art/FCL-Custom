@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(fclrendererx LANGUAGES C CXX)
+
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/MobileGlues/MobileGlues-cpp/CMakeLists.txt")
+    message(FATAL_ERROR "FCL Renderer X source is missing. The build workflow must checkout the pinned MobileGlues source first.")
+endif()
+
+# Build the complete desktop-OpenGL-to-GLES translation backend from the pinned
+# FCL-maintained source tree. CMAKE_PROJECT_NAME names the library target here.
+add_subdirectory(MobileGlues/MobileGlues-cpp)
+
+if (TARGET fclrendererx)
+    set_target_properties(fclrendererx PROPERTIES OUTPUT_NAME "fclrendererx")
+elseif (TARGET mobileglues)
+    set_target_properties(mobileglues PROPERTIES OUTPUT_NAME "fclrendererx")
+else()
+    message(FATAL_ERROR "The FCL Renderer X native target was not created by the pinned source tree.")
+endif()

@@ -13,6 +13,7 @@ object RendererManager {
     lateinit var RENDERER_ZINK: Renderer
     lateinit var RENDERER_NGGL4ES: Renderer
     lateinit var RENDERER_MOBILEGLUES: Renderer
+    lateinit var RENDERER_FCL_RENDERER_X: Renderer
     private var isInit = false
 
     @JvmStatic
@@ -97,6 +98,19 @@ object RendererManager {
             ""
         )
 
+        RENDERER_FCL_RENDERER_X = Renderer(
+            "FCL Renderer X",
+            context.getString(R.string.settings_fcl_renderer_fcl_renderer_x),
+            "libfclrendererx.so",
+            "libfclrendererx.so",
+            "",
+            null,
+            null,
+            Renderer.ID_FCL_RENDERER_X,
+            "",
+            ""
+        )
+
         RendererPlugin.init(context)
         addRenderer()
         DriverPlugin.init(context)
@@ -108,6 +122,7 @@ object RendererManager {
         rendererList.add(RENDERER_VGPU)
         rendererList.add(RENDERER_ZINK)
         rendererList.add(RENDERER_MOBILEGLUES)
+        rendererList.add(RENDERER_FCL_RENDERER_X)
         rendererList.addAll(RendererPlugin.rendererList)
     }
 

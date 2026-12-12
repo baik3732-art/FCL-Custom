@@ -297,6 +297,8 @@ dependencies {
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.jar", "*.aar"))))
     implementation(project(":ZipFileSystem"))
     implementation(project(":Terracotta"))
+    // Experimental FCL Renderer X native GLES backend
+    implementation(project(":FCLRendererX"))
     implementation(libs.commons.io)
     implementation(libs.jelf)
     implementation(libs.nanohttpd)
