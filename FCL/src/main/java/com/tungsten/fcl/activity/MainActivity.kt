@@ -70,7 +70,6 @@ import com.tungsten.fcl.ui.main.MainUI
 import com.tungsten.fcl.ui.version.VersionListViewModel
 import com.tungsten.fcl.ui.version.Versions
 import com.tungsten.fcl.upgrade.UpdateChecker
-import com.tungsten.fcl.util.LegalAgreement
 import com.tungsten.fclauncher.utils.FCLPath
 import com.tungsten.fclcore.auth.Account
 import com.tungsten.fclcore.auth.authlibinjector.AuthlibInjectorAccount
@@ -138,6 +137,8 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
 
     var mediaPlayer: MediaPlayer? = null
     private var videoPosition = 0
+    private var videoPrepared = false
+    private var activityResumed = false
 
     /** 右列内容当前是否为下载面板（true 时波浪/账号等让位给任务列表） */
     private var downloadPanelOpen = false
@@ -155,12 +156,6 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
         binding = ActivityMainBinding.inflate(layoutInflater)
         sharedPreferences = getSharedPreferences("launcher", MODE_PRIVATE)
         setContentView(binding.root)
-        // 协议版本更新后，进程被回收再由系统直接恢复主界面时不会经过启动页：回到启动页重新确认
-        if (!LegalAgreement.isAccepted(this)) {
-            startActivity(Intent(this, SplashActivity::class.java))
-            finish()
-            return
-        }
         loadBackground()
         ThemeEngine.getInstance().addRefreshListener(themeRefreshListener)
 
@@ -206,13 +201,8 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
         binding.apply {
             uiLayout.post {
                 ThemeEngine.getInstance().registerEvent(leftMenu) {
-                    leftMenu.background = GradientDrawable().apply {
-                        setColor(ThemeEngine.getInstance().getTheme().getColor())
-                        shape = GradientDrawable.RECTANGLE
-                        ConvertUtils.dip2px(this@MainActivity, 8f).toFloat().apply {
-                            cornerRadii = floatArrayOf(0f, 0f, this, this, this, this, 0f, 0f)
-                        }
-                    }
+                    // Keep the navigation rail transparent so the Minecraft scene remains visible.
+                    leftMenu.setBackgroundResource(R.drawable.bg_left_navigation_glass)
                 }
 
                 account.setOnClickListener(this@MainActivity)
@@ -225,6 +215,9 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 }
                 goSetting.setOnClickListener(this@MainActivity)
                 start.setOnClickListener(this@MainActivity)
+                multiplayerButton.setOnClickListener {
+                    UIManager.instance.switchUI(UIManager.instance.multiplayerUI)
+                }
                 start.setOnLongClickListener { view ->
                     // RendererSelectDialog 回调前已把选择写入版本设置（usesGlobal 时实为全局设置），
                     // 旧值须在对话框打开前捕获，取消时回滚才有效
@@ -280,6 +273,8 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 uiManager.init()
                 // 滑动切换页面时同步左侧菜单高亮与标题（复用 setSelected 触发 onSelect 的机制）
                 uiManager.pageSelectedListener = { position ->
+                    // 首页保持纯背景构图；其他功能页仍显示原有动态标题。
+                    title.visibility = if (position == 0) View.GONE else View.VISIBLE
                     when (position) {
                         0 -> {
                             refreshMenuView(home)
@@ -306,8 +301,8 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                         }
 
                         4 -> {
-                            refreshMenuView(multiplayer)
-                            multiplayer.setSelected(true)
+                            refreshMenuView(null)
+                            title.setTextWithAnim(getString(R.string.terracotta))
                         }
 
                         5 -> {
@@ -316,18 +311,20 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                         }
 
                         6 -> {
-                            refreshMenuView(null)
+                            refreshMenuView(accountMenu)
+                            accountMenu.setSelected(true)
                             title.setTextWithAnim(getString(R.string.account))
                         }
 
                         7 -> {
-                            refreshMenuView(null)
+                            refreshMenuView(versionMenu)
+                            versionMenu.setSelected(true)
                             title.setTextWithAnim(getString(R.string.version))
                         }
                     }
                 }
                 // 点击左侧菜单项：始终播放选中动画（已选中时重复点击也能触发），选中与切换逻辑沿用 setSelected
-                listOf(home, manage, download, controller, multiplayer, setting).forEach { menu ->
+                listOf(home, manage, download, controller, setting, accountMenu, versionMenu).forEach { menu ->
                     menu.setOnClickListener {
                         playMenuAnim(menu)
                         menu.setSelected(true)
@@ -337,8 +334,9 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 manage.setOnSelectListener(this@MainActivity)
                 download.setOnSelectListener(this@MainActivity)
                 controller.setOnSelectListener(this@MainActivity)
-                multiplayer.setOnSelectListener(this@MainActivity)
                 setting.setOnSelectListener(this@MainActivity)
+                accountMenu.setOnSelectListener(this@MainActivity)
+                versionMenu.setOnSelectListener(this@MainActivity)
                 home.setSelected(true)
                 home.setOnLongClickListener {
                     shareLogFile(this@MainActivity, FCLPath.getLatestGameLog())
@@ -422,7 +420,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                             add(
                                 GuideStep(
                                     GuideTag.Multiplayer,
-                                    multiplayer,
+                                    multiplayerButton,
                                     getString(R.string.guide_multiplayer)
                                 )
                             )
@@ -578,9 +576,10 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
     }
 
     override fun onPause() {
+        activityResumed = false
         super.onPause()
         _uiManager?.onPause()
-        if (shouldPlayVideo() && binding.videoView.isPlaying) {
+        if (shouldPlayVideo() && videoPrepared && binding.videoView.isPlaying) {
             videoPosition = binding.videoView.currentPosition
             binding.videoView.pause()
         }
@@ -588,8 +587,9 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
 
     override fun onResume() {
         super.onResume()
+        activityResumed = true
         _uiManager?.onResume()
-        if (shouldPlayVideo() && !binding.videoView.isPlaying) {
+        if (shouldPlayVideo() && videoPrepared && !binding.videoView.isPlaying) {
             binding.videoView.seekTo(videoPosition)
             binding.videoView.start()
         }
@@ -626,10 +626,9 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
         if (isChangingConfigurations) {
             ViewModelProvider(this).get(DownloadSearchViewModel::class.java).releaseAdapters()
         }
-        if (shouldPlayVideo()) {
-            mediaPlayer = null
-            binding.videoView.stopPlayback()
-        }
+        videoPrepared = false
+        mediaPlayer = null
+        binding.videoView.stopPlayback()
     }
 
     override fun onSelect(view: FCLMenuView) {
@@ -664,14 +663,19 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                     uiManager.switchUI(uiManager.controllerUI)
                 }
 
-                multiplayer -> {
-                    title.setTextWithAnim(getString(R.string.terracotta))
-                    uiManager.switchUI(uiManager.multiplayerUI)
-                }
-
                 setting -> {
                     title.setTextWithAnim(getString(R.string.setting))
                     uiManager.switchUI(uiManager.settingUI)
+                }
+
+                accountMenu -> {
+                    title.setTextWithAnim(getString(R.string.account))
+                    uiManager.switchUI(uiManager.accountUI)
+                }
+
+                versionMenu -> {
+                    title.setTextWithAnim(getString(R.string.version))
+                    uiManager.switchUI(uiManager.versionUI)
                 }
             }
         }
@@ -1189,7 +1193,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 objectAnimator.interpolator(BounceInterpolator()).startAfter((index + 1) * 100L)
             }
             AnimUtil.playTranslationY(
-                listOf(home, manage, download, controller, multiplayer, setting, back),
+                listOf(home, manage, download, controller, setting, back),
                 speed * 100L,
                 -300f,
                 0f
@@ -1197,7 +1201,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 objectAnimator.interpolator(BounceInterpolator()).startAfter((index + 1) * 100L)
             }
             AnimUtil.playTranslationX(
-                listOf(home, manage, download, controller, multiplayer, setting, back),
+                listOf(home, manage, download, controller, setting, back),
                 speed * 100L,
                 -100f,
                 0f
@@ -1246,28 +1250,12 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
     }
 
     fun setupLiveBackground() {
-        if (shouldPlayVideo()) {
-            binding.videoView.visibility = View.VISIBLE
-            binding.videoView.setVideoPath(FCLPath.LIVE_BACKGROUND_PATH)
-            binding.videoView.setOnPreparedListener {
-                mediaPlayer = it
-                it.isLooping = true
-                setLiveBackgroundVolume()
-                binding.videoView.start()
-            }
-            binding.videoView.setOnCompletionListener {
-                binding.videoView.seekTo(0)
-                binding.videoView.start()
-            }
-            binding.videoView.setOnErrorListener { _, _, _ ->
-                mediaPlayer = null
-                return@setOnErrorListener true
-            }
-        } else {
-            mediaPlayer = null
-            binding.videoView.visibility = View.GONE
-            binding.videoView.stopPlayback()
-        }
+        // This launcher uses the supplied static Minecraft artwork; do not let an old
+        // FCL live-background video cover it.
+        videoPrepared = false
+        mediaPlayer = null
+        binding.videoView.stopPlayback()
+        binding.videoView.visibility = View.GONE
     }
 
     fun setLiveBackgroundVolume() {

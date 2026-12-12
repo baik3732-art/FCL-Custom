@@ -6,13 +6,14 @@
     android:padding="10dp">
 
     <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/account_actions"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHorizontal_bias="0"
+        app:layout_constraintEnd_toStartOf="@id/recycler_view"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintWidth_percent="0.3">
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintWidth_percent="0.25">
 
         <com.tungsten.fcllibrary.component.view.FCLTextView
             android:layout_width="wrap_content"
@@ -134,9 +135,23 @@
         android:id="@+id/recycler_view"
         android:layout_width="0dp"
         android:layout_height="match_parent"
+        app:layout_constraintEnd_toStartOf="@id/account_skin_viewer"
+        app:layout_constraintStart_toEndOf="@id/account_actions"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintWidth_percent="0.50" />
+
+    <com.mio.skin.SkinViewer
+        android:id="@+id/account_skin_viewer"
+        android:visibility="gone"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="4dp"
+        app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHorizontal_bias="1"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintWidth_percent="0.7" />
+        app:layout_constraintHeight_percent="0.82"
+        app:layout_constraintStart_toEndOf="@id/recycler_view"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintWidth_percent="0.22" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

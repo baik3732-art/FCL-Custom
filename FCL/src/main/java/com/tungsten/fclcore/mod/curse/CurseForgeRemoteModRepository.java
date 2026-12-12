@@ -363,11 +363,32 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         List<CurseAddon.LatestFile> files = RemoteModCache.getOrFetch("cf:ver:" + id, RemoteModCache.TTL_VERSIONS,
                 JsonUtils.listTypeOf(CurseAddon.LatestFile.class).getType(),
                 () -> {
-                    Response<List<CurseAddon.LatestFile>> response = withApiKey(HttpRequest.GET(PREFIX + "/v1/mods/" + id + "/files",
-                            pair("pageSize", "10000")))
-                            .getJson(new TypeToken<Response<List<CurseAddon.LatestFile>>>() {
-                            }.getType());
-                    return response.data();
+                    // CurseForge API pageSize 最大值为 50；一次请求 10000 会被 API 拒绝，
+                    // 导致项目详情页无法加载版本。按 index 分页，最多读取 API 允许的 10000 条。
+                    final int pageSize = 50;
+                    final int maxResults = 10000;
+                    List<CurseAddon.LatestFile> allFiles = new ArrayList<>();
+                    int index = 0;
+                    int totalCount = Integer.MAX_VALUE;
+                    while (index < totalCount && index < maxResults) {
+                        int currentPageSize = Math.min(pageSize, maxResults - index);
+                        Response<List<CurseAddon.LatestFile>> response = withApiKey(HttpRequest.GET(PREFIX + "/v1/mods/" + id + "/files",
+                                pair("index", Integer.toString(index)),
+                                pair("pageSize", Integer.toString(currentPageSize))))
+                                .getJson(new TypeToken<Response<List<CurseAddon.LatestFile>>>() {
+                                }.getType());
+                        List<CurseAddon.LatestFile> page = response.data();
+                        if (page == null || page.isEmpty()) {
+                            break;
+                        }
+                        allFiles.addAll(page);
+                        totalCount = Math.min(response.pagination.totalCount, maxResults);
+                        index += page.size();
+                        if (page.size() < currentPageSize) {
+                            break;
+                        }
+                    }
+                    return allFiles;
                 });
         return files.stream().map(CurseAddon.LatestFile::toVersion);
     }

@@ -1,17 +1,17 @@
 <resources>
-    <string name="app_name" translatable="false">Fold Craft Launcher</string>
+    <string name="app_name" translatable="false">FCL-Custom</string>
     <string name="app_name_import">Install Modpack</string>
 
-    <string name="splash_agreement">FCL requires storage permission to manage and read game files. FCL is fully open-source on GitHub, so please rest assured about your data security. The permission is solely for the game to operate properly and poses no security risks.</string>
-    <string name="splash_permission_msg">No storage permission, please grant Fold Craft Launcher the permission.</string>
+    <string name="splash_agreement">FCL-Custom requires storage access to manage Minecraft files and keep the launcher working. The permission is solely for the game to operate properly and poses no security risks.</string>
+    <string name="splash_permission_msg">Storage permission is required. Please grant FCL-Custom access.</string>
     <string name="splash_permission_grant">Grant</string>
     <string name="splash_permission_title">Permission to store needed</string>
     <string name="splash_permission_close">Close the app</string>
     <string name="splash_permission_settings">Settings</string>
     <string name="splash_permission_settings_msg">You have chosen "Never Allow" Please manually grant storage permissions in settings.</string>
-    <string name="notification_permission">FCL requires permission to post notifications to prevent issues with normal game installation or startup.</string>
+    <string name="notification_permission">FCL-Custom needs notification permission to show installation and game-start status.</string>
 
-    <string name="splash_title">Welcome to Fold Craft Launcher</string>
+    <string name="splash_title">Welcome to FCL-Custom</string>
     <string name="splash_eula_error">Cannot get EULA, please check the network.</string>
     <string name="splash_eula_next">Agree and Continue</string>
     <string name="splash_runtime_title">Install or update app runtime</string>
@@ -35,6 +35,23 @@
     <string name="download">Download</string>
     <string name="controller">Controller</string>
     <string name="multiplayer">Multiplayer</string>
+    <string name="multiplayer_page_title">Minecraft Multiplayer</string>
+    <string name="multiplayer_waiting">Ready. Create a room or join with an invitation code.</string>
+    <string name="multiplayer_host_hint">To host: open your Minecraft world to LAN first, then return here and create the room.</string>
+    <string name="multiplayer_create_room">Create room</string>
+    <string name="multiplayer_join_section">Join a room</string>
+    <string name="multiplayer_room_code_hint">Enter the room invitation code</string>
+    <string name="multiplayer_join_room">Join room</string>
+    <string name="multiplayer_copy_result">Copy code / address</string>
+    <string name="multiplayer_stop_room">Leave / close room</string>
+    <string name="multiplayer_fetching_nodes">Connecting to multiplayer network…</string>
+    <string name="multiplayer_host_created">Room created. Share this invitation code with your friends.</string>
+    <string name="multiplayer_guest_connecting">Joining room…</string>
+    <string name="multiplayer_guest_connected">Connected to the room. Launch Minecraft to enter the multiplayer lobby.</string>
+    <string name="multiplayer_room_players">Players in room: %1$d</string>
+    <string name="multiplayer_invalid_code">This invitation code is invalid. Check it and try again.</string>
+    <string name="multiplayer_connection_failed">Could not connect. Check your network and try again.</string>
+    <string name="multiplayer_copy_done">Copied to clipboard</string>
     <string name="setting">Setting</string>
 
     <string name="about">About</string>
@@ -54,11 +71,11 @@
     <string name="plugin_miolibpatcher_asm">ASM backdoor</string>
     <string name="plugin_miolibpatcher_asm_desc">Removes the ASM 5.0.4 API check to support older mods like AE1 (affects all ASM 5.0.4 mods, use with caution)</string>
     <string name="plugin_env_config">Configure</string>
-    <string name="about_launcher" translatable="false">Fold Craft Launcher</string>
-    <string name="about_developer" translatable="false">FCL-Team</string>
+    <string name="about_launcher" translatable="false">FCL-Custom</string>
+    <string name="about_developer" translatable="false">FCL-Custom Project</string>
     <string name="about_sponsor">Sponsor</string>
     <string name="about_source">Open Source</string>
-    <string name="about_desc">Fold Craft Launcher is an Android Minecraft Launcher, allows user to launch Minecraft: Java Edition on Android device.\n\nFold Craft Launcher is developed by FCL-Team.\n\nFold Craft Launcher\'s most features are modified based on HMCLCore.\n\nThe app borrows and quotes some codes of PojavLauncher and Boat, so if you are going to distribute this app, please follow GPL-v3 License.</string>
+    <string name="about_desc">FCL-Custom is an Android launcher for Minecraft: Java Edition, with version management, resource discovery, account management and multiplayer tools.\n\nThis project is built from open-source launcher components. Their original copyright notices and license terms remain applicable; see the included open-source licenses for details.</string>
 
     <string name="account_add_server">Add Authentication Server</string>
     <string name="account_add_server_url">Server URL</string>
@@ -1328,7 +1345,7 @@
     <string name="terracotta_menu">Multiplayer Menu</string>
     <string name="terracotta_menu_open">Open</string>
     <string name="terracotta_notification_title">Terracotta is running</string>
-    <string name="notification_title">FCL Process service is running!</string>
+    <string name="notification_title">FCL-Custom background service is running!</string>
     <string name="terracotta_notification_desc">Identity: %s, State: %s</string>
     <string name="terracotta_status_waiting_host_title">I want to host a session</string>
     <string name="terracotta_status_waiting_host_desc">Create a room and generate an invite code to play with friends</string>
@@ -1348,7 +1365,7 @@
     <string name="terracotta_status_host_ok_code">Invitation code (Copied): </string>
     <string name="terracotta_status_host_ok_code_copy">Copy invitation code</string>
     <string name="terracotta_status_host_ok_code_copy_toast">Invitation code has been copied to clipboard</string>
-    <string name="terracotta_status_host_ok_code_desc">Please remind your friends to select Guest mode in FCL - Multiplayer or HMCL/PCL CE and enter this invitation code.</string>
+    <string name="terracotta_status_host_ok_code_desc">Ask your friends to join as a guest in FCL-Custom, HMCL or PCL CE and enter this invitation code.</string>
     <string name="terracotta_status_host_ok_back">This will also close the room, other guests will leave and cannot rejoin.</string>
     <string name="terracotta_status_guest_starting">Joining room</string>
     <string name="terracotta_status_guest_connecting">Joining room</string>
@@ -1680,7 +1697,7 @@
     <string name="file_browser_no_selection">No file selected.</string>
     <string name="file_browser_operation_failed">Operation failed.</string>
     <string name="crash_reporter_title">Crash Report</string>
-    <string name="crash_reporter_hint">Fold Craft Launcher has encountered an unresolvable error, please seek help from the developer or others.</string>
+    <string name="crash_reporter_hint">FCL-Custom encountered an unrecoverable error. Please share the crash log with the project maintainer.</string>
     <string name="crash_reporter_restart">Restart</string>
     <string name="crash_reporter_close">Exit</string>
     <string name="crash_reporter_copy">Copy</string>
@@ -1716,8 +1733,8 @@
     <string name="animation_hands_up_running">Hands-up Running</string>
     <string name="animation_hands_up_jumping">Hands-up Jumping</string>
     <string name="animation_spin_jump">Spin Jump</string>
-    <string name="quark_promo_title">Support FCL</string>
-    <string name="quark_promo_message">This is your %1$dth game launch!\n\nIf FCL has been helpful to you, feel free to take a moment to open Quark Drive, sign up or log in and tap the Save to Drive button (no download needed). It would mean a lot to us. Thank you so much!</string>
+    <string name="quark_promo_title">Support FCL-Custom</string>
+    <string name="quark_promo_message">This is your %1$dth game launch!\n\nIf FCL-Custom has been helpful to you, feel free to take a moment to open Quark Drive, sign up or log in and tap the Save to Drive button (no download needed). It would mean a lot to us. Thank you so much!</string>
     <string name="quark_promo_open">Open Quark Drive</string>
     <string name="quark_promo_start">Start Game</string>
 </resources>

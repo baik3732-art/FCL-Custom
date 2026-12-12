@@ -111,10 +111,14 @@ data class ThemeData(
                     context.getSharedPreferences("theme", Context.MODE_PRIVATE)
                         .contains("theme_color")
             val effective = if (migrated) migrateFromSharedPreferences(context) else pref
-            val lt = ImageUtil.load(context.filesDir.absolutePath + "/background/lt.png")
-                .orElse(ConvertUtils.getBitmapFromRes(context, R.drawable.background_light))
-            val dk = ImageUtil.load(context.filesDir.absolutePath + "/background/dk.png")
-                .orElse(ConvertUtils.getBitmapFromRes(context, R.drawable.background_dark))
+            // FCL-Custom 用户提供的主界面背景作为默认背景；用户在设置中自定义的亮/暗背景仍优先。
+            val customDefault = ConvertUtils.getBitmapFromRes(
+                context, R.drawable.file_0000000047408212b84cfe798a234b15
+            )
+            // Use the image supplied for this launcher as the fixed home background.
+            // Old FCL background files in filesDir must not silently override the selected artwork.
+            val lt = customDefault
+            val dk = customDefault
             return ThemeData(
                 effective.color, effective.colorDark, effective.color2, effective.color2Dark,
                 effective.fullscreen, effective.closeSkinModel, effective.animationSpeed,

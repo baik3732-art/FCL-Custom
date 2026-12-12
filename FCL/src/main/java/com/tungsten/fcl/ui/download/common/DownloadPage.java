@@ -7,7 +7,11 @@ import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_SHADER_PA
 import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_WORLD;
 
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.ScrollView;
@@ -19,6 +23,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.tungsten.fcl.R;
+import com.tungsten.fcl.activity.WebActivity;
 import com.tungsten.fcl.databinding.PageDownloadBinding;
 import com.tungsten.fcl.game.LocalizedRemoteModRepository;
 import com.tungsten.fcl.setting.DownloadProviders;
@@ -140,6 +145,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private final ArrayList<String> versionList = new ArrayList<>();
 
     private FCLButton search;
+    private FCLButton bingSearch;
     private FCLButton installModpack;
     private FCLButton translate;
     private LinearLayoutCompat listLayout;
@@ -268,6 +274,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         boolean chinese = LocaleUtils.isChinese(getContext());
         translate.setVisibility((mod || pageId == PAGE_ID_DOWNLOAD_MODPACK) && chinese ? View.VISIBLE : View.GONE);
         nameEditText.setHint(supportChinese.get() ? getContext().getString(R.string.search_hint_chinese) : getContext().getString(R.string.search_hint_english));
+        initHotSearches();
         if (mod) {
             binding.modloader.setSelection(searchState.modLoaderPosition);
             applyModLoader(searchState.modLoaderPosition);
@@ -525,16 +532,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         RemoteModRepository.SearchResult result = repository.search(downloadProvider, userGameVersion, toSingleSourceCategory(category), pageOffset, SEARCH_PAGE_SIZE, searchFilter, sort, RemoteModRepository.SortOrder.DESC);
                         outcome = new SearchOutcome((ArrayList<RemoteMod>) result.getResults().collect(Collectors.toList()), result.getTotalPages(), null);
                     }
+                    // 不要在搜索结果阶段逐个请求每个项目的全部版本：
+                    // 聚合搜索每页最多 60 个项目，这会额外触发大量网络请求并拖慢列表展示。
+                    // 加载器兼容性在项目详情页加载版本后判断，并优先推荐匹配的版本。
                     ArrayList<RemoteMod> list = outcome.mods();
-                    if (pageId == PAGE_ID_DOWNLOAD_MOD && selectedModLoader != null) {
-                        list = (ArrayList<RemoteMod>) list.parallelStream().filter(mod -> {
-                            try {
-                                return mod.getData().loadVersions(repositoryFor(mod)).flatMap(v -> v.loaders().stream()).collect(Collectors.toCollection(ArrayList::new)).contains(selectedModLoader);
-                            } catch (Throwable ignore) {
-                            }
-                            return true;
-                        }).collect(Collectors.toList());
-                    }
                     pageCount.set(outcome.totalPages());
                     return outcome.withMods(list);
                 })
@@ -842,6 +843,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
 
         search = findViewById(R.id.search);
         search.setOnClickListener(this);
+        bingSearch = findViewById(R.id.bing_search);
+        bingSearch.setOnClickListener(view -> openBingSearch());
         installModpack = findViewById(R.id.install_modpack);
         installModpack.setOnClickListener(this);
         translate = findViewById(R.id.translate);
@@ -917,6 +920,78 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         modLoaderList.add("Quilt");
         binding.modloader.setItems(modLoaderList);
         binding.modloader.setOnItemSelectedListener((index, item) -> applyModLoader(index));
+    }
+
+    /**
+     * Google 风格资源搜索首页的热门关键词快捷入口。
+     * 点击后复用当前资源类型、版本、加载器与原有搜索/下载流程。
+     */
+    private void initHotSearches() {
+        LinearLayoutCompat hotSearches = findViewById(R.id.hot_searches);
+        if (hotSearches == null) return;
+        hotSearches.removeAllViews();
+        String[] queries = new String[] {
+                "Sodium", "Iris Shaders", "Create", "JEI",
+                "Xaero's Minimap", "Distant Horizons", "EMF", "ETF"
+        };
+        for (String query : queries) {
+            FCLButton chip = new FCLButton(getContext());
+            chip.setText(query);
+            chip.setTextSize(12);
+            chip.setSingleLine(true);
+            chip.setPadding(14, 7, 14, 7);
+            GradientDrawable background = new GradientDrawable();
+            background.setShape(GradientDrawable.RECTANGLE);
+            background.setCornerRadius(24 * getContext().getResources().getDisplayMetrics().density);
+            background.setColor(0x1FFFFFFF);
+            background.setStroke(Math.max(1, (int) getContext().getResources().getDisplayMetrics().density), 0x66FFFFFF);
+            chip.setBackground(background);
+            LinearLayoutCompat.LayoutParams params = new LinearLayoutCompat.LayoutParams(
+                    LinearLayoutCompat.LayoutParams.WRAP_CONTENT,
+                    LinearLayoutCompat.LayoutParams.WRAP_CONTENT);
+            params.setMargins(0, 0, (int) (8 * getContext().getResources().getDisplayMetrics().density), 0);
+            hotSearches.addView(chip, params);
+            chip.setOnClickListener(view -> {
+                nameEditText.setText(query);
+                pageOffset.set(0);
+                search();
+            });
+        }
+    }
+
+    /**
+     * 使用 Bing 网页搜索作为补充发现入口；结果在启动器内置 WebActivity 中打开。
+     * 普通搜索按钮仍只查询 Modrinth / CurseForge API，不将网页结果误认为可直接安装的资源。
+     */
+    private void openBingSearch() {
+        String keyword = Objects.requireNonNull(nameEditText.getText()).toString().trim();
+        if (keyword.isEmpty()) {
+            Toast.makeText(getContext(), "请先输入资源名称", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String resourceType;
+        switch (pageId) {
+            case PAGE_ID_DOWNLOAD_MODPACK:
+                resourceType = "Minecraft modpack";
+                break;
+            case PAGE_ID_DOWNLOAD_RESOURCE_PACK:
+                resourceType = "Minecraft resource pack texture pack";
+                break;
+            case PAGE_ID_DOWNLOAD_SHADER_PACK:
+                resourceType = "Minecraft shader shaders";
+                break;
+            case PAGE_ID_DOWNLOAD_WORLD:
+                resourceType = "Minecraft world map";
+                break;
+            default:
+                resourceType = "Minecraft mod";
+                break;
+        }
+        String bingQuery = resourceType + " " + keyword
+                + " (site:modrinth.com OR site:curseforge.com OR site:github.com)";
+        Intent intent = new Intent(getActivity(), WebActivity.class);
+        intent.putExtra("url", "https://www.bing.com/search?q=" + Uri.encode(bingQuery));
+        getActivity().startActivity(intent);
     }
 
     /**

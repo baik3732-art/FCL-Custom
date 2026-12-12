@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- CI trigger: rebuild after pinning Actions dependencies. -->
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -17,7 +18,7 @@
         android:id="@+id/left_menu"
         android:layout_width="wrap_content"
         android:layout_height="0dp"
-        android:background="@drawable/bg_game_menu"
+        android:background="@drawable/bg_left_navigation_glass"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:elevation="100dp"
@@ -33,6 +34,9 @@
             android:id="@+id/home"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="4dp"
             android:src="@drawable/ic_baseline_home_24"
             app:layout_constraintBottom_toTopOf="@id/manage"
             app:layout_constraintStart_toStartOf="parent"
@@ -42,7 +46,10 @@
             android:id="@+id/manage"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="4dp"
+            android:layout_marginTop="4dp"
             android:src="@drawable/ic_baseline_build_24"
             app:layout_constraintBottom_toTopOf="@id/download"
             app:layout_constraintStart_toStartOf="parent"
@@ -52,7 +59,10 @@
             android:id="@+id/download"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="4dp"
+            android:layout_marginTop="4dp"
             android:src="@drawable/ic_baseline_cloud_download_24"
             app:layout_constraintBottom_toTopOf="@id/controller"
             app:layout_constraintStart_toStartOf="parent"
@@ -62,41 +72,66 @@
             android:id="@+id/controller"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="4dp"
+            android:layout_marginTop="4dp"
             android:src="@drawable/ic_baseline_videogame_asset_24"
-            app:layout_constraintBottom_toTopOf="@id/multiplayer"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/download" />
-
-        <com.tungsten.fcllibrary.component.view.FCLMenuView
-            android:id="@+id/multiplayer"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:src="@drawable/ic_outline_account_tree_24"
             app:layout_constraintBottom_toTopOf="@id/setting"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/controller" />
+            app:layout_constraintTop_toBottomOf="@id/download" />
 
         <com.tungsten.fcllibrary.component.view.FCLMenuView
             android:id="@+id/setting"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="4dp"
+            android:layout_marginTop="4dp"
             android:src="@drawable/ic_baseline_settings_24"
+            app:layout_constraintBottom_toTopOf="@id/account_menu"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/controller" />
+
+        <com.tungsten.fcllibrary.component.view.FCLMenuView
+            android:id="@+id/account_menu"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="4dp"
+            android:layout_marginTop="4dp"
+            android:src="@drawable/ic_baseline_account_circle_24"
+            app:layout_constraintBottom_toTopOf="@id/version_menu"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/setting" />
+
+        <com.tungsten.fcllibrary.component.view.FCLMenuView
+            android:id="@+id/version_menu"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="4dp"
+            android:layout_marginTop="4dp"
+            android:src="@drawable/ic_baseline_list_24"
             app:layout_constraintBottom_toTopOf="@id/back"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/multiplayer" />
+            app:layout_constraintTop_toBottomOf="@id/account_menu" />
 
         <com.tungsten.fcllibrary.component.view.FCLMenuView
             android:id="@+id/back"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="4dp"
+            android:layout_marginTop="4dp"
             android:src="@drawable/ic_baseline_arrow_back_24"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/setting" />
+            app:layout_constraintTop_toBottomOf="@id/version_menu" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 
@@ -104,7 +139,7 @@
         android:id="@+id/right_menu"
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:background="@drawable/bg_right_menu"
+        android:background="@android:color/transparent"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:elevation="100dp"
@@ -135,6 +170,7 @@
 
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/account"
+                android:visibility="gone"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
@@ -191,6 +227,7 @@
             <!-- 版本卡片：图标 + 版本名 + 组件摘要，点击进入版本选择，齿轮进入版本设置 -->
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/version_card"
+                android:visibility="gone"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="8dp"
@@ -272,21 +309,24 @@
 
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/start"
-                android:layout_width="0dp"
+                android:alpha="0.84"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginHorizontal="10dp"
-                android:layout_marginBottom="10dp"
+                android:layout_marginEnd="22dp"
+                android:layout_marginBottom="8dp"
+                android:background="@drawable/bg_start_outline"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp"
                 android:clickable="true"
-                android:elevation="200dp"
+                android:elevation="24dp"
                 android:focusable="true"
-                android:paddingVertical="10dp"
                 android:stateListAnimator="@xml/anim_scale"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent">
+                app:layout_constraintBottom_toTopOf="@id/multiplayer_button"
+                app:layout_constraintEnd_toEndOf="parent">
 
                 <com.tungsten.fcllibrary.component.view.FCLImageView
                     android:id="@+id/icon_start"
+                    android:visibility="gone"
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:background="@drawable/ic_start"
@@ -302,14 +342,48 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:gravity="center"
-                    android:text="@string/launch"
-                    android:textSize="16sp"
-                    android:textStyle="bold"
+                    android:text="启动游戏"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="normal"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toEndOf="@id/icon_start"
                     app:layout_constraintTop_toTopOf="parent"
-                    app:use_theme_color="true" />
+                    app:use_theme_color="false" />
+
+            </androidx.constraintlayout.widget.ConstraintLayout>
+
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/multiplayer_button"
+                android:alpha="0.84"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="22dp"
+                android:layout_marginBottom="18dp"
+                android:background="@drawable/bg_start_outline"
+                android:clickable="true"
+                android:focusable="true"
+                android:elevation="24dp"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="7dp"
+                android:stateListAnimator="@xml/anim_scale"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent">
+
+                <com.tungsten.fcllibrary.component.view.FCLTextView
+                    android:id="@+id/text_multiplayer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="联机"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="13sp"
+                    app:layout_constraintBottom_toBottomOf="parent"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent"
+                    app:use_theme_color="false" />
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
