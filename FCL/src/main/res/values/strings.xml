@@ -73,6 +73,10 @@
     <string name="plugin_env_config">Configure</string>
     <string name="about_launcher" translatable="false">FCL-Custom</string>
     <string name="about_developer" translatable="false">FCL-Custom Project</string>
+    <string name="about_custom_repository">Project Repository</string>
+    <string name="about_custom_releases">Releases &amp; Downloads</string>
+    <string name="about_custom_feedback">Issue Tracker</string>
+    <string name="about_upstream_source">Upstream Project &amp; Source</string>
     <string name="about_sponsor">Sponsor</string>
     <string name="about_source">Open Source</string>
     <string name="about_desc">FCL-Custom is an Android launcher for Minecraft: Java Edition, with version management, resource discovery, account management and multiplayer tools.\n\nThis project is built from open-source launcher components. Their original copyright notices and license terms remain applicable; see the included open-source licenses for details.</string>
