@@ -18,6 +18,7 @@
 package com.tungsten.fcl.game;
 
 import android.content.Context;
+import android.os.SystemClock;
 
 import com.mio.data.Renderer;
 import com.mio.device.VulkanCheckManager;
@@ -267,7 +268,10 @@ public final class FCLGameLauncher extends DefaultLauncher {
 
     @Override
     public FCLBridge launch() throws IOException, InterruptedException {
+        // 先记录启动准备阶段耗时，建立真实基线；此处只计时，不改变启动参数或游戏配置。
+        long launchPreparationStartedAt = SystemClock.elapsedRealtime();
         generateOptionsTxt();
+        long configPreparationMs = SystemClock.elapsedRealtime() - launchPreparationStartedAt;
         // Sodium
         modifyIfConfigDetected("sodium-mixins.properties", "", "mixin.features.chunk_rendering=false", false, RendererManager.RENDERER_GL4ES, RendererManager.RENDERER_VGPU);
         // Rubidium
@@ -283,6 +287,16 @@ public final class FCLGameLauncher extends DefaultLauncher {
         modifyIfConfigDetected("pixelmon/config.yml", "use-discord-rich-presence:", "use-discord-rich-presence: false", true);
         // ImmersiveEngineering
         modifyIfConfigDetected("immersiveengineering-client.toml", "stencilBufferEnabled", "stencilBufferEnabled = false", true, RendererManager.RENDERER_GL4ES, RendererManager.RENDERER_VGPU, RendererManager.RENDERER_NGGL4ES);
-        return super.launch();
+        long runtimeLaunchStartedAt = SystemClock.elapsedRealtime();
+        try {
+            return super.launch();
+        } finally {
+            long totalLaunchMs = SystemClock.elapsedRealtime() - launchPreparationStartedAt;
+            long runtimeLaunchMs = SystemClock.elapsedRealtime() - runtimeLaunchStartedAt;
+            Logging.LOG.log(Level.INFO,
+                    "Launch timing: configPreparation=" + configPreparationMs
+                            + "ms, runtimeLaunch=" + runtimeLaunchMs
+                            + "ms, total=" + totalLaunchMs + "ms");
+        }
     }
 }
