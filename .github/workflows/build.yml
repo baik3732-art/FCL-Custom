@@ -55,4 +55,5 @@ jobs:
         with:
           name: app-${{matrix.arch}}
           path: FCL/build/outputs/apk/*/*
+          if-no-files-found: error
         #  retention-days: 1
