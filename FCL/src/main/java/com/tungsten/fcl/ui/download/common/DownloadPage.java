@@ -1032,7 +1032,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         DownloadAddonDialog dialog = new DownloadAddonDialog(context, file.file().filename(), name -> {
             Path dest = modsDirectory.resolve(name);
 
-            FileDownloadTask fileTask = new FileDownloadTask(NetworkUtils.toURL(file.file().url()), dest.toFile());
+            FileDownloadTask fileTask = new FileDownloadTask(NetworkUtils.toURL(file.file().url()), dest.toFile(), file.file().getIntegrityCheck());
             fileTask.setName(file.name());
             Task<Void> downloadTask = Task.composeAsync(() -> fileTask);
             TaskExecutor executor = downloadTask.whenComplete(Schedulers.androidUIThread(), exception -> {
