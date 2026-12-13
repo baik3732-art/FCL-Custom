@@ -266,6 +266,7 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
         applyMaxRefreshRatePolicy();
 
         float requestedScale = getThermalRenderScale();
+        FCLBridge.setPerformanceRenderScale(requestedScale);
         if (Math.abs(requestedScale - appliedThermalRenderScale) > 0.001f) {
             appliedThermalRenderScale = requestedScale;
             refreshGameSurfaceResolution();
