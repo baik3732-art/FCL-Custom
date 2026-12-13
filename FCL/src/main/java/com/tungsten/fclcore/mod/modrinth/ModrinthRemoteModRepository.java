@@ -110,20 +110,8 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                 Response<ProjectSearchResult> response = HttpRequest.GET(candidate.toString())
                         .getJson(new TypeToken<Response<ProjectSearchResult>>() {
                         }.getType());
-                Set<String> downloadableVersionIds;
-                try {
-                    downloadableVersionIds = getDownloadableVersionIds(response.getHits());
-                } catch (IOException e) {
-                    // The batch validation endpoint is supplemental. If it is temporarily
-                    // unavailable, keep metadata-valid results rather than hiding all results.
-                    LOG.warning("Failed to validate Modrinth search files; using latest-version metadata: " + e);
-                    downloadableVersionIds = null;
-                }
-                Set<String> validatedIds = downloadableVersionIds;
                 return new SearchResult(response.getHits().stream()
                         .filter(ProjectSearchResult::hasDownloadableVersion)
-                        .filter(project -> validatedIds == null
-                                || validatedIds.contains(project.latestVersion()))
                         .map(ProjectSearchResult::toMod), (int) Math.ceil((double) response.totalHits / pageSize));
             } catch (IOException e) {
                 LOG.warning("Failed to search addons: " + candidate + "\n" + e);
@@ -139,37 +127,6 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         }
 
         throw exception != null ? exception : new IOException("No candidates found");
-    }
-
-    /**
-     * Validate the latest version IDs returned by search in one batch request.
-     * This avoids one request per project and checks that the version actually
-     * contains at least one usable downloadable file.
-     */
-    private static Set<String> getDownloadableVersionIds(List<ProjectSearchResult> hits) throws IOException {
-        List<String> versionIds = hits.stream()
-                .map(ProjectSearchResult::latestVersion)
-                .filter(StringUtils::isNotBlank)
-                .distinct()
-                .collect(Collectors.toList());
-        if (versionIds.isEmpty()) {
-            return Collections.emptySet();
-        }
-
-        String url = NetworkUtils.withQuery(PREFIX + "/versions",
-                mapOf(pair("ids", JsonUtils.UGLY_GSON.toJson(versionIds))));
-        List<ProjectVersion> versions = HttpRequest.GET(url)
-                .getJson(new TypeToken<List<ProjectVersion>>() {
-                }.getType());
-        if (versions == null) {
-            return Collections.emptySet();
-        }
-        return versions.stream()
-                .filter(Objects::nonNull)
-                .filter(ProjectVersion::hasUsableFile)
-                .map(ProjectVersion::id)
-                .filter(StringUtils::isNotBlank)
-                .collect(Collectors.toSet());
     }
 
     @Override
@@ -444,13 +401,6 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         @Override
         public RemoteMod.Type getType() {
             return RemoteMod.Type.MODRINTH;
-        }
-
-        public boolean hasUsableFile() {
-            return files != null && files.stream().anyMatch(file -> file != null
-                    && StringUtils.isNotBlank(file.url())
-                    && StringUtils.isNotBlank(file.filename())
-                    && file.size() > 0);
         }
 
         public Optional<RemoteMod.Version> toVersion() {
