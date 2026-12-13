@@ -55,13 +55,17 @@ jobs:
           cache: "gradle"
 
       - name: Build release apk
-        if: ${{ github.repository_owner == 'FCL-Team' && github.event_name != 'pull_request' }}
+        if: ${{ startsWith(github.ref, 'refs/tags/') && github.event_name != 'pull_request' }}
         run: |
+          if [ -z "${FCL_KEYSTORE_PASSWORD}" ]; then
+            echo "::error::FCL_KEYSTORE_PASSWORD GitHub Actions secret is required for signed release builds."
+            exit 1
+          fi
           chmod +x gradlew
           ./gradlew assemblerelease -Darch=${{ matrix.arch }} --no-daemon
 
       - name: Build debug apk
-        if: ${{ github.repository_owner != 'FCL-Team' || github.event_name == 'pull_request' }}
+        if: ${{ !startsWith(github.ref, 'refs/tags/') || github.event_name == 'pull_request' }}
         run: |
           chmod +x gradlew
           ./gradlew assemblefordebug -Darch=${{ matrix.arch }} --no-daemon
