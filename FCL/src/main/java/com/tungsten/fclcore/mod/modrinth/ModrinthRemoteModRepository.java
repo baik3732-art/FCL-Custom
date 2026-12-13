@@ -78,9 +78,10 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
     }
 
     /** Modrinth requires a stable, uniquely identifying application User-Agent. */
-    private static HttpRequest withModrinthUserAgent(HttpRequest request) {
+    private static <T extends HttpRequest> T withModrinthUserAgent(T request) {
         String version = FCLApp.getAppContext().getString(R.string.app_version);
-        return request.header("User-Agent", "baik3732-art/FCL-Custom/" + version);
+        request.header("User-Agent", "baik3732-art/FCL-Custom/" + version);
+        return request;
     }
 
     private static String convertSortType(SortType sortType) {
