@@ -1683,11 +1683,12 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
         int screenHeight = AndroidUtilKt.getScreenHeight();
         if (fclBridge != null) {
             fclBridge.setScaleFactor(factor);
-            int width = (int) ((screenWidth + menuSetting.getCursorOffset()) * factor);
-            int height = (int) (screenHeight * factor);
+            float renderScale = FCLBridge.PERFORMANCE_RENDER_SCALE;
+            int width = Math.max(1, (int) ((screenWidth + menuSetting.getCursorOffset()) * factor * renderScale));
+            int height = Math.max(1, (int) (screenHeight * factor * renderScale));
             if (FCLBridge.FORCE_RESOLUTION) {
-                width = FCLBridge.FORCE_RESOLUTION_WIDTH;
-                height = FCLBridge.FORCE_RESOLUTION_HEIGHT;
+                width = Math.max(1, Math.round(FCLBridge.FORCE_RESOLUTION_WIDTH * renderScale));
+                height = Math.max(1, Math.round(FCLBridge.FORCE_RESOLUTION_HEIGHT * renderScale));
             }
             fclBridge.getSurfaceTexture().setDefaultBufferSize(width, height);
             fclBridge.pushEventWindow(width, height);
