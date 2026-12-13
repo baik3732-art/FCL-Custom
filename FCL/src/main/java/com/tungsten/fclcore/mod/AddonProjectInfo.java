@@ -63,6 +63,14 @@ public abstract class AddonProjectInfo {
     }
 
     /**
+     * Returns the curated Modrinth project slug or ID, possibly empty.
+     * This value is source-mapped metadata; it must not be inferred from a CurseForge slug.
+     */
+    public String modrinthId() {
+        return modrinthId;
+    }
+
+    /**
      * Returns the recorded primary name.
      */
     public String mainName() {
