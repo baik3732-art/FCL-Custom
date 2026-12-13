@@ -1157,7 +1157,7 @@
     <string name="renderer_config_mg_glversion_desc">OpenGL version reported to the game: 0=decided by MobileGlues, otherwise fixed 4.6 down to 3.2</string>
     <string name="renderer_config_mg_glslcache">maxGlslCacheSize</string>
     <string name="renderer_config_mg_glslcache_desc">Shader translation cache limit in MiB; 0 disables caching, while a positive value sets a fixed limit. The 32 MiB default can reduce repeat shader-translation stutter, but does not guarantee higher average FPS.</string>
-    <string name="renderer_config_fclrx_glslcache_desc">Shader translation cache: 0 selects FCL's automatic memory-aware budget; a positive value sets a fixed limit in MiB. Automatic sizing accounts for process/cgroup memory limits and does not guarantee higher average FPS.</string>
+    <string name="renderer_config_fclrx_glslcache_desc">Shader translation cache: 0 selects the automatic memory-aware budget; a positive value sets a fixed limit in MiB. Automatic sizing uses the process memory limit when available and does not guarantee higher average FPS.</string>
     <string name="renderer_config_mg_ext_timer">enableExtTimerQuery</string>
     <string name="renderer_config_mg_ext_timer_desc">Expose the timer_query extension, required by some performance profiling mods</string>
     <string name="renderer_config_mg_ext_compute">enableExtComputeShader</string>
