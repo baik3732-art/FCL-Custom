@@ -47,11 +47,9 @@ class EditableControllerListAdapter(
             holder = view.tag as ViewHolder
         }
         val controller = list[i]
-        holder.parent.background = if (controller == getSelected()) {
-            context.getDrawable(R.drawable.bg_container_transparent_selected)
-        } else {
-            context.getDrawable(R.drawable.bg_container_transparent_clickable)
-        }
+        // Keep the layout list visually lightweight over the Minecraft background.
+        // Selection is still tracked for the details panel, but no translucent card is drawn.
+        holder.parent.background = null
         holder.name.text = controller.name
         holder.version.text = controller.version
         holder.parent.setOnClickListener { onSelect(controller) }
