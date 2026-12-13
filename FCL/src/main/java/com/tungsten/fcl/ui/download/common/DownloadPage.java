@@ -443,11 +443,21 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      * 此时路由到条目自身来源的仓库才正确
      */
     RemoteModRepository repositoryFor(RemoteMod mod) {
-        boolean curse = mod.getData() instanceof CurseAddon;
-        if (!isAggregate() && curse != isModrinthSourceSelected()) {
-            return repository;
-        }
-        return curse ? aggregateCurseRepository : aggregateModrinthRepository;
+        return repositoryForSource(
+                mod.getData() instanceof CurseAddon,
+                aggregateCurseRepository,
+                aggregateModrinthRepository,
+                repository);
+    }
+
+    /**
+     * 详情仓库必须由结果对象自身的来源决定，而不是当前下载源 Spinner。
+     * 搜索结果会跨来源切换被 ViewModel/收藏入口复用；用当前 Spinner 路由会把旧结果
+     * 送进另一平台的 API，导致详情页空壳或版本加载失败。
+     */
+    static <T> T repositoryForSource(boolean curseForge, T curseRepository, T modrinthRepository, T fallback) {
+        T sourceRepository = curseForge ? curseRepository : modrinthRepository;
+        return sourceRepository != null ? sourceRepository : fallback;
     }
 
     /** 聚合模式下条目的来源标注（CurseForge/Modrinth 平台名），单源模式返回空串 */

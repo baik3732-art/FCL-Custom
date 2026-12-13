@@ -68,6 +68,7 @@ jobs:
           chmod +x gradlew
           ./gradlew :FCL:testFordebugUnitTest \
             --tests com.tungsten.fcl.ui.download.common.CrossSourceProjectDeduplicatorTest \
+            --tests com.tungsten.fcl.ui.download.common.DownloadPageRepositoryRoutingTest \
             --tests com.tungsten.fclcore.mod.RemoteModFileIntegrityTest \
             --tests com.tungsten.fclcore.util.StringUtilsTest \
             -Darch=${{ matrix.arch }} --no-daemon --stacktrace
