@@ -302,6 +302,10 @@ object RendererPlugin : AbstractPlugin<Renderer>() {
     @JvmField
     val BUILTIN_MOBILEGLUES_KEY = "builtin:mobileglues"
 
+    /** FCL Renderer X keeps an independent profile and must not share MobileGlues preferences. */
+    @JvmField
+    val BUILTIN_FCL_RENDERER_X_KEY = "builtin:fclrendererx"
+
     /** SFPEW 兼容层配置伪键：插件层开关与层全局项（SFPEW_RELAXED_CONTEXT） */
     private const val SFPEW_LAYER_KEY = "layer:sfpew"
 
@@ -338,6 +342,7 @@ object RendererPlugin : AbstractPlugin<Renderer>() {
 
     private fun builtinKey(rendererId: String): String? = when (rendererId) {
         Renderer.ID_MOBILEGLUES -> BUILTIN_MOBILEGLUES_KEY
+        Renderer.ID_FCL_RENDERER_X -> BUILTIN_FCL_RENDERER_X_KEY
         else -> null
     }
 
@@ -391,8 +396,9 @@ object RendererPlugin : AbstractPlugin<Renderer>() {
         val key = builtinKey(rendererId) ?: return emptyList()
         ensureInit()
         val prefs = envPrefs[key].orEmpty()
+        val isFclRendererX = rendererId == Renderer.ID_FCL_RENDERER_X
         return when (rendererId) {
-            Renderer.ID_MOBILEGLUES -> listOf(
+            Renderer.ID_MOBILEGLUES, Renderer.ID_FCL_RENDERER_X -> listOf(
                 EnvSpec(
                     key = "MG_COUNT_LAUNCH",
                     type = EnvType.TOGGLEABLE,
@@ -445,18 +451,21 @@ object RendererPlugin : AbstractPlugin<Renderer>() {
                     key = "maxGlslCacheSize",
                     type = EnvType.CUSTOMIZABLE,
                     title = "maxGlslCacheSize",
-                    description = context.getString(R.string.renderer_config_mg_glslcache_desc),
-                    // 0 disables the upstream cache; use a conservative fixed budget by default.
-                    defaultValue = "32",
+                    description = context.getString(
+                        if (isFclRendererX) R.string.renderer_config_fclrx_glslcache_desc
+                        else R.string.renderer_config_mg_glslcache_desc
+                    ),
+                    // MobileGlues keeps its fixed 32 MiB default; Renderer X uses 0 for FCL's adaptive memory-aware budget.
+                    defaultValue = if (isFclRendererX) "0" else "32",
                     enabled = true,
-                    value = prefs["maxGlslCacheSize"] ?: "32"
+                    value = prefs["maxGlslCacheSize"] ?: if (isFclRendererX) "0" else "32"
                 ),
                 EnvSpec(
                     key = "enableExtTimerQuery",
                     type = EnvType.TOGGLEABLE,
                     title = "enableExtTimerQuery",
                     description = context.getString(R.string.renderer_config_mg_ext_timer_desc),
-                    enabled = prefs["enableExtTimerQuery$ENABLED_SUFFIX"]?.toBooleanStrictOrNull() ?: true,
+                    enabled = prefs["enableExtTimerQuery$ENABLED_SUFFIX"]?.toBooleanStrictOrNull() ?: !isFclRendererX,
                     value = "1"
                 ),
                 EnvSpec(

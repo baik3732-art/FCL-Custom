@@ -483,10 +483,14 @@ public class FCLauncher {
                 envMap.put("LIBGL_EGL", "libfclrendererx.so");
                 envMap.put("POJAVEXEC_EGL", "libfclrendererx.so");
                 envMap.put("FCL_RENDERER_X_AUTO_CACHE", "1");
+                Map<String, String> rendererXPrefs = RendererPlugin.builtinEnvPrefs(Renderer.ID_FCL_RENDERER_X);
                 File rendererXDir = new File(config.getContext().getFilesDir(), "fclrendererx");
-                writeFclRendererXConfig(rendererXDir);
+                writeFclRendererXConfig(rendererXDir,
+                        RendererPlugin.builtinEnvConfigMap(config.getContext(), Renderer.ID_FCL_RENDERER_X));
                 envMap.put("MG_DIR_PATH", rendererXDir.getAbsolutePath());
-                envMap.put("MG_COUNT_LAUNCH", "1");
+                if (RendererPlugin.toggleEnabled(rendererXPrefs, "MG_COUNT_LAUNCH", true)) {
+                    envMap.put("MG_COUNT_LAUNCH", "1");
+                }
             }
         }
     }
@@ -559,7 +563,7 @@ public class FCLauncher {
      * Write FCL Renderer X defaults without overwriting user changes.
      * A zero GLSL cache size enables the native RAM-aware cache profile.
      */
-    private static void writeFclRendererXConfig(File rendererXDir) {
+    private static void writeFclRendererXConfig(File rendererXDir, Map<String, String> prefs) {
         File cfgFile = new File(rendererXDir, "config.json");
         JSONObject json = new JSONObject();
         String oldCfg = null;
@@ -580,6 +584,9 @@ public class FCLauncher {
             if (!json.has("enableExtDirectStateAccess")) json.put("enableExtDirectStateAccess", 0);
             if (!json.has("fsr1Setting")) json.put("fsr1Setting", 0);
             if (!json.has("customGLVersion")) json.put("customGLVersion", 0);
+            // Reuse the MobileGlues config schema while keeping Renderer X's independent preferences/defaults.
+            // Unknown keys already written by the native backend remain untouched.
+            mergeMobileGluesConfig(json, prefs);
         } catch (JSONException ignored) {
             return;
         }

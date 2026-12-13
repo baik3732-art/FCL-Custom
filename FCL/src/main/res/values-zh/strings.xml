@@ -1042,6 +1042,7 @@
     <string name="renderer_config_mg_glversion_desc">向游戏报告的 OpenGL 版本：0=由 MobileGlues 自行决定，其余固定 4.6–3.2</string>
     <string name="renderer_config_mg_glslcache">maxGlslCacheSize</string>
     <string name="renderer_config_mg_glslcache_desc">着色器翻译缓存上限（MiB）：0 表示禁用；正数表示固定上限。默认 32 MiB，可减少重复着色器翻译造成的加载卡顿，但不保证提高平均帧率。</string>
+    <string name="renderer_config_fclrx_glslcache_desc">着色器翻译缓存：0 表示启用 FCL 自适应内存预算；正数表示固定上限（MiB）。自适应模式会考虑进程/cgroup 内存限制，但不保证提高平均帧率。</string>
     <string name="renderer_config_mg_ext_timer">enableExtTimerQuery</string>
     <string name="renderer_config_mg_ext_timer_desc">暴露 timer_query 扩展，部分性能分析类模组需要</string>
     <string name="renderer_config_mg_ext_compute">enableExtComputeShader</string>
