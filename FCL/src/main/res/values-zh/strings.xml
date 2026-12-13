@@ -680,8 +680,11 @@
     <string name="menu_settings_show_launch_progress">显示启动进度遮罩</string>
     <string name="menu_settings_show_log">显示日志</string>
     <string name="menu_settings_show_log_auto">自动显示日志</string>
-    <string name="menu_settings_performance_mode">持续性能模式</string>
-    <string name="menu_settings_max_refresh_rate">请求最高刷新率</string>
+    <string name="menu_settings_performance_label">性能模式</string>
+    <string name="menu_settings_performance_balanced">均衡性能</string>
+    <string name="menu_settings_performance_aggressive">激进性能（实验）</string>
+    <string name="menu_settings_performance_thermal_fallback">设备温控等级升高，实验模式已临时降低游戏渲染分辨率以保护设备。</string>
+    <string name="menu_settings_performance_thermal_restored">温控状态已恢复，实验性能模式已恢复。</string>
     <string name="menu_settings_force_resolution_size">强制分辨率大小</string>
     <string name="menu_settings_force_resolution_edit">设置</string>
     <string name="menu_settings_force_resolution_invalid">分辨率无效，请按 宽x高 输入（如 1920x1080）。</string>
