@@ -295,17 +295,6 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
             return screenshotList;
         }
 
-        /**
-         * Search results can include projects that have no published version yet.
-         * latest_version is the version ID supplied by Modrinth; an empty value means
-         * there is no published release to open/download from the launcher.
-         */
-        public boolean hasDownloadableVersion() {
-            return StringUtils.isNotBlank(projectId)
-                    && StringUtils.isNotBlank(title)
-                    && StringUtils.isNotBlank(latestVersion);
-        }
-
         public RemoteMod toMod() {
             String iconUrl = Optional.ofNullable(this.iconUrl).orElse("");
 
@@ -509,6 +498,17 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         @Override
         public String latestVersion() {
             return latestVersion;
+        }
+
+        /**
+         * Search results can include projects that have no published version yet.
+         * latest_version is the version ID supplied by Modrinth; an empty value means
+         * there is no published release to open/download from the launcher.
+         */
+        public boolean hasDownloadableVersion() {
+            return StringUtils.isNotBlank(projectId)
+                    && StringUtils.isNotBlank(title)
+                    && StringUtils.isNotBlank(latestVersion);
         }
 
         @Override
