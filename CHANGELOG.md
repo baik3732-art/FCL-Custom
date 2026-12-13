@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.5.6] - 2026-12-13
+
+### 中文
+
+#### 🐛 修复
+
+1. **修复多行 JVM 参数被当作主类导致启动失败**：JVM 参数解析此前只把普通空格视为分隔符，换行符和制表符会留在参数内容中，导致多行参数整体成为一个错误参数。现改为在引号外按 Java 空白字符分隔；引号内的空格和换行仍保留，避免破坏带空格的属性值。新增 LF、CRLF、制表符及引号参数测试。
+
+### English
+
+#### 🐛 Bug Fixes
+
+1. **Fix multiline JVM arguments being interpreted as the main class**: The tokenizer previously split only on ordinary spaces, leaving line breaks and tabs inside a single argument. It now separates arguments on Java whitespace outside quoted values, while preserving whitespace inside quotes. Added tests for LF, CRLF, tabs, and quoted values.
+
 ## [1.3.5.1] - 2026-12-07
 
 ### 中文

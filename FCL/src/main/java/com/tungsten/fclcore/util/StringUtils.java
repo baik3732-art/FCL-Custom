@@ -312,7 +312,7 @@ public final class StringUtils {
             vars = Collections.emptyMap();
         }
 
-        // Split the string with ' and space cleverly.
+        // Split the string on whitespace outside quoted values.
         ArrayList<String> parts = new ArrayList<>();
         int varEnd;
 
@@ -376,7 +376,7 @@ public final class StringUtils {
                         current.append(c);
                     }
                 }
-            } else if (c == ' ') {
+            } else if (Character.isWhitespace(c)) {
                 if (hasValue) {
                     parts.add(current.toString());
                     current.setLength(0);
