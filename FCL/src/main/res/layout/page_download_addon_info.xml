@@ -213,6 +213,17 @@
                 android:divider="@android:color/transparent"
                 android:dividerHeight="10dp" />
 
+            <com.tungsten.fcllibrary.component.view.FCLTextView
+                android:id="@+id/version_empty"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:padding="18dp"
+                android:text="@string/mod_versions_empty"
+                android:visibility="gone"
+                app:auto_text_tint="true" />
+
         </com.tungsten.fcllibrary.component.view.FCLLinearLayout>
 
     </LinearLayout>

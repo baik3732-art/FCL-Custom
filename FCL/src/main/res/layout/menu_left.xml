@@ -55,4 +55,13 @@
             android:textSize="12sp" />
     </LinearLayout>
 
+    <com.tungsten.fcllibrary.component.view.FCLButton
+        android:id="@+id/create_room_button"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:singleLine="true"
+        android:text="@string/multiplayer_create_room"
+        android:visibility="gone" />
+
 </LinearLayout>

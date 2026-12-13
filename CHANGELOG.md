@@ -1,3 +1,61 @@
+## [1.3.6.5] - 2026-12-13
+
+### 中文
+
+#### 🎨 左侧导航透明度修正
+1. 修复主题刷新回调重新给左侧导航设置玻璃背景的问题；现在布局和主题刷新后的背景均保持完全透明。
+2. 左侧导航图标透明度由 145/255 调低至 64/255（约 25%），图标仍可见但更接近透明。
+3. 保留原有图标主题着色、选中逻辑、点击和 Ripple 反馈。
+
+#### 🔧 验证状态
+- Debug 候选；仍需 CI 构建及 Android 实机截图确认视觉效果。
+
+### English
+
+#### 🎨 Left navigation transparency
+1. Stop the theme-refresh callback from reapplying the glass background; the rail remains fully transparent.
+2. Reduce icon alpha from 145/255 to 64/255 (about 25%) while keeping icons visible.
+3. Preserve theme tint, selection, click handling and ripple feedback.
+
+#### 🔧 Validation
+- Debug candidate; CI build and Android device screenshot verification are still required.
+
+## [1.3.6.4] - 2026-12-13
+
+### 中文
+
+#### 🌐 游戏内创建联机房间
+1. 将“创建房间”入口放入游戏内 FCL 左侧菜单；主界面联机页只保留邀请码加入。
+2. 游戏内入口使用房主专用对话框，不显示加入房间选项，并保留已经建立的 Terracotta 会话。
+3. 明确提示先在 Minecraft 当前世界通过 Esc →“对局域网开放”启用 LAN；FCL 不虚报已自动开启原生 LAN。
+
+#### 🔍 模组搜索空壳修复
+1. 聚合结果遇到高置信度跨平台重复项时，先检查当前保留条目的版本列表；若不可用，再探测另一平台，只有另一条有可用版本才替换。
+2. 未识别的模组数据类型不再被错误地默认路由到 Modrinth。
+3. 详情页对“没有版本”的情况显示明确提示，不再留下无内容的版本区域。
+4. 增加重复项目健康选择策略的单元测试。
+
+#### 🔧 验证状态
+- 本版本为 Debug 候选；需通过 CI、聚焦 JVM 测试及 ARM64 Debug APK 构建。
+- 实机联机仍需验证用户已在 Minecraft 中开放 LAN，并用另一台设备实际加入；不能仅凭构建成功宣称联机可用。
+
+### English
+
+#### 🌐 In-game room hosting
+1. Move the Create Room entry into the in-game FCL left menu; keep Join Room on the launcher multiplayer page.
+2. Use a host-only dialog and preserve an existing Terracotta session.
+3. Tell the host to open the current Minecraft world to LAN first; the launcher does not claim to enable Minecraft LAN automatically.
+
+#### 🔍 Search empty-shell fixes
+1. Health-check high-confidence cross-provider duplicates and switch to the alternate provider only when the first provider has no readable versions.
+2. Unknown project data types no longer silently route to Modrinth.
+3. Show an explicit empty-version message instead of an empty details panel.
+4. Add unit tests for duplicate-provider health selection.
+
+#### 🔧 Validation
+- Debug candidate only; CI, focused JVM tests and ARM64 Debug APK build must pass.
+- Real-device hosting and joining still require a LAN-host test with another device.
+
 ## [1.3.6.3] - 2026-12-13
 
 ### 中文

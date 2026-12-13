@@ -144,6 +144,7 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
     private FCLTextView rightMenuTitle;
     private FCLTabLayout menuTabs;
     private FCLButton addGroupButton;
+    private FCLButton createRoomButton;
     private LinearLayout editHistoryBar;
     private FCLButton editHistoryUndoButton;
     private FCLButton editHistoryRedoButton;
@@ -508,6 +509,9 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
         });
         leftMenuList.setAdapter(leftMenuAdapter);
         leftMenuAdapter.rebuild();
+        createRoomButton = findViewById(R.id.create_room_button);
+        createRoomButton.setOnClickListener(v -> openMultiplayerHostDialog());
+        updateCreateRoomButtonVisibility();
         leftMenuList.addItemDecoration(new SpacingDecoration(
                 Math.round(6 * activity.getResources().getDisplayMetrics().density)));
 
@@ -535,6 +539,7 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
         });
         editModeProperty.addListener(i -> {
             leftMenuAdapter.rebuild();
+            updateCreateRoomButtonVisibility();
             if (!isEditMode()) {
                 // 退出编辑：恢复分类标签页面板（分类保持标签栏当前选中项）
                 if (rightMenuAdapter != null) {
@@ -582,6 +587,30 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
                 Toast.makeText(activity, R.string.tip_hide_menu_view, Toast.LENGTH_LONG).show();
             }
         });
+    }
+
+    private void updateCreateRoomButtonVisibility() {
+        if (createRoomButton != null) {
+            createRoomButton.setVisibility(!isSimulated() && !isEditMode() ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /**
+     * 在游戏内打开房主专用联机面板。当前 Minecraft 世界需先通过 ESC → 对局域网开放；
+     * FCL 负责创建 EasyTier 房间和邀请码，不假装替游戏自动开启 LAN。
+     */
+    private void openMultiplayerHostDialog() {
+        if (isSimulated() || activity == null) {
+            return;
+        }
+        int margin = ConvertUtils.dip2px(activity, 32);
+        int minWidth = ConvertUtils.dip2px(activity, 280);
+        int maxWidth = ConvertUtils.dip2px(activity, 560);
+        int minHeight = ConvertUtils.dip2px(activity, 260);
+        int maxHeight = ConvertUtils.dip2px(activity, 480);
+        int width = Math.max(minWidth, Math.min(AndroidUtilKt.getScreenWidth() - margin, maxWidth));
+        int height = Math.max(minHeight, Math.min(AndroidUtilKt.getScreenHeight() - margin, maxHeight));
+        new MultiplayerDialog(activity, activity, width, height, true).show();
     }
 
     private void initRightMenu() {

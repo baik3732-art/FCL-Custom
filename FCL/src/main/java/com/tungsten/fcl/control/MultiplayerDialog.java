@@ -64,6 +64,16 @@ public class MultiplayerDialog extends FCLDialog implements View.OnClickListener
     private final FCLAlertDialog logDialog;
 
     public MultiplayerDialog(@NonNull Context context, FCLActivity activity, int width, int height) {
+        this(context, activity, width, height, false, false);
+    }
+
+    /** 房主专用入口：隐藏加入选项，并保留已经建立的 Terracotta 会话。 */
+    public MultiplayerDialog(@NonNull Context context, FCLActivity activity, int width, int height, boolean hostOnly) {
+        this(context, activity, width, height, hostOnly, true);
+    }
+
+    private MultiplayerDialog(@NonNull Context context, FCLActivity activity, int width, int height,
+                              boolean hostOnly, boolean preserveExistingRoom) {
         super(context);
         this.activity = activity;
         setCancelable(false);
@@ -79,7 +89,7 @@ public class MultiplayerDialog extends FCLDialog implements View.OnClickListener
         Objects.requireNonNull(logBtn).setOnClickListener(this);
         Objects.requireNonNull(negative).setOnClickListener(this);
 
-        WaitingUI waitingUI = new WaitingUI(context, this, R.layout.view_multiplayer_waiting);
+        WaitingUI waitingUI = new WaitingUI(context, this, R.layout.view_multiplayer_waiting, hostOnly);
         HostScanningUI hostScanningUI = new HostScanningUI(context, this, R.layout.view_multiplayer_scanning);
         HostStartingUI hostStartingUI = new HostStartingUI(context, this, R.layout.view_multiplayer_starting);
         HostOkUI hostOkUI = new HostOkUI(context, this, R.layout.view_multiplayer_host_guest_ok);
@@ -103,7 +113,10 @@ public class MultiplayerDialog extends FCLDialog implements View.OnClickListener
                 .create();
 
         Terracotta.initialize(activity);
-        Terracotta.setWaiting(context, true);
+        TerracottaState.Ready initialState = Terracotta.stateProperty().get();
+        if (!preserveExistingRoom || initialState == null || initialState instanceof TerracottaState.Waiting) {
+            Terracotta.setWaiting(context, true);
+        }
 
         Objects.requireNonNull(metadataText).setText(String.format(getContext().getString(R.string.terracotta_metadata), Terracotta.getMetadata().getTerracottaVersion(), Terracotta.getMetadata().getEasyTierVersion()));
 
@@ -122,6 +135,10 @@ public class MultiplayerDialog extends FCLDialog implements View.OnClickListener
             }
             switchUI(newValue);
         });
+        TerracottaState.Ready currentState = Terracotta.stateProperty().get();
+        if (currentState != null) {
+            switchUI(currentState);
+        }
     }
 
     @Override
@@ -136,6 +153,9 @@ public class MultiplayerDialog extends FCLDialog implements View.OnClickListener
     }
 
     private void switchUI(TerracottaState.Ready state) {
+        if (state == null) {
+            return;
+        }
         String stateString = state.toString();
         stateUIContainer.removeAllViews();
         for (StateBindingUI ui : allUI) {
@@ -189,10 +209,13 @@ public class MultiplayerDialog extends FCLDialog implements View.OnClickListener
         private final LinearLayoutCompat host;
         private final LinearLayoutCompat guest;
 
-        public WaitingUI(Context context, MultiplayerDialog parent, int resId) {
+        public WaitingUI(Context context, MultiplayerDialog parent, int resId, boolean hostOnly) {
             super(context, parent, resId);
             host = findViewById(R.id.waiting_host);
             guest = findViewById(R.id.waiting_guest);
+            if (hostOnly) {
+                guest.setVisibility(View.GONE);
+            }
 
             String player = getParent().activity.getIntent().getStringExtra("TERRACOTTA_PLAYER");
             if (player == null)

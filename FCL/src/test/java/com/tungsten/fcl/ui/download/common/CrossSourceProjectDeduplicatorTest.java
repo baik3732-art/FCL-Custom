@@ -50,6 +50,22 @@ public class CrossSourceProjectDeduplicatorTest {
 
 
     @Test
+    public void replacesBrokenEarlierSourceWithUsableMirror() {
+        assertTrue(CrossSourceProjectDeduplicator.shouldReplaceExisting(false, true));
+    }
+
+    @Test
+    public void keepsEarlierSourceWhenItAlreadyHasVersions() {
+        assertFalse(CrossSourceProjectDeduplicator.shouldReplaceExisting(true, true));
+        assertFalse(CrossSourceProjectDeduplicator.shouldReplaceExisting(true, false));
+    }
+
+    @Test
+    public void keepsEarlierSourceWhenNeitherMirrorHasVersions() {
+        assertFalse(CrossSourceProjectDeduplicator.shouldReplaceExisting(false, false));
+    }
+
+    @Test
     public void doesNotCollapseDifferentSlugSeparators() {
         assertFalse(CrossSourceProjectDeduplicator.isSameCrossSourceProject(
                 "project-one", UPDATED, true,
