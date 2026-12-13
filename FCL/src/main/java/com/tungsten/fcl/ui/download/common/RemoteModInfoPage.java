@@ -100,28 +100,46 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         super(context, id, R.layout.page_download_addon_info);
 
         this.page = page;
-        this.pinnedPageId = page.getPageId();
-        // 聚合搜索的列表混合两源条目，按条目自身来源取仓库；单源模式即当前仓库
-        this.repository = page.repositoryFor(addon);
+        this.pinnedPageId = page != null ? page.getPageId() : FCLPage.PAGE_ID_TEMP;
+        // 详情页必须能在仓库暂时不可用时先完成界面创建，不能在构造阶段因 repository.getType() 空指针而整页空白。
         this.addon = addon;
-        AddonProjectInfoRegistry<?> registry = AddonProjectInfoRegistry.getByAddonType(repository.getType());
-        this.mod = registry != null ? registry.getInfoByCurseForgeId(addon.getSlug()) : null;
+        this.repository = page != null && addon != null ? page.repositoryFor(addon) : null;
+        AddonProjectInfoRegistry<?> registry = repository != null
+                ? AddonProjectInfoRegistry.getByAddonType(repository.getType()) : null;
+        this.mod = registry != null && addon != null
+                ? registry.getInfoByCurseForgeId(addon.getSlug()) : null;
         this.callback = callback;
 
         create();
 
-        // 原 onStart 逻辑：页面构造即填充内容并加载
+        // 详情基础信息与网络加载分离：仓库/API 出错时仍显示项目名称和页面结构。
+        if (addon == null) {
+            name.setText("");
+            description.setText("");
+            tag.setText("");
+            mcmod.setVisibility(View.GONE);
+            setFailed();
+            setScreenshotFailed();
+            return;
+        }
         icon.setImageDrawable(null);
         Glide.with(getContext()).load(addon.getIconUrl()).into(icon);
         mcmod.setVisibility(mod != null && mod.mcmodUrl() != null ? View.VISIBLE : View.GONE);
-        name.setText(mod != null && LocaleUtils.isChinese(getContext()) ? mod.displayName() : addon.getTitle());
-        description.setText(addon.getDescription());
-        List<String> categories = addon.getCategories().stream().map(it -> page.getLocalizedCategory(addon, it)).collect(Collectors.toList());
+        String title = mod != null && LocaleUtils.isChinese(getContext()) && mod.displayName() != null
+                ? mod.displayName() : addon.getTitle();
+        name.setText(title == null ? "" : title);
+        String detailDescription = addon.getDescription();
+        description.setText(detailDescription == null ? "" : detailDescription);
+        List<String> rawCategories = addon.getCategories();
+        List<String> categories = rawCategories == null ? Collections.emptyList()
+                : rawCategories.stream().filter(it -> it != null && !it.trim().isEmpty())
+                .map(it -> page != null ? page.getLocalizedCategory(addon, it) : it)
+                .filter(it -> it != null && !it.trim().isEmpty()).collect(Collectors.toList());
         StringBuilder stringBuilder = new StringBuilder();
         categories.forEach(it -> stringBuilder.append(it).append("   "));
-        String tag = StringUtils.removeSuffix(stringBuilder.toString(), "   ");
-        String sourceLabel = page.getSourceLabel(addon);
-        this.tag.setText(sourceLabel.isEmpty() ? tag : sourceLabel + " · " + tag);
+        String tagText = StringUtils.removeSuffix(stringBuilder.toString(), "   ");
+        String sourceLabel = page != null ? page.getSourceLabel(addon) : "";
+        this.tag.setText(sourceLabel.isEmpty() ? tagText : sourceLabel + " · " + tagText);
 
         loadModVersions();
         loadScreenshots();
@@ -185,7 +203,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         versionListView.setVisibility(View.VISIBLE);
         setLoading(true);
 
-        if (addon.getData() == null || repository == null) {
+        if (addon == null || addon.getData() == null || repository == null) {
             setFailed();
             return;
         }
