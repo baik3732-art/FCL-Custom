@@ -465,20 +465,50 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
     }
 
     public List<CurseAddon.Category> getCategoriesImpl() throws IOException {
+        return getCategoriesImpl(null);
+    }
+
+    /**
+     * Load the category tree through the configured official/mirror URL candidates.
+     * The API key is attached only to the official CurseForge host by withApiKey().
+     */
+    public List<CurseAddon.Category> getCategoriesImpl(@Nullable DownloadProvider downloadProvider) throws IOException {
         // 分类几乎不变，长 TTL 缓存；缓存原始扁平列表
         return RemoteModCache.getOrFetch("cf:cat:" + section, RemoteModCache.TTL_CATEGORIES,
                 JsonUtils.listTypeOf(CurseAddon.Category.class).getType(),
                 () -> {
-                    Response<List<CurseAddon.Category>> response = withApiKey(HttpRequest.GET(PREFIX + "/v1/categories", pair("gameId", "432")))
-                            .getJson(new TypeToken<Response<List<CurseAddon.Category>>>() {
-                            }.getType());
-                    return response.data();
+                    String categoryUrl = NetworkUtils.withQuery(PREFIX + "/v1/categories", pair("gameId", "432"));
+                    List<URL> candidates = getCandidates(categoryUrl, downloadProvider);
+                    IOException failure = null;
+                    for (URL candidate : candidates) {
+                        try {
+                            LOG.info("[WORLD_DIAG] fetching_categories section=" + section + " url=" + candidate);
+                            Response<List<CurseAddon.Category>> response = withApiKey(HttpRequest.GET(candidate.toString()))
+                                    .getJson(new TypeToken<Response<List<CurseAddon.Category>>>() {
+                                    }.getType());
+                            return response.data();
+                        } catch (IOException e) {
+                            LOG.warning("[WORLD_DIAG] category_candidate_failed section=" + section
+                                    + " url=" + candidate + " error=" + e);
+                            if (failure == null) {
+                                failure = new IOException("All CurseForge category candidates failed for section " + section);
+                            }
+                            failure.addSuppressed(e);
+                        }
+                    }
+                    if (failure != null) throw failure;
+                    throw new IOException("No CurseForge category URL candidates for section " + section);
                 });
     }
 
     @Override
     public Stream<RemoteModRepository.Category> getCategories() throws IOException {
         return reorganizeCategories(getCategoriesImpl(), section).stream();
+    }
+
+    /** Category loading variant for pages that have access to the configured download provider. */
+    public Stream<RemoteModRepository.Category> getCategories(DownloadProvider downloadProvider) throws IOException {
+        return reorganizeCategories(getCategoriesImpl(downloadProvider), section).stream();
     }
 
     // API 返回扁平列表，按 parentCategoryId 递归组装层级树；父项不存在的条目直接丢弃（与旧逻辑一致）
