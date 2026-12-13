@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.3.6.0] - 2026-12-13
+
+### 中文
+
+#### 🐛 修复
+1. **修复模组详情页跨来源仓库错配**：详情页仓库现在始终依据搜索结果自身的数据来源（CurseForge / Modrinth）选择，不再依赖当前下载源下拉框状态。避免缓存搜索结果、切换下载源或从收藏入口打开时，将项目交给错误的平台仓库，导致详情页空壳或版本加载失败。
+2. **保留单源与世界下载回退行为**：当对应平台仓库不可用时回退到当前页面仓库，避免世界模式等单源页面出现空引用。
+
+#### 🔍 验证状态
+- 本次为针对性源码修复；尚待 CI 构建、单元测试及 Android 实机验证。
+- 不代表所有空壳场景均已解决；若实机仍复现，需要结合日志继续排查。
+
+### English
+
+#### 🐛 Fixes
+1. **Fix source-mismatched mod detail repositories**: Detail pages now select the repository from each search result's own data source (CurseForge / Modrinth), rather than relying on the current source-spinner state. This prevents cached results, source switching, or favorite-entry navigation from routing a project to the wrong platform repository and producing an empty detail page or failed version loading.
+2. **Preserve single-source and world-page fallback behavior**: Fall back to the current page repository when a source-specific repository is unavailable.
+
+#### 🔍 Validation
+- Targeted source fix; CI build, unit tests, and Android device validation are still pending.
+- This does not claim every empty-detail scenario is resolved; further log-based diagnosis is required if reproduced.
+
+
 ## [1.3.5.9] - 2026-12-13
 
 ### 中文
