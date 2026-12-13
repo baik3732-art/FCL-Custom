@@ -474,9 +474,12 @@ class MenuSetting {
                     json["requestMaxRefreshRateConfigured"]?.asBoolean ?: false
                 val legacyAggressive = legacyRefreshConfigured &&
                     (json["requestMaxRefreshRate"]?.asBoolean ?: false)
-                ms.performanceProfile = savedProfile
-                    ?: if (legacyAggressive) PerformanceProfile.AGGRESSIVE
-                    else PerformanceProfile.BALANCED
+                ms.performanceProfile = when {
+                    savedProfile != null -> savedProfile
+                    json.has("performanceProfile") -> PerformanceProfile.BALANCED
+                    legacyAggressive -> PerformanceProfile.AGGRESSIVE
+                    else -> PerformanceProfile.BALANCED
+                }
                 ms.menuPositionX = json["menuPositionX"]?.asDouble ?: 0.5
                 ms.menuPositionY = json["menuPositionY"]?.asDouble ?: 0.5
                 ms.isDisableGesture = json["disableGesture"]?.asBoolean ?: false
