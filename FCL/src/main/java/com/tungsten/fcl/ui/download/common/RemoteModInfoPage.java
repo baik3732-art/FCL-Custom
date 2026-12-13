@@ -30,6 +30,7 @@ import com.tungsten.fclcore.task.Schedulers;
 import com.tungsten.fclcore.task.Task;
 import com.tungsten.fclcore.util.SimpleMultimap;
 import com.tungsten.fclcore.util.StringUtils;
+import com.tungsten.fclcore.util.Logging;
 import com.tungsten.fclcore.util.versioning.VersionNumber;
 import com.tungsten.fcllibrary.component.theme.ThemeEngine;
 import com.tungsten.fcllibrary.component.ui.FCLPage;
@@ -51,6 +52,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.logging.Level;
 
 public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
@@ -85,6 +87,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
     private FCLProgressBar screenshotLoading;
     private FCLImageView screenshotRetry;
     private FCLTextView screenshotNoResult;
+    private FCLTextView versionEmpty;
     private RecyclerView screenshotView;
     private FCLEditText search;
 
@@ -97,30 +100,61 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
     public RemoteModInfoPage(Context context, int id, DownloadPage page, RemoteMod addon, @Nullable RemoteModVersionPage.DownloadCallback callback) {
         super(context, id, R.layout.page_download_addon_info);
+        Logging.LOG.info("[MOD_DIAG] detail_open_begin pageId=" + id
+                + " project=" + (addon == null ? "<null>" : addon.getSlug())
+                + " dataType=" + (addon == null || addon.getData() == null ? "<null>" : addon.getData().getClass().getName()));
 
         this.page = page;
-        this.pinnedPageId = page.getPageId();
-        // 聚合搜索的列表混合两源条目，按条目自身来源取仓库；单源模式即当前仓库
-        this.repository = page.repositoryFor(addon);
+        this.pinnedPageId = page != null ? page.getPageId() : FCLPage.PAGE_ID_TEMP;
+        // 详情页必须能在仓库暂时不可用时先完成界面创建，不能在构造阶段因 repository.getType() 空指针而整页空白。
         this.addon = addon;
-        AddonProjectInfoRegistry<?> registry = AddonProjectInfoRegistry.getByAddonType(repository.getType());
-        this.mod = registry != null ? registry.getInfoByCurseForgeId(addon.getSlug()) : null;
+        this.repository = page != null && addon != null ? page.repositoryFor(addon) : null;
+        Logging.LOG.info("[MOD_DIAG] detail_route project=" + (addon == null ? "<null>" : addon.getSlug())
+                + " repository=" + (repository == null ? "<null>" : repository.getClass().getName())
+                + " pageMode=" + pinnedPageId);
+        AddonProjectInfoRegistry<?> registry = repository != null
+                ? AddonProjectInfoRegistry.getByAddonType(repository.getType()) : null;
+        this.mod = registry != null && addon != null
+                ? registry.getInfoByCurseForgeId(addon.getSlug()) : null;
         this.callback = callback;
 
-        create();
+        try {
+            create();
+            Logging.LOG.info("[MOD_DIAG] detail_view_created project=" + (addon == null ? "<null>" : addon.getSlug()));
+        } catch (RuntimeException | Error e) {
+            Logging.LOG.log(Level.SEVERE, "[MOD_DIAG] detail_view_create_failed project="
+                    + (addon == null ? "<null>" : addon.getSlug()), e);
+            throw e;
+        }
 
-        // 原 onStart 逻辑：页面构造即填充内容并加载
+        // 详情基础信息与网络加载分离：仓库/API 出错时仍显示项目名称和页面结构。
+        if (addon == null) {
+            name.setText("");
+            description.setText("");
+            tag.setText("");
+            mcmod.setVisibility(View.GONE);
+            setFailed();
+            setScreenshotFailed();
+            return;
+        }
         icon.setImageDrawable(null);
         Glide.with(getContext()).load(addon.getIconUrl()).into(icon);
         mcmod.setVisibility(mod != null && mod.mcmodUrl() != null ? View.VISIBLE : View.GONE);
-        name.setText(mod != null && LocaleUtils.isChinese(getContext()) ? mod.displayName() : addon.getTitle());
-        description.setText(addon.getDescription());
-        List<String> categories = addon.getCategories().stream().map(it -> page.getLocalizedCategory(addon, it)).collect(Collectors.toList());
+        String title = mod != null && LocaleUtils.isChinese(getContext()) && mod.displayName() != null
+                ? mod.displayName() : addon.getTitle();
+        name.setText(title == null ? "" : title);
+        String detailDescription = addon.getDescription();
+        description.setText(detailDescription == null ? "" : detailDescription);
+        List<String> rawCategories = addon.getCategories();
+        List<String> categories = rawCategories == null ? Collections.emptyList()
+                : rawCategories.stream().filter(it -> it != null && !it.trim().isEmpty())
+                .map(it -> page != null ? page.getLocalizedCategory(addon, it) : it)
+                .filter(it -> it != null && !it.trim().isEmpty()).collect(Collectors.toList());
         StringBuilder stringBuilder = new StringBuilder();
         categories.forEach(it -> stringBuilder.append(it).append("   "));
-        String tag = StringUtils.removeSuffix(stringBuilder.toString(), "   ");
-        String sourceLabel = page.getSourceLabel(addon);
-        this.tag.setText(sourceLabel.isEmpty() ? tag : sourceLabel + " · " + tag);
+        String tagText = StringUtils.removeSuffix(stringBuilder.toString(), "   ");
+        String sourceLabel = page != null ? page.getSourceLabel(addon) : "";
+        this.tag.setText(sourceLabel.isEmpty() ? tagText : sourceLabel + " · " + tagText);
 
         loadModVersions();
         loadScreenshots();
@@ -132,6 +166,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         retry = findViewById(R.id.retry);
 
         versionListView = findViewById(R.id.version_list);
+        versionEmpty = findViewById(R.id.version_empty);
         icon = findViewById(R.id.icon);
         name = findViewById(R.id.name);
         tag = findViewById(R.id.tag);
@@ -146,6 +181,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         search = findViewById(R.id.search);
 
         retry.setOnClickListener(this);
+        versionEmpty.setOnClickListener(this);
         mcmod.setOnClickListener(this);
         website.setOnClickListener(this);
         favorite.setOnClickListener(this);
@@ -179,16 +215,35 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
     }
 
     private void loadModVersions() {
+        versionEmpty.setText(R.string.mod_versions_empty);
+        versionEmpty.setVisibility(View.GONE);
+        versionListView.setVisibility(View.VISIBLE);
         setLoading(true);
+        Logging.LOG.info("[MOD_DIAG] versions_load_begin project=" + (addon == null ? "<null>" : addon.getSlug())
+                + " dataType=" + (addon == null || addon.getData() == null ? "<null>" : addon.getData().getClass().getName())
+                + " repository=" + (repository == null ? "<null>" : repository.getClass().getName()));
+
+        if (addon == null || addon.getData() == null || repository == null) {
+            Logging.LOG.warning("[MOD_DIAG] versions_load_skipped_missing_project_data");
+            setFailed();
+            return;
+        }
 
         Task.supplyAsync(() -> addon.getData().loadVersions(repository).collect(Collectors.toList()))
                 .whenComplete(Schedulers.androidUIThread(), (result, exception) -> {
                     setLoading(false);
                     if (exception == null && result != null) {
+                        Logging.LOG.info("[MOD_DIAG] versions_load_success project=" + addon.getSlug()
+                                + " count=" + result.size());
                         this.allVersions = result;
                         reloadVersions();
+                        boolean empty = result.isEmpty();
+                        versionListView.setVisibility(empty ? View.GONE : View.VISIBLE);
+                        versionEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
                         checkInstalled();
                     } else {
+                        Logging.LOG.log(Level.WARNING, "[MOD_DIAG] versions_load_failed project="
+                                + addon.getSlug() + " resultNull=" + (result == null), exception);
                         setFailed();
                     }
                 }).start();
@@ -208,9 +263,20 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
     private void loadScreenshots() {
         setScreenshotLoading(true);
+        if (addon == null || addon.getData() == null || repository == null) {
+            setScreenshotFailed();
+            return;
+        }
 
+        Logging.LOG.info("[MOD_DIAG] screenshots_load_begin project=" + addon.getSlug());
         Task.supplyAsync(() -> addon.getData().loadScreenshots(repository)).whenComplete(Schedulers.androidUIThread(), ((result, exception) -> {
             setScreenshotLoading(false);
+            if (exception != null) {
+                Logging.LOG.log(Level.WARNING, "[MOD_DIAG] screenshots_load_failed project=" + addon.getSlug(), exception);
+            } else {
+                Logging.LOG.info("[MOD_DIAG] screenshots_load_success project=" + addon.getSlug()
+                        + " count=" + (result == null ? -1 : result.size()));
+            }
             if (exception == null && result != null) {
                 if (result.isEmpty()) {
                     screenshotNoResult.setVisibility(View.VISIBLE);
@@ -296,7 +362,8 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
     public void setLoading(boolean loading) {
         Schedulers.androidUIThread().execute(() -> {
             progressBar.setVisibility(loading ? View.VISIBLE : View.GONE);
-            layout.setVisibility(loading ? View.GONE : View.VISIBLE);
+            // Keep project metadata visible while only the version list is loading.
+            layout.setVisibility(View.VISIBLE);
             if (loading) {
                 retry.setVisibility(View.GONE);
             }
@@ -305,9 +372,13 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
     public void setFailed() {
         Schedulers.androidUIThread().execute(() -> {
-            retry.setVisibility(View.VISIBLE);
             progressBar.setVisibility(View.GONE);
-            layout.setVisibility(View.GONE);
+            // A version API failure must not hide the entire project detail page.
+            layout.setVisibility(View.VISIBLE);
+            versionListView.setVisibility(View.GONE);
+            versionEmpty.setText(R.string.download_failed_refresh);
+            versionEmpty.setVisibility(View.VISIBLE);
+            retry.setVisibility(View.GONE);
         });
     }
 
@@ -330,7 +401,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
     @Override
     public void onClick(View v) {
-        if (v == retry) {
+        if (v == retry || v == versionEmpty) {
             loadModVersions();
         }
         if (v == mcmod) {
@@ -372,6 +443,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
     }
 
     private void refreshFavoriteIcon() {
+        if (addon == null || favorite == null) return;
         DownloadFavoriteEntity entity = FavoriteManager.fromRemoteMod(addon, favoriteType());
         FavoriteActionsKt.bindFavoriteIcon(favorite, entity.getId());
     }

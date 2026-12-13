@@ -24,9 +24,10 @@
     <string name="controller">控制布局</string>
     <string name="multiplayer">多人联机</string>
     <string name="multiplayer_page_title">Minecraft 多人联机</string>
-    <string name="multiplayer_waiting">已就绪。可以创建房间，或输入邀请码加入房间。</string>
+    <string name="multiplayer_waiting">已就绪。请输入邀请码加入房间。</string>
     <string name="multiplayer_host_hint">创建房间前，请先在 Minecraft 世界中选择“对局域网开放”，然后返回这里创建房间。</string>
     <string name="multiplayer_create_room">创建房间</string>
+    <string name="mod_versions_empty">该项目在此下载源暂时没有可用版本。</string>
     <string name="multiplayer_join_section">加入房间</string>
     <string name="multiplayer_room_code_hint">输入房主提供的房间邀请码</string>
     <string name="multiplayer_join_room">加入房间</string>
@@ -1215,7 +1216,7 @@
     <string name="terracotta_notification_desc">身份：%s，状态：%s</string>
     <string name="notification_title">FCL-Custom 后台服务正在运行！</string>
     <string name="terracotta_status_waiting_host_title">我想当房主</string>
-    <string name="terracotta_status_waiting_host_desc">创建房间并生成邀请码，与好友一起畅玩</string>
+    <string name="terracotta_status_waiting_host_desc">先在当前 Minecraft 世界按 Esc，选择“对局域网开放”；完成后再创建网络房间并复制邀请码。</string>
     <string name="terracotta_status_waiting_guest_title">我想当房客</string>
     <string name="terracotta_status_waiting_guest_desc">输入房主提供的邀请码加入游戏世界</string>
     <string name="terracotta_status_waiting_guest_prompt_title">请输入房主提供的邀请码</string>

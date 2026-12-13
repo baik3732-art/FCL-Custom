@@ -1,3 +1,182 @@
+## [1.3.7.0] - 2026-12-13
+
+### 中文
+
+#### 🧪 模组详情页诊断日志
+1. 搜索开始/完成/失败时记录下载源、仓库实现类、游戏版本、页码和结果数量。
+2. 点击模组结果及详情页初始化时记录项目 slug、数据类型、仓库路由和页面模式。
+3. 记录版本列表、截图加载的开始、成功、失败及异常堆栈，帮助定位空白页面发生在哪个阶段。
+4. 不记录搜索关键词、Authorization 请求头、访问令牌或 API 密钥。
+5. 使用设置 → Debug → Export launcher logs 导出日志，无需发生崩溃。
+
+#### 🔧 构建范围
+- 仅构建 arm64-v8a Debug APK。
+- 不生成其他 ABI，不制作 Release，不发布正式版。
+- 需要 Android 实机复现并导出日志；构建成功不代表空白页问题已修复。
+
+### English
+
+#### Mod detail diagnostics
+1. Log search lifecycle, selected source, repository implementation, game version, page offset and result count.
+2. Log result taps, project slug, provider data type, repository routing and detail-page initialization.
+3. Log version and screenshot loading outcomes with exception stack traces.
+4. Do not log search terms, authorization headers, access tokens or API keys.
+5. Export logs from Settings → Debug → Export launcher logs without requiring a crash.
+
+#### Build scope
+- Build arm64-v8a Debug APK only.
+- No other ABIs, Release APKs or public release.
+- Device reproduction and exported logs are still required; a successful build does not prove the blank-page issue is fixed.
+
+## [1.3.6.9] - 2026-12-13
+
+### 中文
+
+#### 🔍 修复 Modrinth 请求身份与详情页空白
+1. 为所有 Modrinth API 请求明确设置唯一客户端 User-Agent：`baik3732-art/FCL-Custom/版本号`，版本号自动读取应用版本。
+2. 版本列表加载或接口失败时，不再隐藏整个模组详情页；保留名称、图标、描述和来源信息。
+3. 失败时在版本区域显示可点击的重试提示，避免只剩空白页面或无响应的中央按钮。
+
+#### 🔧 验证状态
+- Debug 修复候选；等待 CI、测试和 ARM64 Debug APK 构建。
+- 尚未经过 Android 实机验证；Modrinth 是否曾拒绝旧请求仍需结合真实响应日志确认。
+
+### English
+
+#### Fix Modrinth request identity and blank detail pages
+1. Send a uniquely identifying User-Agent with every Modrinth API request; the app version is read dynamically.
+2. Keep project metadata visible when version loading fails.
+3. Show a tappable retry message in the version area instead of hiding the whole detail page.
+
+#### Validation
+- Debug candidate; CI, tests and ARM64 Debug APK build are pending.
+- Real-device verification is still required. Whether Modrinth rejected earlier requests must be confirmed from actual response logs.
+
+## [1.3.6.8] - 2026-12-13
+
+### 中文
+
+#### 🔧 修复模组详情页空白
+1. 详情页初始化不再无条件读取空仓库的类型，避免仓库暂不可用时在页面创建阶段崩溃。
+2. 对空项目对象、空分类列表、空标题/描述和空分类项增加保护。
+3. 将基础信息展示与版本/截图网络加载分离；仓库或项目数据异常时仍保留页面结构，并显示失败/重试状态。
+4. 保留 1.3.6.7 的导航、搜索、DeepSeek、Bing 及联机功能。
+
+#### 验证状态
+- Debug 修复候选；必须等待 CI 和 ARM64 构建结果。
+- 尚未经过 Android 实机验证，不能宣称详情页问题已彻底解决。
+
+### English
+
+#### Fix blank mod details
+1. Guard repository type lookup during page construction.
+2. Handle null project objects, category lists/items, titles and descriptions.
+3. Separate basic detail rendering from remote version/screenshot loading so API/provider failures do not leave a blank page.
+4. Preserve navigation, search, DeepSeek, Bing and multiplayer features.
+
+#### Validation
+- Debug candidate; CI and ARM64 build are required.
+- Real-device verification is still pending.
+
+## [1.3.6.7] - 2026-12-13
+
+### 中文
+
+#### 🎨 左侧导航修复
+1. 合并真正透明背景修复：主题刷新不再重新套用半透明玻璃背景。
+2. 左侧导航图标透明度恢复为 64/255（约 25%），保留图标辨识度与点击反馈。
+
+#### 🔍 模组搜索核心回归 FCL
+1. 恢复 FCL 原版单源/聚合仓库路由原则，并增加无效仓库回退，避免详情请求被送到错误来源。
+2. 恢复 FCL 原版当前加载器兼容性筛选；版本接口偶发失败时保留结果，不让单源故障清空整页。
+3. 搜索结果过滤缺失标题、slug 或来源数据的损坏项目，避免列表出现空白条目。
+4. 详情页截图加载增加空数据保护；保留无版本提示与重试入口。
+5. 保留 DeepSeek、Bing、现有搜索布局、分页、联机功能及其他 FCL-Custom 改动。
+
+#### 🔧 验证状态
+- Debug 候选；等待 CI、单元测试和 ARM64 Debug APK 构建。
+- 仍需 Android 实机确认导航视觉效果，以及聚合/CurseForge/Modrinth 搜索的详情和版本页。
+- 构建成功不代表已经完成实机验收。
+
+### English
+
+#### 🎨 Navigation fix
+1. Keep the left navigation background fully transparent after theme refresh.
+2. Restore icon alpha to 64/255 while preserving tint and click feedback.
+
+#### 🔍 Restore FCL mod-search behavior
+1. Restore FCL-style single-source and aggregate repository routing with a safe fallback.
+2. Restore the original loader-compatibility filter; transient version API failures keep the result instead of clearing the page.
+3. Filter malformed results missing a title, slug, or known provider data, preventing blank rows and accidental routing of unknown providers to Modrinth.
+4. Guard screenshot loading against missing project data; retain the empty-version message and retry state.
+5. Preserve DeepSeek, Bing, search layout, pagination, multiplayer, and other FCL-Custom features.
+
+#### 🔧 Validation
+- Debug candidate; CI, unit tests, and ARM64 Debug APK build pending.
+- Android device checks are still required for navigation appearance and all search/detail/version flows.
+
+## [1.3.6.6] - 2026-12-13
+
+### 中文
+
+#### 🔧 恢复 FCL 原版模组搜索核心逻辑
+1. 恢复 FCL 官方的详情仓库路由规则：聚合搜索按条目来源选择仓库；单源搜索优先使用当前动态仓库；缓存中跨来源条目才切换到对应平台仓库。
+2. 移除 1.3.6.4 新增的搜索阶段版本健康探测，避免在结果合并时额外请求版本接口。
+3. 恢复 FCL 原版跨平台去重策略：按 slug/标题与更新时间窗口判断重复，不再因为一次版本探测失败而改变保留项。
+4. 保留 DeepSeek、Bing、搜索栏布局、分页和现有下载界面功能。
+
+#### 🔍 验证状态
+- 本次是 Debug 修复候选；需要 CI、单元测试和 ARM64 Debug APK 构建通过。
+- 仍需在 Android 实机分别测试聚合、CurseForge 单源、Modrinth 单源，以及两个结果的详情/版本页；构建通过不等于实机验收。
+
+### English
+
+#### 🔧 Restore the upstream FCL mod-search core
+1. Restore FCL's original detail-repository routing: aggregate results route by item provider, single-source searches use the current dynamic repository, and cached cross-provider items use their pinned provider repository.
+2. Remove the extra version-health probe added in 1.3.6.4 to avoid additional version API calls during result merging.
+3. Restore FCL's original cross-provider deduplication policy based on slug/title and the update-time window.
+4. Preserve DeepSeek, Bing, search-bar layout, pagination and existing download UI features.
+
+#### 🔍 Validation
+- Debug candidate only; CI, unit tests and ARM64 Debug APK build must pass.
+- Android device tests are still required for aggregate, CurseForge-only and Modrinth-only searches and both detail/version flows.
+
+## [1.3.6.4] - 2026-12-13
+
+### 中文
+
+#### 🌐 游戏内创建联机房间
+1. 将“创建房间”入口放入游戏内 FCL 左侧菜单；主界面联机页只保留邀请码加入。
+2. 游戏内入口使用房主专用对话框，不显示加入房间选项，并保留已经建立的 Terracotta 会话。
+3. 明确提示先在 Minecraft 当前世界通过 Esc →“对局域网开放”启用 LAN；FCL 不虚报已自动开启原生 LAN。
+
+#### 🔍 模组搜索空壳修复
+1. 聚合结果遇到高置信度跨平台重复项时，先检查当前保留条目的版本列表；若不可用，再探测另一平台，只有另一条有可用版本才替换。
+2. 未识别的模组数据类型不再被错误地默认路由到 Modrinth。
+3. 详情页对“没有版本”的情况显示明确提示，不再留下无内容的版本区域。
+4. 增加重复项目健康选择策略的单元测试。
+
+#### 🔧 验证状态
+- 本版本为 Debug 候选；需通过 CI、聚焦 JVM 测试及 ARM64 Debug APK 构建。
+- 实机联机仍需验证用户已在 Minecraft 中开放 LAN，并用另一台设备实际加入；不能仅凭构建成功宣称联机可用。
+
+### English
+
+#### 🌐 In-game room hosting
+1. Move the Create Room entry into the in-game FCL left menu; keep Join Room on the launcher multiplayer page.
+2. Use a host-only dialog and preserve an existing Terracotta session.
+3. Tell the host to open the current Minecraft world to LAN first; the launcher does not claim to enable Minecraft LAN automatically.
+
+#### 🔍 Search empty-shell fixes
+1. Health-check high-confidence cross-provider duplicates and switch to the alternate provider only when the first provider has no readable versions.
+2. Unknown project data types no longer silently route to Modrinth.
+3. Show an explicit empty-version message instead of an empty details panel.
+4. Add unit tests for duplicate-provider health selection.
+
+#### 🔧 Validation
+- Debug candidate only; CI, focused JVM tests and ARM64 Debug APK build must pass.
+- Real-device hosting and joining still require a LAN-host test with another device.
+
 ## [1.3.6.3] - 2026-12-13
 
 ### 中文

@@ -23,6 +23,8 @@ import static com.tungsten.fclcore.util.Pair.pair;
 
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
+import com.tungsten.fcl.FCLApp;
+import com.tungsten.fcl.R;
 import com.tungsten.fclcore.download.DownloadProvider;
 import com.tungsten.fclcore.mod.LocalModFile;
 import com.tungsten.fclcore.mod.ModLoaderType;
@@ -75,6 +77,13 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         return Type.MOD;
     }
 
+    /** Modrinth requires a stable, uniquely identifying application User-Agent. */
+    private static <T extends HttpRequest> T withModrinthUserAgent(T request) {
+        String version = FCLApp.getAppContext().getString(R.string.app_version);
+        request.header("User-Agent", "baik3732-art/FCL-Custom/" + version);
+        return request;
+    }
+
     private static String convertSortType(SortType sortType) {
         return switch (sortType) {
             case DATE_CREATED -> "newest";
@@ -107,7 +116,7 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         for (URL candidate : candidates) {
             try {
                 LOG.info("Fetching " + candidate);
-                Response<ProjectSearchResult> response = HttpRequest.GET(candidate.toString())
+                Response<ProjectSearchResult> response = withModrinthUserAgent(HttpRequest.GET(candidate.toString()))
                         .getJson(new TypeToken<Response<ProjectSearchResult>>() {
                         }.getType());
                 return new SearchResult(response.getHits().stream()
@@ -138,8 +147,8 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         ProjectVersion mod = RemoteModCache.getOrFetch("mr:sha1:" + sha1, RemoteModCache.TTL_PERMANENT,
                 ProjectVersion.class, () -> {
                     try {
-                        return HttpRequest.GET(PREFIX + "/v2/version_file/" + sha1,
-                                        pair("algorithm", "sha1"))
+                        return withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/version_file/" + sha1,
+                                        pair("algorithm", "sha1")))
                                 .getJson(ProjectVersion.class);
                     } catch (ResponseCodeException e) {
                         if (e.getResponseCode() == 404) {
@@ -164,7 +173,7 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
             return Collections.emptyMap();
         }
 
-        Map<String, BulkFiles> response = HttpRequest.POST(PREFIX + "/v2/version_files")
+        Map<String, BulkFiles> response = withModrinthUserAgent(HttpRequest.POST(PREFIX + "/v2/version_files"))
                 .json(mapOf(pair("hashes", sha1s), pair("algorithm", "sha1")))
                 .getJson(new TypeToken<Map<String, BulkFiles>>() {
                 }.getType());
@@ -186,7 +195,7 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
     public RemoteMod getModById(String id) throws IOException {
         String modId = StringUtils.removePrefix(id, "local-");
         Project project = RemoteModCache.getOrFetch("mr:mod:" + modId, RemoteModCache.TTL_DETAIL,
-                Project.class, () -> HttpRequest.GET(PREFIX + "/v2/project/" + modId).getJson(Project.class));
+                Project.class, () -> withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/project/" + modId)).getJson(Project.class));
         return project.toMod();
     }
 
@@ -201,7 +210,7 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         List<ProjectVersion> versions = RemoteModCache.getOrFetch("mr:ver:" + modId, RemoteModCache.TTL_VERSIONS,
                 JsonUtils.listTypeOf(ProjectVersion.class).getType(),
                 () -> {
-                    List<ProjectVersion> list = HttpRequest.GET(PREFIX + "/v2/project/" + modId + "/version")
+                    List<ProjectVersion> list = withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/project/" + modId + "/version"))
                             .getJson(new TypeToken<List<ProjectVersion>>() {
                             }.getType());
                     return list;
@@ -213,7 +222,7 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         List<Category> categories = RemoteModCache.getOrFetch("mr:cat:" + projectType, RemoteModCache.TTL_CATEGORIES,
                 JsonUtils.listTypeOf(Category.class).getType(),
                 () -> {
-                    List<Category> list = HttpRequest.GET(PREFIX + "/v2/tag/category")
+                    List<Category> list = withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/tag/category"))
                             .getJson(new TypeToken<List<Category>>() {
                             }.getType());
                     return list;

@@ -17,7 +17,7 @@ jobs:
     name: Build for ${{matrix.arch}}
     strategy:
       matrix:
-        arch: ["all", "arm", "arm64", "x86", "x86_64"]
+        arch: ["arm64"]
       fail-fast: false
     env:
       FCL_KEYSTORE_PASSWORD: ${{ secrets.FCL_KEYSTORE_PASSWORD }}
@@ -56,14 +56,14 @@ jobs:
           cache: "gradle"
 
       - name: Run full JVM unit suite (known baseline failures are non-blocking)
-        if: ${{ matrix.arch == 'all' }}
+        if: ${{ matrix.arch == 'arm64' }}
         continue-on-error: true
         run: |
           chmod +x gradlew
           ./gradlew :FCL:testFordebugUnitTest -Darch=${{ matrix.arch }} --no-daemon --stacktrace
 
       - name: Run focused JVM regression tests
-        if: ${{ matrix.arch == 'all' }}
+        if: ${{ matrix.arch == 'arm64' }}
         run: |
           chmod +x gradlew
           ./gradlew :FCL:testFordebugUnitTest \
