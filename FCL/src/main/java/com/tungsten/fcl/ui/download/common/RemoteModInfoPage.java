@@ -220,6 +220,10 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
     private void loadScreenshots() {
         setScreenshotLoading(true);
+        if (addon == null || addon.getData() == null || repository == null) {
+            setScreenshotFailed();
+            return;
+        }
 
         Task.supplyAsync(() -> addon.getData().loadScreenshots(repository)).whenComplete(Schedulers.androidUIThread(), ((result, exception) -> {
             setScreenshotLoading(false);
