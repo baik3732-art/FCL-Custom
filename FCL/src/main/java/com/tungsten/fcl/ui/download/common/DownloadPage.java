@@ -6,7 +6,6 @@ import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_RESOURCE_
 import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_SHADER_PACK;
 import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_WORLD;
 
-import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -27,6 +26,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.tungsten.fcl.R;
+import com.tungsten.fcl.activity.WebActivity;
 import com.tungsten.fcl.databinding.PageDownloadBinding;
 import com.tungsten.fcl.game.LocalizedRemoteModRepository;
 import com.tungsten.fcl.setting.DownloadProviders;
@@ -152,6 +152,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private final ArrayList<String> versionList = new ArrayList<>();
 
     private FCLButton search;
+    private FCLButton bingSearch;
     private FCLButton aiSearch;
     private FCLButton installModpack;
     private FCLButton translate;
@@ -866,6 +867,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
 
         search = findViewById(R.id.search);
         search.setOnClickListener(this);
+        bingSearch = findViewById(R.id.bing_search);
+        bingSearch.setOnClickListener(view -> openBingSearch());
         aiSearch = findViewById(R.id.ai_search);
         aiSearch.setOnClickListener(view -> openDeepSeekSearch());
         filterToggle = findViewById(R.id.toggle_filters);
@@ -1016,6 +1019,37 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 search();
             });
         }
+    }
+
+    private void openBingSearch() {
+        String keyword = Objects.requireNonNull(nameEditText.getText()).toString().trim();
+        if (keyword.isEmpty()) {
+            Toast.makeText(getContext(), "请先输入资源名称", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String resourceType;
+        switch (pageId) {
+            case PAGE_ID_DOWNLOAD_MODPACK:
+                resourceType = "Minecraft modpack";
+                break;
+            case PAGE_ID_DOWNLOAD_RESOURCE_PACK:
+                resourceType = "Minecraft resource pack";
+                break;
+            case PAGE_ID_DOWNLOAD_SHADER_PACK:
+                resourceType = "Minecraft shader pack";
+                break;
+            case PAGE_ID_DOWNLOAD_WORLD:
+                resourceType = "Minecraft world map";
+                break;
+            default:
+                resourceType = "Minecraft mod";
+                break;
+        }
+        String bingQuery = resourceType + " " + keyword
+                + " (site:modrinth.com OR site:curseforge.com OR site:github.com)";
+        Intent intent = new Intent(getActivity(), WebActivity.class);
+        intent.putExtra("url", "https://www.bing.com/search?q=" + Uri.encode(bingQuery));
+        getActivity().startActivity(intent);
     }
 
     /**
