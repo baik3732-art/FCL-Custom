@@ -443,11 +443,13 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      * 此时路由到条目自身来源的仓库才正确
      */
     RemoteModRepository repositoryFor(RemoteMod mod) {
+        // 搜索结果可能在来源切换后仍被 ViewModel/收藏入口复用。
+        // 详情页仓库必须由 RemoteMod 自身的数据类型决定，不能依赖当前 Spinner 状态；
+        // 否则 CurseForge 条目可能被送到 Modrinth 仓库（反之亦然），详情页只显示空壳。
         boolean curse = mod.getData() instanceof CurseAddon;
-        if (!isAggregate() && curse != isModrinthSourceSelected()) {
-            return repository;
-        }
-        return curse ? aggregateCurseRepository : aggregateModrinthRepository;
+        RemoteModRepository sourceRepository = curse ? aggregateCurseRepository : aggregateModrinthRepository;
+        // 世界模式等没有双源仓库的页面回退到当前仓库。
+        return sourceRepository != null ? sourceRepository : repository;
     }
 
     /** 聚合模式下条目的来源标注（CurseForge/Modrinth 平台名），单源模式返回空串 */
