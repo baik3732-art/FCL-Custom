@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_fcl_renderer_fcl_renderer_x">基于 MobileGlues 的 OpenGL ES 后端（实验版）</string>
+    <string name="settings_fcl_renderer_fcl_renderer_x">FCL Renderer X · OpenGL ES 3.0+ 后端（不依赖 Vulkan，实验版）</string>
 </resources>
