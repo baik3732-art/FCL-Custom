@@ -501,9 +501,8 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         }
 
         /**
-         * Search results can include projects that have no published version yet.
-         * latest_version is the version ID supplied by Modrinth; an empty value means
-         * there is no published release to open/download from the launcher.
+         * Search results can include projects without a published latest version.
+         * Require the project identity and latest-version ID before exposing the result.
          */
         public boolean hasDownloadableVersion() {
             return StringUtils.isNotBlank(projectId)
