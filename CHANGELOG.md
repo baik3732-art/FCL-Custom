@@ -1,3 +1,19 @@
+## [1.3.6.2] - 2026-12-13
+
+### 中文
+
+#### ⚡ 界面修复
+
+1. 左侧导航图标增加统一半透明显示，降低纯白图标对背景的压迫感；保留原有选中态颜色、点击与主题刷新逻辑。
+2. 布局列表周边多余半透明区域的清理仍在排查，未完成前不宣称修复。
+
+### English
+
+#### ⚡ UI Fixes
+
+1. Apply consistent partial alpha to left navigation icons while preserving selection tint, click behavior and theme refresh.
+2. The extra translucent area around the layout list remains under investigation.
+
 # Changelog
 
 ## [1.3.6.1] - 2026-12-13
