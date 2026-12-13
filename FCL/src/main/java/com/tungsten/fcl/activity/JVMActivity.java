@@ -67,13 +67,9 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
     private boolean thermalListenerRegistered = false;
     private boolean activityInForeground = false;
     private float appliedThermalRenderScale = 1.0f;
-
-    private final PowerManager.OnThermalStatusChangedListener thermalStatusListener =
-            status -> runOnUiThread(() -> {
-                if (!isFinishing() && !isDestroyed()) {
-                    updateThermalStatus(status, true);
-                }
-            });
+    /** 单独封装 API 29 接口，避免低版本系统在加载 JVMActivity 时解析不存在的类型。 */
+    @Nullable
+    private ThermalStatusListenerCompat thermalStatusListener;
 
     /** 系统中途降档（智能刷新率/省电策略）后重新发起请求；1s 冷却防御部分 ROM 频繁回调 */
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
@@ -342,6 +338,13 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
         PowerManager powerManager = getSystemService(PowerManager.class);
         if (powerManager == null) return;
         try {
+            thermalStatusListener = new ThermalStatusListenerCompat(status ->
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed()) {
+                            updateThermalStatus(status, true);
+                        }
+                    })
+            );
             powerManager.addThermalStatusListener(thermalStatusListener);
             thermalListenerRegistered = true;
             refreshCurrentThermalStatus(false);
@@ -353,13 +356,14 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
     private void unregisterThermalStatusListener() {
         if (!thermalListenerRegistered || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return;
         PowerManager powerManager = getSystemService(PowerManager.class);
-        if (powerManager != null) {
+        if (powerManager != null && thermalStatusListener != null) {
             try {
                 powerManager.removeThermalStatusListener(thermalStatusListener);
             } catch (RuntimeException exception) {
                 Logging.LOG.log(Level.WARNING, "Unable to unregister thermal status listener", exception);
             }
         }
+        thermalStatusListener = null;
         thermalListenerRegistered = false;
     }
 
