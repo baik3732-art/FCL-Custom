@@ -1005,8 +1005,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     }
 
     /**
-     * 将当前资源问题交给 DeepSeek 网页版。
-     * 启动器只复制整理后的中文提示词并调用系统浏览器，不内置模型、API 或网页容器。
+     * 将当前资源问题交给启动器内置的 DeepSeek 官方聊天网页。
+     * 网页由 DeepSeek 负责登录与会话；启动器仅复制提示词，不读取或保存凭据。
      */
     private void openDeepSeekSearch() {
         String keyword = Objects.requireNonNull(nameEditText.getText()).toString().trim();
@@ -1038,24 +1038,17 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 + "优先参考 Modrinth、CurseForge 和 GitHub 的官方项目页面；说明项目用途、支持的 Minecraft 版本和加载器，"
                 + "并提供官方项目页及可信下载来源。对无法确认的信息请明确标注，不要编造。";
 
-        // DeepSeek 网页没有公开、可确认的 URL 预填问题参数；复制提示词，避免用户重新输入。
         ClipboardManager clipboard = (ClipboardManager) getContext()
                 .getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null) {
             clipboard.setPrimaryClip(ClipData.newPlainText("DeepSeek 搜索问题", prompt));
         }
 
-        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://chat.deepseek.com/"));
-        intent.addCategory(Intent.CATEGORY_BROWSABLE);
-        try {
-            getActivity().startActivity(intent);
-            String message = clipboard != null
-                    ? "搜索问题已复制，进入 DeepSeek 后粘贴即可"
-                    : "已打开 DeepSeek，请在页面中输入搜索问题";
-            Toast.makeText(getContext(), message, Toast.LENGTH_LONG).show();
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(getContext(), "无法打开 DeepSeek，请检查浏览器是否可用", Toast.LENGTH_LONG).show();
-        }
+        Intent intent = new Intent(getActivity(), com.tungsten.fcl.activity.DeepSeekActivity.class);
+        getActivity().startActivity(intent);
+        Toast.makeText(getContext(),
+                clipboard != null ? "搜索问题已复制，进入 DeepSeek 后粘贴即可" : "已打开 DeepSeek",
+                Toast.LENGTH_LONG).show();
     }
 
     /**
