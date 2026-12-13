@@ -922,21 +922,48 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      */
     private static ArrayList<RemoteMod> filterRenderableSearchResults(List<RemoteMod> results) {
         ArrayList<RemoteMod> valid = new ArrayList<>(results.size());
-        int rejected = 0;
+        int nullRecords = 0;
+        int missingSource = 0;
+        int missingTitle = 0;
+        int missingSlug = 0;
+        int curseForgeRecords = 0;
+        int modrinthRecords = 0;
+
         for (RemoteMod mod : results) {
-            if (mod == null || mod.getData() == null
-                    || (!(mod.getData() instanceof CurseAddon)
-                        && !(mod.getData() instanceof ModrinthRemoteModRepository.Project))
-                    || mod.getTitle() == null || mod.getTitle().trim().isEmpty()
-                    || mod.getSlug() == null || mod.getSlug().trim().isEmpty()) {
-                rejected++;
+            if (mod == null) {
+                nullRecords++;
+                continue;
+            }
+
+            Object data = mod.getData();
+            boolean supportedSource = data instanceof CurseAddon
+                    || data instanceof ModrinthRemoteModRepository.Project;
+            if (data instanceof CurseAddon) {
+                curseForgeRecords++;
+            } else if (data instanceof ModrinthRemoteModRepository.Project) {
+                modrinthRecords++;
+            } else {
+                missingSource++;
+            }
+
+            boolean hasTitle = mod.getTitle() != null && !mod.getTitle().trim().isEmpty();
+            boolean hasSlug = mod.getSlug() != null && !mod.getSlug().trim().isEmpty();
+            if (!hasTitle) missingTitle++;
+            if (!hasSlug) missingSlug++;
+
+            if (!supportedSource || !hasTitle || !hasSlug) {
                 continue;
             }
             valid.add(mod);
         }
+
+        int rejected = results.size() - valid.size();
         if (rejected > 0) {
-            Logging.LOG.log(Level.WARNING, "Filtered " + rejected
-                    + " incomplete mod search result(s) with missing title, slug, or source data");
+            Logging.LOG.log(Level.WARNING, "[MOD_DIAG] search_result_filter input=" + results.size()
+                    + " kept=" + valid.size() + " rejected=" + rejected
+                    + " nullRecords=" + nullRecords + " unsupportedOrMissingSource=" + missingSource
+                    + " missingTitle=" + missingTitle + " missingSlug=" + missingSlug
+                    + " curseForgeRecords=" + curseForgeRecords + " modrinthRecords=" + modrinthRecords);
         }
         return valid;
     }
