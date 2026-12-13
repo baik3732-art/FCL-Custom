@@ -6,6 +6,9 @@ import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_RESOURCE_
 import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_SHADER_PACK;
 import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_WORLD;
 
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -24,7 +27,6 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.tungsten.fcl.R;
-import com.tungsten.fcl.activity.WebActivity;
 import com.tungsten.fcl.databinding.PageDownloadBinding;
 import com.tungsten.fcl.game.LocalizedRemoteModRepository;
 import com.tungsten.fcl.setting.DownloadProviders;
@@ -151,7 +153,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private final ArrayList<String> versionList = new ArrayList<>();
 
     private FCLButton search;
-    private FCLButton bingSearch;
+    private FCLButton aiSearch;
     private FCLButton installModpack;
     private FCLButton translate;
     private LinearLayoutCompat listLayout;
@@ -850,8 +852,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
 
         search = findViewById(R.id.search);
         search.setOnClickListener(this);
-        bingSearch = findViewById(R.id.bing_search);
-        bingSearch.setOnClickListener(view -> openBingSearch());
+        aiSearch = findViewById(R.id.ai_search);
+        aiSearch.setOnClickListener(view -> openDeepSeekSearch());
         filterToggle = findViewById(R.id.toggle_filters);
         filterToggle.setOnClickListener(view -> expandSearchHeader());
         installModpack = findViewById(R.id.install_modpack);
@@ -1003,38 +1005,57 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     }
 
     /**
-     * 使用 Bing 网页搜索作为补充发现入口；结果在启动器内置 WebActivity 中打开。
-     * 普通搜索按钮仍只查询 Modrinth / CurseForge API，不将网页结果误认为可直接安装的资源。
+     * 将当前资源问题交给 DeepSeek 网页版。
+     * 启动器只复制整理后的中文提示词并调用系统浏览器，不内置模型、API 或网页容器。
      */
-    private void openBingSearch() {
+    private void openDeepSeekSearch() {
         String keyword = Objects.requireNonNull(nameEditText.getText()).toString().trim();
         if (keyword.isEmpty()) {
             Toast.makeText(getContext(), "请先输入资源名称", Toast.LENGTH_SHORT).show();
             return;
         }
+
         String resourceType;
         switch (pageId) {
             case PAGE_ID_DOWNLOAD_MODPACK:
-                resourceType = "Minecraft modpack";
+                resourceType = "整合包";
                 break;
             case PAGE_ID_DOWNLOAD_RESOURCE_PACK:
-                resourceType = "Minecraft resource pack texture pack";
+                resourceType = "资源包和材质包";
                 break;
             case PAGE_ID_DOWNLOAD_SHADER_PACK:
-                resourceType = "Minecraft shader shaders";
+                resourceType = "光影包";
                 break;
             case PAGE_ID_DOWNLOAD_WORLD:
-                resourceType = "Minecraft world map";
+                resourceType = "世界地图";
                 break;
             default:
-                resourceType = "Minecraft mod";
+                resourceType = "模组";
                 break;
         }
-        String bingQuery = resourceType + " " + keyword
-                + " (site:modrinth.com OR site:curseforge.com OR site:github.com)";
-        Intent intent = new Intent(getActivity(), WebActivity.class);
-        intent.putExtra("url", "https://www.bing.com/search?q=" + Uri.encode(bingQuery));
-        getActivity().startActivity(intent);
+
+        String prompt = "请使用联网搜索，帮我查找 Minecraft Java 版的" + resourceType + "「" + keyword + "」。"
+                + "优先参考 Modrinth、CurseForge 和 GitHub 的官方项目页面；说明项目用途、支持的 Minecraft 版本和加载器，"
+                + "并提供官方项目页及可信下载来源。对无法确认的信息请明确标注，不要编造。";
+
+        // DeepSeek 网页没有公开、可确认的 URL 预填问题参数；复制提示词，避免用户重新输入。
+        ClipboardManager clipboard = (ClipboardManager) getContext()
+                .getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("DeepSeek 搜索问题", prompt));
+        }
+
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://chat.deepseek.com/"));
+        intent.addCategory(Intent.CATEGORY_BROWSABLE);
+        try {
+            getActivity().startActivity(intent);
+            String message = clipboard != null
+                    ? "搜索问题已复制，进入 DeepSeek 后粘贴即可"
+                    : "已打开 DeepSeek，请在页面中输入搜索问题";
+            Toast.makeText(getContext(), message, Toast.LENGTH_LONG).show();
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(getContext(), "无法打开 DeepSeek，请检查浏览器是否可用", Toast.LENGTH_LONG).show();
+        }
     }
 
     /**

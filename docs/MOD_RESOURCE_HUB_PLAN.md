@@ -158,3 +158,12 @@ The resource center is being redesigned around a single Google-style search entr
 - Current code path aggregates Modrinth and CurseForge through FCL's existing repository abstractions. Bing web discovery and strict site/page filtering remain a separate follow-up implementation; they are not claimed as implemented by this UI change.
 
 This UI change is a search-first presentation layer over existing FCL repository APIs. It does not yet add a Bing API or guarantee that all arbitrary web results are classified as mods.
+
+## DeepSeek external AI search handoff (2026-12-13)
+
+- The visible Bing web-search button in the download search row is replaced by a compact `AI` entry.
+- Tapping it opens the official DeepSeek chat website through Android's external `ACTION_VIEW` browser intent; the launcher does not embed the chat page or any model.
+- The current resource name is turned into a Chinese prompt for Minecraft Java mods, modpacks, resource packs, shaders, or worlds, then copied to the clipboard. The user pastes it into DeepSeek and can enable its own web-search mode there.
+- No DeepSeek API key or paid developer API is required by this handoff. Availability and free-use limits are governed by DeepSeek's consumer website and account policy.
+- DeepSeek's consumer website does not currently document a stable URL parameter for pre-filling a prompt, so the launcher deliberately avoids relying on an unverified query parameter.
+- The in-app Modrinth / CurseForge repositories remain the actual resource search and download providers. The previous Bing button was a foreground web search link, not a background Bing search service; this replacement does not claim to add hidden Bing indexing or retrieval.

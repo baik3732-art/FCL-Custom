@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.5.7] - 2026-12-13
+
+### 中文
+
+#### ✨ 新功能
+
+1. **将下载页 Bing 入口替换为 DeepSeek AI 搜索**：原位置改为紧凑的「AI」按钮，点击通过系统 `ACTION_VIEW` 打开 DeepSeek 官方网页版，不再使用启动器内置 WebActivity。启动器按当前资源类型生成中文联网搜索提示并复制到剪贴板，用户进入 DeepSeek 后粘贴即可；不内置 AI 模型、不接入 API，也不改变 Modrinth / CurseForge 的站内搜索、下载和安装流程。
+
+### English
+
+#### ✨ New Features
+
+1. **Replace the download-page Bing entry with DeepSeek AI search**: The existing button becomes a compact “AI” entry and opens the official DeepSeek website through the system `ACTION_VIEW` intent instead of the launcher's embedded WebActivity. The launcher prepares a Chinese web-search prompt for the current resource type and copies it to the clipboard for pasting into DeepSeek. No model or API is bundled, and Modrinth / CurseForge in-app search and download flows remain unchanged.
+
 ## [1.3.5.6] - 2026-12-13
 
 ### 中文
