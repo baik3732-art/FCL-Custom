@@ -4,6 +4,7 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertSame;
 
+/** Guards against detail pages using the currently selected source instead of the result source. */
 public class DownloadPageRepositoryRoutingTest {
 
     @Test
