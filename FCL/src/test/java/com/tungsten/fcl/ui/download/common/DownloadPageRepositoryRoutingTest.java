@@ -4,32 +4,40 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertSame;
 
-/** Guards against detail pages using the currently selected source instead of the result source. */
+/** Regression tests for the original FCL single-source and aggregate repository routing policy. */
 public class DownloadPageRepositoryRoutingTest {
 
     @Test
-    public void routesCurseForgeResultToCurseForgeRepository() {
+    public void aggregateSearchRoutesByResultProvider() {
         Object curse = new Object();
         Object modrinth = new Object();
         Object fallback = new Object();
 
-        assertSame(curse, DownloadPage.repositoryForSource(true, curse, modrinth, fallback));
+        assertSame(curse, DownloadPage.repositoryForSource(true, true, false, curse, modrinth, fallback));
+        assertSame(modrinth, DownloadPage.repositoryForSource(false, true, true, curse, modrinth, fallback));
     }
 
     @Test
-    public void routesModrinthResultToModrinthRepository() {
+    public void selectedSingleSourceUsesDynamicCurrentRepository() {
         Object curse = new Object();
         Object modrinth = new Object();
         Object fallback = new Object();
 
-        assertSame(modrinth, DownloadPage.repositoryForSource(false, curse, modrinth, fallback));
+        // CurseForge selected: CurseForge results use the current repository.
+        assertSame(fallback, DownloadPage.repositoryForSource(true, false, false, curse, modrinth, fallback));
+        // Modrinth selected: Modrinth results use the current repository.
+        assertSame(fallback, DownloadPage.repositoryForSource(false, false, true, curse, modrinth, fallback));
     }
 
     @Test
-    public void fallsBackWhenSourceRepositoryIsUnavailable() {
+    public void cachedResultFromOtherProviderUsesPinnedProviderRepository() {
+        Object curse = new Object();
+        Object modrinth = new Object();
         Object fallback = new Object();
 
-        assertSame(fallback, DownloadPage.repositoryForSource(true, null, new Object(), fallback));
-        assertSame(fallback, DownloadPage.repositoryForSource(false, new Object(), null, fallback));
+        // Current source is CurseForge, but cached item belongs to Modrinth.
+        assertSame(modrinth, DownloadPage.repositoryForSource(false, false, false, curse, modrinth, fallback));
+        // Current source is Modrinth, but cached item belongs to CurseForge.
+        assertSame(curse, DownloadPage.repositoryForSource(true, false, true, curse, modrinth, fallback));
     }
 }
