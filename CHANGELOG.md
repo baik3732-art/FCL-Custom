@@ -1,3 +1,27 @@
+## [1.3.6.3] - 2026-12-13
+
+### 中文
+
+#### 🎨 左侧导航栏修正
+1. 移除左侧导航栏整条白色半透明玻璃底板，容器背景改为完全透明。
+2. 左侧导航图标透明度调整为约 57%，让背景更自然透出；保留主题着色、选中态、点击与涟漪反馈。
+3. 保留 1.3.6.2 对控制布局列表选中背景的移除。
+
+#### 🔍 验证状态
+- 源码修正已提交；仍需等待 CI、ARM64 Debug APK 构建及 Android 实机视觉检查。
+- 不将构建成功等同于视觉修复验收完成。
+
+### English
+
+#### 🎨 Left Navigation Correction
+1. Remove the full-width translucent white glass panel; make the left navigation container fully transparent.
+2. Set navigation icon alpha to approximately 57% while preserving theme tint, selection state, clicks and ripple feedback.
+3. Keep the controller-layout selected-background removal from 1.3.6.2.
+
+#### 🔍 Validation
+- Source correction committed; CI, ARM64 Debug APK build and Android visual verification remain pending.
+- A successful build alone does not mean the visual fix is accepted.
+
 ## [1.3.6.2] - 2026-12-13
 
 ### 中文
