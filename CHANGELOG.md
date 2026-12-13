@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.5.8] - 2026-12-13
+
+### 中文
+
+#### ✨ 新功能
+
+1. **DeepSeek 改为启动器内置聊天页面**：下载页 AI 入口改为打开独立的 DeepSeekActivity，在 FCL-Custom 内加载 DeepSeek 官方聊天网页，不再通过系统 ACTION_VIEW 打开日常聊天。启用 WebView JavaScript、DOM 存储与 Cookie 持久化，并在页面完成加载、暂停和退出前刷新 Cookie；不读取或保存 DeepSeek / Google 密码及认证令牌。Google OAuth 在嵌入式 WebView 中是否可用仍需真机验证，若服务端拒绝嵌入式授权，不能宣称 Google 登录已完成或保证跨容器会话共享。
+
+### English
+
+#### ✨ New Features
+
+1. **Move DeepSeek into the launcher**: The download-page AI entry now opens a dedicated DeepSeekActivity and loads the official DeepSeek chat website inside FCL-Custom instead of launching daily chat through the system ACTION_VIEW intent. WebView JavaScript, DOM storage and cookies are enabled, and cookies are flushed after page load and when the activity pauses. The launcher does not read or store DeepSeek / Google passwords or authentication tokens. Google OAuth support inside an embedded WebView still requires device testing; if the identity provider rejects embedded authorization, Google sign-in and cross-container session sharing must not be claimed as working.
+
 ## [1.3.5.7] - 2026-12-13
 
 ### 中文
