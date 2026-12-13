@@ -1,3 +1,29 @@
+## [1.3.6.6] - 2026-12-13
+
+### 中文
+
+#### 🔧 恢复 FCL 原版模组搜索核心逻辑
+1. 恢复 FCL 官方的详情仓库路由规则：聚合搜索按条目来源选择仓库；单源搜索优先使用当前动态仓库；缓存中跨来源条目才切换到对应平台仓库。
+2. 移除 1.3.6.4 新增的搜索阶段版本健康探测，避免在结果合并时额外请求版本接口。
+3. 恢复 FCL 原版跨平台去重策略：按 slug/标题与更新时间窗口判断重复，不再因为一次版本探测失败而改变保留项。
+4. 保留 DeepSeek、Bing、搜索栏布局、分页和现有下载界面功能。
+
+#### 🔍 验证状态
+- 本次是 Debug 修复候选；需要 CI、单元测试和 ARM64 Debug APK 构建通过。
+- 仍需在 Android 实机分别测试聚合、CurseForge 单源、Modrinth 单源，以及两个结果的详情/版本页；构建通过不等于实机验收。
+
+### English
+
+#### 🔧 Restore the upstream FCL mod-search core
+1. Restore FCL's original detail-repository routing: aggregate results route by item provider, single-source searches use the current dynamic repository, and cached cross-provider items use their pinned provider repository.
+2. Remove the extra version-health probe added in 1.3.6.4 to avoid additional version API calls during result merging.
+3. Restore FCL's original cross-provider deduplication policy based on slug/title and the update-time window.
+4. Preserve DeepSeek, Bing, search-bar layout, pagination and existing download UI features.
+
+#### 🔍 Validation
+- Debug candidate only; CI, unit tests and ARM64 Debug APK build must pass.
+- Android device tests are still required for aggregate, CurseForge-only and Modrinth-only searches and both detail/version flows.
+
 ## [1.3.6.4] - 2026-12-13
 
 ### 中文
