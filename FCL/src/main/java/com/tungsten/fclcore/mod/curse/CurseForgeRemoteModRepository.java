@@ -66,7 +66,10 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
     private static final int WORD_PERFECT_MATCH_WEIGHT = 5;
 
     private static <R extends HttpRequest> R withApiKey(R request) {
-        if (request.getUrl().startsWith(PREFIX) && !apiKey.isEmpty()) {
+        // build.gradle.kts serializes a missing secret as the literal string "null".
+        // Never send that placeholder (or a blank value) as an API key.
+        if (request.getUrl().startsWith(PREFIX)
+                && apiKey != null && !apiKey.isBlank() && !apiKey.equalsIgnoreCase("null")) {
             request.header("X-API-KEY", apiKey);
         }
         return request;
