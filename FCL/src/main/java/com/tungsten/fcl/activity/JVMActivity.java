@@ -339,7 +339,7 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
         try {
             thermalStatusListener = new ThermalStatusListenerCompat(status ->
                     runOnUiThread(() -> {
-                        if (!isFinishing() && !isDestroyed()) {
+                        if (activityInForeground && !isFinishing() && !isDestroyed()) {
                             updateThermalStatus(status, true);
                         }
                     })
