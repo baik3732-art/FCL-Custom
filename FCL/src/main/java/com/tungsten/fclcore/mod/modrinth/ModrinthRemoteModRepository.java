@@ -117,12 +117,12 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                     // The batch validation endpoint is supplemental. If it is temporarily
                     // unavailable, keep metadata-valid results rather than hiding all results.
                     LOG.warning("Failed to validate Modrinth search files; using latest-version metadata: " + e);
-                    downloadableVersionIds = Collections.emptySet();
+                    downloadableVersionIds = null;
                 }
                 Set<String> validatedIds = downloadableVersionIds;
                 return new SearchResult(response.getHits().stream()
                         .filter(ProjectSearchResult::hasDownloadableVersion)
-                        .filter(project -> validatedIds.isEmpty()
+                        .filter(project -> validatedIds == null
                                 || validatedIds.contains(project.latestVersion()))
                         .map(ProjectSearchResult::toMod), (int) Math.ceil((double) response.totalHits / pageSize));
             } catch (IOException e) {
