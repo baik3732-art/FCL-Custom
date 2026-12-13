@@ -166,6 +166,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         search = findViewById(R.id.search);
 
         retry.setOnClickListener(this);
+        versionEmpty.setOnClickListener(this);
         mcmod.setOnClickListener(this);
         website.setOnClickListener(this);
         favorite.setOnClickListener(this);
@@ -199,6 +200,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
     }
 
     private void loadModVersions() {
+        versionEmpty.setText(R.string.mod_versions_empty);
         versionEmpty.setVisibility(View.GONE);
         versionListView.setVisibility(View.VISIBLE);
         setLoading(true);
@@ -330,7 +332,8 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
     public void setLoading(boolean loading) {
         Schedulers.androidUIThread().execute(() -> {
             progressBar.setVisibility(loading ? View.VISIBLE : View.GONE);
-            layout.setVisibility(loading ? View.GONE : View.VISIBLE);
+            // Keep project metadata visible while only the version list is loading.
+            layout.setVisibility(View.VISIBLE);
             if (loading) {
                 retry.setVisibility(View.GONE);
             }
@@ -339,9 +342,13 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
     public void setFailed() {
         Schedulers.androidUIThread().execute(() -> {
-            retry.setVisibility(View.VISIBLE);
             progressBar.setVisibility(View.GONE);
-            layout.setVisibility(View.GONE);
+            // A version API failure must not hide the entire project detail page.
+            layout.setVisibility(View.VISIBLE);
+            versionListView.setVisibility(View.GONE);
+            versionEmpty.setText(R.string.download_failed_refresh);
+            versionEmpty.setVisibility(View.VISIBLE);
+            retry.setVisibility(View.GONE);
         });
     }
 
@@ -364,7 +371,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
     @Override
     public void onClick(View v) {
-        if (v == retry) {
+        if (v == retry || v == versionEmpty) {
             loadModVersions();
         }
         if (v == mcmod) {
@@ -406,6 +413,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
     }
 
     private void refreshFavoriteIcon() {
+        if (addon == null || favorite == null) return;
         DownloadFavoriteEntity entity = FavoriteManager.fromRemoteMod(addon, favoriteType());
         FavoriteActionsKt.bindFavoriteIcon(favorite, entity.getId());
     }
