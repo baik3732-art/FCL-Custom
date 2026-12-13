@@ -36,9 +36,10 @@
     <string name="controller">Controller</string>
     <string name="multiplayer">Multiplayer</string>
     <string name="multiplayer_page_title">Minecraft Multiplayer</string>
-    <string name="multiplayer_waiting">Ready. Create a room or join with an invitation code.</string>
+    <string name="multiplayer_waiting">Ready. Enter an invitation code to join a room.</string>
     <string name="multiplayer_host_hint">To host: open your Minecraft world to LAN first, then return here and create the room.</string>
     <string name="multiplayer_create_room">Create room</string>
+    <string name="mod_versions_empty">This project has no available versions on this source.</string>
     <string name="multiplayer_join_section">Join a room</string>
     <string name="multiplayer_room_code_hint">Enter the room invitation code</string>
     <string name="multiplayer_join_room">Join room</string>
@@ -1352,7 +1353,7 @@
     <string name="notification_title">FCL-Custom background service is running!</string>
     <string name="terracotta_notification_desc">Identity: %s, State: %s</string>
     <string name="terracotta_status_waiting_host_title">I want to host a session</string>
-    <string name="terracotta_status_waiting_host_desc">Create a room and generate an invite code to play with friends</string>
+    <string name="terracotta_status_waiting_host_desc">First, press Esc in your Minecraft world and choose "Open to LAN". Then create the network room here to get an invite code.</string>
     <string name="terracotta_status_waiting_guest_title">I want to join a session</string>
     <string name="terracotta_status_waiting_guest_desc">Enter the invite code from the host player to join the game world</string>
     <string name="terracotta_status_waiting_guest_prompt_title">Please enter the invite code from the host</string>

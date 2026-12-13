@@ -44,14 +44,16 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:text="@string/multiplayer_host_hint"
-            android:textSize="12sp" />
+            android:textSize="12sp"
+            android:visibility="gone" />
 
         <com.tungsten.fcllibrary.component.view.FCLButton
             android:id="@+id/multiplayer_create_room"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="@string/multiplayer_create_room" />
+            android:text="@string/multiplayer_create_room"
+            android:visibility="gone" />
 
         <com.tungsten.fcllibrary.component.view.FCLTextView
             android:layout_width="match_parent"

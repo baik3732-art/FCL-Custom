@@ -26,6 +26,10 @@ final class CrossSourceProjectDeduplicator {
         return normalized.isEmpty() ? null : normalized;
     }
 
+    static boolean shouldReplaceExisting(boolean existingHasVersions, boolean incomingHasVersions) {
+        return !existingHasVersions && incomingHasVersions;
+    }
+
     static boolean isSameCrossSourceProject(
             String firstSlug,
             Instant firstModified,
