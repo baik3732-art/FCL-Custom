@@ -85,6 +85,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -443,38 +444,28 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      * 此时路由到条目自身来源的仓库才正确
      */
     RemoteModRepository repositoryFor(RemoteMod mod) {
-        Object data = mod == null ? null : mod.getData();
-        if (data instanceof CurseAddon) {
-            return repositoryForSource(true, aggregateCurseRepository, aggregateModrinthRepository, repository);
-        }
-        if (data instanceof ModrinthRemoteModRepository.Project) {
-            return repositoryForSource(false, aggregateCurseRepository, aggregateModrinthRepository, repository);
-        }
-        // 未识别的数据类型不能误送到 Modrinth；回退到当前模式仓库并由详情页给出明确反馈。
-        return repository;
+        boolean curse = mod.getData() instanceof CurseAddon;
+        return repositoryForSource(
+                curse, isAggregate(), isModrinthSourceSelected(),
+                aggregateCurseRepository, aggregateModrinthRepository, repository);
     }
 
     /**
-     * 详情仓库必须由结果对象自身的来源决定，而不是当前下载源 Spinner。
-     * 搜索结果会跨来源切换被 ViewModel/收藏入口复用；用当前 Spinner 路由会把旧结果
-     * 送进另一平台的 API，导致详情页空壳或版本加载失败。
+     * 与 FCL 原版保持一致：聚合搜索按结果来源路由；单源搜索优先使用当前仓库，
+     * 对缓存中来自另一平台的条目才切换到对应固定仓库。
      */
-    static <T> T repositoryForSource(boolean curseForge, T curseRepository, T modrinthRepository, T fallback) {
-        T sourceRepository = curseForge ? curseRepository : modrinthRepository;
-        return sourceRepository != null ? sourceRepository : fallback;
+    static <T> T repositoryForSource(boolean curseForge, boolean aggregate, boolean modrinthSourceSelected,
+                                     T curseRepository, T modrinthRepository, T fallback) {
+        if (!aggregate && curseForge != modrinthSourceSelected) {
+            return fallback;
+        }
+        return curseForge ? curseRepository : modrinthRepository;
     }
 
     /** 聚合模式下条目的来源标注（CurseForge/Modrinth 平台名），单源模式返回空串 */
     String getSourceLabel(RemoteMod mod) {
-        if (!isAggregate() || mod == null) return "";
-        Object data = mod.getData();
-        if (data instanceof CurseAddon) {
-            return getContext().getString(R.string.mods_curseforge);
-        }
-        if (data instanceof ModrinthRemoteModRepository.Project) {
-            return getContext().getString(R.string.mods_modrinth);
-        }
-        return "";
+        if (!isAggregate()) return "";
+        return getContext().getString(mod.getData() instanceof CurseAddon ? R.string.mods_curseforge : R.string.mods_modrinth);
     }
 
     /**
@@ -704,14 +695,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         List<RemoteMod> curseMods = curseResult == null ? List.of() : curseResult.getResults().collect(Collectors.toList());
         List<RemoteMod> modrinthMods = modrinthResult == null ? List.of() : modrinthResult.getResults().collect(Collectors.toList());
         ArrayList<RemoteMod> merged = new ArrayList<>(curseMods.size() + modrinthMods.size());
-        Map<String, List<SeenProject>> seenProjects = new HashMap<>();
+        Map<String, Instant> seenKeys = new HashMap<>();
         for (int i = 0; i < Math.max(curseMods.size(), modrinthMods.size()); i++) {
-            if (i < curseMods.size()) {
-                addIfDistinct(merged, seenProjects, curseSearchRepository, modrinthSearchRepository, curseMods.get(i));
-            }
-            if (i < modrinthMods.size()) {
-                addIfDistinct(merged, seenProjects, curseSearchRepository, modrinthSearchRepository, modrinthMods.get(i));
-            }
+            if (i < curseMods.size()) addIfDistinct(merged, seenKeys, curseMods.get(i));
+            if (i < modrinthMods.size()) addIfDistinct(merged, seenKeys, modrinthMods.get(i));
         }
 
         int totalPages = Math.max(curseResult == null ? 0 : curseResult.getTotalPages(), modrinthResult == null ? 0 : modrinthResult.getTotalPages());
@@ -785,7 +772,21 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         }
     }
 
-    /** 条目最近更新时间；数据不可得时返回 null，宁可保留两条来源记录也不误合并。 */
+    /** 条目唯一键：仅保留字母数字并转小写（空串返回 null，表示不参与去重） */
+    private static String normalizeKey(String value) {
+        if (value == null) return null;
+        StringBuilder result = new StringBuilder(value.length());
+        for (char c : value.toCharArray()) {
+            if (Character.isLetterOrDigit(c)) result.append(Character.toLowerCase(c));
+        }
+        String normalized = result.toString();
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    /** 跨平台重复条目的合并窗口：最近更新时间相差不超过该天数才视为同一工程的同步数据（PCL 的保守合并策略） */
+    private static final long MERGE_WINDOW_DAYS = 7;
+
+    /** 条目的最近更新时间（用于跨平台合并的同步性确认；数据不可得返回 null） */
     private static Instant lastModified(RemoteMod mod) {
         Object data = mod.getData();
         if (data instanceof CurseAddon addon) {
@@ -797,59 +798,36 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return null;
     }
 
-    private record SeenProject(Instant modified, boolean curseForge, int resultIndex, RemoteMod mod) {}
-
     /**
-     * 只对高置信度跨平台重复项目做轻量健康探测，避免对整页搜索结果逐项请求版本。
+     * 跨平台合并判定：归一化后的 slug 或标题一致，且两平台最近更新时间相差不超过
+     * {@link #MERGE_WINDOW_DAYS} 天（同一工程的同步数据）才隐藏其一（保留先出现的条目）；
+     * 数据不同步或时间不可得时两个平台的条目都显示，由用户自行选择前置/依赖更完整的源。
      */
-    private static boolean hasUsableVersions(RemoteMod mod, RemoteModRepository sourceRepository) {
-        if (mod == null || mod.getData() == null || sourceRepository == null) {
-            return false;
+    private static void addIfDistinct(ArrayList<RemoteMod> merged, Map<String, Instant> seenKeys, RemoteMod mod) {
+        String slugKey = normalizeKey(mod.getSlug());
+        String titleKey = normalizeKey(mod.getTitle());
+        String hit = null;
+        if (slugKey != null && seenKeys.containsKey("slug:" + slugKey)) {
+            hit = "slug:" + slugKey;
+        } else if (titleKey != null && seenKeys.containsKey("title:" + titleKey)) {
+            hit = "title:" + titleKey;
         }
-        try {
-            return mod.getData().loadVersions(sourceRepository).findAny().isPresent();
-        } catch (Throwable e) {
-            Logging.LOG.log(Level.FINE, "Cross-source duplicate version probe failed for " + mod.getTitle(), e);
-            return false;
-        }
-    }
-
-    /**
-     * 只在两平台 slug 一致、来源不同且更新时间相差不超过 7 天时判断为同一项目。
-     * 若先到来源的版本列表不可读，则尝试另一平台；只有另一条确实有版本才替换。
-     */
-    private static void addIfDistinct(ArrayList<RemoteMod> merged,
-                                      Map<String, List<SeenProject>> seenBySlug,
-                                      RemoteModRepository curseRepository,
-                                      RemoteModRepository modrinthRepository,
-                                      RemoteMod mod) {
-        String slugKey = CrossSourceProjectDeduplicator.normalizeSlug(mod.getSlug());
-        Instant modified = lastModified(mod);
-        boolean curseForge = mod.getData() instanceof CurseAddon;
-        if (slugKey != null && modified != null) {
-            List<SeenProject> seen = seenBySlug.computeIfAbsent(slugKey, ignored -> new ArrayList<>());
-            for (int i = 0; i < seen.size(); i++) {
-                SeenProject existing = seen.get(i);
-                if (CrossSourceProjectDeduplicator.isSameCrossSourceProject(
-                        slugKey, existing.modified(), existing.curseForge(),
-                        slugKey, modified, curseForge)) {
-                    RemoteModRepository existingRepository = existing.curseForge() ? curseRepository : modrinthRepository;
-                    RemoteModRepository incomingRepository = curseForge ? curseRepository : modrinthRepository;
-                    boolean existingHealthy = hasUsableVersions(existing.mod(), existingRepository);
-                    boolean incomingHealthy = !existingHealthy && hasUsableVersions(mod, incomingRepository);
-                    if (CrossSourceProjectDeduplicator.shouldReplaceExisting(existingHealthy, incomingHealthy)) {
-                        merged.set(existing.resultIndex(), mod);
-                        seen.set(i, new SeenProject(modified, curseForge, existing.resultIndex(), mod));
-                    }
-                    return;
-                }
+        if (hit != null) {
+            Instant existing = seenKeys.get(hit);
+            Instant modified = lastModified(mod);
+            if (existing == null || modified == null
+                    || Math.abs(Duration.between(existing, modified).toDays()) > MERGE_WINDOW_DAYS) {
+                merged.add(mod);
             }
-            int resultIndex = merged.size();
-            merged.add(mod);
-            seen.add(new SeenProject(modified, curseForge, resultIndex, mod));
             return;
         }
-        // slug 缺失或更新时间缺失：缺乏足够身份信息，不做自动合并。
+        Instant modified = lastModified(mod);
+        if (slugKey != null) {
+            seenKeys.put("slug:" + slugKey, modified);
+        }
+        if (titleKey != null) {
+            seenKeys.put("title:" + titleKey, modified);
+        }
         merged.add(mod);
     }
 
@@ -1502,15 +1480,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
 
     /** 条目分类的本地化名：按条目自身平台选键前缀（单源模式条目来源即所选下载源，行为不变） */
     protected String getLocalizedCategory(RemoteMod mod, String category) {
-        Object data = mod == null ? null : mod.getData();
-        if (data instanceof CurseAddon) {
-            return getLocalizedCategory(category, false);
-        }
-        if (data instanceof ModrinthRemoteModRepository.Project) {
-            return getLocalizedCategory(category, true);
-        }
-        // 数据类型未知时不猜测平台分类键，保留服务端原始分类文本。
-        return category;
+        boolean modrinth = !(mod.getData() instanceof CurseAddon);
+        return getLocalizedCategory(category, modrinth);
     }
 
     /**
@@ -1523,16 +1494,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     }
 
     public void jumpToModPage(RemoteMod mod) {
-        Object data = mod == null ? null : mod.getData();
-        if (data instanceof CurseAddon) {
-            String source = getContext().getString(R.string.mods_curseforge);
-            sourceSpinner.setSelection(sourceIndexOf(source));
-            downloadSource.set(source);
-        } else if (data instanceof ModrinthRemoteModRepository.Project) {
-            String source = getContext().getString(R.string.mods_modrinth);
-            sourceSpinner.setSelection(sourceIndexOf(source));
-            downloadSource.set(source);
-        }
+        String source = mod.getData() instanceof CurseAddon
+                ? getContext().getString(R.string.mods_curseforge)
+                : getContext().getString(R.string.mods_modrinth);
+        sourceSpinner.setSelection(sourceIndexOf(source));
+        downloadSource.set(source);
         RemoteModInfoPage page = new RemoteModInfoPage(getContext(), FCLPage.PAGE_ID_TEMP, this, mod, callback);
         UIManager.getInstance().getDownloadUI().showTempPage(page);
     }
