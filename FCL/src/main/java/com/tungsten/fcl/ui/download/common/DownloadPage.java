@@ -444,6 +444,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      * 此时路由到条目自身来源的仓库才正确
      */
     RemoteModRepository repositoryFor(RemoteMod mod) {
+        // 与 FCL 原版一致：聚合模式按条目来源路由；单源模式优先走当前选择的动态仓库。
+        // 外部缓存条目来自另一平台时，才使用该平台固定仓库。
+        if (mod == null || mod.getData() == null) {
+            return repository;
+        }
         boolean curse = mod.getData() instanceof CurseAddon;
         return repositoryForSource(
                 curse, isAggregate(), isModrinthSourceSelected(),
@@ -459,7 +464,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         if (!aggregate && curseForge != modrinthSourceSelected) {
             return fallback;
         }
-        return curseForge ? curseRepository : modrinthRepository;
+        T sourceRepository = curseForge ? curseRepository : modrinthRepository;
+        return sourceRepository != null ? sourceRepository : fallback;
     }
 
     /** 聚合模式下条目的来源标注（CurseForge/Modrinth 平台名），单源模式返回空串 */
@@ -567,6 +573,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         RemoteModRepository curseSearchRepository = aggregateCurseRepository;
         RemoteModRepository modrinthSearchRepository = aggregateModrinthRepository;
         RemoteModRepository.Category selectedCategory = toSingleSourceCategory(category, modrinthSourceSelected);
+        // 与 FCL 原版保持一致：模组页按当前所选加载器排除确定不兼容的项目。
+        // 在发起请求时快照加载器，避免页面切换后旧任务读取到新选择。
+        ModLoaderType loaderForSearch = searchPageId == PAGE_ID_DOWNLOAD_MOD ? selectedModLoader : null;
 
         executor = Task.supplyAsync(() -> {
                     SearchOutcome outcome;
@@ -580,10 +589,30 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                 SEARCH_PAGE_SIZE, searchFilter, sort, RemoteModRepository.SortOrder.DESC);
                         outcome = new SearchOutcome((ArrayList<RemoteMod>) result.getResults().collect(Collectors.toList()), result.getTotalPages(), null);
                     }
-                    // 不要在搜索结果阶段逐个请求每个项目的全部版本：
-                    // 聚合搜索每页最多 60 个项目，这会额外触发大量网络请求并拖慢列表展示。
-                    // 加载器兼容性在项目详情页加载版本后判断，并优先推荐匹配的版本。
-                    return outcome;
+                    // 不显示缺少标题、slug 或来源数据的损坏条目，避免列表出现可点击的空白项目。
+                    ArrayList<RemoteMod> displayable = filterRenderableSearchResults(outcome.mods());
+                    // 恢复 FCL 原版加载器兼容性筛选。若某源版本接口暂时异常，沿用 FCL 行为保留条目，
+                    // 避免单个平台瞬时故障把整页搜索结果清空。
+                    if (loaderForSearch != null) {
+                        displayable = (ArrayList<RemoteMod>) displayable.parallelStream().filter(mod -> {
+                            try {
+                                RemoteModRepository itemRepository = repositoryForSource(
+                                        mod.getData() instanceof CurseAddon,
+                                        aggregateSearch,
+                                        modrinthSourceSelected,
+                                        curseSearchRepository,
+                                        modrinthSearchRepository,
+                                        selectedRepository);
+                                return mod.getData().loadVersions(itemRepository)
+                                        .flatMap(version -> version.loaders().stream())
+                                        .collect(Collectors.toCollection(ArrayList::new))
+                                        .contains(loaderForSearch);
+                            } catch (Throwable ignore) {
+                                return true;
+                            }
+                        }).collect(Collectors.toCollection(ArrayList::new));
+                    }
+                    return outcome.withMods(displayable);
                 })
                 .whenComplete(Schedulers.androidUIThread(), (outcome, exception) -> {
                     // 同一模式内的新请求拥有更高序号；旧网络响应即使无法及时取消，也不得回写列表或 loading。
@@ -829,6 +858,29 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             seenKeys.put("title:" + titleKey, modified);
         }
         merged.add(mod);
+    }
+
+    /**
+     * Search APIs occasionally return incomplete project records. They cannot be opened safely
+     * by the FCL detail page, so discard only malformed entries instead of rendering blank rows.
+     */
+    private static ArrayList<RemoteMod> filterRenderableSearchResults(List<RemoteMod> results) {
+        ArrayList<RemoteMod> valid = new ArrayList<>(results.size());
+        int rejected = 0;
+        for (RemoteMod mod : results) {
+            if (mod == null || mod.getData() == null
+                    || mod.getTitle() == null || mod.getTitle().trim().isEmpty()
+                    || mod.getSlug() == null || mod.getSlug().trim().isEmpty()) {
+                rejected++;
+                continue;
+            }
+            valid.add(mod);
+        }
+        if (rejected > 0) {
+            Logging.LOG.log(Level.WARNING, "Filtered " + rejected
+                    + " incomplete mod search result(s) with missing title, slug, or source data");
+        }
+        return valid;
     }
 
     private RemoteModListAdapter createAdapter(ArrayList<RemoteMod> list) {
