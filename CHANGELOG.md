@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.3.6.1] - 2026-12-13
+
+### 中文
+
+#### 🎨 界面
+1. **调整左侧导航栏为明显的半透明白色玻璃效果**：将导航栏容器背景改为约 40% 不透明度的白色，并增强细边框；保留原有布局、图标和交互，不增加动画。
+
+#### 🔍 验证状态
+- 本次仅完成源码修改；CI 构建及 Android 实机视觉验证待完成。
+
+### English
+
+#### 🎨 UI
+1. **Make the left navigation rail visibly translucent white**: Change the rail container to a roughly 40%-opaque white glass surface with a clearer subtle border. Preserve layout, icons, and interactions without adding animation.
+
+#### 🔍 Validation
+- Source change only; CI build and Android visual verification are pending.
+
+
+
 ## [1.3.6.0] - 2026-12-13
 
 ### 中文
