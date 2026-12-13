@@ -477,7 +477,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         return RemoteModCache.getOrFetch("cf:cat:" + section, RemoteModCache.TTL_CATEGORIES,
                 JsonUtils.listTypeOf(CurseAddon.Category.class).getType(),
                 () -> {
-                    String categoryUrl = NetworkUtils.withQuery(PREFIX + "/v1/categories", pair("gameId", "432"));
+                    String categoryUrl = NetworkUtils.withQuery(PREFIX + "/v1/categories", mapOf(pair("gameId", "432")));
                     List<URL> candidates = getCandidates(categoryUrl, downloadProvider);
                     IOException failure = null;
                     for (URL candidate : candidates) {
