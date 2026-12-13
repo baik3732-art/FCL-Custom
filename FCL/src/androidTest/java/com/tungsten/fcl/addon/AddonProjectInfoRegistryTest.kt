@@ -2,6 +2,7 @@ package com.tungsten.fcl.addon
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tungsten.fclcore.mod.RemoteModRepository
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -56,6 +57,24 @@ class AddonProjectInfoRegistryTest {
         }
         if (byId is com.tungsten.fclcore.mod.ModProjectInfo) {
             assertSame(byId, AddonProjectInfoRegistry.MOD.getInfo(byId.modIds[0], null))
+        }
+    }
+
+    @Test
+    fun curatedModrinthIdsAreExposedForKnownCurseForgeSlugs() {
+        val expected = mapOf(
+            "dynamiclights-reforged" to "sodium-dynamic-lights",
+            "magnesium-extras" to "sodium-extras",
+            "sodium-leaf-culling" to "sodiumleafculling",
+            "sodium-shadowy-path-blocks" to "sodium-shadowy-path-blocks",
+            "sodium-options-api" to "sodium-options-api",
+            "sodium-extra" to "sodium-extra",
+            "sodium" to "sodium"
+        )
+        expected.forEach { (curseForgeSlug, modrinthId) ->
+            val info = AddonProjectInfoRegistry.MOD.getInfoByCurseForgeId(curseForgeSlug)
+            assertNotNull("Missing curated mapping for $curseForgeSlug", info)
+            assertEquals("Incorrect Modrinth mapping for $curseForgeSlug", modrinthId, info!!.modrinthId())
         }
     }
 
