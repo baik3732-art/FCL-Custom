@@ -1,6 +1,7 @@
 package com.tungsten.fcl.ui.download.common;
 
 import com.tungsten.fclcore.download.BMCLAPIDownloadProvider;
+import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository;
 
 import org.junit.Test;
 
@@ -28,6 +29,29 @@ public class DownloadPageRepositoryRoutingTest {
         assertEquals(2, fingerprints.size());
         assertEquals("https://api.curseforge.com/v1/fingerprints/432", fingerprints.get(0).toString());
         assertEquals("https://mod.mcimirror.top/curseforge/v1/fingerprints/432", fingerprints.get(1).toString());
+    }
+
+    @Test
+    public void curseForgeCategoryEndpointKeepsOfficialAndMirrorCandidates() {
+        BMCLAPIDownloadProvider provider = new BMCLAPIDownloadProvider("https://bmclapi2.bangbang93.com");
+
+        List<URL> categories = provider.injectURLWithCandidates(
+                "https://api.curseforge.com/v1/categories?gameId=432");
+        assertEquals(2, categories.size());
+        assertEquals("https://api.curseforge.com/v1/categories?gameId=432", categories.get(0).toString());
+        assertEquals("https://mod.mcimirror.top/curseforge/v1/categories?gameId=432", categories.get(1).toString());
+    }
+
+    @Test
+    public void modrinthSearchResultPayloadIsRecognizedByTheRenderer() {
+        ModrinthRemoteModRepository.ProjectSearchResult result =
+                new ModrinthRemoteModRepository.ProjectSearchResult(
+                        "example-project", "Example Project", "description", List.of(),
+                        "mod", 100, null, "project-id", "author", List.of(),
+                        null, null, "latest-version-id");
+
+        org.junit.Assert.assertTrue(DownloadPage.isSupportedSearchResultData(result));
+        org.junit.Assert.assertTrue(result.hasDownloadableVersion());
     }
 
     @Test
