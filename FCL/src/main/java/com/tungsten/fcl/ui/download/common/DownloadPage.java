@@ -432,6 +432,24 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         public Type getType() {
             return type;
         }
+
+        @Override
+        public Optional<RemoteMod.Version> getRemoteVersionByLocalFile(LocalModFile localModFile, Path file) throws IOException {
+            RemoteModRepository backed = getBackedRemoteModRepository();
+            if (backed instanceof CurseForgeRemoteModRepository curseForge) {
+                return curseForge.getRemoteVersionByLocalFile(localModFile, file, downloadProvider);
+            }
+            return backed.getRemoteVersionByLocalFile(localModFile, file);
+        }
+
+        @Override
+        public Stream<RemoteMod.Version> getRemoteVersionsById(String id) throws IOException {
+            RemoteModRepository backed = getBackedRemoteModRepository();
+            if (backed instanceof CurseForgeRemoteModRepository curseForge) {
+                return curseForge.getRemoteVersionsById(id, downloadProvider);
+            }
+            return backed.getRemoteVersionsById(id);
+        }
     }
 
     /** 当前是否为聚合搜索（下载源选中聚合，仅本地化模式可选） */
