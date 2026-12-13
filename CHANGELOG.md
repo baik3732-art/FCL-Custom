@@ -1,3 +1,40 @@
+## [1.3.6.7] - 2026-12-13
+
+### 中文
+
+#### 🎨 左侧导航修复
+1. 合并真正透明背景修复：主题刷新不再重新套用半透明玻璃背景。
+2. 左侧导航图标透明度恢复为 64/255（约 25%），保留图标辨识度与点击反馈。
+
+#### 🔍 模组搜索核心回归 FCL
+1. 恢复 FCL 原版单源/聚合仓库路由原则，并增加无效仓库回退，避免详情请求被送到错误来源。
+2. 恢复 FCL 原版当前加载器兼容性筛选；版本接口偶发失败时保留结果，不让单源故障清空整页。
+3. 搜索结果过滤缺失标题、slug 或来源数据的损坏项目，避免列表出现空白条目。
+4. 详情页截图加载增加空数据保护；保留无版本提示与重试入口。
+5. 保留 DeepSeek、Bing、现有搜索布局、分页、联机功能及其他 FCL-Custom 改动。
+
+#### 🔧 验证状态
+- Debug 候选；等待 CI、单元测试和 ARM64 Debug APK 构建。
+- 仍需 Android 实机确认导航视觉效果，以及聚合/CurseForge/Modrinth 搜索的详情和版本页。
+- 构建成功不代表已经完成实机验收。
+
+### English
+
+#### 🎨 Navigation fix
+1. Keep the left navigation background fully transparent after theme refresh.
+2. Restore icon alpha to 64/255 while preserving tint and click feedback.
+
+#### 🔍 Restore FCL mod-search behavior
+1. Restore FCL-style single-source and aggregate repository routing with a safe fallback.
+2. Restore the original loader-compatibility filter; transient version API failures keep the result instead of clearing the page.
+3. Filter malformed results missing a title, slug, or provider data to prevent blank rows.
+4. Guard screenshot loading against missing project data; retain the empty-version message and retry state.
+5. Preserve DeepSeek, Bing, search layout, pagination, multiplayer, and other FCL-Custom features.
+
+#### 🔧 Validation
+- Debug candidate; CI, unit tests, and ARM64 Debug APK build pending.
+- Android device checks are still required for navigation appearance and all search/detail/version flows.
+
 ## [1.3.6.6] - 2026-12-13
 
 ### 中文
