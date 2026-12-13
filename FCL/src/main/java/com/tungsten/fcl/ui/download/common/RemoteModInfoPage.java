@@ -85,6 +85,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
     private FCLProgressBar screenshotLoading;
     private FCLImageView screenshotRetry;
     private FCLTextView screenshotNoResult;
+    private FCLTextView versionEmpty;
     private RecyclerView screenshotView;
     private FCLEditText search;
 
@@ -132,6 +133,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         retry = findViewById(R.id.retry);
 
         versionListView = findViewById(R.id.version_list);
+        versionEmpty = findViewById(R.id.version_empty);
         icon = findViewById(R.id.icon);
         name = findViewById(R.id.name);
         tag = findViewById(R.id.tag);
@@ -179,7 +181,14 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
     }
 
     private void loadModVersions() {
+        versionEmpty.setVisibility(View.GONE);
+        versionListView.setVisibility(View.VISIBLE);
         setLoading(true);
+
+        if (addon.getData() == null || repository == null) {
+            setFailed();
+            return;
+        }
 
         Task.supplyAsync(() -> addon.getData().loadVersions(repository).collect(Collectors.toList()))
                 .whenComplete(Schedulers.androidUIThread(), (result, exception) -> {
@@ -187,6 +196,9 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                     if (exception == null && result != null) {
                         this.allVersions = result;
                         reloadVersions();
+                        boolean empty = result.isEmpty();
+                        versionListView.setVisibility(empty ? View.GONE : View.VISIBLE);
+                        versionEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
                         checkInstalled();
                     } else {
                         setFailed();
