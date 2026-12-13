@@ -62,7 +62,10 @@ static uint64_t fclrx_cgroup_memory_limit() {
             const uint64_t limit = fclrx_read_memory_limit("/sys/fs/cgroup" + relative + "/memory.max");
             if (limit > 0) return limit;
         } else if (controllers.find("memory") != std::string::npos) {
-            uint64_t limit = fclrx_read_memory_limit("/sys/fs/cgroup/memory" + relative + "/memory.limit_in_bytes");
+            uint64_t limit = fclrx_read_memory_limit("/dev/memcg" + relative + "/memory.limit_in_bytes");
+            if (limit == 0) {
+                limit = fclrx_read_memory_limit("/sys/fs/cgroup/memory" + relative + "/memory.limit_in_bytes");
+            }
             if (limit == 0) {
                 limit = fclrx_read_memory_limit("/sys/fs/cgroup" + relative + "/memory.limit_in_bytes");
             }
@@ -74,7 +77,8 @@ static uint64_t fclrx_cgroup_memory_limit() {
     const char* fallbacks[] = {
         "/sys/fs/cgroup/memory.max",
         "/sys/fs/cgroup/memory/memory.limit_in_bytes",
-        "/sys/fs/cgroup/memory.limit_in_bytes"
+        "/sys/fs/cgroup/memory.limit_in_bytes",
+        "/dev/memcg/memory.limit_in_bytes"
     };
     for (const char* path : fallbacks) {
         const uint64_t limit = fclrx_read_memory_limit(path);
