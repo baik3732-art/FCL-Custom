@@ -1,3 +1,27 @@
+## [1.3.6.9] - 2026-12-13
+
+### 中文
+
+#### 🔍 修复 Modrinth 请求身份与详情页空白
+1. 为所有 Modrinth API 请求明确设置唯一客户端 User-Agent：`baik3732-art/FCL-Custom/版本号`，版本号自动读取应用版本。
+2. 版本列表加载或接口失败时，不再隐藏整个模组详情页；保留名称、图标、描述和来源信息。
+3. 失败时在版本区域显示可点击的重试提示，避免只剩空白页面或无响应的中央按钮。
+
+#### 🔧 验证状态
+- Debug 修复候选；等待 CI、测试和 ARM64 Debug APK 构建。
+- 尚未经过 Android 实机验证；Modrinth 是否曾拒绝旧请求仍需结合真实响应日志确认。
+
+### English
+
+#### Fix Modrinth request identity and blank detail pages
+1. Send a uniquely identifying User-Agent with every Modrinth API request; the app version is read dynamically.
+2. Keep project metadata visible when version loading fails.
+3. Show a tappable retry message in the version area instead of hiding the whole detail page.
+
+#### Validation
+- Debug candidate; CI, tests and ARM64 Debug APK build are pending.
+- Real-device verification is still required. Whether Modrinth rejected earlier requests must be confirmed from actual response logs.
+
 ## [1.3.6.8] - 2026-12-13
 
 ### 中文
