@@ -936,11 +936,14 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             }
 
             Object data = mod.getData();
-            boolean supportedSource = data instanceof CurseAddon
-                    || data instanceof ModrinthRemoteModRepository.Project;
+            boolean modrinthSource = data instanceof ModrinthRemoteModRepository.Project
+                    || data instanceof ModrinthRemoteModRepository.ProjectSearchResult;
+            boolean supportedSource = isSupportedSearchResultData(data);
+            boolean hasDownloadableVersion = !(data instanceof ModrinthRemoteModRepository.ProjectSearchResult searchResult)
+                    || searchResult.hasDownloadableVersion();
             if (data instanceof CurseAddon) {
                 curseForgeRecords++;
-            } else if (data instanceof ModrinthRemoteModRepository.Project) {
+            } else if (modrinthSource) {
                 modrinthRecords++;
             } else {
                 missingSource++;
@@ -951,7 +954,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             if (!hasTitle) missingTitle++;
             if (!hasSlug) missingSlug++;
 
-            if (!supportedSource || !hasTitle || !hasSlug) {
+            if (!supportedSource || !hasDownloadableVersion || !hasTitle || !hasSlug) {
                 continue;
             }
             valid.add(mod);
@@ -966,6 +969,12 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     + " curseForgeRecords=" + curseForgeRecords + " modrinthRecords=" + modrinthRecords);
         }
         return valid;
+    }
+
+    static boolean isSupportedSearchResultData(Object data) {
+        return data instanceof CurseAddon
+                || data instanceof ModrinthRemoteModRepository.Project
+                || data instanceof ModrinthRemoteModRepository.ProjectSearchResult;
     }
 
     private RemoteModListAdapter createAdapter(ArrayList<RemoteMod> list) {
@@ -1561,7 +1570,28 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      */
     private void refreshCategory(boolean search) {
         int refreshPageId = pageId;
-        Task.supplyAsync(() -> repository.getCategories())
+        Task.supplyAsync(() -> {
+                    ArrayList<RemoteModRepository.Category> loaded = new ArrayList<>();
+                    try {
+                        Stream<RemoteModRepository.Category> categories;
+                        if (repository instanceof CurseForgeRemoteModRepository curseForgeRepository) {
+                            categories = curseForgeRepository.getCategories(downloadProvider);
+                        } else {
+                            categories = repository.getCategories();
+                        }
+                        try (Stream<RemoteModRepository.Category> stream = categories) {
+                            stream.forEach(loaded::add);
+                        }
+                        LOG.info("[WORLD_DIAG] category_load_success mode=" + refreshPageId
+                                + " categoryCount=" + loaded.size());
+                    } catch (IOException e) {
+                        // Keep the "All" category available so a transient category API outage
+                        // cannot leave the world page with an empty/uninitialized selector.
+                        LOG.log(Level.WARNING, "[WORLD_DIAG] category_load_failed mode=" + refreshPageId
+                                + "; continuing with the All category", e);
+                    }
+                    return loaded;
+                })
                 .thenAcceptAsync(Schedulers.androidUIThread(), categories -> {
                     // 模式已切换时跳过过期回调，避免旧模式分类覆盖当前页面
                     if (refreshPageId != pageId) {
@@ -1569,7 +1599,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     }
                     ArrayList<CategoryIndented> result = new ArrayList<>();
                     result.add(new CategoryIndented(0, null));
-                    for (RemoteModRepository.Category category : Lang.toIterable(categories)) {
+                    for (RemoteModRepository.Category category : categories) {
                         resolveCategory(category, 0, result);
                     }
             categoryData.clear();
