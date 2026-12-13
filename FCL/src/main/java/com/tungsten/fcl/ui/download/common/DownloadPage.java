@@ -444,12 +444,16 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      * 此时路由到条目自身来源的仓库才正确
      */
     RemoteModRepository repositoryFor(RemoteMod mod) {
-        // 与 FCL 原版一致：聚合模式按条目来源路由；单源模式优先走当前选择的动态仓库。
-        // 外部缓存条目来自另一平台时，才使用该平台固定仓库。
+        // 保持 FCL 的来源路由规则，但未知类型不能默认为 Modrinth，回退到当前动态仓库。
         if (mod == null || mod.getData() == null) {
             return repository;
         }
-        boolean curse = mod.getData() instanceof CurseAddon;
+        Object data = mod.getData();
+        boolean curse = data instanceof CurseAddon;
+        boolean modrinth = data instanceof ModrinthRemoteModRepository.Project;
+        if (!curse && !modrinth) {
+            return repository;
+        }
         return repositoryForSource(
                 curse, isAggregate(), isModrinthSourceSelected(),
                 aggregateCurseRepository, aggregateModrinthRepository, repository);
@@ -470,8 +474,14 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
 
     /** 聚合模式下条目的来源标注（CurseForge/Modrinth 平台名），单源模式返回空串 */
     String getSourceLabel(RemoteMod mod) {
-        if (!isAggregate()) return "";
-        return getContext().getString(mod.getData() instanceof CurseAddon ? R.string.mods_curseforge : R.string.mods_modrinth);
+        if (!isAggregate() || mod == null || mod.getData() == null) return "";
+        if (mod.getData() instanceof CurseAddon) {
+            return getContext().getString(R.string.mods_curseforge);
+        }
+        if (mod.getData() instanceof ModrinthRemoteModRepository.Project) {
+            return getContext().getString(R.string.mods_modrinth);
+        }
+        return "";
     }
 
     /**
@@ -869,6 +879,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         int rejected = 0;
         for (RemoteMod mod : results) {
             if (mod == null || mod.getData() == null
+                    || (!(mod.getData() instanceof CurseAddon)
+                        && !(mod.getData() instanceof ModrinthRemoteModRepository.Project))
                     || mod.getTitle() == null || mod.getTitle().trim().isEmpty()
                     || mod.getSlug() == null || mod.getSlug().trim().isEmpty()) {
                 rejected++;
