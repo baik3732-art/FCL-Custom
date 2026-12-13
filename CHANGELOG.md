@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.5.9] - 2026-12-13
+
+### 中文
+
+#### ✨ 优化
+
+1. **过滤无可用发布文件的搜索项目**：Modrinth 搜索结果仅展示具有有效项目 ID、标题和已发布最新版本 ID 的项目；CurseForge 搜索结果同时检查项目可用状态及至少一个可用文件（有效文件 ID 与文件名）。不以下载量、图标或简介长度判断项目真假，也不依据含义不明确的 fileStatus 数值误删文件。保留原有双源聚合、排序、分类、版本与加载器筛选及单源故障降级逻辑。
+
+### English
+
+#### ⚡ Improvements
+
+1. **Filter search projects without available releases**: Modrinth search results now require a valid project ID, title and published latest-version ID. CurseForge results require an available project and at least one available file with a valid file ID and filename. Popularity, icon presence and description length are not used as authenticity signals, and ambiguous fileStatus values are not used to reject files. Existing dual-source aggregation, ranking, category, game-version and loader filtering, and single-source fallback behavior are preserved.
+
 ## [1.3.5.8] - 2026-12-13
 
 ### 中文

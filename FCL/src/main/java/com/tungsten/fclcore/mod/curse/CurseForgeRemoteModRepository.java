@@ -151,7 +151,9 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                         .getJson(new TypeToken<Response<List<CurseAddon>>>() {
                         }.getType());
                 if (searchFilter.isEmpty()) {
-                    return new SearchResult(response.data().stream().map(CurseAddon::toMod), calculateTotalPages(response, pageSize));
+                    return new SearchResult(response.data().stream()
+                            .filter(CurseAddon::hasAvailableFile)
+                            .map(CurseAddon::toMod), calculateTotalPages(response, pageSize));
                 }
                 break;
             } catch (IOException e) {
@@ -180,7 +182,9 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         StringUtils.LevCalculator levCalculator = new StringUtils.LevCalculator();
         String normalizedSearchFilter = normalizeRelevanceKey(lowerCaseSearchFilter);
 
-        return new SearchResult(response.data().stream().map(CurseAddon::toMod).map(remoteMod -> {
+        return new SearchResult(response.data().stream()
+                .filter(CurseAddon::hasAvailableFile)
+                .map(CurseAddon::toMod).map(remoteMod -> {
             String lowerCaseResult = remoteMod.getTitle().toLowerCase(Locale.ROOT);
             String normalizedResult = normalizeRelevanceKey(lowerCaseResult);
             int score;
