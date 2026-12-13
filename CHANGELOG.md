@@ -1,3 +1,29 @@
+## [1.3.6.8] - 2026-12-13
+
+### 中文
+
+#### 🔧 修复模组详情页空白
+1. 详情页初始化不再无条件读取空仓库的类型，避免仓库暂不可用时在页面创建阶段崩溃。
+2. 对空项目对象、空分类列表、空标题/描述和空分类项增加保护。
+3. 将基础信息展示与版本/截图网络加载分离；仓库或项目数据异常时仍保留页面结构，并显示失败/重试状态。
+4. 保留 1.3.6.7 的导航、搜索、DeepSeek、Bing 及联机功能。
+
+#### 验证状态
+- Debug 修复候选；必须等待 CI 和 ARM64 构建结果。
+- 尚未经过 Android 实机验证，不能宣称详情页问题已彻底解决。
+
+### English
+
+#### Fix blank mod details
+1. Guard repository type lookup during page construction.
+2. Handle null project objects, category lists/items, titles and descriptions.
+3. Separate basic detail rendering from remote version/screenshot loading so API/provider failures do not leave a blank page.
+4. Preserve navigation, search, DeepSeek, Bing and multiplayer features.
+
+#### Validation
+- Debug candidate; CI and ARM64 build are required.
+- Real-device verification is still pending.
+
 ## [1.3.6.7] - 2026-12-13
 
 ### 中文
