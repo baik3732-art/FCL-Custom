@@ -30,6 +30,7 @@ import com.tungsten.fclcore.task.Schedulers;
 import com.tungsten.fclcore.task.Task;
 import com.tungsten.fclcore.util.SimpleMultimap;
 import com.tungsten.fclcore.util.StringUtils;
+import com.tungsten.fclcore.util.Logging;
 import com.tungsten.fclcore.util.versioning.VersionNumber;
 import com.tungsten.fcllibrary.component.theme.ThemeEngine;
 import com.tungsten.fcllibrary.component.ui.FCLPage;
@@ -51,6 +52,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.logging.Level;
 
 public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
@@ -98,19 +100,32 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
     public RemoteModInfoPage(Context context, int id, DownloadPage page, RemoteMod addon, @Nullable RemoteModVersionPage.DownloadCallback callback) {
         super(context, id, R.layout.page_download_addon_info);
+        Logging.LOG.info("[MOD_DIAG] detail_open_begin pageId=" + id
+                + " project=" + (addon == null ? "<null>" : addon.getSlug())
+                + " dataType=" + (addon == null || addon.getData() == null ? "<null>" : addon.getData().getClass().getName()));
 
         this.page = page;
         this.pinnedPageId = page != null ? page.getPageId() : FCLPage.PAGE_ID_TEMP;
         // 详情页必须能在仓库暂时不可用时先完成界面创建，不能在构造阶段因 repository.getType() 空指针而整页空白。
         this.addon = addon;
         this.repository = page != null && addon != null ? page.repositoryFor(addon) : null;
+        Logging.LOG.info("[MOD_DIAG] detail_route project=" + (addon == null ? "<null>" : addon.getSlug())
+                + " repository=" + (repository == null ? "<null>" : repository.getClass().getName())
+                + " pageMode=" + pinnedPageId);
         AddonProjectInfoRegistry<?> registry = repository != null
                 ? AddonProjectInfoRegistry.getByAddonType(repository.getType()) : null;
         this.mod = registry != null && addon != null
                 ? registry.getInfoByCurseForgeId(addon.getSlug()) : null;
         this.callback = callback;
 
-        create();
+        try {
+            create();
+            Logging.LOG.info("[MOD_DIAG] detail_view_created project=" + (addon == null ? "<null>" : addon.getSlug()));
+        } catch (RuntimeException | Error e) {
+            Logging.LOG.log(Level.SEVERE, "[MOD_DIAG] detail_view_create_failed project="
+                    + (addon == null ? "<null>" : addon.getSlug()), e);
+            throw e;
+        }
 
         // 详情基础信息与网络加载分离：仓库/API 出错时仍显示项目名称和页面结构。
         if (addon == null) {
@@ -204,8 +219,12 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         versionEmpty.setVisibility(View.GONE);
         versionListView.setVisibility(View.VISIBLE);
         setLoading(true);
+        Logging.LOG.info("[MOD_DIAG] versions_load_begin project=" + (addon == null ? "<null>" : addon.getSlug())
+                + " dataType=" + (addon == null || addon.getData() == null ? "<null>" : addon.getData().getClass().getName())
+                + " repository=" + (repository == null ? "<null>" : repository.getClass().getName()));
 
         if (addon == null || addon.getData() == null || repository == null) {
+            Logging.LOG.warning("[MOD_DIAG] versions_load_skipped_missing_project_data");
             setFailed();
             return;
         }
@@ -214,6 +233,8 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                 .whenComplete(Schedulers.androidUIThread(), (result, exception) -> {
                     setLoading(false);
                     if (exception == null && result != null) {
+                        Logging.LOG.info("[MOD_DIAG] versions_load_success project=" + addon.getSlug()
+                                + " count=" + result.size());
                         this.allVersions = result;
                         reloadVersions();
                         boolean empty = result.isEmpty();
@@ -221,6 +242,8 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                         versionEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
                         checkInstalled();
                     } else {
+                        Logging.LOG.log(Level.WARNING, "[MOD_DIAG] versions_load_failed project="
+                                + addon.getSlug() + " resultNull=" + (result == null), exception);
                         setFailed();
                     }
                 }).start();
@@ -245,8 +268,15 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
             return;
         }
 
+        Logging.LOG.info("[MOD_DIAG] screenshots_load_begin project=" + addon.getSlug());
         Task.supplyAsync(() -> addon.getData().loadScreenshots(repository)).whenComplete(Schedulers.androidUIThread(), ((result, exception) -> {
             setScreenshotLoading(false);
+            if (exception != null) {
+                Logging.LOG.log(Level.WARNING, "[MOD_DIAG] screenshots_load_failed project=" + addon.getSlug(), exception);
+            } else {
+                Logging.LOG.info("[MOD_DIAG] screenshots_load_success project=" + addon.getSlug()
+                        + " count=" + (result == null ? -1 : result.size()));
+            }
             if (exception == null && result != null) {
                 if (result.isEmpty()) {
                     screenshotNoResult.setVisibility(View.VISIBLE);

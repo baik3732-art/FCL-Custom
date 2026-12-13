@@ -583,6 +583,12 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         RemoteModRepository curseSearchRepository = aggregateCurseRepository;
         RemoteModRepository modrinthSearchRepository = aggregateModrinthRepository;
         RemoteModRepository.Category selectedCategory = toSingleSourceCategory(category, modrinthSourceSelected);
+        LOG.info("[MOD_DIAG] search_start mode=" + searchPageId
+                + " source=" + selectedSource
+                + " aggregate=" + aggregateSearch
+                + " selectedRepository=" + (selectedRepository == null ? "<null>" : selectedRepository.getClass().getName())
+                + " gameVersion=" + userGameVersion
+                + " pageOffset=" + pageOffset);
         // 与 FCL 原版保持一致：模组页按当前所选加载器排除确定不兼容的项目。
         // 在发起请求时快照加载器，避免页面切换后旧任务读取到新选择。
         ModLoaderType loaderForSearch = searchPageId == PAGE_ID_DOWNLOAD_MOD ? selectedModLoader : null;
@@ -625,6 +631,15 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     return outcome.withMods(displayable);
                 })
                 .whenComplete(Schedulers.androidUIThread(), (outcome, exception) -> {
+                    if (exception != null) {
+                        LOG.log(Level.WARNING, "[MOD_DIAG] search_failed mode=" + searchPageId
+                                + " source=" + selectedSource, exception);
+                    } else {
+                        LOG.info("[MOD_DIAG] search_success mode=" + searchPageId
+                                + " source=" + selectedSource
+                                + " resultCount=" + (outcome == null ? -1 : outcome.mods().size())
+                                + " totalPages=" + (outcome == null ? -1 : outcome.totalPages()));
+                    }
                     // 同一模式内的新请求拥有更高序号；旧网络响应即使无法及时取消，也不得回写列表或 loading。
                     if (startState.requestGeneration != requestGeneration) {
                         return;
@@ -1553,11 +1568,17 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      * 调用前需确保页面模式与条目类别一致（见 switchType），保证下载回调落到正确目录
      */
     public void openModDetail(RemoteMod mod) {
+        LOG.info("[MOD_DIAG] detail_open_requested project=" + (mod == null ? "<null>" : mod.getSlug())
+                + " dataType=" + (mod == null || mod.getData() == null ? "<null>" : mod.getData().getClass().getName())
+                + " mode=" + pageId);
         RemoteModInfoPage page = new RemoteModInfoPage(getContext(), FCLPage.PAGE_ID_TEMP, this, mod, callback);
         UIManager.getInstance().getDownloadUI().showTempPage(page);
     }
 
     public void jumpToModPage(RemoteMod mod) {
+        LOG.info("[MOD_DIAG] detail_open_from_search project=" + (mod == null ? "<null>" : mod.getSlug())
+                + " dataType=" + (mod == null || mod.getData() == null ? "<null>" : mod.getData().getClass().getName())
+                + " mode=" + pageId);
         String source = mod.getData() instanceof CurseAddon
                 ? getContext().getString(R.string.mods_curseforge)
                 : getContext().getString(R.string.mods_modrinth);

@@ -1,3 +1,33 @@
+## [1.3.7.0] - 2026-12-13
+
+### 中文
+
+#### 🧪 模组详情页诊断日志
+1. 搜索开始/完成/失败时记录下载源、仓库实现类、游戏版本、页码和结果数量。
+2. 点击模组结果及详情页初始化时记录项目 slug、数据类型、仓库路由和页面模式。
+3. 记录版本列表、截图加载的开始、成功、失败及异常堆栈，帮助定位空白页面发生在哪个阶段。
+4. 不记录搜索关键词、Authorization 请求头、访问令牌或 API 密钥。
+5. 使用设置 → Debug → Export launcher logs 导出日志，无需发生崩溃。
+
+#### 🔧 构建范围
+- 仅构建 arm64-v8a Debug APK。
+- 不生成其他 ABI，不制作 Release，不发布正式版。
+- 需要 Android 实机复现并导出日志；构建成功不代表空白页问题已修复。
+
+### English
+
+#### Mod detail diagnostics
+1. Log search lifecycle, selected source, repository implementation, game version, page offset and result count.
+2. Log result taps, project slug, provider data type, repository routing and detail-page initialization.
+3. Log version and screenshot loading outcomes with exception stack traces.
+4. Do not log search terms, authorization headers, access tokens or API keys.
+5. Export logs from Settings → Debug → Export launcher logs without requiring a crash.
+
+#### Build scope
+- Build arm64-v8a Debug APK only.
+- No other ABIs, Release APKs or public release.
+- Device reproduction and exported logs are still required; a successful build does not prove the blank-page issue is fixed.
+
 ## [1.3.6.9] - 2026-12-13
 
 ### 中文

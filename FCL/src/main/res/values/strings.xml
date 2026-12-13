@@ -1190,7 +1190,7 @@
     <string name="settings_launcher">Launcher Settings</string>
     <string name="settings_launcher_request">Request</string>
     <string name="settings_launcher_debug">Debug</string>
-    <string name="settings_launcher_debug_desc">Export log files for troubleshooting and feedback.</string>
+    <string name="settings_launcher_debug_desc">Export logs for troubleshooting, including mod search and detail-page diagnostics. No crash is required.</string>
     <string name="settings_launcher_request_recording_permission">Request recording permission (for voice chat mod)</string>
     <string name="settings_launcher_request_recording_permission_desc">Request the audio recording permission (needed for in-game voice).</string>
     <string name="settings_launcher_upgrade">Update Launcher</string>
