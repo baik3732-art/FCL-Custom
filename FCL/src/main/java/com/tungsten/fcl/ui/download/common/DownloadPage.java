@@ -461,6 +461,17 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     }
 
     /**
+     * 聚合搜索中的 CurseForge 项目在其 API 不可用时，允许详情页回退到 Modrinth。
+     * 仅对聚合模式启用，单源模式仍严格遵循用户选择的数据源。
+     */
+    RemoteModRepository fallbackRepositoryFor(RemoteMod mod) {
+        if (!isAggregate() || mod == null || !(mod.getData() instanceof CurseAddon)) {
+            return null;
+        }
+        return aggregateModrinthRepository;
+    }
+
+    /**
      * 与 FCL 原版保持一致：聚合搜索按结果来源路由；单源搜索优先使用当前仓库，
      * 对缓存中来自另一平台的条目才切换到对应固定仓库。
      */
