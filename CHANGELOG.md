@@ -27,7 +27,7 @@
 #### 🔍 Restore FCL mod-search behavior
 1. Restore FCL-style single-source and aggregate repository routing with a safe fallback.
 2. Restore the original loader-compatibility filter; transient version API failures keep the result instead of clearing the page.
-3. Filter malformed results missing a title, slug, or provider data to prevent blank rows.
+3. Filter malformed results missing a title, slug, or known provider data, preventing blank rows and accidental routing of unknown providers to Modrinth.
 4. Guard screenshot loading against missing project data; retain the empty-version message and retry state.
 5. Preserve DeepSeek, Bing, search layout, pagination, multiplayer, and other FCL-Custom features.
 
