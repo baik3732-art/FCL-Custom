@@ -1,11 +1,58 @@
 package com.tungsten.fcl.ui.download.common;
 
+import com.tungsten.fclcore.download.BMCLAPIDownloadProvider;
+import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository;
+
 import org.junit.Test;
 
+import java.net.URL;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 
 /** Regression tests for the original FCL single-source and aggregate repository routing policy. */
 public class DownloadPageRepositoryRoutingTest {
+
+    @Test
+    public void curseForgeDetailEndpointsKeepOfficialAndMirrorCandidates() {
+        BMCLAPIDownloadProvider provider = new BMCLAPIDownloadProvider("https://bmclapi2.bangbang93.com");
+
+        List<URL> versions = provider.injectURLWithCandidates(
+                "https://api.curseforge.com/v1/mods/394468/files");
+        assertEquals(2, versions.size());
+        assertEquals("https://api.curseforge.com/v1/mods/394468/files", versions.get(0).toString());
+        assertEquals("https://mod.mcimirror.top/curseforge/v1/mods/394468/files", versions.get(1).toString());
+
+        List<URL> fingerprints = provider.injectURLWithCandidates(
+                "https://api.curseforge.com/v1/fingerprints/432");
+        assertEquals(2, fingerprints.size());
+        assertEquals("https://api.curseforge.com/v1/fingerprints/432", fingerprints.get(0).toString());
+        assertEquals("https://mod.mcimirror.top/curseforge/v1/fingerprints/432", fingerprints.get(1).toString());
+    }
+
+    @Test
+    public void curseForgeCategoryEndpointKeepsOfficialAndMirrorCandidates() {
+        BMCLAPIDownloadProvider provider = new BMCLAPIDownloadProvider("https://bmclapi2.bangbang93.com");
+
+        List<URL> categories = provider.injectURLWithCandidates(
+                "https://api.curseforge.com/v1/categories?gameId=432");
+        assertEquals(2, categories.size());
+        assertEquals("https://api.curseforge.com/v1/categories?gameId=432", categories.get(0).toString());
+        assertEquals("https://mod.mcimirror.top/curseforge/v1/categories?gameId=432", categories.get(1).toString());
+    }
+
+    @Test
+    public void modrinthSearchResultPayloadIsRecognizedByTheRenderer() {
+        ModrinthRemoteModRepository.ProjectSearchResult result =
+                new ModrinthRemoteModRepository.ProjectSearchResult(
+                        "example-project", "Example Project", "description", List.of(),
+                        "mod", 100, null, "project-id", "author", List.of(),
+                        null, null, "latest-version-id");
+
+        org.junit.Assert.assertTrue(DownloadPage.isSupportedSearchResultData(result));
+        org.junit.Assert.assertTrue(result.hasDownloadableVersion());
+    }
 
     @Test
     public void aggregateSearchRoutesByResultProvider() {

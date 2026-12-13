@@ -8,9 +8,9 @@ Version 0.1 is **not a clean-room graphics engine**. It builds the full native d
 
 ## FCL-specific adaptation
 
-When the user has not configured an explicit GLSL translation cache size, the native backend selects a cache budget using the device's reported physical RAM:
+When the user has not configured an explicit GLSL translation cache size, the native backend selects a cache budget using the lower of physical RAM and a readable Android/Linux cgroup memory limit. It checks the process's cgroup v2 `memory.max` or cgroup v1 `memory.limit_in_bytes`; when those interfaces are absent or report no practical limit, it falls back to physical RAM.
 
-| Reported RAM | Cache budget |
+| Effective memory budget | Cache budget |
 | --- | ---: |
 | Up to 4 GiB | 16 MiB |
 | Over 4 GiB to 6 GiB | 24 MiB |
@@ -25,7 +25,7 @@ The initial FCL profile uses conservative GLES 3 settings. ANGLE, no-error mode,
 
 ## Android performance profile
 
-The native translation target is compiled with `-O2` for Debug builds as well as the standard Release optimization profile. This avoids benchmarking the experimental renderer with an unoptimized Debug-native library. The adaptive GLSL cache is enabled when no positive cache size is configured; an explicit user cache size is preserved. These changes aim to reduce CPU-side translation overhead and repeat shader-translation stalls, but do not guarantee higher average FPS on every GPU or game workload.
+The native translation target is compiled with `-O2` for Debug builds as well as the standard Release optimization profile. This avoids benchmarking the experimental renderer with an unoptimized Debug-native library. The adaptive GLSL cache is enabled when no positive cache size is configured; an explicit user cache size is preserved. Cgroup-aware sizing avoids selecting a cache larger than a constrained process memory budget when that limit is exposed by Android. It is a memory-pressure safeguard, not a promise of higher average FPS.
 
 ## Build and license
 

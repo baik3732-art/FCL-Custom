@@ -103,6 +103,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import kotlin.Unit;
 
@@ -432,6 +433,24 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         public Type getType() {
             return type;
         }
+
+        @Override
+        public Optional<RemoteMod.Version> getRemoteVersionByLocalFile(LocalModFile localModFile, Path file) throws IOException {
+            RemoteModRepository backed = getBackedRemoteModRepository();
+            if (backed instanceof CurseForgeRemoteModRepository curseForge) {
+                return curseForge.getRemoteVersionByLocalFile(localModFile, file, downloadProvider);
+            }
+            return backed.getRemoteVersionByLocalFile(localModFile, file);
+        }
+
+        @Override
+        public Stream<RemoteMod.Version> getRemoteVersionsById(String id) throws IOException {
+            RemoteModRepository backed = getBackedRemoteModRepository();
+            if (backed instanceof CurseForgeRemoteModRepository curseForge) {
+                return curseForge.getRemoteVersionsById(id, downloadProvider);
+            }
+            return backed.getRemoteVersionsById(id);
+        }
     }
 
     /** 当前是否为聚合搜索（下载源选中聚合，仅本地化模式可选） */
@@ -458,6 +477,17 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return repositoryForSource(
                 curse, isAggregate(), isModrinthSourceSelected(),
                 aggregateCurseRepository, aggregateModrinthRepository, repository);
+    }
+
+    /**
+     * 聚合搜索中的 CurseForge 项目在其 API 不可用时，允许详情页回退到 Modrinth。
+     * 仅对聚合模式启用，单源模式仍严格遵循用户选择的数据源。
+     */
+    RemoteModRepository fallbackRepositoryFor(RemoteMod mod) {
+        if (!isAggregate() || mod == null || !(mod.getData() instanceof CurseAddon)) {
+            return null;
+        }
+        return aggregateModrinthRepository;
     }
 
     /**
@@ -892,23 +922,59 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      */
     private static ArrayList<RemoteMod> filterRenderableSearchResults(List<RemoteMod> results) {
         ArrayList<RemoteMod> valid = new ArrayList<>(results.size());
-        int rejected = 0;
+        int nullRecords = 0;
+        int missingSource = 0;
+        int missingTitle = 0;
+        int missingSlug = 0;
+        int curseForgeRecords = 0;
+        int modrinthRecords = 0;
+
         for (RemoteMod mod : results) {
-            if (mod == null || mod.getData() == null
-                    || (!(mod.getData() instanceof CurseAddon)
-                        && !(mod.getData() instanceof ModrinthRemoteModRepository.Project))
-                    || mod.getTitle() == null || mod.getTitle().trim().isEmpty()
-                    || mod.getSlug() == null || mod.getSlug().trim().isEmpty()) {
-                rejected++;
+            if (mod == null) {
+                nullRecords++;
+                continue;
+            }
+
+            Object data = mod.getData();
+            boolean modrinthSource = data instanceof ModrinthRemoteModRepository.Project
+                    || data instanceof ModrinthRemoteModRepository.ProjectSearchResult;
+            boolean supportedSource = isSupportedSearchResultData(data);
+            boolean hasDownloadableVersion = !(data instanceof ModrinthRemoteModRepository.ProjectSearchResult searchResult)
+                    || searchResult.hasDownloadableVersion();
+            if (data instanceof CurseAddon) {
+                curseForgeRecords++;
+            } else if (modrinthSource) {
+                modrinthRecords++;
+            } else {
+                missingSource++;
+            }
+
+            boolean hasTitle = mod.getTitle() != null && !mod.getTitle().trim().isEmpty();
+            boolean hasSlug = mod.getSlug() != null && !mod.getSlug().trim().isEmpty();
+            if (!hasTitle) missingTitle++;
+            if (!hasSlug) missingSlug++;
+
+            if (!supportedSource || !hasDownloadableVersion || !hasTitle || !hasSlug) {
                 continue;
             }
             valid.add(mod);
         }
+
+        int rejected = results.size() - valid.size();
         if (rejected > 0) {
-            Logging.LOG.log(Level.WARNING, "Filtered " + rejected
-                    + " incomplete mod search result(s) with missing title, slug, or source data");
+            Logging.LOG.log(Level.WARNING, "[MOD_DIAG] search_result_filter input=" + results.size()
+                    + " kept=" + valid.size() + " rejected=" + rejected
+                    + " nullRecords=" + nullRecords + " unsupportedOrMissingSource=" + missingSource
+                    + " missingTitle=" + missingTitle + " missingSlug=" + missingSlug
+                    + " curseForgeRecords=" + curseForgeRecords + " modrinthRecords=" + modrinthRecords);
         }
         return valid;
+    }
+
+    static boolean isSupportedSearchResultData(Object data) {
+        return data instanceof CurseAddon
+                || data instanceof ModrinthRemoteModRepository.Project
+                || data instanceof ModrinthRemoteModRepository.ProjectSearchResult;
     }
 
     private RemoteModListAdapter createAdapter(ArrayList<RemoteMod> list) {
@@ -1504,7 +1570,28 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      */
     private void refreshCategory(boolean search) {
         int refreshPageId = pageId;
-        Task.supplyAsync(() -> repository.getCategories())
+        Task.supplyAsync(() -> {
+                    ArrayList<RemoteModRepository.Category> loaded = new ArrayList<>();
+                    try {
+                        Stream<RemoteModRepository.Category> categories;
+                        if (repository instanceof CurseForgeRemoteModRepository curseForgeRepository) {
+                            categories = curseForgeRepository.getCategories(downloadProvider);
+                        } else {
+                            categories = repository.getCategories();
+                        }
+                        try (Stream<RemoteModRepository.Category> stream = categories) {
+                            stream.forEach(loaded::add);
+                        }
+                        LOG.info("[WORLD_DIAG] category_load_success mode=" + refreshPageId
+                                + " categoryCount=" + loaded.size());
+                    } catch (IOException e) {
+                        // Keep the "All" category available so a transient category API outage
+                        // cannot leave the world page with an empty/uninitialized selector.
+                        LOG.log(Level.WARNING, "[WORLD_DIAG] category_load_failed mode=" + refreshPageId
+                                + "; continuing with the All category", e);
+                    }
+                    return loaded;
+                })
                 .thenAcceptAsync(Schedulers.androidUIThread(), categories -> {
                     // 模式已切换时跳过过期回调，避免旧模式分类覆盖当前页面
                     if (refreshPageId != pageId) {
@@ -1512,7 +1599,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     }
                     ArrayList<CategoryIndented> result = new ArrayList<>();
                     result.add(new CategoryIndented(0, null));
-                    for (RemoteModRepository.Category category : Lang.toIterable(categories)) {
+                    for (RemoteModRepository.Category category : categories) {
                         resolveCategory(category, 0, result);
                     }
             categoryData.clear();

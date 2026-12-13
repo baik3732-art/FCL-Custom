@@ -39,6 +39,8 @@ public class FCLBridge {
     public static int FORCE_RESOLUTION_WIDTH = 1920;
     public static int FORCE_RESOLUTION_HEIGHT = 1080;
     public static int FORCE_RESOLUTION_START_SIZE = -1;
+    /** 温控降载使用的渲染比例，同时参与触控与视角坐标换算。 */
+    public static volatile float PERFORMANCE_RENDER_SCALE = 1.0f;
 
     public static final int DEFAULT_WIDTH = 1280;
     public static final int DEFAULT_HEIGHT = 720;
@@ -194,27 +196,38 @@ public class FCLBridge {
      *   FORCE_RESOLUTION_SCALE 等比拉伸并水平居中，输入按 letterbox 逆变换换算。
      */
     public void pushEventPointer(float x, float y) {
+        float renderScale = PERFORMANCE_RENDER_SCALE;
         if (FORCE_RESOLUTION) {
-            x = (x - FORCE_RESOLUTION_START_SIZE) / FORCE_RESOLUTION_SCALE;
-            y = y / FORCE_RESOLUTION_SCALE;
+            float effectiveScale = FORCE_RESOLUTION_SCALE * renderScale;
+            x = (x - FORCE_RESOLUTION_START_SIZE) / effectiveScale;
+            y = y / effectiveScale;
         } else {
-            x *= (float) scaleFactor;
-            y *= (float) scaleFactor;
+            x *= (float) scaleFactor * renderScale;
+            y *= (float) scaleFactor * renderScale;
         }
         CallbackBridge.sendCursorPos(x, y);
     }
 
     /**
-     * 捕获态视角增量统一出口：各来源（触摸 1:1、外置鼠标乘 windowScale、陀螺仪角速度增量）
-     * 按各自标定传入屏幕坐标增量，强制分辨率下屏幕内容被拉伸，统一除以 FORCE_RESOLUTION_SCALE
-     * 换算回游戏坐标，各来源标定不受影响。
+     * 捕获态视角增量统一出口：先按各来源的原始标定换算，再应用温控渲染比例。
+     * 强制分辨率下按 letterbox 与温控缩放的乘积逆变换；普通模式仅追加温控比例。
      */
     public static void pushEventLookDelta(float x, float y) {
+        float renderScale = PERFORMANCE_RENDER_SCALE;
         if (FORCE_RESOLUTION) {
-            x /= FORCE_RESOLUTION_SCALE;
-            y /= FORCE_RESOLUTION_SCALE;
+            float effectiveScale = FORCE_RESOLUTION_SCALE * renderScale;
+            x /= effectiveScale;
+            y /= effectiveScale;
+        } else {
+            x *= renderScale;
+            y *= renderScale;
         }
         CallbackBridge.sendCursorDelta(x, y);
+    }
+
+    /** 设置温控渲染比例，限定在安全范围内。 */
+    public static void setPerformanceRenderScale(float scale) {
+        PERFORMANCE_RENDER_SCALE = Math.max(0.5f, Math.min(1.0f, scale));
     }
 
     /**

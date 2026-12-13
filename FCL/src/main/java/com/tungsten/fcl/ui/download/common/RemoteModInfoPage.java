@@ -44,6 +44,7 @@ import com.tungsten.fcllibrary.util.LocaleUtils;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -58,6 +59,10 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
     private final RemoteModRepository repository;
     private final RemoteMod addon;
+    /** 详情页版本数据实际使用的平台；CurseForge 失败时可切换到 Modrinth。 */
+    private final RemoteModRepository fallbackRepository;
+    private RemoteMod versionSourceAddon;
+    private RemoteModRepository versionSourceRepository;
     private final RemoteModVersionPage.DownloadCallback callback;
     private final DownloadPage page;
     /** 匹配到的 mcmod 本地化条目，无翻译或类型不受支持时为 null */
@@ -109,6 +114,9 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         // 详情页必须能在仓库暂时不可用时先完成界面创建，不能在构造阶段因 repository.getType() 空指针而整页空白。
         this.addon = addon;
         this.repository = page != null && addon != null ? page.repositoryFor(addon) : null;
+        this.fallbackRepository = page != null && addon != null ? page.fallbackRepositoryFor(addon) : null;
+        this.versionSourceAddon = addon;
+        this.versionSourceRepository = this.repository;
         Logging.LOG.info("[MOD_DIAG] detail_route project=" + (addon == null ? "<null>" : addon.getSlug())
                 + " repository=" + (repository == null ? "<null>" : repository.getClass().getName())
                 + " pageMode=" + pinnedPageId);
@@ -229,7 +237,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
             return;
         }
 
-        Task.supplyAsync(() -> addon.getData().loadVersions(repository).collect(Collectors.toList()))
+        Task.supplyAsync(this::loadVersionsWithFallback)
                 .whenComplete(Schedulers.androidUIThread(), (result, exception) -> {
                     setLoading(false);
                     if (exception == null && result != null) {
@@ -247,6 +255,46 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                         setFailed();
                     }
                 }).start();
+    }
+
+    /**
+     * 先请求项目原始来源；CurseForge 版本 API 失败时，仅使用 mod.csv 中明确记录的
+     * Modrinth ID 进行跨平台回退。没有可靠映射时保留原始错误，不根据 slug 猜测。
+     */
+    private List<RemoteMod.Version> loadVersionsWithFallback() throws IOException {
+        try {
+            return addon.getData().loadVersions(repository).collect(Collectors.toList());
+        } catch (IOException primaryFailure) {
+            if (fallbackRepository == null) {
+                throw primaryFailure;
+            }
+
+            String modrinthId = mod == null ? null : mod.modrinthId();
+            if (StringUtils.isBlank(modrinthId)) {
+                Logging.LOG.warning("[MOD_DIAG] versions_fallback_skipped_no_verified_mapping project="
+                        + addon.getSlug());
+                throw primaryFailure;
+            }
+
+            Logging.LOG.log(Level.WARNING, "[MOD_DIAG] versions_primary_source_failed; trying curated Modrinth mapping"
+                    + " curseforgeProject=" + addon.getSlug() + " modrinthProject=" + modrinthId, primaryFailure);
+            try {
+                RemoteMod fallbackAddon = fallbackRepository.getModById(modrinthId);
+                if (fallbackAddon == null || fallbackAddon.getData() == null) {
+                    throw new IOException("Modrinth fallback returned no project for mapped ID " + modrinthId);
+                }
+                List<RemoteMod.Version> result = fallbackAddon.getData()
+                        .loadVersions(fallbackRepository).collect(Collectors.toList());
+                versionSourceAddon = fallbackAddon;
+                versionSourceRepository = fallbackRepository;
+                Logging.LOG.info("[MOD_DIAG] versions_fallback_success curseforgeProject=" + addon.getSlug()
+                        + " modrinthProject=" + modrinthId + " source=Modrinth count=" + result.size());
+                return result;
+            } catch (IOException fallbackFailure) {
+                fallbackFailure.addSuppressed(primaryFailure);
+                throw fallbackFailure;
+            }
+        }
     }
 
     /**
@@ -293,17 +341,19 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
     private void checkInstalled() {
         Task.supplyAsync(() -> {
-            String remoteName = addon.getTitle().replace(" ", "").toLowerCase();
+            RemoteMod sourceAddon = versionSourceAddon != null ? versionSourceAddon : addon;
+            RemoteModRepository sourceRepository = versionSourceRepository != null ? versionSourceRepository : repository;
+            String remoteName = sourceAddon.getTitle().replace(" ", "").toLowerCase();
             List<LocalModFile> modFiles = Profiles.getSelectedProfile().getRepository().getModManager(Profiles.getSelectedVersion()).getMods().parallelStream().filter(localModFile -> {
                 String localName = localModFile.getName().replace(" ", "").toLowerCase();
                 return remoteName.contains(localName);
             }).collect(Collectors.toList());
             for (LocalModFile localModFile : modFiles) {
                 try {
-                    Optional<RemoteMod.Version> remoteVersion = repository.getRemoteVersionByLocalFile(localModFile, localModFile.getFile());
+                    Optional<RemoteMod.Version> remoteVersion = sourceRepository.getRemoteVersionByLocalFile(localModFile, localModFile.getFile());
                     if (remoteVersion.isPresent()) {
                         String modId = remoteVersion.get().modid();
-                        if (addon.getModID().equals(modId)) {
+                        if (sourceAddon.getModID().equals(modId)) {
                             return remoteVersion.get();
                         }
                     }

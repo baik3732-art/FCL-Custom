@@ -6,6 +6,7 @@ import android.content.res.Configuration;
 import android.graphics.SurfaceTexture;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
+import android.os.PowerManager;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.Display;
@@ -16,6 +17,7 @@ import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.Toast;
 
 import androidx.annotation.Keep;
 import androidx.annotation.NonNull;
@@ -33,6 +35,7 @@ import com.tungsten.fcl.game.sdl.SdlBridge;
 import com.mio.flite.FliteTts;
 import com.mio.service.GameService;
 import com.tungsten.fcl.setting.GameOption;
+import com.tungsten.fcl.setting.PerformanceProfile;
 import com.tungsten.fcl.terracotta.Terracotta;
 import com.mio.util.AndroidUtilKt;
 import com.tungsten.fclauncher.bridge.FCLBridge;
@@ -58,6 +61,16 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
     /** 已请求的目标刷新率，0 表示未请求；DisplayListener 据此判断系统是否中途降档 */
     private float requestedRefreshRate = 0f;
 
+    /** 当前系统温控等级；API 29 以下保持系统原生温控行为，不做应用层猜测。 */
+    private int currentThermalStatus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            ? PowerManager.THERMAL_STATUS_NONE : 0;
+    private boolean thermalListenerRegistered = false;
+    private boolean activityInForeground = false;
+    private float appliedThermalRenderScale = 1.0f;
+    /** 单独封装 API 29 接口，避免低版本系统在加载 JVMActivity 时解析不存在的类型。 */
+    @Nullable
+    private ThermalStatusListenerCompat thermalStatusListener;
+
     /** 系统中途降档（智能刷新率/省电策略）后重新发起请求；1s 冷却防御部分 ROM 频繁回调 */
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         private long lastRequestAt = 0L;
@@ -72,6 +85,7 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
 
         @Override
         public void onDisplayChanged(int displayId) {
+            if (!activityInForeground) return;
             if (SystemClock.uptimeMillis() - lastRequestAt < 1000L) return;
             Display display = currentDisplay();
             if (display == null
@@ -210,30 +224,179 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
         textureView.setLayoutParams(params);
     }
 
-    /** 按当前模式计算游戏渲染窗口尺寸：强制分辨率取固定值,普通模式 = 视图尺寸 × windowScale(宽含 cursorOffset),工具页用默认值 */
+    /** 按用户分辨率设置和温控策略计算游戏渲染窗口尺寸；工具页不参与游戏降载。 */
     private int[] resolveWindowSize(int viewWidth, int viewHeight) {
         if (menuType != MenuType.GAME) {
             return new int[]{FCLBridge.DEFAULT_WIDTH, FCLBridge.DEFAULT_HEIGHT};
         }
+        float thermalScale = getThermalRenderScale();
         if (FCLBridge.FORCE_RESOLUTION) {
-            return new int[]{FCLBridge.FORCE_RESOLUTION_WIDTH, FCLBridge.FORCE_RESOLUTION_HEIGHT};
+            return new int[]{
+                    Math.max(1, Math.round(FCLBridge.FORCE_RESOLUTION_WIDTH * thermalScale)),
+                    Math.max(1, Math.round(FCLBridge.FORCE_RESOLUTION_HEIGHT * thermalScale))
+            };
         }
-        double factor = fclBridge.getScaleFactor();
-        int width = (int) ((viewWidth + ((GameMenu) menu).getMenuSetting().getCursorOffset()) * factor);
-        int height = (int) (viewHeight * factor);
+        double factor = fclBridge.getScaleFactor() * thermalScale;
+        int width = Math.max(1, (int) ((viewWidth + ((GameMenu) menu).getMenuSetting().getCursorOffset()) * factor));
+        int height = Math.max(1, (int) (viewHeight * factor));
         return new int[]{width, height};
     }
 
     /**
-     * 应用“请求最高刷新率”策略（游戏菜单设置开关，默认开）：
-     * 窗口级 preferredDisplayModeId 硬请求同分辨率下的最高刷新率档位，
-     * surface 级 setFrameRate 投票（CHANGE_FRAME_RATE_ALWAYS，非无缝切档的机型也生效）。
-     * 关闭时清除两类请求，回落系统自适应刷新。
+     * 应用两档性能策略。
+     * 均衡档请求 sustained performance（设备支持时）；实验档释放 sustained 限制并请求当前分辨率最高刷新率。
+     * 温控达到 MODERATE 后，实验档临时回落到均衡策略并降低渲染分辨率。
+     */
+    public void applyPerformanceProfile() {
+        refreshCurrentThermalStatus(false);
+        applyPerformanceProfileInternal();
+    }
+
+    private void applyPerformanceProfileInternal() {
+        boolean aggressiveActive = isAggressivePerformanceEnabled();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            PowerManager powerManager = getSystemService(PowerManager.class);
+            if (powerManager != null && powerManager.isSustainedPerformanceModeSupported()) {
+                getWindow().setSustainedPerformanceMode(!aggressiveActive);
+            }
+        }
+
+        applyMaxRefreshRatePolicy();
+
+        float requestedScale = getThermalRenderScale();
+        FCLBridge.setPerformanceRenderScale(requestedScale);
+        if (Math.abs(requestedScale - appliedThermalRenderScale) > 0.001f) {
+            appliedThermalRenderScale = requestedScale;
+            refreshGameSurfaceResolution();
+        }
+    }
+
+    private boolean isAggressiveProfileSelected() {
+        return menu instanceof GameMenu
+                && ((GameMenu) menu).getMenuSetting().getPerformanceProfile()
+                == PerformanceProfile.AGGRESSIVE;
+    }
+
+    private boolean isAggressivePerformanceEnabled() {
+        return isAggressiveProfileSelected()
+                && (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                || currentThermalStatus < PowerManager.THERMAL_STATUS_MODERATE);
+    }
+
+    /** 温控达到 moderate/severe/critical 时，对实验档逐级降低像素量；恢复到 light 后复原。 */
+    private float getThermalRenderScale() {
+        if (!isAggressiveProfileSelected() || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return 1.0f;
+        }
+        if (currentThermalStatus >= PowerManager.THERMAL_STATUS_CRITICAL) {
+            return 0.65f;
+        }
+        if (currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
+            return 0.75f;
+        }
+        if (currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) {
+            return 0.85f;
+        }
+        return 1.0f;
+    }
+
+    private void refreshCurrentThermalStatus(boolean notifyUser) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return;
+        PowerManager powerManager = getSystemService(PowerManager.class);
+        if (powerManager == null) return;
+        try {
+            updateThermalStatus(powerManager.getCurrentThermalStatus(), notifyUser);
+        } catch (RuntimeException exception) {
+            Logging.LOG.log(Level.WARNING, "Unable to read current thermal status", exception);
+        }
+    }
+
+    private void updateThermalStatus(int status, boolean notifyUser) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return;
+        if (currentThermalStatus == status) return;
+
+        boolean wasProtected = currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE;
+        currentThermalStatus = status;
+        boolean isProtected = currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE;
+
+        applyPerformanceProfileInternal();
+
+        if (notifyUser && isAggressiveProfileSelected() && wasProtected != isProtected) {
+            Toast.makeText(
+                    this,
+                    isProtected
+                            ? R.string.menu_settings_performance_thermal_fallback
+                            : R.string.menu_settings_performance_thermal_restored,
+                    Toast.LENGTH_LONG
+            ).show();
+        }
+    }
+
+    private void registerThermalStatusListener() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || thermalListenerRegistered) return;
+        PowerManager powerManager = getSystemService(PowerManager.class);
+        if (powerManager == null) return;
+        try {
+            thermalStatusListener = new ThermalStatusListenerCompat(status ->
+                    runOnUiThread(() -> {
+                        if (activityInForeground && !isFinishing() && !isDestroyed()) {
+                            updateThermalStatus(status, true);
+                        }
+                    })
+            );
+            powerManager.addThermalStatusListener(thermalStatusListener);
+            thermalListenerRegistered = true;
+            refreshCurrentThermalStatus(false);
+        } catch (RuntimeException exception) {
+            Logging.LOG.log(Level.WARNING, "Unable to register thermal status listener", exception);
+        }
+    }
+
+    private void unregisterThermalStatusListener() {
+        if (!thermalListenerRegistered || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return;
+        PowerManager powerManager = getSystemService(PowerManager.class);
+        if (powerManager != null && thermalStatusListener != null) {
+            try {
+                powerManager.removeThermalStatusListener(thermalStatusListener);
+            } catch (RuntimeException exception) {
+                Logging.LOG.log(Level.WARNING, "Unable to unregister thermal status listener", exception);
+            }
+        }
+        thermalStatusListener = null;
+        thermalListenerRegistered = false;
+    }
+
+    /** 温控状态或性能档位改变后，重新设置 EGL/SDL 窗口缓冲尺寸。 */
+    private void refreshGameSurfaceResolution() {
+        if (textureView == null) return;
+        textureView.post(() -> {
+            SurfaceTexture surfaceTexture = textureView.getSurfaceTexture();
+            if (surfaceTexture == null || textureView.getWidth() <= 0 || textureView.getHeight() <= 0) {
+                return;
+            }
+            onSurfaceTextureSizeChanged(surfaceTexture, textureView.getWidth(), textureView.getHeight());
+        });
+    }
+
+    private void resetPerformanceOverrides() {
+        requestedRefreshRate = 0f;
+        setPreferredDisplayModeId(0);
+        clearSurfaceFrameRate();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            PowerManager powerManager = getSystemService(PowerManager.class);
+            if (powerManager != null && powerManager.isSustainedPerformanceModeSupported()) {
+                getWindow().setSustainedPerformanceMode(false);
+            }
+        }
+    }
+
+    /**
+     * 实验档请求最高刷新率：只选择当前分辨率下的最高档位，并保留系统自适应作为失败回退。
      */
     public void applyMaxRefreshRatePolicy() {
         Display display = currentDisplay();
         if (display == null) return;
-        if (!isMaxRefreshRateEnabled()) {
+        if (!isAggressivePerformanceEnabled()) {
             requestedRefreshRate = 0f;
             setPreferredDisplayModeId(0);
             clearSurfaceFrameRate();
@@ -243,11 +406,6 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
         requestedRefreshRate = best.getRefreshRate();
         setPreferredDisplayModeId(best.getModeId());
         voteMaxDisplayRefreshRate();
-    }
-
-    private boolean isMaxRefreshRateEnabled() {
-        return menu instanceof GameMenu
-                && ((GameMenu) menu).getMenuSetting().isRequestMaxRefreshRate();
     }
 
     /** 当前关联的 Display；API 30 前走已废弃的 getDefaultDisplay */
@@ -395,6 +553,9 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
 
     @Override
     protected void onPause() {
+        activityInForeground = false;
+        unregisterThermalStatusListener();
+        resetPerformanceOverrides();
         if (menu != null) {
             menu.onPause();
         }
@@ -413,6 +574,9 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
         CallbackBridge.nativeSetWindowAttrib(LwjglGlfwKeycode.GLFW_HOVERED, 1);
         setSdlWindowFocus(true);
         super.onResume();
+        activityInForeground = true;
+        registerThermalStatusListener();
+        applyPerformanceProfile();
     }
 
     @Override
@@ -496,6 +660,8 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
 
     @Override
     protected void onDestroy() {
+        activityInForeground = false;
+        unregisterThermalStatusListener();
         DisplayManager displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         if (displayManager != null) {
             displayManager.unregisterDisplayListener(displayListener);

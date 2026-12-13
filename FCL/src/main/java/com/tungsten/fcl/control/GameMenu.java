@@ -70,6 +70,7 @@ import com.tungsten.fcl.setting.Controller;
 import com.tungsten.fcl.setting.Controllers;
 import com.tungsten.fcl.setting.GameOption;
 import com.tungsten.fcl.setting.MenuSetting;
+import com.tungsten.fcl.setting.PerformanceProfile;
 import com.tungsten.fclauncher.bridge.FCLBridge;
 import com.tungsten.fclauncher.bridge.FCLBridgeCallback;
 import com.tungsten.fclauncher.keycodes.AndroidKeycodeMap;
@@ -931,11 +932,12 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
 
         viewManager.setup();
 
-        // 初始化时应用开关副作用（FPS/内存线程、持续性能模式），
-        // 使重启后已开启的设置保持生效（开关行绑定不触发副作用回调）
+        // 初始化时应用 FPS/内存显示与性能档位；性能策略由 JVMActivity 统一管理。
         toggleFps(menuSetting.isShowFps());
         toggleMemory(menuSetting.isShowMemory());
-        activity.getWindow().setSustainedPerformanceMode(menuSetting.isPerformanceMode());
+        if (activity instanceof JVMActivity jvmActivity) {
+            jvmActivity.applyPerformanceProfile();
+        }
 
         if (new File(FCLPath.FILES_DIR, "cursor.gif").exists()) {
             Glide.with(getCursor()).asGif().skipMemoryCache(true).load(new File(FCLPath.FILES_DIR, "cursor.gif")).into(new CustomViewTarget<CursorView, GifDrawable>(getCursor()) {
@@ -1291,6 +1293,20 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
             case FORCE_RESOLUTION_SIZE:
                 editForceResolutionSize();
                 break;
+            case PERFORMANCE_BALANCED:
+                menuSetting.setPerformanceProfile(PerformanceProfile.BALANCED);
+                if (activity instanceof JVMActivity jvmActivity) {
+                    jvmActivity.applyPerformanceProfile();
+                }
+                rightMenuAdapter.rebuild();
+                break;
+            case PERFORMANCE_AGGRESSIVE:
+                menuSetting.setPerformanceProfile(PerformanceProfile.AGGRESSIVE);
+                if (activity instanceof JVMActivity jvmActivity) {
+                    jvmActivity.applyPerformanceProfile();
+                }
+                rightMenuAdapter.rebuild();
+                break;
             case FORCE_EXIT: {
                 FCLAlertDialog.Builder builder = new FCLAlertDialog.Builder(activity);
                 builder.setAlertLevel(FCLAlertDialog.AlertLevel.ALERT);
@@ -1385,17 +1401,6 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
                 setGamepadControl(checked);
                 // 联动刷新：手柄关闭时输入模式选择器禁用
                 rightMenuAdapter.rebuild();
-                break;
-            case PERFORMANCE_MODE:
-                menuSetting.setPerformanceMode(checked);
-                activity.getWindow().setSustainedPerformanceMode(checked);
-                break;
-            case REQUEST_MAX_REFRESH_RATE:
-                menuSetting.setRequestMaxRefreshRate(checked);
-                menuSetting.setRequestMaxRefreshRateConfigured(true);
-                if (getActivity() instanceof JVMActivity jvmActivity) {
-                    jvmActivity.applyMaxRefreshRatePolicy();
-                }
                 break;
             case FULLSCREEN:
                 // 与启动器设置页同一功能：更新主题持久化值并应用到当前窗口，
@@ -1678,11 +1683,12 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
         int screenHeight = AndroidUtilKt.getScreenHeight();
         if (fclBridge != null) {
             fclBridge.setScaleFactor(factor);
-            int width = (int) ((screenWidth + menuSetting.getCursorOffset()) * factor);
-            int height = (int) (screenHeight * factor);
+            float renderScale = FCLBridge.PERFORMANCE_RENDER_SCALE;
+            int width = Math.max(1, (int) ((screenWidth + menuSetting.getCursorOffset()) * factor * renderScale));
+            int height = Math.max(1, (int) (screenHeight * factor * renderScale));
             if (FCLBridge.FORCE_RESOLUTION) {
-                width = FCLBridge.FORCE_RESOLUTION_WIDTH;
-                height = FCLBridge.FORCE_RESOLUTION_HEIGHT;
+                width = Math.max(1, Math.round(FCLBridge.FORCE_RESOLUTION_WIDTH * renderScale));
+                height = Math.max(1, Math.round(FCLBridge.FORCE_RESOLUTION_HEIGHT * renderScale));
             }
             fclBridge.getSurfaceTexture().setDefaultBufferSize(width, height);
             fclBridge.pushEventWindow(width, height);
