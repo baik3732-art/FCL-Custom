@@ -110,7 +110,9 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                 Response<ProjectSearchResult> response = HttpRequest.GET(candidate.toString())
                         .getJson(new TypeToken<Response<ProjectSearchResult>>() {
                         }.getType());
-                return new SearchResult(response.getHits().stream().map(ProjectSearchResult::toMod), (int) Math.ceil((double) response.totalHits / pageSize));
+                return new SearchResult(response.getHits().stream()
+                        .filter(ProjectSearchResult::hasDownloadableVersion)
+                        .map(ProjectSearchResult::toMod), (int) Math.ceil((double) response.totalHits / pageSize));
             } catch (IOException e) {
                 LOG.warning("Failed to search addons: " + candidate + "\n" + e);
                 if (candidates.size() == 1) {
@@ -496,6 +498,16 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         @Override
         public String latestVersion() {
             return latestVersion;
+        }
+
+        /**
+         * Search results can include projects without a published latest version.
+         * Require the project identity and latest-version ID before exposing the result.
+         */
+        public boolean hasDownloadableVersion() {
+            return StringUtils.isNotBlank(projectId)
+                    && StringUtils.isNotBlank(title)
+                    && StringUtils.isNotBlank(latestVersion);
         }
 
         @Override

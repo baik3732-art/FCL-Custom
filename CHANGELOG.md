@@ -1,5 +1,47 @@
 # Changelog
 
+## [1.3.5.9] - 2026-12-13
+
+### 中文
+
+#### ✨ 新功能
+
+1. **启动器内置 DeepSeek 聊天**：资源页 AI 入口在 FCL-Custom 内打开 DeepSeek 官方聊天网页，并复制按当前资源类型生成的中文搜索提示词，方便粘贴提问。会话和登录由 DeepSeek 网页自身管理；启动器不读取或保存密码、认证令牌。嵌入式 WebView 对 Google OAuth 的支持仍需设备验证，不承诺所有第三方登录方式均可用。
+2. **保留低调的网页搜索补充入口**：资源搜索页提供小尺寸、低强调度的「网页」入口，使用 Bing 补充发现公开模组资料；它不是主要下载入口，实际下载仍由启动器内的 Modrinth / CurseForge 流程处理。
+
+#### ⚡ 优化
+
+1. **过滤缺少可用版本信息的搜索项目**：Modrinth 搜索结果必须包含有效项目 ID、标题和最新已发布版本 ID；CurseForge 项目必须可用且至少有一个可用文件（有效文件 ID 与文件名）。这一步检查的是可用版本元数据，不代表已经逐个验证远端下载文件。
+2. **降低跨平台搜索误去重**：仅在 Modrinth 与 CurseForge 的 slug 完全一致、更新时间均存在且相差不超过 7 天时才合并；不同标题、不同 slug、更新时间缺失或数据不同步的条目会保留，避免同名项目被静默隐藏。新增边界与误合并回归测试。
+3. **防止过期搜索结果覆盖新页面**：为每种资源搜索增加请求代次，并在后台任务开始前固定来源、仓库和分类；切换资源类型或快速重复搜索时，旧响应不再覆盖当前列表。
+4. **校验普通模组下载文件**：下载任务在来源提供受支持的 MD5、SHA-1、SHA-256 或 SHA-512 时执行完整性校验；来源没有可用哈希时沿用原下载流程。
+5. **改进渲染器诊断信息**：渲染器选择项明确显示 FCL Renderer X；启动日志会记录 Android 报告的 OpenGL ES 版本。这是系统声明的能力信息，不等同于运行时 EGL 探测，也不保证设备一定兼容。
+
+#### 🐛 构建与验证
+
+- 增加 JVM 单元测试步骤，并保留多 ABI 构建矩阵。
+- 正式标签构建必须使用受保护的 Release 签名密钥；缺少私密签名配置时构建会失败，不会把 Debug APK 发布成正式版。
+
+### English
+
+#### ✨ New Features
+
+1. **Embedded DeepSeek chat**: The resource page opens DeepSeek's official chat website inside FCL-Custom and copies a Chinese search prompt tailored to the selected resource type. DeepSeek manages its own sign-in and session; the launcher does not read or store passwords or authentication tokens. Google OAuth inside an embedded WebView still requires device validation, and third-party sign-in methods are not guaranteed.
+2. **Discreet web-discovery fallback**: The resource search page keeps a small, low-emphasis “Web” entry using Bing to discover public mod information. It is not the primary download path; downloads continue through the launcher's Modrinth / CurseForge flow.
+
+#### ⚡ Improvements
+
+1. **Filter search projects missing published-version metadata**: Modrinth results must have a valid project ID, title and latest published-version ID. CurseForge projects must be available and contain at least one available file with a valid file ID and filename. This checks published-version metadata; it does not claim to verify every remote download URL.
+2. **Reduce false cross-platform deduplication**: Results are merged only when Modrinth and CurseForge slugs match exactly, both update timestamps are present, and the timestamps are within seven days. Different slugs, missing timestamps and out-of-sync data remain visible. Regression tests cover boundary cases and false matches.
+3. **Prevent stale search responses from replacing newer results**: Each resource mode now tracks request generations, while repository, source and category choices are captured before background work starts. Older responses can no longer overwrite the current list after a mode switch or repeated search.
+4. **Verify ordinary mod downloads**: Download tasks verify supported MD5, SHA-1, SHA-256 or SHA-512 hashes when the provider supplies them; downloads without a supported hash retain the existing behavior.
+5. **Improve renderer diagnostics**: The renderer selector clearly identifies FCL Renderer X, and startup logs record the OpenGL ES version reported by Android. This is declared device capability, not a live EGL probe, and does not guarantee runtime compatibility.
+
+#### 🐛 Build and Validation
+
+- Add a JVM unit-test step while retaining the multi-ABI build matrix.
+- Release-tag builds require a protected Release signing key; missing private signing configuration fails the build rather than publishing a Debug APK as a formal release.
+
 ## [1.3.5.7] - 2026-12-13
 
 ### 中文

@@ -49,6 +49,21 @@ public record CurseAddon(int id, int gameId, String name, String slug, Links lin
             Pair.pair(6, RemoteMod.DependencyType.INCLUDE)
     );
 
+    /**
+     * Only expose CurseForge projects that are currently available and have at least
+     * one available file with a usable filename. Do not infer availability from
+     * fileStatus: CurseForge's isAvailable flag is the explicit distribution signal.
+     */
+    public boolean hasAvailableFile() {
+        return isAvailable
+                && latestFiles != null
+                && latestFiles.stream().anyMatch(file -> file != null
+                && file.isAvailable()
+                && file.id() > 0
+                && file.fileName() != null
+                && !file.fileName().isBlank());
+    }
+
     @Override
     public List<RemoteMod> loadDependencies(RemoteModRepository modRepository) throws IOException {
         Set<Integer> dependencies = latestFiles.stream()
