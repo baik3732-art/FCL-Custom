@@ -1,3 +1,25 @@
+## [1.3.6.5] - 2026-12-13
+
+### 中文
+
+#### 🎨 左侧导航透明度修正
+1. 修复主题刷新回调重新给左侧导航设置玻璃背景的问题；现在布局和主题刷新后的背景均保持完全透明。
+2. 左侧导航图标透明度由 145/255 调低至 64/255（约 25%），图标仍可见但更接近透明。
+3. 保留原有图标主题着色、选中逻辑、点击和 Ripple 反馈。
+
+#### 🔧 验证状态
+- Debug 候选；仍需 CI 构建及 Android 实机截图确认视觉效果。
+
+### English
+
+#### 🎨 Left navigation transparency
+1. Stop the theme-refresh callback from reapplying the glass background; the rail remains fully transparent.
+2. Reduce icon alpha from 145/255 to 64/255 (about 25%) while keeping icons visible.
+3. Preserve theme tint, selection, click handling and ripple feedback.
+
+#### 🔧 Validation
+- Debug candidate; CI build and Android device screenshot verification are still required.
+
 ## [1.3.6.4] - 2026-12-13
 
 ### 中文
