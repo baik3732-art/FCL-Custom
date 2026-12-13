@@ -258,8 +258,6 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
             PowerManager powerManager = getSystemService(PowerManager.class);
             if (powerManager != null && powerManager.isSustainedPerformanceModeSupported()) {
                 getWindow().setSustainedPerformanceMode(!aggressiveActive);
-            } else {
-                getWindow().setSustainedPerformanceMode(false);
             }
         }
 
