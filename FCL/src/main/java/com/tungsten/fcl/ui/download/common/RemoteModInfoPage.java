@@ -258,8 +258,8 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
     }
 
     /**
-     * 先请求项目原始来源；CurseForge 版本 API 失败时，在聚合模式下按相同 slug
-     * 向 Modrinth 重新解析项目，再从 Modrinth 加载版本。项目基础信息仍保留原始搜索结果。
+     * 先请求项目原始来源；CurseForge 版本 API 失败时，仅使用 mod.csv 中明确记录的
+     * Modrinth ID 进行跨平台回退。没有可靠映射时保留原始错误，不根据 slug 猜测。
      */
     private List<RemoteMod.Version> loadVersionsWithFallback() throws IOException {
         try {
@@ -268,19 +268,27 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
             if (fallbackRepository == null) {
                 throw primaryFailure;
             }
-            Logging.LOG.log(Level.WARNING, "[MOD_DIAG] versions_primary_source_failed; trying Modrinth fallback project="
-                    + addon.getSlug(), primaryFailure);
+
+            String modrinthId = mod == null ? null : mod.modrinthId();
+            if (StringUtils.isBlank(modrinthId)) {
+                Logging.LOG.warning("[MOD_DIAG] versions_fallback_skipped_no_verified_mapping project="
+                        + addon.getSlug());
+                throw primaryFailure;
+            }
+
+            Logging.LOG.log(Level.WARNING, "[MOD_DIAG] versions_primary_source_failed; trying curated Modrinth mapping"
+                    + " curseforgeProject=" + addon.getSlug() + " modrinthProject=" + modrinthId, primaryFailure);
             try {
-                RemoteMod fallbackAddon = fallbackRepository.getModById(addon.getSlug());
+                RemoteMod fallbackAddon = fallbackRepository.getModById(modrinthId);
                 if (fallbackAddon == null || fallbackAddon.getData() == null) {
-                    throw new IOException("Modrinth fallback returned no project for " + addon.getSlug());
+                    throw new IOException("Modrinth fallback returned no project for mapped ID " + modrinthId);
                 }
                 List<RemoteMod.Version> result = fallbackAddon.getData()
                         .loadVersions(fallbackRepository).collect(Collectors.toList());
                 versionSourceAddon = fallbackAddon;
                 versionSourceRepository = fallbackRepository;
-                Logging.LOG.info("[MOD_DIAG] versions_fallback_success project=" + addon.getSlug()
-                        + " source=Modrinth count=" + result.size());
+                Logging.LOG.info("[MOD_DIAG] versions_fallback_success curseforgeProject=" + addon.getSlug()
+                        + " modrinthProject=" + modrinthId + " source=Modrinth count=" + result.size());
                 return result;
             } catch (IOException fallbackFailure) {
                 fallbackFailure.addSuppressed(primaryFailure);
