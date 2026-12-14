@@ -107,7 +107,6 @@ class ChatGPTActivity : FCLActivity() {
         webView?.apply {
             stopLoading()
             webChromeClient = null
-            webViewClient = null
             removeAllViews()
             destroy()
         }
