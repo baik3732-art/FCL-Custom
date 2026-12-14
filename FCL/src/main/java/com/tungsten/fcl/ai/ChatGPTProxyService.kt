@@ -10,12 +10,11 @@ import android.os.IBinder
 import android.util.Log
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
+import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.PlatformInterface
-import io.nekohasekai.libbox.newCommandServer
-import io.nekohasekai.libbox.newOverrideOptions
-import io.nekohasekai.libbox.newSetupOptions
-import io.nekohasekai.libbox.newSystemProxyStatus
-import io.nekohasekai.libbox.setup
+import io.nekohasekai.libbox.SetupOptions
+import io.nekohasekai.libbox.SystemProxyStatus
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
@@ -75,11 +74,11 @@ class ChatGPTProxyService : Service() {
             setupLibbox()
             var server = commandServer
             if (server == null) {
-                server = checkNotNull(newCommandServer(createCommandHandler(), createPlatformInterface()))
+                server = checkNotNull(Libbox.newCommandServer(createCommandHandler(), createPlatformInterface()))
                 try {
                     server.start()
                 } catch (e: Throwable) {
-                    server.use { it.goClose() }
+                    server.close()
                     throw e
                 }
                 commandServer = server
@@ -90,9 +89,7 @@ class ChatGPTProxyService : Service() {
                     Log.w(TAG, "Unable to close previous proxy instance before reload", e)
                 }
             }
-            newOverrideOptions().use { options ->
-                server.startOrReloadService(config, options)
-            }
+            server.startOrReloadService(config, OverrideOptions())
         }
     }
 
@@ -100,12 +97,12 @@ class ChatGPTProxyService : Service() {
         if (libboxReady) return
         synchronized(ChatGPTProxyService::class.java) {
             if (libboxReady) return
-            newSetupOptions().use { options ->
-                options.basePath = filesDir.absolutePath
-                options.workingPath = (getExternalFilesDir(null) ?: filesDir).absolutePath
-                options.tempPath = cacheDir.absolutePath
-                setup(options)
+            val options = SetupOptions().apply {
+                basePath = filesDir.absolutePath
+                workingPath = (getExternalFilesDir(null) ?: filesDir).absolutePath
+                tempPath = cacheDir.absolutePath
             }
+            Libbox.setup(options)
             libboxReady = true
         }
     }
@@ -116,7 +113,7 @@ class ChatGPTProxyService : Service() {
             arrayOf(CommandServerHandler::class.java),
             InvocationHandler { _, method, _ ->
                 when (method.name) {
-                    "getSystemProxyStatus" -> newSystemProxyStatus()
+                    "getSystemProxyStatus" -> SystemProxyStatus()
                     "serviceStop" -> {
                         setState(STATE_DISCONNECTED, "")
                         null
@@ -188,7 +185,7 @@ class ChatGPTProxyService : Service() {
                     Log.w(TAG, "Unable to stop sing-box service cleanly", e)
                 }
                 try {
-                    server.use { it.goClose() }
+                    server.close()
                 } catch (e: Exception) {
                     Log.w(TAG, "Unable to close sing-box command server cleanly", e)
                 }
