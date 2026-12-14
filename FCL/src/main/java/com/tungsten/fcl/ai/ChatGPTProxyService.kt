@@ -1,0 +1,228 @@
+package com.tungsten.fcl.ai
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import io.nekohasekai.libbox.CommandServer
+import io.nekohasekai.libbox.CommandServerHandler
+import io.nekohasekai.libbox.PlatformInterface
+import io.nekohasekai.libbox.newCommandServer
+import io.nekohasekai.libbox.newOverrideOptions
+import io.nekohasekai.libbox.newSetupOptions
+import io.nekohasekai.libbox.newSystemProxyStatus
+import io.nekohasekai.libbox.setup
+import java.lang.reflect.InvocationHandler
+import java.lang.reflect.Method
+import java.lang.reflect.Proxy
+import java.util.Collections
+
+/**
+ * Runs sing-box in ordinary proxy mode. This deliberately does not extend VpnService
+ * and does not create a TUN, avoiding conflict with the existing EasyTier VPN service.
+ */
+class ChatGPTProxyService : Service() {
+    private var commandServer: CommandServer? = null
+    private val lock = Any()
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+        startForeground(NOTIFICATION_ID, buildNotification())
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_CONFIGURE -> {
+                val config = intent.getStringExtra(EXTRA_CONFIG)
+                if (config.isNullOrBlank()) {
+                    setState(STATE_ERROR, "Missing node configuration")
+                    return START_NOT_STICKY
+                }
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                    .putString(KEY_STATE, STATE_CONNECTING)
+                    .putString(KEY_ERROR, "")
+                    .commit()
+                Thread({
+                    try {
+                        configure(config)
+                        setState(STATE_CONNECTED, "")
+                    } catch (e: Throwable) {
+                        Log.e(TAG, "Failed to start local sing-box proxy", e)
+                        setState(STATE_ERROR, e.message ?: e.javaClass.simpleName)
+                    }
+                }, "FCL-ChatGPT-Proxy").start()
+            }
+            ACTION_STOP -> {
+                Thread({
+                    stopCore()
+                    setState(STATE_DISCONNECTED, "")
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }, "FCL-ChatGPT-Proxy-Stop").start()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun configure(config: String) {
+        synchronized(lock) {
+            setupLibbox()
+            if (commandServer == null) {
+                val handler = createCommandHandler()
+                val platform = createPlatformInterface()
+                commandServer = checkNotNull(newCommandServer(handler, platform))
+                commandServer!!.start()
+            } else {
+                runCatching { commandServer?.closeService() }
+            }
+            newOverrideOptions().use { options ->
+                checkNotNull(commandServer).startOrReloadService(config, options)
+            }
+        }
+    }
+
+    private fun setupLibbox() {
+        if (libboxReady) return
+        synchronized(ChatGPTProxyService::class.java) {
+            if (libboxReady) return
+            newSetupOptions().use { options ->
+                options.basePath = filesDir.absolutePath
+                options.workingPath = (getExternalFilesDir(null) ?: filesDir).absolutePath
+                options.tempPath = cacheDir.absolutePath
+                setup(options)
+            }
+            libboxReady = true
+        }
+    }
+
+    private fun createCommandHandler(): CommandServerHandler {
+        val proxy = Proxy.newProxyInstance(
+            CommandServerHandler::class.java.classLoader,
+            arrayOf(CommandServerHandler::class.java),
+            InvocationHandler { _, method, _ ->
+                when (method.name) {
+                    "getSystemProxyStatus" -> newSystemProxyStatus()
+                    "serviceStop" -> {
+                        setState(STATE_DISCONNECTED, "")
+                        null
+                    }
+                    "serviceReload", "setSystemProxyEnabled" -> null
+                    else -> defaultValue(method)
+                }
+            }
+        )
+        return proxy as CommandServerHandler
+    }
+
+    private fun createPlatformInterface(): PlatformInterface {
+        val proxy = Proxy.newProxyInstance(
+            PlatformInterface::class.java.classLoader,
+            arrayOf(PlatformInterface::class.java),
+            InvocationHandler { proxyObject, method, args ->
+                if (method.declaringClass == Any::class.java) {
+                    return@InvocationHandler when (method.name) {
+                        "hashCode" -> System.identityHashCode(proxyObject)
+                        "equals" -> proxyObject === args?.firstOrNull()
+                        "toString" -> "FCL ChatGPT local proxy platform"
+                        else -> null
+                    }
+                }
+                when (method.name) {
+                    "usePlatformAutoDetectInterfaceControl",
+                    "underNetworkExtension",
+                    "underAppStore",
+                    "includeAllNetworks",
+                    "usePlatformShell",
+                    "usePlatformBridge",
+                    "usePlatformAutoRedirect" -> false
+                    "getInterfaces" -> Collections.emptyList<Any>()
+                    "readWIFIState", "localDNSTransport" -> null
+                    "startDefaultInterfaceMonitor",
+                    "closeDefaultInterfaceMonitor",
+                    "clearDNSCache",
+                    "startNeighborMonitor",
+                    "closeNeighborMonitor",
+                    "registerMyInterface",
+                    "autoDetectInterfaceControl" -> null
+                    "openTun" -> throw UnsupportedOperationException("ChatGPT proxy mode does not create a TUN")
+                    else -> defaultValue(method)
+                }
+            }
+        )
+        return proxy as PlatformInterface
+    }
+
+    private fun defaultValue(method: Method): Any? = when (method.returnType) {
+        java.lang.Boolean.TYPE -> false
+        java.lang.Integer.TYPE -> 0
+        java.lang.Long.TYPE -> 0L
+        java.lang.Float.TYPE -> 0f
+        java.lang.Double.TYPE -> 0.0
+        java.lang.Void.TYPE -> null
+        else -> null
+    }
+
+    private fun stopCore() {
+        synchronized(lock) {
+            commandServer?.let { server ->
+                runCatching { server.closeService() }
+                runCatching { server.goClose() }
+            }
+            commandServer = null
+        }
+    }
+
+    private fun setState(state: String, error: String) {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(KEY_STATE, state)
+            .putString(KEY_ERROR, error)
+            .commit()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "ChatGPT proxy", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        return Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(getString(com.tungsten.fcl.R.string.chatgpt_node_title))
+            .setContentText(getString(com.tungsten.fcl.R.string.chatgpt_node_running))
+            .setOngoing(true)
+            .build()
+    }
+
+    override fun onDestroy() {
+        stopCore()
+        setState(STATE_DISCONNECTED, "")
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_CONFIGURE = "com.tungsten.fcl.ai.CONFIGURE"
+        const val ACTION_STOP = "com.tungsten.fcl.ai.STOP"
+        const val EXTRA_CONFIG = "singbox_config"
+        const val PREFS_NAME = "chatgpt_public_node"
+        const val KEY_STATE = "state"
+        const val KEY_ERROR = "error"
+        const val STATE_CONNECTING = "connecting"
+        const val STATE_CONNECTED = "connected"
+        const val STATE_ERROR = "error"
+        const val STATE_DISCONNECTED = "disconnected"
+        private const val TAG = "ChatGPTProxyService"
+        private const val CHANNEL_ID = "fcl_chatgpt_proxy"
+        private const val NOTIFICATION_ID = 4208
+        @Volatile private var libboxReady = false
+    }
+}
