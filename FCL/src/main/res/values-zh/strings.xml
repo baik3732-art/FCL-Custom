@@ -1593,4 +1593,19 @@
     <string name="quark_promo_message">这是你第 %1$d 次启动游戏！\n\n如果 FCL-Custom 对你有帮助，欢迎动动手指打开夸克网盘，注册或登录后点击保存到网盘（不用下载），就是对我们最大的支持，十分感谢～</string>
     <string name="quark_promo_open">打开夸克网盘</string>
     <string name="quark_promo_start">开始游戏</string>
+
+    <string name="account_ai_section">AI 工具</string>
+    <string name="account_chatgpt">ChatGPT</string>
+    <string name="chatgpt_node_title">ChatGPT 美国节点</string>
+    <string name="chatgpt_node_connect">连接美国节点</string>
+    <string name="chatgpt_node_disconnect">断开节点</string>
+    <string name="chatgpt_node_disconnected">节点未连接</string>
+    <string name="chatgpt_node_connecting">正在下载并测试美国节点…</string>
+    <string name="chatgpt_node_connected">已连接美国节点</string>
+    <string name="chatgpt_node_running">ChatGPT 本地代理正在运行</string>
+    <string name="chatgpt_node_warning_title">公开节点风险提示</string>
+    <string name="chatgpt_node_warning_message">该节点由未知第三方提供，可能观察连接元数据，也可能不稳定。不要用于银行、支付或敏感账号。只有在接受风险后才继续。</string>
+    <string name="chatgpt_node_required">请先返回账号界面手动连接美国节点，再打开 ChatGPT。</string>
+    <string name="chatgpt_proxy_unsupported">当前 Android System WebView 不支持所需的代理功能。</string>
+
 </resources>
