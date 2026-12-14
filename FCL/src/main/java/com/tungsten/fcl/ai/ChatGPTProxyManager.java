@@ -90,12 +90,7 @@ public final class ChatGPTProxyManager {
         String state = app.getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_DISCONNECTED);
         if (ChatGPTProxyService.STATE_DISCONNECTED.equals(state)) return;
-        Intent intent = new Intent(app, ChatGPTProxyService.class).setAction(ChatGPTProxyService.ACTION_STOP);
-        try {
-            app.startService(intent);
-        } catch (RuntimeException ignored) {
-            app.stopService(new Intent(app, ChatGPTProxyService.class));
-        }
+        app.stopService(new Intent(app, ChatGPTProxyService.class));
     }
 
     public static void clearWebViewProxy() {
