@@ -11,11 +11,7 @@ import android.util.Log
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
 import io.nekohasekai.libbox.PlatformInterface
-import io.nekohasekai.libbox.newCommandServer
-import io.nekohasekai.libbox.newOverrideOptions
-import io.nekohasekai.libbox.newSetupOptions
-import io.nekohasekai.libbox.newSystemProxyStatus
-import io.nekohasekai.libbox.setup
+import io.nekohasekai.libbox.Libbox
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
@@ -76,12 +72,12 @@ class ChatGPTProxyService : Service() {
             if (commandServer == null) {
                 val handler = createCommandHandler()
                 val platform = createPlatformInterface()
-                commandServer = checkNotNull(newCommandServer(handler, platform))
+                commandServer = checkNotNull(Libbox.newCommandServer(handler, platform))
                 commandServer!!.start()
             } else {
                 runCatching { commandServer?.closeService() }
             }
-            newOverrideOptions().use { options ->
+            Libbox.newOverrideOptions().use { options ->
                 checkNotNull(commandServer).startOrReloadService(config, options)
             }
         }
@@ -91,11 +87,11 @@ class ChatGPTProxyService : Service() {
         if (libboxReady) return
         synchronized(ChatGPTProxyService::class.java) {
             if (libboxReady) return
-            newSetupOptions().use { options ->
+            Libbox.newSetupOptions().use { options ->
                 options.basePath = filesDir.absolutePath
                 options.workingPath = (getExternalFilesDir(null) ?: filesDir).absolutePath
                 options.tempPath = cacheDir.absolutePath
-                setup(options)
+                Libbox.setup(options)
             }
             libboxReady = true
         }
@@ -107,7 +103,7 @@ class ChatGPTProxyService : Service() {
             arrayOf(CommandServerHandler::class.java),
             InvocationHandler { _, method, _ ->
                 when (method.name) {
-                    "getSystemProxyStatus" -> newSystemProxyStatus()
+                    "getSystemProxyStatus" -> Libbox.newSystemProxyStatus()
                     "serviceStop" -> {
                         setState(STATE_DISCONNECTED, "")
                         null
