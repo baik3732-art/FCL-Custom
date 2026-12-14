@@ -53,6 +53,7 @@ class ChatGPTProxyService : Service() {
                         setState(STATE_CONNECTED, "")
                     } catch (e: Throwable) {
                         Log.e(TAG, "Failed to start local sing-box proxy", e)
+                        stopCore()
                         setState(STATE_ERROR, e.message ?: e.javaClass.simpleName)
                     }
                 }, "FCL-ChatGPT-Proxy").start()
