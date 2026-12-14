@@ -106,7 +106,6 @@ class ChatGPTActivity : FCLActivity() {
         clearProxyOverride()
         webView?.apply {
             stopLoading()
-            webChromeClient = null
             removeAllViews()
             destroy()
         }
