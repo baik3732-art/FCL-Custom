@@ -18,14 +18,13 @@ import com.tungsten.fcl.R
 import com.tungsten.fcl.ai.ChatGPTProxyManager
 import com.tungsten.fcllibrary.component.FCLActivity
 import java.util.concurrent.Executor
-import java.util.concurrent.Executors
 
 /** Embedded ChatGPT page using the user-started loopback SOCKS proxy. */
 class ChatGPTActivity : FCLActivity() {
     private var webView: WebView? = null
     private var progressBar: ProgressBar? = null
     private var proxyReady = false
-    private val proxyExecutor: Executor = Executors.newSingleThreadExecutor()
+    private val proxyExecutor: Executor = Executor { command -> runOnUiThread(command) }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
