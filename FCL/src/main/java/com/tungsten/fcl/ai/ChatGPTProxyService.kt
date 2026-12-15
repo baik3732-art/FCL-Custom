@@ -89,7 +89,10 @@ class ChatGPTProxyService : Service() {
                     Log.w(TAG, "Unable to close previous proxy instance before reload", e)
                 }
             }
+            // Only report a live core after libbox accepts the configured local proxy.
+            proxyCoreRunning = false
             server.startOrReloadService(config, OverrideOptions())
+            proxyCoreRunning = true
         }
     }
 
