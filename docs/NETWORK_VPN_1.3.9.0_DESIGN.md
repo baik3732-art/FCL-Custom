@@ -107,3 +107,33 @@ Required automated/static checks:
 Target version: 1.3.9.0. Bump versionCode above 1381 and update changelog, build metadata and APK naming consistently.
 
 This work remains a Draft PR until CI, unit tests, ABI packaging inspection and Android device validation are complete. A successful build is not proof of working global VPN. Do not merge or publish a formal release before the user has tested the candidate.
+
+
+## 2B. Additional source-level lifecycle finding (follow-up)
+
+The application wrapper `FCL/src/main/java/com/tungsten/fcl/terracotta/Terracotta.java` was also inspected. Its `setWaiting(Context, boolean manual)` behavior is important:
+
+- It stops the Terracotta state notification listener and calls `TerracottaAndroidAPI.setWaiting()`.
+- It calls `stopTerracottaVpn(context)` only when `manual == true`; when false, it does not request the VPN service to stop.
+- `stopTerracottaVpn()` only sends `ACTION_STOP` to the foreground service. The service closes its Java-held `ParcelFileDescriptor` in its cleanup path, but the service stop request is asynchronous.
+- Therefore neither the Waiting state nor the return from `setWaiting()` proves that the native EasyTier engine has finished using the TUN descriptor. The existing Java API has no join/acknowledgement that can safely gate sing-box startup.
+
+### Required implementation gate
+
+Before enabling a ChatGPT global-TUN button, the Terracotta/native layer needs a verifiable stop contract, preferably a stop-and-join method that:
+1. prevents new VPN requests;
+2. stops the EasyTier engine and waits for its worker threads to exit;
+3. confirms native use of the TUN descriptor has ended;
+4. closes/releases the descriptor exactly once; and
+5. reports completion or a bounded failure to the app.
+
+Only after that acknowledgement may the coordinator start sing-box and call `Builder.establish()`. On timeout or unknown state, abort the switch and leave the existing VPN untouched. On sing-box stop, restore EasyTier only through an explicit user action or a previously opted-in restoration setting.
+
+This is a hard safety gate, not a UI inconvenience. Implementing a second VPN service before this contract exists risks pre-empting Android's active VPN and leaving native code with a stale descriptor. No global-VPN implementation or APK should be marked complete until this gate is satisfied and device-tested.
+
+## 9. Current implementation status (2026-12-15)
+
+- Completed: source inspection of the Java Terracotta lifecycle wrapper, existing Terracotta VpnService, current sing-box local-proxy service, and app build/version configuration.
+- Confirmed blocker: no exposed native stop-and-join / descriptor-release acknowledgement in the inspected public Java API.
+- Not implemented: global sing-box TUN routing, VPN ownership coordinator, diagnostic collection/export UI, tests, version bump, APK.
+- Next engineering task: inspect the bundled Terracotta native Rust source/dependency and determine whether a safe stop-and-join API can be added. If native source is not present or cannot be rebuilt reproducibly for all supported ABIs, keep global VPN disabled and proceed with standalone network diagnostics first.
