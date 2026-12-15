@@ -1,3 +1,29 @@
+## [1.3.8.0] - 2026-12-15
+
+### 中文
+
+#### 🛠️ ChatGPT 节点连接状态恢复
+1. 不再仅凭本地持久化状态判断代理已连接；必须同时确认本进程中的 sing-box 代理核心处于运行状态。
+2. 断开操作不再因状态显示“未连接”而提前返回；始终请求停止服务、清理 WebView 代理覆盖并重置状态。
+3. 代理核心启动和停止时同步更新运行标志，避免应用异常退出后旧状态误报为已连接。
+
+#### 🔍 验证状态
+- 本版本为 Debug 修复候选；等待 CI、测试和 ARM64 Debug APK 构建。
+- 用户提供的运行日志未包含首次 VPN 启动闪退的 Android 崩溃堆栈；首次闪退根因仍需 logcat/FATAL EXCEPTION 证据确认。
+- 尚未完成 Android 实机回归；构建成功不代表 VPN 功能已通过实机验收。
+
+### English
+
+#### ChatGPT proxy state recovery
+1. Do not treat persisted preferences alone as proof of a live connection; require the in-process sing-box proxy core to be running as well.
+2. Always request service teardown, clear the WebView proxy override and reset persisted state, even when the UI already says disconnected.
+3. Track proxy-core startup and shutdown to prevent stale connected status after an abnormal app exit.
+
+#### Validation
+- Debug candidate; CI, tests and ARM64 Debug APK build are pending.
+- The supplied launcher log does not contain the Android crash stack for the first VPN startup crash. Its root cause still requires logcat/FATAL EXCEPTION evidence.
+- Android device regression testing is pending; a successful build alone does not establish VPN functionality.
+
 ## [1.3.7.0] - 2026-12-13
 
 ### 中文
