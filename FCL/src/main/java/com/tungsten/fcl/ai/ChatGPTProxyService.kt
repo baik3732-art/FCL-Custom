@@ -19,6 +19,7 @@ import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.util.Collections
+import java.util.concurrent.Executors
 
 /**
  * Runs sing-box in ordinary proxy mode. This deliberately does not extend VpnService
@@ -27,6 +28,9 @@ import java.util.Collections
 class ChatGPTProxyService : Service() {
     private var commandServer: CommandServer? = null
     private val lock = Any()
+    private val stateLock = Any()
+    private val configureExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var latestRequestId = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -38,32 +42,43 @@ class ChatGPTProxyService : Service() {
         when (intent?.action) {
             ACTION_CONFIGURE -> {
                 val config = intent.getStringExtra(EXTRA_CONFIG)
+                val requestId = intent.getLongExtra(EXTRA_REQUEST_ID, 0L)
+                synchronized(stateLock) {
+                    latestRequestId = requestId
+                    setStateLocked(STATE_CONNECTING, "", requestId)
+                }
                 if (config.isNullOrBlank()) {
-                    setState(STATE_ERROR, "Missing node configuration")
+                    setStateForRequest(requestId, STATE_ERROR, "Missing node configuration")
                     return START_NOT_STICKY
                 }
-                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                    .putString(KEY_STATE, STATE_CONNECTING)
-                    .putString(KEY_ERROR, "")
-                    .commit()
-                Thread({
+                // A single worker serializes configure/stop operations. Older work cannot
+                // race a newer node selection and overwrite its state.
+                configureExecutor.execute {
                     try {
                         configure(config)
-                        setState(STATE_CONNECTED, "")
+                        setStateForRequest(requestId, STATE_CONNECTED, "")
                     } catch (e: Throwable) {
                         Log.e(TAG, "Failed to start local sing-box proxy", e)
-                        stopCore()
-                        setState(STATE_ERROR, e.message ?: e.javaClass.simpleName)
+                        if (isCurrentRequest(requestId)) {
+                            stopCore()
+                            setStateForRequest(requestId, STATE_ERROR,
+                                e.message ?: e.javaClass.simpleName)
+                        }
                     }
-                }, "FCL-ChatGPT-Proxy").start()
+                }
             }
             ACTION_STOP -> {
-                Thread({
+                val requestId = synchronized(stateLock) {
+                    val next = latestRequestId + 1L
+                    latestRequestId = next
+                    next
+                }
+                configureExecutor.execute {
                     stopCore()
-                    setState(STATE_DISCONNECTED, "")
+                    setStateForRequest(requestId, STATE_DISCONNECTED, "")
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
-                }, "FCL-ChatGPT-Proxy-Stop").start()
+                }
             }
         }
         return START_NOT_STICKY
@@ -197,8 +212,24 @@ class ChatGPTProxyService : Service() {
         }
     }
 
+    private fun isCurrentRequest(requestId: Long): Boolean = latestRequestId == requestId
+
+    private fun setStateForRequest(requestId: Long, state: String, error: String) {
+        synchronized(stateLock) {
+            if (latestRequestId != requestId) return
+            setStateLocked(state, error, requestId)
+        }
+    }
+
     private fun setState(state: String, error: String) {
+        synchronized(stateLock) {
+            setStateLocked(state, error, latestRequestId)
+        }
+    }
+
+    private fun setStateLocked(state: String, error: String, requestId: Long) {
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putLong(KEY_REQUEST_ID, requestId)
             .putString(KEY_STATE, state)
             .putString(KEY_ERROR, error)
             .commit()
@@ -222,8 +253,12 @@ class ChatGPTProxyService : Service() {
     }
 
     override fun onDestroy() {
+        synchronized(stateLock) {
+            latestRequestId += 1L
+            setStateLocked(STATE_DISCONNECTED, "", latestRequestId)
+        }
+        configureExecutor.shutdownNow()
         stopCore()
-        setState(STATE_DISCONNECTED, "")
         super.onDestroy()
     }
 
@@ -238,7 +273,9 @@ class ChatGPTProxyService : Service() {
         const val ACTION_CONFIGURE = "com.tungsten.fcl.ai.CONFIGURE"
         const val ACTION_STOP = "com.tungsten.fcl.ai.STOP"
         const val EXTRA_CONFIG = "singbox_config"
+        const val EXTRA_REQUEST_ID = "request_id"
         const val PREFS_NAME = "chatgpt_public_node"
+        const val KEY_REQUEST_ID = "request_id"
         const val KEY_STATE = "state"
         const val KEY_ERROR = "error"
         const val STATE_CONNECTING = "connecting"
