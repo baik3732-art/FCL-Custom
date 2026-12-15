@@ -24,6 +24,22 @@ Do not assume that two independent TUN engines can be merged. If neither option 
 
 Preferred initial delivery: ChatGPT global VPN can run only after the user confirms any active Terracotta/EasyTier session will be paused. On disconnect, restore only the services this app itself paused, and only if the user enabled that restoration behavior.
 
+
+## 2A. Verified Terracotta API constraints (source inspection)
+
+The bundled `Terracotta/src/main/java/net/burningtnt/terracotta/TerracottaAndroidAPI.java` was inspected directly:
+
+- Terracotta's native Rust backend calls the Java callback when it needs a VPN interface. The callback exposes one pending `VpnServiceRequest`; the app must either call `startVpnService(builder)` or `reject()`.
+- The native request waits synchronously for the returned file descriptor and times out after 30 seconds. Leaving a request unresolved blocks Terracotta/EasyTier progress.
+- `startVpnService(builder)` applies Terracotta-specific IPv4 address, DNS servers (223.5.5.5 and 114.114.114.114) and CIDR routes, calls `Builder.establish()`, and returns the resulting `ParcelFileDescriptor` to the native backend.
+- The API contract says the app must close the descriptor after EasyTier exits. The Java wrapper exposes no public method to retrieve the live descriptor, hand it to another engine, or explicitly stop/release the native VPN engine.
+- `Terracotta.setWaiting()` changes the native state, but the inspected public API does not document a dedicated stop-and-join operation or a TUN descriptor handoff contract.
+- Terracotta's VPN service owns its own notification, descriptor and cleanup path. Its `onRevoke()` calls back into Terracotta and closes the descriptor.
+
+Engineering consequence: **do not attempt TUN multiplexing or descriptor reuse in this project based on the currently exposed API.** It is not proven safe. The first implementation should use explicit mutual exclusion: reject any pending Terracotta VPN request only as part of a confirmed user-driven pause flow, and do not start sing-box until the Terracotta engine is demonstrably no longer using its descriptor. If the native engine cannot be proven stopped through an observable state/log/API, fail closed and tell the user that the two modes cannot yet be switched safely. A proper pause/stop API in the Terracotta native layer may be required before automatic handoff can be implemented.
+
+This finding supersedes the earlier possibility of assuming that `setWaiting()` alone is sufficient to release the Terracotta tunnel. That behavior must be proven before relying on it.
+
 ## 3. VPN lifecycle requirements
 
 - Use Android `VpnService.prepare()` and handle first-time permission, denial, revocation and re-authorization.
