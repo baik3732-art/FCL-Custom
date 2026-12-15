@@ -1746,4 +1746,19 @@
     <string name="quark_promo_message">This is your %1$dth game launch!\n\nIf FCL-Custom has been helpful to you, feel free to take a moment to open Quark Drive, sign up or log in and tap the Save to Drive button (no download needed). It would mean a lot to us. Thank you so much!</string>
     <string name="quark_promo_open">Open Quark Drive</string>
     <string name="quark_promo_start">Start Game</string>
+
+    <string name="account_ai_section">AI tools</string>
+    <string name="account_chatgpt">ChatGPT</string>
+    <string name="chatgpt_node_title">US node for ChatGPT</string>
+    <string name="chatgpt_node_connect">Connect / reconnect US node</string>
+    <string name="chatgpt_node_disconnect">Disconnect node</string>
+    <string name="chatgpt_node_disconnected">Node disconnected</string>
+    <string name="chatgpt_node_connecting">Downloading and testing US nodes…</string>
+    <string name="chatgpt_node_connected">Connected to a US node</string>
+    <string name="chatgpt_node_running">Local ChatGPT proxy is active</string>
+    <string name="chatgpt_node_warning_title">Public node warning</string>
+    <string name="chatgpt_node_warning_message">This node is provided by an unknown third party. It may observe connection metadata and may be unreliable. Do not use it for banking, payments, or sensitive accounts. Continue only if you accept this risk.</string>
+    <string name="chatgpt_node_required">Connect the US node from the Account page before opening ChatGPT.</string>
+    <string name="chatgpt_proxy_unsupported">This Android System WebView does not support the required proxy feature.</string>
+
 </resources>

@@ -78,8 +78,8 @@ android {
         applicationId = "com.tungsten.fcl"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1377
-        versionName = "1.3.7.7"
+        versionCode = 1381
+        versionName = "1.3.8.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake {
@@ -302,6 +302,8 @@ dependencies {
     implementation(libs.commons.io)
     implementation(libs.jelf)
     implementation(libs.nanohttpd)
+    implementation("com.github.singbox-android:libbox:1.14.7")
+    implementation("androidx.webkit:webkit:1.12.1")
     implementation(libs.commons.compress)
     implementation(libs.xz)
     implementation(libs.opennbt)

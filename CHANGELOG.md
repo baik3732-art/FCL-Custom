@@ -1,3 +1,56 @@
+## [1.3.8.1] - 2026-12-15
+
+### 中文
+
+#### 🛠️ ChatGPT 节点生命周期修正
+1. sing-box 本地代理配置启动成功后，才将代理核心运行标志设为 true，修正状态检查无法确认连接的问题。
+2. 将 Activity 切换期间的后台断开宽限期从 500ms 延长至 1800ms，减少启动器内部打开其他功能时误触发断开的情况。
+3. 账号界面始终同时显示“连接 / 重连”和“强制断开”两个按钮；重连可用于恢复残留状态，强制断开不依赖当前状态判断。
+4. 保留真正离开启动器后自动断开的设计；VPN/TUN 授权不适用于当前普通本地代理模式。
+
+#### 🔍 验证状态
+- 本次为 Debug 修复候选，仍需 CI、APK 检查和 Android 实机回归。
+- 连接时闪退尚未获得 Android 系统崩溃堆栈，不能仅凭现有运行日志断言根因已解决。
+- 需重点实测：连接成功、切换启动器功能、打开 ChatGPT、手动强制断开、划掉后台后重新进入。
+
+### English
+
+#### ChatGPT proxy lifecycle fixes
+1. Mark the sing-box core as running only after the local proxy configuration call succeeds.
+2. Extend the activity-transition background grace period from 500ms to 1800ms to reduce accidental disconnects while opening other launcher features.
+3. Preserve automatic disconnect when the launcher genuinely goes to the background. VPN/TUN authorization is not applicable to this ordinary local-proxy mode.
+
+#### Validation
+- Debug candidate only; CI, APK inspection and Android device regression testing are still required.
+- The connection-time crash still lacks an Android system crash stack; existing launcher logs do not prove its root cause is fixed.
+- Verify connection, in-launcher navigation, opening ChatGPT, forced disconnect, and task swipe-away/re-entry.
+
+## [1.3.8.0] - 2026-12-15
+
+### 中文
+
+#### 🛠️ ChatGPT 节点连接状态恢复
+1. 不再仅凭本地持久化状态判断代理已连接；必须同时确认本进程中的 sing-box 代理核心处于运行状态。
+2. 断开操作不再因状态显示“未连接”而提前返回；始终请求停止服务、清理 WebView 代理覆盖并重置状态。
+3. 代理核心启动和停止时同步更新运行标志，避免应用异常退出后旧状态误报为已连接。
+
+#### 🔍 验证状态
+- 本版本为 Debug 修复候选；等待 CI、测试和 ARM64 Debug APK 构建。
+- 用户提供的运行日志未包含首次 VPN 启动闪退的 Android 崩溃堆栈；首次闪退根因仍需 logcat/FATAL EXCEPTION 证据确认。
+- 尚未完成 Android 实机回归；构建成功不代表 VPN 功能已通过实机验收。
+
+### English
+
+#### ChatGPT proxy state recovery
+1. Do not treat persisted preferences alone as proof of a live connection; require the in-process sing-box proxy core to be running as well.
+2. Always request service teardown, clear the WebView proxy override and reset persisted state, even when the UI already says disconnected.
+3. Track proxy-core startup and shutdown to prevent stale connected status after an abnormal app exit.
+
+#### Validation
+- Debug candidate; CI, tests and ARM64 Debug APK build are pending.
+- The supplied launcher log does not contain the Android crash stack for the first VPN startup crash. Its root cause still requires logcat/FATAL EXCEPTION evidence.
+- Android device regression testing is pending; a successful build alone does not establish VPN functionality.
+
 ## [1.3.7.0] - 2026-12-13
 
 ### 中文
