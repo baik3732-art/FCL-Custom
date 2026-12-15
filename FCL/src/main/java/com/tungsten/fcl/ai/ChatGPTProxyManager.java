@@ -29,9 +29,14 @@ import java.util.function.Consumer;
 /** User-controlled public US node manager; uses only a loopback SOCKS proxy. */
 public final class ChatGPTProxyManager {
     public static final int LOCAL_PROXY_PORT = 20808;
-    private static final String NODE_FEED =
-            "https://github.com/Au1rxx/free-vpn-subscriptions/raw/main/output/by-country/singbox-US.json";
-    private static final int MAX_CANDIDATES = 12;
+    // Multiple delivery endpoints for the same public feed. A single GitHub
+    // front-end timeout must not prevent trying the remaining mirrors.
+    private static final List<String> NODE_FEEDS = Arrays.asList(
+            "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/refs/heads/main/output/by-country/singbox-US.json",
+            "https://cdn.jsdelivr.net/gh/Au1rxx/free-vpn-subscriptions@main/output/by-country/singbox-US.json",
+            "https://github.com/Au1rxx/free-vpn-subscriptions/raw/main/output/by-country/singbox-US.json"
+    );
+    private static final int MAX_CANDIDATES = 24;
     private static final List<String> ALLOWED_TYPES = Arrays.asList(
             "vless", "vmess", "shadowsocks", "trojan", "hysteria2", "tuic", "socks", "http");
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
@@ -155,28 +160,46 @@ public final class ChatGPTProxyManager {
     }
 
     private static String downloadFeed() throws Exception {
-        HttpURLConnection connection = (HttpURLConnection) new URL(NODE_FEED).openConnection();
-        connection.setConnectTimeout(15000);
-        connection.setReadTimeout(20000);
-        connection.setRequestProperty("User-Agent", "FCL-Custom-ChatGPT-Node/1.3.7.8");
-        connection.setRequestProperty("Accept", "application/json");
-        try {
-            int code = connection.getResponseCode();
-            if (code < 200 || code >= 300) throw new IllegalStateException("GitHub returned HTTP " + code);
-            try (InputStream input = connection.getInputStream();
-                 BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
-                StringBuilder body = new StringBuilder();
-                char[] buffer = new char[8192];
-                int read;
-                while ((read = reader.read(buffer)) != -1) {
-                    body.append(buffer, 0, read);
-                    if (body.length() > 1024 * 1024) throw new IllegalStateException("Node feed is too large");
+        List<String> failures = new ArrayList<>();
+        for (String feedUrl : NODE_FEEDS) {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(feedUrl).openConnection();
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(25000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("User-Agent", "FCL-Custom-ChatGPT-Node/1.3.9.0");
+                connection.setRequestProperty("Accept", "application/json");
+                int code = connection.getResponseCode();
+                if (code < 200 || code >= 300) {
+                    throw new IllegalStateException("HTTP " + code);
                 }
-                return body.toString();
+                try (InputStream input = connection.getInputStream();
+                     BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
+                    StringBuilder body = new StringBuilder();
+                    char[] buffer = new char[8192];
+                    int read;
+                    while ((read = reader.read(buffer)) != -1) {
+                        body.append(buffer, 0, read);
+                        if (body.length() > 2 * 1024 * 1024) {
+                            throw new IllegalStateException("Node feed is too large");
+                        }
+                    }
+                    String result = body.toString().trim();
+                    if (!result.startsWith("{") && !result.startsWith("[")) {
+                        throw new IllegalStateException("Feed did not return JSON");
+                    }
+                    return result;
+                }
+            } catch (Exception e) {
+                String reason = e.getMessage();
+                failures.add(new URL(feedUrl).getHost() + ": "
+                        + (reason == null ? e.getClass().getSimpleName() : reason));
+            } finally {
+                if (connection != null) connection.disconnect();
             }
-        } finally {
-            connection.disconnect();
         }
+        throw new IllegalStateException("All US node feed mirrors failed: " + String.join("; ", failures));
     }
 
     private static boolean probeChatGPT() {
