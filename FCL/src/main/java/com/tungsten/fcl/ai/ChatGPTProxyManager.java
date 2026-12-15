@@ -40,10 +40,12 @@ public final class ChatGPTProxyManager {
     private ChatGPTProxyManager() { }
 
     public static boolean isConnected(Context context) {
-        return ChatGPTProxyService.STATE_CONNECTED.equals(
-                context.getApplicationContext()
-                        .getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE)
-                        .getString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_DISCONNECTED));
+        Context app = context.getApplicationContext();
+        String state = app.getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_DISCONNECTED);
+        // A persisted preference is not proof that the native proxy is still alive.
+        return ChatGPTProxyService.isProxyCoreRunning()
+                && ChatGPTProxyService.STATE_CONNECTED.equals(state);
     }
 
     public static void connect(Context context, Consumer<String> callback) {
@@ -87,10 +89,14 @@ public final class ChatGPTProxyManager {
     public static void stop(Context context) {
         Context app = context.getApplicationContext();
         clearWebViewProxy();
-        String state = app.getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_DISCONNECTED);
-        if (ChatGPTProxyService.STATE_DISCONNECTED.equals(state)) return;
+
+        // Always request service teardown, even if preferences claim "disconnected".
+        // This also repairs stale UI state left behind by a previous crash.
         app.stopService(new Intent(app, ChatGPTProxyService.class));
+        app.getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_DISCONNECTED)
+                .putString(ChatGPTProxyService.KEY_ERROR, "")
+                .commit();
     }
 
     public static void clearWebViewProxy() {
