@@ -29,14 +29,13 @@ import java.util.function.Consumer;
 /** User-controlled public US node manager; uses only a loopback SOCKS proxy. */
 public final class ChatGPTProxyManager {
     public static final int LOCAL_PROXY_PORT = 20808;
-    // Multiple delivery endpoints for the same public feed. A single GitHub
-    // front-end timeout must not prevent trying the remaining mirrors.
-    private static final List<String> NODE_FEEDS = Arrays.asList(
-            "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/refs/heads/main/output/by-country/singbox-US.json",
-            "https://cdn.jsdelivr.net/gh/Au1rxx/free-vpn-subscriptions@main/output/by-country/singbox-US.json",
-            "https://github.com/Au1rxx/free-vpn-subscriptions/raw/main/output/by-country/singbox-US.json"
+    // Regional public feeds. Keep a small, diverse pool rather than relying on US only.
+    private static final List<String> NODE_REGIONS = Arrays.asList(
+            "US", "JP", "SG", "HK", "KR", "TW",
+            "CA", "AU", "DE", "NL", "GB", "FR"
     );
     private static final int MAX_CANDIDATES = 24;
+    private static final int CANDIDATES_PER_REGION = 2;
     private static final List<String> ALLOWED_TYPES = Arrays.asList(
             "vless", "vmess", "shadowsocks", "trojan", "hysteria2", "tuic", "socks", "http");
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
@@ -160,20 +159,74 @@ public final class ChatGPTProxyManager {
     }
 
     private static String downloadFeed() throws Exception {
+        ExecutorService fetchers = Executors.newFixedThreadPool(6);
+        try {
+            List<java.util.concurrent.Future<String>> tasks = new ArrayList<>();
+            for (String region : NODE_REGIONS) {
+                tasks.add(fetchers.submit(() -> downloadRegionFeed(region)));
+            }
+
+            JSONArray combined = new JSONArray();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            List<String> failures = new ArrayList<>();
+            for (int i = 0; i < tasks.size(); i++) {
+                String region = NODE_REGIONS.get(i);
+                try {
+                    String body = tasks.get(i).get(24, java.util.concurrent.TimeUnit.SECONDS);
+                    JSONObject root = new JSONObject(body);
+                    JSONArray outbounds = root.optJSONArray("outbounds");
+                    if (outbounds == null) throw new IllegalStateException("Missing outbounds");
+                    int accepted = 0;
+                    for (int n = 0; n < outbounds.length() && accepted < CANDIDATES_PER_REGION
+                            && combined.length() < MAX_CANDIDATES; n++) {
+                        JSONObject node = outbounds.optJSONObject(n);
+                        if (!isCandidate(node)) continue;
+                        String identity = node.optString("type") + "|"
+                                + node.optString("server") + "|" + node.optInt("server_port");
+                        if (!seen.add(identity)) continue;
+                        JSONObject copy = new JSONObject(node.toString());
+                        String tag = copy.optString("tag", "node-" + n);
+                        copy.put("tag", region + "-" + tag);
+                        combined.put(copy);
+                        accepted++;
+                    }
+                    if (accepted == 0) failures.add(region + ": no TLS-verified candidates");
+                } catch (Exception e) {
+                    tasks.get(i).cancel(true);
+                    failures.add(region + ": " + (e.getMessage() == null
+                            ? e.getClass().getSimpleName() : e.getMessage()));
+                }
+                if (combined.length() >= MAX_CANDIDATES) break;
+            }
+            if (combined.length() == 0) {
+                throw new IllegalStateException("No regional feeds yielded usable nodes: "
+                        + String.join("; ", failures));
+            }
+            return new JSONObject().put("outbounds", combined).toString();
+        } finally {
+            fetchers.shutdownNow();
+        }
+    }
+
+    private static String downloadRegionFeed(String region) throws Exception {
+        String base = "output/by-country/singbox-" + region + ".json";
+        List<String> urls = Arrays.asList(
+                "https://raw.githubusercontent.com/Au1rxx/free-vpn-subscriptions/main/" + base,
+                "https://cdn.jsdelivr.net/gh/Au1rxx/free-vpn-subscriptions@main/" + base,
+                "https://github.com/Au1rxx/free-vpn-subscriptions/raw/main/" + base
+        );
         List<String> failures = new ArrayList<>();
-        for (String feedUrl : NODE_FEEDS) {
+        for (String feedUrl : urls) {
             HttpURLConnection connection = null;
             try {
                 connection = (HttpURLConnection) new URL(feedUrl).openConnection();
-                connection.setConnectTimeout(12000);
-                connection.setReadTimeout(25000);
+                connection.setConnectTimeout(5000);
+                connection.setReadTimeout(8000);
                 connection.setInstanceFollowRedirects(true);
                 connection.setRequestProperty("User-Agent", "FCL-Custom-ChatGPT-Node/1.3.9.0");
                 connection.setRequestProperty("Accept", "application/json");
                 int code = connection.getResponseCode();
-                if (code < 200 || code >= 300) {
-                    throw new IllegalStateException("HTTP " + code);
-                }
+                if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
                 try (InputStream input = connection.getInputStream();
                      BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
                     StringBuilder body = new StringBuilder();
@@ -182,24 +235,21 @@ public final class ChatGPTProxyManager {
                     while ((read = reader.read(buffer)) != -1) {
                         body.append(buffer, 0, read);
                         if (body.length() > 2 * 1024 * 1024) {
-                            throw new IllegalStateException("Node feed is too large");
+                            throw new IllegalStateException("Feed too large");
                         }
                     }
                     String result = body.toString().trim();
-                    if (!result.startsWith("{") && !result.startsWith("[")) {
-                        throw new IllegalStateException("Feed did not return JSON");
-                    }
+                    if (!result.startsWith("{")) throw new IllegalStateException("Invalid JSON response");
                     return result;
                 }
             } catch (Exception e) {
-                String reason = e.getMessage();
                 failures.add(new URL(feedUrl).getHost() + ": "
-                        + (reason == null ? e.getClass().getSimpleName() : reason));
+                        + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
             } finally {
                 if (connection != null) connection.disconnect();
             }
         }
-        throw new IllegalStateException("All US node feed mirrors failed: " + String.join("; ", failures));
+        throw new IllegalStateException(String.join("; ", failures));
     }
 
     private static boolean probeChatGPT() {
