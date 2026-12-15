@@ -1597,7 +1597,7 @@
     <string name="account_ai_section">AI 工具</string>
     <string name="account_chatgpt">ChatGPT</string>
     <string name="chatgpt_node_title">ChatGPT 美国节点</string>
-    <string name="chatgpt_node_connect">连接美国节点</string>
+    <string name="chatgpt_node_connect">连接 / 重连美国节点</string>
     <string name="chatgpt_node_disconnect">断开节点</string>
     <string name="chatgpt_node_disconnected">节点未连接</string>
     <string name="chatgpt_node_connecting">正在下载并测试美国节点…</string>
