@@ -1750,7 +1750,7 @@
     <string name="account_ai_section">AI tools</string>
     <string name="account_chatgpt">ChatGPT</string>
     <string name="chatgpt_node_title">US node for ChatGPT</string>
-    <string name="chatgpt_node_connect">Connect US node</string>
+    <string name="chatgpt_node_connect">Connect / reconnect US node</string>
     <string name="chatgpt_node_disconnect">Disconnect node</string>
     <string name="chatgpt_node_disconnected">Node disconnected</string>
     <string name="chatgpt_node_connecting">Downloading and testing US nodes…</string>
