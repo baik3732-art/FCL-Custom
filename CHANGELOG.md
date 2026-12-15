@@ -1,3 +1,29 @@
+## [1.3.8.1] - 2026-12-15
+
+### 中文
+
+#### 🛠️ ChatGPT 节点生命周期修正
+1. sing-box 本地代理配置启动成功后，才将代理核心运行标志设为 true，修正状态检查无法确认连接的问题。
+2. 将 Activity 切换期间的后台断开宽限期从 500ms 延长至 1800ms，减少启动器内部打开其他功能时误触发断开的情况。
+3. 保留真正离开启动器后自动断开的设计；VPN/TUN 授权不适用于当前普通本地代理模式。
+
+#### 🔍 验证状态
+- 本次为 Debug 修复候选，仍需 CI、APK 检查和 Android 实机回归。
+- 连接时闪退尚未获得 Android 系统崩溃堆栈，不能仅凭现有运行日志断言根因已解决。
+- 需重点实测：连接成功、切换启动器功能、打开 ChatGPT、手动强制断开、划掉后台后重新进入。
+
+### English
+
+#### ChatGPT proxy lifecycle fixes
+1. Mark the sing-box core as running only after the local proxy configuration call succeeds.
+2. Extend the activity-transition background grace period from 500ms to 1800ms to reduce accidental disconnects while opening other launcher features.
+3. Preserve automatic disconnect when the launcher genuinely goes to the background. VPN/TUN authorization is not applicable to this ordinary local-proxy mode.
+
+#### Validation
+- Debug candidate only; CI, APK inspection and Android device regression testing are still required.
+- The connection-time crash still lacks an Android system crash stack; existing launcher logs do not prove its root cause is fixed.
+- Verify connection, in-launcher navigation, opening ChatGPT, forced disconnect, and task swipe-away/re-entry.
+
 ## [1.3.8.0] - 2026-12-15
 
 ### 中文
