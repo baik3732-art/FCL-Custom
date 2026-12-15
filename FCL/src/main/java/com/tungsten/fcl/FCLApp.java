@@ -98,7 +98,7 @@ public class FCLApp extends Application implements Application.ActivityLifecycle
     @Override
     public void onActivityStopped(@NonNull Activity activity) {
         startedActivityCount = Math.max(0, startedActivityCount - 1);
-        if (startedActivityCount == 0) backgroundHandler.postDelayed(stopChatGPTProxyWhenBackgrounded, 500);
+        if (startedActivityCount == 0) backgroundHandler.postDelayed(stopChatGPTProxyWhenBackgrounded, 1800;
     }
 
     @Override
