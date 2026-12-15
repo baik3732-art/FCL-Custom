@@ -24,9 +24,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
-/** User-controlled public US node manager; uses only a loopback SOCKS proxy. */
+/** User-controlled multi-region node manager; uses only a loopback SOCKS proxy. */
 public final class ChatGPTProxyManager {
     public static final int LOCAL_PROXY_PORT = 20808;
     // Regional public feeds. Keep a small, diverse pool rather than relying on US only.
@@ -39,6 +40,7 @@ public final class ChatGPTProxyManager {
     private static final List<String> ALLOWED_TYPES = Arrays.asList(
             "vless", "vmess", "shadowsocks", "trojan", "hysteria2", "tuic", "socks", "http");
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
+    private static final AtomicLong REQUEST_SEQUENCE = new AtomicLong();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private ChatGPTProxyManager() { }
@@ -54,43 +56,54 @@ public final class ChatGPTProxyManager {
 
     public static void connect(Context context, Consumer<String> callback) {
         Context app = context.getApplicationContext();
+        final long requestId = REQUEST_SEQUENCE.incrementAndGet();
         WORKER.execute(() -> {
             try {
                 JSONObject root = new JSONObject(downloadFeed());
+                if (!isCurrentRequest(requestId)) return;
                 JSONArray outbounds = root.optJSONArray("outbounds");
-                if (outbounds == null) throw new IllegalStateException("US node feed has no outbounds array");
+                if (outbounds == null) throw new IllegalStateException("Regional node feed has no outbounds array");
 
                 List<JSONObject> candidates = new ArrayList<>();
                 for (int i = 0; i < outbounds.length() && candidates.size() < MAX_CANDIDATES; i++) {
                     JSONObject node = outbounds.optJSONObject(i);
                     if (isCandidate(node)) candidates.add(node);
                 }
-                if (candidates.isEmpty()) throw new IllegalStateException("No TLS-verified US node candidates found");
+                if (candidates.isEmpty()) throw new IllegalStateException("No valid TLS-enabled node candidates found");
 
                 String lastFailure = "No candidate node connected";
                 for (JSONObject node : candidates) {
-                    startOrReconfigure(app, buildLocalProxyConfig(node));
-                    String state = awaitState(app, 15000);
+                    if (!isCurrentRequest(requestId)) return;
+                    startOrReconfigure(app, buildLocalProxyConfig(node), requestId);
+                    String state = awaitState(app, 15000, requestId);
+                    if (!isCurrentRequest(requestId)) return;
                     if (!ChatGPTProxyService.STATE_CONNECTED.equals(state)) {
                         lastFailure = readError(app, "Node startup failed");
                         continue;
                     }
                     if (probeChatGPT()) {
-                        complete(callback, "Connected through a tested public US node. The node remains untrusted.");
+                        completeIfCurrent(callback,
+                                "Connected through a tested public node. The node remains untrusted.", requestId);
                         return;
                     }
-                    lastFailure = "Node started but could not reach chatgpt.com";
+                    lastFailure = "Node started but ChatGPT returned an inaccessible HTTP response";
                 }
-                stop(app);
                 throw new IllegalStateException(lastFailure);
             } catch (Throwable e) {
+                if (!isCurrentRequest(requestId)) return;
                 stop(app);
                 complete(callback, "Connection failed: " + safeMessage(e));
             }
         });
     }
 
+    private static boolean isCurrentRequest(long requestId) {
+        return REQUEST_SEQUENCE.get() == requestId;
+    }
+
     public static void stop(Context context) {
+        // Invalidate in-flight feed downloads and node attempts before tearing down the service.
+        REQUEST_SEQUENCE.incrementAndGet();
         Context app = context.getApplicationContext();
         clearWebViewProxy();
 
@@ -111,20 +124,32 @@ public final class ChatGPTProxyManager {
         }
     }
 
-    private static void startOrReconfigure(Context app, String config) {
+    private static void startOrReconfigure(Context app, String config, long requestId) {
+        // Replace any previous terminal state before starting the next candidate. The request
+        // id prevents a late result from an older configure task being mistaken for this one.
+        app.getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putLong(ChatGPTProxyService.KEY_REQUEST_ID, requestId)
+                .putString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_CONNECTING)
+                .putString(ChatGPTProxyService.KEY_ERROR, "")
+                .commit();
         Intent intent = new Intent(app, ChatGPTProxyService.class)
                 .setAction(ChatGPTProxyService.ACTION_CONFIGURE)
-                .putExtra(ChatGPTProxyService.EXTRA_CONFIG, config);
+                .putExtra(ChatGPTProxyService.EXTRA_CONFIG, config)
+                .putExtra(ChatGPTProxyService.EXTRA_REQUEST_ID, requestId);
         ContextCompat.startForegroundService(app, intent);
     }
 
-    private static String awaitState(Context app, long timeoutMs) throws InterruptedException {
+    private static String awaitState(Context app, long timeoutMs, long requestId) throws InterruptedException {
         long end = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < end) {
-            String state = app.getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE)
-                    .getString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_DISCONNECTED);
-            if (ChatGPTProxyService.STATE_CONNECTED.equals(state)
-                    || ChatGPTProxyService.STATE_ERROR.equals(state)) return state;
+        while (System.currentTimeMillis() < end && isCurrentRequest(requestId)) {
+            android.content.SharedPreferences prefs =
+                    app.getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE);
+            long activeRequestId = prefs.getLong(ChatGPTProxyService.KEY_REQUEST_ID, -1L);
+            String state = prefs.getString(ChatGPTProxyService.KEY_STATE,
+                    ChatGPTProxyService.STATE_DISCONNECTED);
+            if (activeRequestId == requestId
+                    && (ChatGPTProxyService.STATE_CONNECTED.equals(state)
+                    || ChatGPTProxyService.STATE_ERROR.equals(state))) return state;
             Thread.sleep(200);
         }
         return ChatGPTProxyService.STATE_ERROR;
@@ -137,6 +162,9 @@ public final class ChatGPTProxyManager {
 
     private static boolean isCandidate(JSONObject node) {
         if (node == null || !ALLOWED_TYPES.contains(node.optString("type", ""))) return false;
+        String server = node.optString("server", "").trim();
+        int port = node.optInt("server_port", -1);
+        if (server.isEmpty() || port < 1 || port > 65535) return false;
         JSONObject tls = node.optJSONObject("tls");
         return tls != null && tls.optBoolean("enabled", false) && !tls.optBoolean("insecure", false);
     }
@@ -263,7 +291,10 @@ public final class ChatGPTProxyManager {
             connection.setRequestProperty("User-Agent",
                     "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36");
             int code = connection.getResponseCode();
-            return code >= 100 && code <= 599;
+            // A TCP/TLS response alone is not enough: 4xx/5xx means ChatGPT is not
+            // usable through this candidate. Accept redirects because the endpoint
+            // may legitimately redirect to a regional/login URL.
+            return code >= 200 && code < 400;
         } catch (Exception ignored) {
             return false;
         } finally {
@@ -278,5 +309,11 @@ public final class ChatGPTProxyManager {
 
     private static void complete(Consumer<String> callback, String message) {
         if (callback != null) MAIN.post(() -> callback.accept(message));
+    }
+
+    private static void completeIfCurrent(Consumer<String> callback, String message, long requestId) {
+        if (callback != null) MAIN.post(() -> {
+            if (isCurrentRequest(requestId)) callback.accept(message);
+        });
     }
 }
