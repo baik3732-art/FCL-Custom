@@ -176,6 +176,7 @@ class ChatGPTProxyService : Service() {
 
     private fun stopCore() {
         synchronized(lock) {
+            proxyCoreRunning = false
             val server = commandServer
             commandServer = null
             if (server != null) {
@@ -226,6 +227,11 @@ class ChatGPTProxyService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        @Volatile private var proxyCoreRunning = false
+
+        @JvmStatic
+        fun isProxyCoreRunning(): Boolean = proxyCoreRunning
+
         const val ACTION_CONFIGURE = "com.tungsten.fcl.ai.CONFIGURE"
         const val ACTION_STOP = "com.tungsten.fcl.ai.STOP"
         const val EXTRA_CONFIG = "singbox_config"
