@@ -397,20 +397,21 @@ fn compute_arguments""",
 """,
         """        .unwrap();
     }
+}
 
-    impl Drop for ClientSession {
-        fn drop(&mut self) {
-            // Closing the channel wakes a worker blocked in recv(); shutdown also
-            // interrupts a worker currently blocked in read_exact()/write_all().
-            drop(self.channel.take());
-            let _ = self.interrupt.shutdown(Shutdown::Both);
-            if let Some(worker) = self.worker.take() {
-                if let Err(error) = worker.join() {
-                    logging!("ScaffoldingClient", "Session worker panicked while stopping: {:?}", error);
-                }
+impl Drop for ClientSession {
+    fn drop(&mut self) {
+        // Closing the channel wakes a worker blocked in recv(); shutdown also
+        // interrupts a worker currently blocked in read_exact()/write_all().
+        drop(self.channel.take());
+        let _ = self.interrupt.shutdown(Shutdown::Both);
+        if let Some(worker) = self.worker.take() {
+            if let Err(error) = worker.join() {
+                logging!("ScaffoldingClient", "Session worker panicked while stopping: {:?}", error);
             }
         }
     }
+}
 """,
         "join client session worker on drop",
     )
