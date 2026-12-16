@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
@@ -18,6 +19,7 @@ import io.nekohasekai.libbox.SystemProxyStatus
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
+import java.io.File
 import java.util.Collections
 import java.util.concurrent.Executors
 
@@ -34,11 +36,13 @@ class ChatGPTProxyService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        recordDiagnostic(this, "service.onCreate")
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        recordDiagnostic(this, "service.onStartCommand", "action=${intent?.action ?: "null"}")
         when (intent?.action) {
             ACTION_CONFIGURE -> {
                 val config = intent.getStringExtra(EXTRA_CONFIG)
@@ -59,6 +63,7 @@ class ChatGPTProxyService : Service() {
                         setStateForRequest(requestId, STATE_CONNECTED, "")
                     } catch (e: Throwable) {
                         Log.e(TAG, "Failed to start local sing-box proxy", e)
+                        recordDiagnostic(this, "configure.failed", e)
                         if (isCurrentRequest(requestId)) {
                             stopCore()
                             setStateForRequest(requestId, STATE_ERROR,
@@ -86,12 +91,18 @@ class ChatGPTProxyService : Service() {
 
     private fun configure(config: String) {
         synchronized(lock) {
+            recordDiagnostic(this, "libbox.setup.begin")
             setupLibbox()
+            recordDiagnostic(this, "libbox.setup.done")
             var server = commandServer
             if (server == null) {
+                recordDiagnostic(this, "commandServer.create.begin")
                 server = checkNotNull(Libbox.newCommandServer(createCommandHandler(), createPlatformInterface()))
+                recordDiagnostic(this, "commandServer.create.done")
                 try {
+                    recordDiagnostic(this, "commandServer.start.begin")
                     server.start()
+                    recordDiagnostic(this, "commandServer.start.done")
                 } catch (e: Throwable) {
                     server.close()
                     throw e
@@ -106,7 +117,9 @@ class ChatGPTProxyService : Service() {
             }
             // Only report a live core after libbox accepts the configured local proxy.
             proxyCoreRunning = false
+            recordDiagnostic(this, "singbox.reload.begin", "configChars=${config.length}")
             server.startOrReloadService(config, OverrideOptions())
+            recordDiagnostic(this, "singbox.reload.done")
             proxyCoreRunning = true
         }
     }
@@ -182,17 +195,26 @@ class ChatGPTProxyService : Service() {
         return proxy as PlatformInterface
     }
 
-    private fun defaultValue(method: Method): Any? = when (method.returnType) {
-        java.lang.Boolean.TYPE -> false
-        java.lang.Integer.TYPE -> 0
-        java.lang.Long.TYPE -> 0L
-        java.lang.Float.TYPE -> 0f
-        java.lang.Double.TYPE -> 0.0
-        java.lang.Void.TYPE -> null
-        else -> null
+    private fun defaultValue(method: Method): Any? {
+        val value = when (method.returnType) {
+            java.lang.Boolean.TYPE -> false
+            java.lang.Integer.TYPE -> 0
+            java.lang.Long.TYPE -> 0L
+            java.lang.Float.TYPE -> 0f
+            java.lang.Double.TYPE -> 0.0
+            java.lang.Void.TYPE -> null
+            else -> null
+        }
+        if (value == null && method.returnType != java.lang.Void.TYPE
+            && loggedPlatformFallbacks.add(method.name)) {
+            recordDiagnostic(this, "platformInterface.nullFallback",
+                "method=${method.name} return=${method.returnType.name}")
+        }
+        return value
     }
 
     private fun stopCore() {
+        recordDiagnostic(this, "singbox.stop.begin")
         synchronized(lock) {
             proxyCoreRunning = false
             val server = commandServer
@@ -210,6 +232,7 @@ class ChatGPTProxyService : Service() {
                 }
             }
         }
+        recordDiagnostic(this, "singbox.stop.done")
     }
 
     private fun isCurrentRequest(requestId: Long): Boolean = latestRequestId == requestId
@@ -253,6 +276,7 @@ class ChatGPTProxyService : Service() {
     }
 
     override fun onDestroy() {
+        recordDiagnostic(this, "service.onDestroy")
         synchronized(stateLock) {
             latestRequestId += 1L
             setStateLocked(STATE_DISCONNECTED, "", latestRequestId)
@@ -265,6 +289,46 @@ class ChatGPTProxyService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        private const val DIAGNOSTIC_FILE_NAME = "chatgpt-node-diagnostics.log"
+        private const val MAX_DIAGNOSTIC_BYTES = 512 * 1024L
+        private const val KEEP_DIAGNOSTIC_BYTES = 256 * 1024
+        private val diagnosticLock = Any()
+        private val loggedPlatformFallbacks = Collections.synchronizedSet(mutableSetOf<String>())
+
+        @JvmStatic
+        fun recordDiagnostic(context: Context, stage: String, detail: String = "") {
+            val app = context.applicationContext
+            val line = "${System.currentTimeMillis()} [$stage] $detail\n"
+            synchronized(diagnosticLock) {
+                runCatching {
+                    val file = File(app.filesDir, DIAGNOSTIC_FILE_NAME)
+                    if (file.exists() && file.length() > MAX_DIAGNOSTIC_BYTES) {
+                        val tail = file.readText(Charsets.UTF_8).takeLast(KEEP_DIAGNOSTIC_BYTES)
+                        file.writeText(tail, Charsets.UTF_8)
+                    }
+                    file.appendText(line, Charsets.UTF_8)
+                }.onFailure { Log.w(TAG, "Unable to persist diagnostics", it) }
+            }
+            Log.i(TAG, line.trimEnd())
+        }
+
+        @JvmStatic
+        fun recordDiagnostic(context: Context, stage: String, error: Throwable) {
+            val frames = error.stackTrace.take(12).joinToString(" <- ") {
+                "${it.className}.${it.methodName}(${it.fileName}:${it.lineNumber})"
+            }
+            recordDiagnostic(context, stage, "${error.javaClass.name} $frames")
+        }
+
+        @JvmStatic
+        fun readDiagnostics(context: Context): String {
+            val file = File(context.applicationContext.filesDir, DIAGNOSTIC_FILE_NAME)
+            return synchronized(diagnosticLock) {
+                runCatching { if (file.isFile) file.readText(Charsets.UTF_8) else "No diagnostic log yet." }
+                    .getOrElse { "Unable to read diagnostic log: ${it.javaClass.simpleName}" }
+            }
+        }
+
         @Volatile private var proxyCoreRunning = false
 
         @JvmStatic

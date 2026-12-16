@@ -59,10 +59,13 @@ public final class ChatGPTProxyManager {
         final long requestId = REQUEST_SEQUENCE.incrementAndGet();
         WORKER.execute(() -> {
             try {
-                JSONObject root = new JSONObject(downloadFeed());
+                ChatGPTProxyService.recordDiagnostic(app, "manager.connect.begin", "request=" + requestId);
+                ChatGPTProxyService.recordDiagnostic(app, "feed.download.begin");
+                JSONObject root = new JSONObject(downloadFeed(app));
                 if (!isCurrentRequest(requestId)) return;
                 JSONArray outbounds = root.optJSONArray("outbounds");
                 if (outbounds == null) throw new IllegalStateException("Regional node feed has no outbounds array");
+                ChatGPTProxyService.recordDiagnostic(app, "feed.download.done", "outbounds=" + outbounds.length());
 
                 List<JSONObject> candidates = new ArrayList<>();
                 for (int i = 0; i < outbounds.length() && candidates.size() < MAX_CANDIDATES; i++) {
@@ -72,25 +75,34 @@ public final class ChatGPTProxyManager {
                 if (candidates.isEmpty()) throw new IllegalStateException("No valid TLS-enabled node candidates found");
 
                 String lastFailure = "No candidate node connected";
+                int candidateIndex = 0;
                 for (JSONObject node : candidates) {
+                    candidateIndex++;
+                    ChatGPTProxyService.recordDiagnostic(app, "node.attempt",
+                            "index=" + candidateIndex + " type=" + node.optString("type", "unknown"));
                     if (!isCurrentRequest(requestId)) return;
                     startOrReconfigure(app, buildLocalProxyConfig(node), requestId);
                     String state = awaitState(app, 15000, requestId);
                     if (!isCurrentRequest(requestId)) return;
                     if (!ChatGPTProxyService.STATE_CONNECTED.equals(state)) {
+                        ChatGPTProxyService.recordDiagnostic(app, "node.start.failed",
+                                "index=" + candidateIndex + " state=" + state);
                         lastFailure = readError(app, "Node startup failed");
                         continue;
                     }
-                    if (probeChatGPT()) {
+                    if (probeChatGPT(app)) {
+                        ChatGPTProxyService.recordDiagnostic(app, "node.connected", "index=" + candidateIndex);
                         completeIfCurrent(callback,
                                 "Connected through a tested public node. The node remains untrusted.", requestId);
                         return;
                     }
+                    ChatGPTProxyService.recordDiagnostic(app, "node.probe.failed", "index=" + candidateIndex);
                     lastFailure = "Node started but ChatGPT returned an inaccessible HTTP response";
                 }
                 throw new IllegalStateException(lastFailure);
             } catch (Throwable e) {
                 if (!isCurrentRequest(requestId)) return;
+                ChatGPTProxyService.recordDiagnostic(app, "manager.connect.failed", e);
                 stop(app);
                 complete(callback, "Connection failed: " + safeMessage(e));
             }
@@ -105,6 +117,7 @@ public final class ChatGPTProxyManager {
         // Invalidate in-flight feed downloads and node attempts before tearing down the service.
         REQUEST_SEQUENCE.incrementAndGet();
         Context app = context.getApplicationContext();
+        ChatGPTProxyService.recordDiagnostic(app, "manager.stop.requested");
         clearWebViewProxy();
 
         // Always request service teardown, even if preferences claim "disconnected".
@@ -186,7 +199,7 @@ public final class ChatGPTProxyManager {
                 .toString();
     }
 
-    private static String downloadFeed() throws Exception {
+    private static String downloadFeed(Context app) throws Exception {
         ExecutorService fetchers = Executors.newFixedThreadPool(6);
         try {
             List<java.util.concurrent.Future<String>> tasks = new ArrayList<>();
@@ -218,8 +231,12 @@ public final class ChatGPTProxyManager {
                         combined.put(copy);
                         accepted++;
                     }
+                    ChatGPTProxyService.recordDiagnostic(app, "feed.region.done",
+                            "region=" + region + " accepted=" + accepted);
                     if (accepted == 0) failures.add(region + ": no TLS-verified candidates");
                 } catch (Exception e) {
+                    ChatGPTProxyService.recordDiagnostic(app, "feed.region.failed",
+                            "region=" + region + " error=" + e.getClass().getSimpleName());
                     tasks.get(i).cancel(true);
                     failures.add(region + ": " + (e.getMessage() == null
                             ? e.getClass().getSimpleName() : e.getMessage()));
@@ -280,7 +297,7 @@ public final class ChatGPTProxyManager {
         throw new IllegalStateException(String.join("; ", failures));
     }
 
-    private static boolean probeChatGPT() {
+    private static boolean probeChatGPT(Context app) {
         HttpURLConnection connection = null;
         try {
             Proxy proxy = new Proxy(Proxy.Type.SOCKS, new InetSocketAddress("127.0.0.1", LOCAL_PROXY_PORT));
@@ -291,11 +308,13 @@ public final class ChatGPTProxyManager {
             connection.setRequestProperty("User-Agent",
                     "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36");
             int code = connection.getResponseCode();
+            ChatGPTProxyService.recordDiagnostic(app, "chatgpt.probe.response", "http=" + code);
             // A TCP/TLS response alone is not enough: 4xx/5xx means ChatGPT is not
             // usable through this candidate. Accept redirects because the endpoint
             // may legitimately redirect to a regional/login URL.
             return code >= 200 && code < 400;
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            ChatGPTProxyService.recordDiagnostic(app, "chatgpt.probe.failed", e.getClass().getSimpleName());
             return false;
         } finally {
             if (connection != null) connection.disconnect();

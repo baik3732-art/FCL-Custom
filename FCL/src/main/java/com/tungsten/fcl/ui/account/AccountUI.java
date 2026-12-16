@@ -1,6 +1,8 @@
 package com.tungsten.fcl.ui.account;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.view.View;
@@ -8,6 +10,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import com.tungsten.fcl.ai.ChatGPTProxyManager;
+import com.tungsten.fcl.ai.ChatGPTProxyService;
 import com.tungsten.fcl.activity.ChatGPTActivity;
 import android.widget.ListView;
 
@@ -76,6 +79,15 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
         connectNode.setOnClickListener(this);
         disconnectNode.setOnClickListener(this);
         refreshChatGPTNodeStatus();
+        nodeStatus.setOnLongClickListener(v -> {
+            String diagnostics = ChatGPTProxyService.readDiagnostics(getContext());
+            ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText("ChatGPT node diagnostics", diagnostics));
+                Toast.makeText(getContext(), R.string.message_copy, Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        });
 
         recyclerView = findViewById(R.id.recycler_view);
         recyclerView.setLayoutManager(new LinearLayoutManager(getContext()));
