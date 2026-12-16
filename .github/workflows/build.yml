@@ -62,6 +62,112 @@ jobs:
       - name: Apply the pinned native lifecycle patch
         run: python3 fcl/scripts/patch_terracotta_native.py terracotta
 
+      - name: Test Terracotta client cancellation and socket teardown
+        if: ${{ matrix.abi == 'arm64-v8a' }}
+        run: |
+          set -euo pipefail
+          test_dir="$(mktemp -d)"
+          mkdir -p "$test_dir/src"
+          cp terracotta/src/scaffolding/client.rs "$test_dir/src/client.rs"
+          cat > "$test_dir/Cargo.toml" <<'EOF'
+          [package]
+          name = "terracotta-client-session-harness"
+          version = "0.1.0"
+          edition = "2024"
+
+          [dependencies]
+          socket2 = "=0.6.0"
+          EOF
+          cat > "$test_dir/src/lib.rs" <<'EOF'
+          #[macro_export]
+          macro_rules! logging {
+              ($prefix:expr, $($arg:tt)*) => {
+                  eprintln!("[{}] {}", $prefix, format_args!($($arg)*));
+              };
+          }
+
+          pub mod scaffolding {
+              use std::time::Duration;
+
+              pub const TIMEOUT: Duration = Duration::from_secs(64);
+
+              pub enum PacketResponse {
+                  Ok { data: Vec<u8> },
+                  Fail { status: u8, data: Vec<u8> },
+              }
+          }
+
+          #[path = "client.rs"]
+          pub mod client;
+
+          #[cfg(test)]
+          mod tests {
+              use crate::client::ClientSession;
+              use std::io::Read;
+              use std::net::{Shutdown, TcpListener};
+              use std::sync::{atomic::{AtomicBool, Ordering}, mpsc, Arc};
+              use std::thread;
+              use std::time::Duration;
+
+              #[test]
+              fn state_cancellation_interrupts_inflight_socket_and_joins_worker() {
+                  let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+                  let address = listener.local_addr().unwrap();
+                  let (request_tx, request_rx) = mpsc::channel();
+
+                  let server = thread::spawn(move || {
+                      let (mut stream, _) = listener.accept().expect("accept client");
+                      stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+
+                      let mut request = [0u8; 128];
+                      let count = stream.read(&mut request).expect("read client request");
+                      assert!(count > 0, "client did not send a request");
+                      request_tx.send(()).unwrap();
+
+                      // Deliberately do not answer. The client must cancel rather than
+                      // wait for the production 64-second socket timeout.
+                      let mut byte = [0u8; 1];
+                      let _ = stream.read(&mut byte);
+                      let _ = stream.shutdown(Shutdown::Both);
+                  });
+
+                  let stopping = Arc::new(AtomicBool::new(false));
+                  let client_stopping = Arc::clone(&stopping);
+                  let (done_tx, done_rx) = mpsc::channel();
+
+                  let client = thread::spawn(move || {
+                      let mut session = ClientSession::open(address.ip(), address.port())
+                          .expect("open client session");
+                      let response = session.send_sync(
+                          ("test", "stall"),
+                          |_| {},
+                          || client_stopping.load(Ordering::Acquire),
+                      );
+                      let cancelled = response.is_none();
+                      drop(session);
+                      done_tx.send(cancelled).unwrap();
+                  });
+
+                  request_rx.recv_timeout(Duration::from_secs(2))
+                      .expect("client request did not reach the test server");
+                  stopping.store(true, Ordering::Release);
+
+                  let completed = done_rx.recv_timeout(Duration::from_secs(2));
+                  let client_result = client.join();
+                  let server_result = server.join();
+
+                  assert!(client_result.is_ok(), "client worker panicked");
+                  assert!(server_result.is_ok(), "test server panicked");
+                  assert_eq!(
+                      completed,
+                      Ok(true),
+                      "client cancellation or socket-worker join exceeded the 2-second limit"
+                  );
+              }
+          }
+          EOF
+          cargo +nightly test --manifest-path "$test_dir/Cargo.toml" -- --nocapture
+
       - name: Build Terracotta native library
         working-directory: terracotta
         env:
