@@ -17,7 +17,7 @@
         android:id="@+id/left_menu"
         android:layout_width="wrap_content"
         android:layout_height="0dp"
-        android:background="@drawable/bg_game_menu"
+        android:background="@android:color/transparent"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:elevation="100dp"
