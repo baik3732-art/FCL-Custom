@@ -89,8 +89,10 @@ jobs:
             x86_64) EXPECTED_MACHINE="Advanced Micro Devices X86-64" ;;
             *) echo "::error::Unknown ABI ${{ matrix.abi }}"; exit 1 ;;
           esac
-          readelf -h "$LIB" | grep -Fq "$EXPECTED_MACHINE"
-          strings "$LIB" | grep -Fq "stopAndWait0"
+          readelf -h "$LIB" > elf-header.txt
+          grep -Fq "$EXPECTED_MACHINE" elf-header.txt
+          strings "$LIB" > lib-strings.txt
+          grep -Fq "stopAndWait0" lib-strings.txt
           mkdir -p "../output/${{ matrix.abi }}"
           cp "$LIB" "../output/${{ matrix.abi }}/libterracotta.so"
 
@@ -203,7 +205,8 @@ jobs:
           set -euo pipefail
           APK="$(find FCL/build/outputs/apk -name '*.apk' -print -quit)"
           test -n "$APK"
-          unzip -l "$APK" | grep -Fq "lib/arm64-v8a/libterracotta.so"
+          unzip -l "$APK" > apk-contents.txt
+          grep -Fq "lib/arm64-v8a/libterracotta.so" apk-contents.txt
 
       - name: Upload apk
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
