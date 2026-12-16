@@ -20,6 +20,9 @@ def main() -> None:
     root = Path(sys.argv[1]).resolve()
     api_path = root / "src/controller/api.rs"
     room_path = root / "src/controller/rooms/scaffolding/room.rs"
+    client_path = root / "src/scaffolding/client.rs"
+    fake_server_path = root / "src/mc/fakeserver.rs"
+    scanner_path = root / "src/mc/scanning.rs"
     lib_path = root / "src/lib.rs"
     cargo_path = root / "Cargo.toml"
 
@@ -163,6 +166,20 @@ pub fn stop_and_wait(timeout_ms: u64) -> bool {
     )
     replace_once(
         api_path,
+        """        thread::spawn(move || {
+            // EasyTier Uptime is undergoing DDOS attack, so it's crucial to perform a prefetch logic.
+            let _ = sender.send(fetch_public_nodes(&room2, public_nodes));
+        });""",
+        """        let fetch_worker = thread::spawn(move || {
+            // EasyTier Uptime is undergoing DDOS attack, so it's crucial to perform a prefetch logic.
+            let _ = sender.send(fetch_public_nodes(&room2, public_nodes));
+        });
+        SESSION_WORKERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(fetch_worker);""",
+        "track parallel public-node fetch worker",
+    )
+
+    replace_once(
+        api_path,
         """pub fn set_guesting(room: Room, player: Option<String>, public_nodes: Vec<String>) -> bool {
     let capture = {""",
         """pub fn set_guesting(room: Room, player: Option<String>, public_nodes: Vec<String>) -> bool {
@@ -240,6 +257,176 @@ fn compute_arguments""",
         "inline guest monitor loop",
     )
 
+    replace_once(
+        client_path,
+        """pub struct ClientSession {
+    channel: mpsc::Sender<Packet>,
+    alive: Arc<OnceLock<()>>,
+}""",
+        """pub struct ClientSession {
+    channel: Option<mpsc::Sender<Packet>>,
+    alive: Arc<OnceLock<()>>,
+    worker: Option<thread::JoinHandle<()>>,
+}""",
+        "track client session worker",
+    )
+    replace_once(
+        client_path,
+        """        thread::spawn(move || {
+            let handle_packet =""",
+        """        let worker = thread::spawn(move || {
+            let handle_packet =""",
+        "capture client session handle",
+    )
+    replace_once(
+        client_path,
+        """        Ok(ClientSession {
+            channel: sender,
+            alive: alive2,
+        })""",
+        """        Ok(ClientSession {
+            channel: Some(sender),
+            alive: alive2,
+            worker: Some(worker),
+        })""",
+        "store client session handle",
+    )
+    replace_once(
+        client_path,
+        """        self.channel
+            .send(Packet {""",
+        """        self.channel.as_ref().expect("ClientSession channel already closed")
+            .send(Packet {""",
+        "send through optional client channel",
+    )
+    replace_once(
+        client_path,
+        """        .unwrap();
+    }
+}
+""",
+        """        .unwrap();
+    }
+}
+
+impl Drop for ClientSession {
+    fn drop(&mut self) {
+        drop(self.channel.take());
+        if let Some(worker) = self.worker.take() {
+            if let Err(error) = worker.join() {
+                logging!("ScaffoldingClient", "Session worker panicked while stopping: {:?}", error);
+            }
+        }
+    }
+}
+""",
+        "join client session worker on drop",
+    )
+
+    replace_once(
+        fake_server_path,
+        """pub struct FakeServer {
+    pub port: u16,
+    _holder: Sender<()>,
+}""",
+        """pub struct FakeServer {
+    pub port: u16,
+    holder: Option<Sender<()>>,
+    worker: Option<thread::JoinHandle<()>>,
+}""",
+        "track fake server worker",
+    )
+    replace_once(
+        fake_server_path,
+        """        thread::spawn(move || run(port, motd, rx));
+
+        FakeServer { port, _holder: tx }""",
+        """        let worker = thread::spawn(move || run(port, motd, rx));
+
+        FakeServer {
+            port,
+            holder: Some(tx),
+            worker: Some(worker),
+        }""",
+        "store fake server worker",
+    )
+    replace_once(
+        fake_server_path,
+        """}
+
+fn run(port: u16, motd: &'static str, signal: Receiver<()>) {""",
+        """}
+
+impl Drop for FakeServer {
+    fn drop(&mut self) {
+        drop(self.holder.take());
+        if let Some(worker) = self.worker.take() {
+            if let Err(error) = worker.join() {
+                logging!("FakeServer", "Worker panicked while stopping: {:?}", error);
+            }
+        }
+    }
+}
+
+fn run(port: u16, motd: &'static str, signal: Receiver<()>) {""",
+        "join fake server worker on drop",
+    )
+
+    replace_once(
+        scanner_path,
+        """pub struct MinecraftScanner {
+    port: Arc<Mutex<Vec<u16>>>,
+    _holder: Sender<()>,
+}""",
+        """pub struct MinecraftScanner {
+    port: Arc<Mutex<Vec<u16>>>,
+    holder: Option<Sender<()>>,
+    worker: Option<thread::JoinHandle<()>>,
+}""",
+        "track minecraft scanner worker",
+    )
+    replace_once(
+        scanner_path,
+        """        thread::spawn(move || {
+            let result = Self::run(rx, port_cloned, filter);""",
+        """        let worker = thread::spawn(move || {
+            let result = Self::run(rx, port_cloned, filter);""",
+        "capture minecraft scanner handle",
+    )
+    replace_once(
+        scanner_path,
+        """        return MinecraftScanner { _holder: tx, port };""",
+        """        return MinecraftScanner {
+            holder: Some(tx),
+            port,
+            worker: Some(worker),
+        };""",
+        "store minecraft scanner handle",
+    )
+    replace_once(
+        scanner_path,
+        """    pub fn get_ports(&self) -> Vec<u16> {
+        return self.port.lock().unwrap().clone();
+    }
+}""",
+        """    pub fn get_ports(&self) -> Vec<u16> {
+        return self.port.lock().unwrap().clone();
+    }
+}
+
+impl Drop for MinecraftScanner {
+    fn drop(&mut self) {
+        drop(self.holder.take());
+        if let Some(worker) = self.worker.take() {
+            if let Err(error) = worker.join() {
+                logging!("Server Scanner", "Worker panicked while stopping: {}", error);
+            }
+        }
+    }
+}""",
+        "join minecraft scanner worker on drop",
+    )
+
     lib = lib_path.read_text(encoding="utf-8")
     if "use jni::sys" not in lib or "jlong" not in lib or "JNI_TRUE" not in lib or "JNI_FALSE" not in lib:
         raise SystemExit("JNI source does not expose the expected jlong/JNI boolean imports")
@@ -291,8 +478,11 @@ extern "system" fn jni_stop_and_wait<'l>(
         raise SystemExit("room monitor threads must run inline on the tracked session worker")
 
     for path, markers in (
-        (api_path, ("pub fn stop_and_wait(timeout_ms: u64) -> bool", "STOP_WAIT_ACTIVE.store(true, Ordering::Release)", "SESSION_WORKERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(worker)")),
+        (api_path, ("pub fn stop_and_wait(timeout_ms: u64) -> bool", "STOP_WAIT_ACTIVE.store(true, Ordering::Release)", "SESSION_WORKERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(worker)", "let fetch_worker = thread::spawn", "push(fetch_worker)")),
         (room_path, ("pub fn start_host", "pub fn start_guest")),
+        (client_path, ("impl Drop for ClientSession", "worker: Some(worker)", "self.channel.take()")),
+        (fake_server_path, ("impl Drop for FakeServer", "worker: Some(worker)", "self.holder.take()")),
+        (scanner_path, ("impl Drop for MinecraftScanner", "worker: Some(worker)", "self.holder.take()")),
         (lib_path, ('of!["stopAndWait0", "(J)Z", jni_stop_and_wait]', "controller::stop_and_wait(")),
         (cargo_path, ('rev = "66c82d0a99ae6733463e37eaa3b8c91f584c4689"',)),
     ):

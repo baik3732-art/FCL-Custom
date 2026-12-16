@@ -47,7 +47,7 @@ The Java ownership coordinator must:
 5. only then stop the Terracotta service, wait for descriptor closure, and confirm Android no longer reports an active VPN transport; and
 6. fail closed on timeout, unknown service state, or an external VPN conflict.
 
-The host/guest monitor loops are moved onto the tracked session worker itself so the native wait covers those loops too. Do not multiplex or reuse TUN descriptors. On ChatGPT VPN stop, EasyTier remains stopped until the user explicitly starts it again.
+The host/guest monitor loops are moved onto the tracked session worker itself. The parallel public-node feed fetch is also registered as a session worker. The Minecraft scanner, fake LAN server and guest client-session worker retain their JoinHandles and join during Drop, so the state transition waits for those sockets and threads to close before the VPN descriptor is released. Do not multiplex or reuse TUN descriptors. On ChatGPT VPN stop, EasyTier remains stopped until the user explicitly starts it again.
 
 ## 3. VPN lifecycle requirements
 
@@ -123,7 +123,7 @@ This work remains a Draft PR until CI, unit tests, ABI packaging inspection and 
 - Completed: inspection of the Java Terracotta lifecycle, upstream Terracotta Rust source, EasyTier launcher teardown, sing-box Android platform interface and app build/version configuration.
 - Completed: first diagnostic commit adds a bounded local startup log and lets the user copy it by long-pressing the ChatGPT node status. It records stages, HTTP status, region/protocol and exception stack frames without recording node addresses, credentials or sing-box config.
 - Completed: the first native `stopAndWait0` implementation, pinned EasyTier dependency, and successful compilation plus ELF/JNI verification for all four Android ABIs.
-- In progress: a second native refinement now keeps the host/guest monitor loops on the tracked worker so shutdown can observe their exit; this refinement still needs a fresh four-ABI build. Two Java diagnostic-call arity errors were also found in the APK compile and have been corrected, pending rebuild.
+- In progress: a second native refinement now keeps host/guest monitor loops on the tracked worker and joins the Minecraft scanner, fake LAN server and guest client-session threads during Drop; this refinement still needs a fresh four-ABI build. Two Java diagnostic-call arity errors were also found in the APK compile and have been corrected, pending rebuild.
 - Not implemented yet: ChatGPT global TUN routing, ChatGPT VPN permission flow, VPN ownership coordinator, manual region selector and real-device handoff validation.
 - Not implemented yet: ChatGPT global TUN routing, ChatGPT VPN permission flow, VPN ownership coordinator, manual region selector and real-device handoff validation.
 - App version remains `1.3.8.1` / versionCode `1381` as explicitly requested. PR #17 remains Draft until the complete feature is built, checked and tested on an Android device.
