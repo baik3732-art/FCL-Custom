@@ -153,16 +153,16 @@ jobs:
                   stopping.store(true, Ordering::Release);
 
                   let completed = done_rx.recv_timeout(Duration::from_secs(2));
-                  let client_result = client.join();
-                  let server_result = server.join();
-
-                  assert!(client_result.is_ok(), "client worker panicked");
-                  assert!(server_result.is_ok(), "test server panicked");
+                  // Assert before joining: a regression must fail promptly rather than
+                  // waiting for the production 64-second socket timeout.
                   assert_eq!(
                       completed,
                       Ok(true),
                       "client cancellation or socket-worker join exceeded the 2-second limit"
                   );
+
+                  assert!(client.join().is_ok(), "client worker panicked");
+                  assert!(server.join().is_ok(), "test server panicked");
               }
           }
           EOF
