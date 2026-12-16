@@ -233,11 +233,12 @@ public final class TerracottaAndroidAPI {
     }
 
     /**
-     * Stop EasyTier and wait for in-flight startup workers to exit.
+     * Stop EasyTier and wait for tracked host/guest session workers to exit.
      * This method may block and must be called from a background thread.
      *
-     * @param timeoutMillis maximum wait time, capped at 120 seconds.
-     * @return true only when all tracked startup workers have exited.
+     * @param timeoutMillis maximum wait for tracked host/guest session workers, capped at 120 seconds.
+     *                       Established EasyTier teardown still performs a synchronous native join.
+     * @return true only when all tracked session workers have exited.
      */
     public static boolean stopAndWait(long timeoutMillis) {
         assertStarted();

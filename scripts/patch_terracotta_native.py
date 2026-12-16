@@ -19,6 +19,7 @@ def main() -> None:
 
     root = Path(sys.argv[1]).resolve()
     api_path = root / "src/controller/api.rs"
+    room_path = root / "src/controller/rooms/scaffolding/room.rs"
     lib_path = root / "src/lib.rs"
     cargo_path = root / "Cargo.toml"
 
@@ -35,12 +36,12 @@ def main() -> None:
         "use crate::easytier::publics::fetch_public_nodes;\n",
         """use crate::easytier::publics::fetch_public_nodes;
 
-static STARTUP_WORKER_GATE: Mutex<()> = Mutex::new(());
-static STARTUP_WORKERS: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
+static SESSION_WORKER_GATE: Mutex<()> = Mutex::new(());
+static SESSION_WORKERS: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
 static STOP_WAIT_ACTIVE: AtomicBool = AtomicBool::new(false);
 
-fn take_finished_startup_workers() -> Vec<JoinHandle<()>> {
-    let mut workers = STARTUP_WORKERS.lock().unwrap();
+fn take_finished_session_workers() -> Vec<JoinHandle<()>> {
+    let mut workers = SESSION_WORKERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut finished = Vec::new();
     let mut index = 0;
     while index < workers.len() {
@@ -53,19 +54,19 @@ fn take_finished_startup_workers() -> Vec<JoinHandle<()>> {
     finished
 }
 
-fn reap_finished_startup_workers() {
-    for worker in take_finished_startup_workers() {
+fn reap_finished_session_workers() {
+    for worker in take_finished_session_workers() {
         if let Err(error) = worker.join() {
-            logging!("Core", "Startup worker panicked while stopping: {:?}", error);
+            logging!("Core", "Session worker panicked while stopping: {:?}", error);
         }
     }
 }
 
-fn has_active_startup_worker() -> bool {
-    STARTUP_WORKERS.lock().unwrap().iter().any(|worker| !worker.is_finished())
+fn has_active_session_worker() -> bool {
+    SESSION_WORKERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().any(|worker| !worker.is_finished())
 }
 """,
-        "startup worker registry",
+        "session worker registry",
     )
     replace_once(
         api_path,
@@ -88,34 +89,36 @@ fn has_active_startup_worker() -> bool {
 }
 
 pub fn set_waiting() {
-    let _gate = STARTUP_WORKER_GATE.lock().unwrap();
+    let _gate = SESSION_WORKER_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     set_waiting_locked();
 }
 
-/// Stop EasyTier and wait for detached startup workers to release their resources.
-/// Returns false on timeout; callers must not acquire VPN ownership in that case.
+/// Stop EasyTier and wait for tracked host/guest session workers to exit.
+/// The timeout bounds worker draining; established EasyTier teardown still uses
+/// the upstream synchronous native join. Call from a background thread.
 pub fn stop_and_wait(timeout_ms: u64) -> bool {
+    // The timeout covers session-worker draining. Dropping an established EasyTier
+    // state below still performs the upstream synchronous native join.
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     {
-        let _gate = STARTUP_WORKER_GATE.lock().unwrap();
+        let _gate = SESSION_WORKER_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         STOP_WAIT_ACTIVE.store(true, Ordering::Release);
         set_waiting_locked();
     }
-
-    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     loop {
-        reap_finished_startup_workers();
-        if !has_active_startup_worker() {
-            let _gate = STARTUP_WORKER_GATE.lock().unwrap();
-            if !has_active_startup_worker() {
+        reap_finished_session_workers();
+        if !has_active_session_worker() {
+            let _gate = SESSION_WORKER_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if !has_active_session_worker() {
                 STOP_WAIT_ACTIVE.store(false, Ordering::Release);
                 return true;
             }
         }
         if Instant::now() >= deadline {
-            let _gate = STARTUP_WORKER_GATE.lock().unwrap();
-            let remaining = STARTUP_WORKERS.lock().unwrap().len();
+            let _gate = SESSION_WORKER_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let remaining = SESSION_WORKERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).len();
             STOP_WAIT_ACTIVE.store(false, Ordering::Release);
-            logging!("Core", "Timed out waiting for {} startup worker(s) to stop.", remaining);
+            logging!("Core", "Timed out waiting for {} session worker(s) to stop.", remaining);
             return false;
         }
         thread::sleep(Duration::from_millis(50));
@@ -128,10 +131,10 @@ pub fn stop_and_wait(timeout_ms: u64) -> bool {
         """pub fn set_scanning(room: Option<String>, player: Option<String>, public_nodes: Vec<String>) {
     let capture = {""",
         """pub fn set_scanning(room: Option<String>, player: Option<String>, public_nodes: Vec<String>) {
-    let _gate = STARTUP_WORKER_GATE.lock().unwrap();
-    reap_finished_startup_workers();
-    if STOP_WAIT_ACTIVE.load(Ordering::Acquire) || has_active_startup_worker() {
-        logging!("Core", "Refusing to start host while a previous startup worker is still stopping.");
+    let _gate = SESSION_WORKER_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    reap_finished_session_workers();
+    if STOP_WAIT_ACTIVE.load(Ordering::Acquire) || has_active_session_worker() {
+        logging!("Core", "Refusing to start host while a previous session worker is still stopping.");
         return;
     }
     let capture = {""",
@@ -145,7 +148,7 @@ pub fn stop_and_wait(timeout_ms: u64) -> bool {
         """    let worker = thread::spawn(move || {
         let room = room
 """,
-        "track host startup worker",
+        "track host session worker",
     )
     replace_once(
         api_path,
@@ -154,19 +157,19 @@ pub fn stop_and_wait(timeout_ms: u64) -> bool {
 }""",
         """        scaffolding::start_host(room, port, player, capture, receiver.recv().unwrap())
     });
-    STARTUP_WORKERS.lock().unwrap().push(worker);
+    SESSION_WORKERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(worker);
 }""",
-        "register host startup worker",
+        "register host session worker",
     )
     replace_once(
         api_path,
         """pub fn set_guesting(room: Room, player: Option<String>, public_nodes: Vec<String>) -> bool {
     let capture = {""",
         """pub fn set_guesting(room: Room, player: Option<String>, public_nodes: Vec<String>) -> bool {
-    let _gate = STARTUP_WORKER_GATE.lock().unwrap();
-    reap_finished_startup_workers();
-    if STOP_WAIT_ACTIVE.load(Ordering::Acquire) || has_active_startup_worker() {
-        logging!("Core", "Refusing to start guest while a previous startup worker is still stopping.");
+    let _gate = SESSION_WORKER_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    reap_finished_session_workers();
+    if STOP_WAIT_ACTIVE.load(Ordering::Acquire) || has_active_session_worker() {
+        logging!("Core", "Refusing to start guest while a previous session worker is still stopping.");
         return false;
     }
     let capture = {""",
@@ -180,7 +183,7 @@ pub fn stop_and_wait(timeout_ms: u64) -> bool {
         """    let worker = thread::spawn(move || {
         let public_nodes = fetch_public_nodes(&room, public_nodes);
 """,
-        "track guest startup worker",
+        "track guest session worker",
     )
     replace_once(
         api_path,
@@ -191,11 +194,50 @@ pub fn stop_and_wait(timeout_ms: u64) -> bool {
 }""",
         """        scaffolding::start_guest(room, player, capture, public_nodes)
     });
-    STARTUP_WORKERS.lock().unwrap().push(worker);
+    SESSION_WORKERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(worker);
 
     true
 }""",
-        "register guest startup worker",
+        "register guest session worker",
+    )
+
+    replace_once(
+        room_path,
+        """    thread::spawn(move || {
+        let mut counter = 0;""",
+        """    let mut counter = 0;""",
+        "run host monitor on tracked session worker",
+    )
+    replace_once(
+        room_path,
+        """    });
+}
+
+pub fn start_guest""",
+        """}
+ 
+pub fn start_guest""",
+        "inline host monitor loop",
+    )
+    replace_once(
+        room_path,
+        """    thread::spawn(move || {
+        loop {
+            thread::sleep(Duration::from_secs(5));""",
+        """    loop {
+        thread::sleep(Duration::from_secs(5));""",
+        "run guest monitor on tracked session worker",
+    )
+    replace_once(
+        room_path,
+        """    });
+}
+
+fn compute_arguments""",
+        """}
+ 
+fn compute_arguments""",
+        "inline guest monitor loop",
     )
 
     lib = lib_path.read_text(encoding="utf-8")
@@ -244,8 +286,13 @@ extern "system" fn jni_stop_and_wait<'l>(
         "pin compatible EasyTier revision",
     )
 
+    room_text = room_path.read_text(encoding="utf-8")
+    if "thread::spawn(move || {" in room_text:
+        raise SystemExit("room monitor threads must run inline on the tracked session worker")
+
     for path, markers in (
-        (api_path, ("pub fn stop_and_wait(timeout_ms: u64) -> bool", "STOP_WAIT_ACTIVE.store(true, Ordering::Release)", "STARTUP_WORKERS.lock().unwrap().push(worker)")),
+        (api_path, ("pub fn stop_and_wait(timeout_ms: u64) -> bool", "STOP_WAIT_ACTIVE.store(true, Ordering::Release)", "SESSION_WORKERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(worker)")),
+        (room_path, ("pub fn start_host", "pub fn start_guest")),
         (lib_path, ('of!["stopAndWait0", "(J)Z", jni_stop_and_wait]', "controller::stop_and_wait(")),
         (cargo_path, ('rev = "66c82d0a99ae6733463e37eaa3b8c91f584c4689"',)),
     ):
