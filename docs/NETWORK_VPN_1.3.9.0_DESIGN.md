@@ -25,20 +25,28 @@ Do not assume that two independent TUN engines can be merged. If neither option 
 Preferred initial delivery: ChatGPT global VPN can run only after the user confirms any active Terracotta/EasyTier session will be paused. On disconnect, restore only the services this app itself paused, and only if the user enabled that restoration behavior.
 
 
-## 2A. Verified Terracotta API constraints (source inspection)
+## 2A. Verified native lifecycle findings (source inspection)
 
-The bundled `Terracotta/src/main/java/net/burningtnt/terracotta/TerracottaAndroidAPI.java` was inspected directly:
+Source revisions checked on 2026-12-16: Terracotta `694980b02c9ef3c4511f830e6554e3f12b42aef1`; EasyTier `66c82d0a99ae6733463e37eaa3b8c91f584c4689` (`v2.5.0-terracotta.2`).
 
-- Terracotta's native Rust backend calls the Java callback when it needs a VPN interface. The callback exposes one pending `VpnServiceRequest`; the app must either call `startVpnService(builder)` or `reject()`.
-- The native request waits synchronously for the returned file descriptor and times out after 30 seconds. Leaving a request unresolved blocks Terracotta/EasyTier progress.
-- `startVpnService(builder)` applies Terracotta-specific IPv4 address, DNS servers (223.5.5.5 and 114.114.114.114) and CIDR routes, calls `Builder.establish()`, and returns the resulting `ParcelFileDescriptor` to the native backend.
-- The API contract says the app must close the descriptor after EasyTier exits. The Java wrapper exposes no public method to retrieve the live descriptor, hand it to another engine, or explicitly stop/release the native VPN engine.
-- `Terracotta.setWaiting()` changes the native state, but the inspected public API does not document a dedicated stop-and-join operation or a TUN descriptor handoff contract.
-- Terracotta's VPN service owns its own notification, descriptor and cleanup path. Its `onRevoke()` calls back into Terracotta and closes the descriptor.
+- The Java API receives a pending `VpnServiceRequest` from native code. The app must call `startVpnService(builder)` or `reject()`; the request times out after 30 seconds.
+- The Terracotta Rust source is available upstream. Its `EasyTier` destructor signals the EasyTier stop notifier, and `EasyTierLauncher::drop` joins the underlying worker thread. Dropping an established `HostOk` or `GuestOk` state therefore waits for that EasyTier launcher thread to exit.
+- `AppStateContainer::set(AppState::Waiting)` drops the prior state synchronously. However, `set_scanning()` and `set_guesting()` spawn detached startup workers. Their `start_host()` / `start_guest()` paths can construct EasyTier before checking the capture token. A stop during startup can therefore return while a detached startup worker is still unwinding.
+- `Terracotta.setWaiting(context, true)` also sends an asynchronous `ACTION_STOP` to `TerracottaVPNService`. The service owns and closes its Java `ParcelFileDescriptor`; the app must wait for that cleanup and for Android to stop reporting the old VPN transport.
+- The upstream Terracotta manifest tracked EasyTier's moving `main` branch. The matching EasyTier tag `v2.5.0-terracotta.2` is pinned to commit `66c82d0a99ae6733463e37eaa3b8c91f584c4689`. The upstream Terracotta build workflow demonstrates a four-ABI Android native build.
 
-Engineering consequence: **do not attempt TUN multiplexing or descriptor reuse in this project based on the currently exposed API.** It is not proven safe. The first implementation should use explicit mutual exclusion: reject any pending Terracotta VPN request only as part of a confirmed user-driven pause flow, and do not start sing-box until the Terracotta engine is demonstrably no longer using its descriptor. If the native engine cannot be proven stopped through an observable state/log/API, fail closed and tell the user that the two modes cannot yet be switched safely. A proper pause/stop API in the Terracotta native layer may be required before automatic handoff can be implemented.
+## 2B. Stop-and-wait implementation gate
 
-This finding supersedes the earlier possibility of assuming that `setWaiting()` alone is sufficient to release the Terracotta tunnel. That behavior must be proven before relying on it.
+The maintenance branch is adding a native `stopAndWait(timeout)` API. It serializes new host/guest startup, changes the state to Waiting, waits for tracked startup workers to finish, and clears pending VPN configuration. A timeout returns failure; it is never permission to proceed with another VPN.
+
+The Java ownership coordinator must also:
+1. disable acceptance of new Terracotta VPN requests before stopping;
+2. reject pending and late requests, including delayed permission results and delayed service starts;
+3. call native `stopAndWait()` from a background thread;
+4. wait for `TerracottaVPNService` to close its descriptor and stop; and
+5. confirm Android no longer reports an active VPN transport before establishing ChatGPT's TUN.
+
+Do not multiplex or reuse the two TUN descriptors. On timeout, unknown service state or an external VPN conflict, abort ChatGPT VPN startup and leave the other VPN untouched. EasyTier will remain stopped after a ChatGPT VPN session until the user explicitly starts it again.
 
 ## 3. VPN lifecycle requirements
 
@@ -104,7 +112,7 @@ Required automated/static checks:
 
 ## 8. Versioning and release gates
 
-Target version: 1.3.9.0. Bump versionCode above 1381 and update changelog, build metadata and APK naming consistently.
+Maintenance build requirement: retain APK versionName `1.3.8.1` and versionCode `1381` unchanged for this work. Do not bump the app version or rewrite the changelog for these maintenance commits.
 
 This work remains a Draft PR until CI, unit tests, ABI packaging inspection and Android device validation are complete. A successful build is not proof of working global VPN. Do not merge or publish a formal release before the user has tested the candidate.
 
@@ -131,9 +139,10 @@ Only after that acknowledgement may the coordinator start sing-box and call `Bui
 
 This is a hard safety gate, not a UI inconvenience. Implementing a second VPN service before this contract exists risks pre-empting Android's active VPN and leaving native code with a stale descriptor. No global-VPN implementation or APK should be marked complete until this gate is satisfied and device-tested.
 
-## 9. Current implementation status (2026-12-15)
+## 9. Current implementation status (2026-12-16)
 
-- Completed: source inspection of the Java Terracotta lifecycle wrapper, existing Terracotta VpnService, current sing-box local-proxy service, and app build/version configuration.
-- Confirmed blocker: no exposed native stop-and-join / descriptor-release acknowledgement in the inspected public Java API.
-- Not implemented: global sing-box TUN routing, VPN ownership coordinator, diagnostic collection/export UI, tests, version bump, APK.
-- Next engineering task: inspect the bundled Terracotta native Rust source/dependency and determine whether a safe stop-and-join API can be added. If native source is not present or cannot be rebuilt reproducibly for all supported ABIs, keep global VPN disabled and proceed with standalone network diagnostics first.
+- Completed: inspection of the Java Terracotta lifecycle, upstream Terracotta Rust source, EasyTier launcher teardown, sing-box Android platform interface and app build/version configuration.
+- Completed: first diagnostic commit adds a bounded local startup log and lets the user copy it by long-pressing the ChatGPT node status. It records stages, HTTP status, region/protocol and exception stack frames without recording node addresses, credentials or sing-box config.
+- In progress: native `stopAndWait0` source patch, pinned EasyTier dependency and CI rebuild pipeline for all four Android ABIs. CI must prove the native source compiles before Java relies on the new native method.
+- Not implemented yet: ChatGPT global TUN routing, ChatGPT VPN permission flow, VPN ownership coordinator, manual region selector and real-device handoff validation.
+- App version remains `1.3.8.1` / versionCode `1381` as explicitly requested. PR #17 remains Draft until the complete feature is built, checked and tested on an Android device.

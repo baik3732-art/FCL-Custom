@@ -233,6 +233,19 @@ public final class TerracottaAndroidAPI {
     }
 
     /**
+     * Stop EasyTier and wait for in-flight startup workers to exit.
+     * This method may block and must be called from a background thread.
+     *
+     * @param timeoutMillis maximum wait time, capped at 120 seconds.
+     * @return true only when all tracked startup workers have exited.
+     */
+    public static boolean stopAndWait(long timeoutMillis) {
+        assertStarted();
+        long boundedTimeout = Math.max(0L, Math.min(timeoutMillis, 120_000L));
+        return stopAndWait0(boundedTimeout);
+    }
+
+    /**
      * <p>Set Terracotta Android into 'host-scanning' state.</p>
      *
      * @param room       the room code, which may be used if it's valid.
@@ -463,6 +476,8 @@ public final class TerracottaAndroidAPI {
     private static native String getState0();
 
     private static native void setWaiting0();
+
+    private static native boolean stopAndWait0(long timeoutMillis);
 
     private static native void setScanning0(String room, String player, String extraNodes);
 

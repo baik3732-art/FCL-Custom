@@ -13,7 +13,97 @@ on:
   workflow_call:
 
 jobs:
+  build-terracotta-native:
+    name: Build Terracotta native for ${{ matrix.abi }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: armeabi-v7a
+            target: armv7-linux-androideabi
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+          - abi: x86
+            target: i686-linux-android
+          - abi: x86_64
+            target: x86_64-linux-android
+    steps:
+      - name: Checkout FCL-Custom patch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          path: fcl
+          fetch-depth: 1
+
+      - name: Checkout pinned Terracotta source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: burningtnt/Terracotta
+          ref: 694980b02c9ef3c4511f830e6554e3f12b42aef1
+          path: terracotta
+          fetch-depth: 1
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ndk;26.0.10792818
+
+      - name: Install Rust nightly, Android target and native build tools
+        run: |
+          rustup toolchain install nightly --profile minimal --component rust-src
+          rustup target add --toolchain nightly "${{ matrix.target }}"
+          cargo install cargo-ndk --locked --force
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler libprotobuf-dev
+
+      - name: Apply the pinned native lifecycle patch
+        run: python3 fcl/scripts/patch_terracotta_native.py terracotta
+
+      - name: Build Terracotta native library
+        working-directory: terracotta
+        env:
+          RUSTFLAGS: -Zunstable-options -Cpanic=unwind
+          TERRACOTTA_VERSION: FCL-Custom-stop-barrier-${{ github.sha }}
+        run: |
+          export NDK_HOME="${ANDROID_NDK_HOME}"
+          export PATH="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin:${PATH}"
+          cargo +nightly ndk build --release --lib --target "${{ matrix.target }}" \
+            -Z build-std=core,std,alloc,proc_macro,panic_abort \
+            -Z build-std-features=default,optimize_for_size
+
+      - name: Verify native library and ABI
+        working-directory: terracotta
+        run: |
+          set -euo pipefail
+          LIB="target/${{ matrix.target }}/release/libterracotta.so"
+          test -s "$LIB"
+          file "$LIB"
+          readelf -h "$LIB"
+          case "${{ matrix.abi }}" in
+            armeabi-v7a) EXPECTED_MACHINE="ARM" ;;
+            arm64-v8a) EXPECTED_MACHINE="AArch64" ;;
+            x86) EXPECTED_MACHINE="Intel 80386" ;;
+            x86_64) EXPECTED_MACHINE="Advanced Micro Devices X86-64" ;;
+            *) echo "::error::Unknown ABI ${{ matrix.abi }}"; exit 1 ;;
+          esac
+          readelf -h "$LIB" | grep -Fq "$EXPECTED_MACHINE"
+          strings "$LIB" | grep -Fq "stopAndWait0"
+          mkdir -p "../output/${{ matrix.abi }}"
+          cp "$LIB" "../output/${{ matrix.abi }}/libterracotta.so"
+
+      - name: Upload native library
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: terracotta-native-${{ matrix.abi }}
+          path: output/${{ matrix.abi }}/libterracotta.so
+          if-no-files-found: error
+          retention-days: 7
+
   build:
+    needs: build-terracotta-native
     name: Build for ${{matrix.arch}}
     strategy:
       matrix:
@@ -31,6 +121,22 @@ jobs:
         with:
           fetch-depth: 0
           submodules: recursive
+
+      - name: Download rebuilt Terracotta native libraries
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          pattern: terracotta-native-*
+          path: terracotta-native
+          merge-multiple: false
+
+      - name: Install rebuilt Terracotta native libraries
+        run: |
+          set -euo pipefail
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            source="terracotta-native/terracotta-native-${abi}/libterracotta.so"
+            test -s "$source"
+            install -D -m 644 "$source" "Terracotta/src/main/jniLibs/${abi}/libterracotta.so"
+          done
 
       - name: Checkout FCL Renderer X source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -91,6 +197,13 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assemblefordebug -Darch=${{ matrix.arch }} --no-daemon
+
+      - name: Verify APK contains rebuilt Terracotta library
+        run: |
+          set -euo pipefail
+          APK="$(find FCL/build/outputs/apk -name '*.apk' -print -quit)"
+          test -n "$APK"
+          unzip -l "$APK" | grep -Fq "lib/arm64-v8a/libterracotta.so"
 
       - name: Upload apk
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

@@ -60,7 +60,7 @@ public final class ChatGPTProxyManager {
         WORKER.execute(() -> {
             try {
                 ChatGPTProxyService.recordDiagnostic(app, "manager.connect.begin", "request=" + requestId);
-                ChatGPTProxyService.recordDiagnostic(app, "feed.download.begin", "");
+                ChatGPTProxyService.recordDiagnostic(app, "feed.download.begin");
                 JSONObject root = new JSONObject(downloadFeed(app));
                 if (!isCurrentRequest(requestId)) return;
                 JSONArray outbounds = root.optJSONArray("outbounds");
@@ -117,7 +117,7 @@ public final class ChatGPTProxyManager {
         // Invalidate in-flight feed downloads and node attempts before tearing down the service.
         REQUEST_SEQUENCE.incrementAndGet();
         Context app = context.getApplicationContext();
-        ChatGPTProxyService.recordDiagnostic(app, "manager.stop.requested", "");
+        ChatGPTProxyService.recordDiagnostic(app, "manager.stop.requested");
         clearWebViewProxy();
 
         // Always request service teardown, even if preferences claim "disconnected".
