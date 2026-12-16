@@ -127,3 +127,19 @@ This work remains a Draft PR until CI, unit tests, ABI packaging inspection and 
 - Not implemented yet: ChatGPT global TUN routing, ChatGPT VPN permission flow, VPN ownership coordinator, manual region selector and real-device handoff validation.
 - Not implemented yet: ChatGPT global TUN routing, ChatGPT VPN permission flow, VPN ownership coordinator, manual region selector and real-device handoff validation.
 - App version remains `1.3.8.1` / versionCode `1381` as explicitly requested. PR #17 remains Draft until the complete feature is built, checked and tested on an Android device.
+
+
+## 8. Confirmed product scope (2026-12-16)
+
+The user confirmed that ChatGPT networking should behave like a conventional device-wide VPN, not a WebView-only proxy. The intended use includes Minecraft/game traffic so remote game services see the selected VPN exit IP where the game's traffic is routed through the tunnel. This is a normal privacy/routing objective, not a promise of anonymity or anti-cheat bypass.
+
+- Use a single Android VpnService/TUN owner for the ChatGPT global VPN mode.
+- Route device IPv4 and IPv6 traffic through the selected sing-box node, with explicit DNS handling and protection against tunnel loops. The app's own tunnel transport must be excluded/protected appropriately.
+- Keep the feature user-initiated; no automatic connection on app launch or navigation.
+- Provide manually selectable country/region entries, initially targeting US, JP, SG, HK, KR, TW, CA, AU, DE, NL, GB and FR. These are desired regions, not a guarantee that public nodes in every region are available or trustworthy. Show availability/latency/failure status and never silently label an unverified endpoint as healthy.
+- Target ordinary, usable performance and reliable reconnect/stop behavior rather than maximum throughput.
+- Clearly warn that public community nodes can observe metadata and may be unsuitable for sensitive traffic. Do not promise that every game supports VPN routing or that a VPN guarantees anonymity; validate Minecraft traffic on-device.
+- Keep EasyTier as a separate manually started mode. Enforce exclusive VPN ownership; do not forcibly or silently stop an active EasyTier session. If a safe stop barrier cannot be confirmed, refuse the handoff and explain why.
+- Preserve the current app version number during this requested repair unless the user later explicitly changes that instruction.
+
+Implementation is not complete until the actual VpnService permission flow, TUN establishment, sing-box routing, DNS/IPv6 behavior, process-death recovery, and on-device Minecraft connectivity have been validated. A successful compile or CI artifact alone is insufficient.
