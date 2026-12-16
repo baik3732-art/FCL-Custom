@@ -419,7 +419,7 @@ impl Drop for MinecraftScanner {
         drop(self.holder.take());
         if let Some(worker) = self.worker.take() {
             if let Err(error) = worker.join() {
-                logging!("Server Scanner", "Worker panicked while stopping: {}", error);
+                logging!("Server Scanner", "Worker panicked while stopping: {:?}", error);
             }
         }
     }
