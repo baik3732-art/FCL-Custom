@@ -257,6 +257,26 @@ fn compute_arguments""",
         "inline guest monitor loop",
     )
 
+    replace_once(client_path, "use std::{io, thread};", "use std::{io, net::Shutdown, thread};", "import socket shutdown")
+    replace_once(
+        client_path,
+        """        socket.connect_timeout(
+            &SockAddr::from(SocketAddr::new(address, port)),
+            TIMEOUT,
+        )?;
+
+        let (sender, receiver)""",
+        """        socket.connect_timeout(
+            &SockAddr::from(SocketAddr::new(address, port)),
+            TIMEOUT,
+        )?;
+
+        // Keep a duplicate handle so Drop can interrupt a worker blocked in socket I/O.
+        let interrupt = socket.try_clone()?;
+
+        let (sender, receiver)""",
+        "clone client socket for interruption",
+    )
     replace_once(
         client_path,
         """pub struct ClientSession {
@@ -266,9 +286,37 @@ fn compute_arguments""",
         """pub struct ClientSession {
     channel: Option<mpsc::Sender<Packet>>,
     alive: Arc<OnceLock<()>>,
+    interrupt: Socket,
     worker: Option<thread::JoinHandle<()>>,
 }""",
         "track client session worker",
+    )
+    replace_once(
+        client_path,
+        """pub fn send_sync<P>(&mut self, kind: (&str, &str), encoder: P) -> Option<PacketResponse>
+    where
+        P: FnOnce(&mut Vec<u8>),""",
+        """pub fn send_sync<P, C>(&mut self, kind: (&str, &str), encoder: P, cancelled: C) -> Option<PacketResponse>
+    where
+        P: FnOnce(&mut Vec<u8>),
+        C: Fn() -> bool,""",
+        "add client session cancellation predicate",
+    )
+    replace_once(
+        client_path,
+        """                Err(mpsc::RecvTimeoutError::Timeout) if !self.is_alive() => {
+                    logging!("ScaffoldingClient", "API {}:{} invocation failed: Session has been closed.", kind.0, kind.1);
+                    return None;
+                },""",
+        """                Err(mpsc::RecvTimeoutError::Timeout) if cancelled() => {
+                    logging!("ScaffoldingClient", "API {}:{} invocation cancelled: Session is stopping.", kind.0, kind.1);
+                    return None;
+                },
+                Err(mpsc::RecvTimeoutError::Timeout) if !self.is_alive() => {
+                    logging!("ScaffoldingClient", "API {}:{} invocation failed: Session has been closed.", kind.0, kind.1);
+                    return None;
+                },""",
+        "cancel in-flight client request when state is invalidated",
     )
     replace_once(
         client_path,
@@ -287,6 +335,7 @@ fn compute_arguments""",
         """        Ok(ClientSession {
             channel: Some(sender),
             alive: alive2,
+            interrupt,
             worker: Some(worker),
         })""",
         "store client session handle",
@@ -299,6 +348,47 @@ fn compute_arguments""",
             .send(Packet {""",
         "send through optional client channel",
     )
+
+    replace_once(
+        room_path,
+        """session.send_sync(("c", "ping"), |body| {
+                body.extend_from_slice(&FINGERPRINT);
+            })""",
+        """session.send_sync(("c", "ping"), |body| {
+                body.extend_from_slice(&FINGERPRINT);
+            }, || !capture.can_capture())""",
+        "cancel room verification request when guest state stops",
+    )
+    replace_once(
+        room_path,
+        """session.send_sync(("c", "server_port"), |_| {})""",
+        """session.send_sync(("c", "server_port"), |_| {}, || !capture.can_capture())""",
+        "cancel room port request when guest state stops",
+    )
+    replace_once(
+        room_path,
+        """session.send_sync(("c", "player_ping"), |body| {
+                    serde_json::to_writer(body, &json!({
+                        "machine_id": local_profile.get_machine_id(),
+                        "name": local_profile.get_name(),
+                        "vendor": local_profile.get_vendor()
+                    })).unwrap();
+                })""",
+        """session.send_sync(("c", "player_ping"), |body| {
+                    serde_json::to_writer(body, &json!({
+                        "machine_id": local_profile.get_machine_id(),
+                        "name": local_profile.get_name(),
+                        "vendor": local_profile.get_vendor()
+                    })).unwrap();
+                }, || !capture.can_capture())""",
+        "cancel guest player ping when state stops",
+    )
+    replace_once(
+        room_path,
+        """session.send_sync(("c", "player_profiles_list"), |_| {})""",
+        """session.send_sync(("c", "player_profiles_list"), |_| {}, || !capture.can_capture())""",
+        "cancel guest profile request when state stops",
+    )
     replace_once(
         client_path,
         """        .unwrap();
@@ -307,18 +397,20 @@ fn compute_arguments""",
 """,
         """        .unwrap();
     }
-}
 
-impl Drop for ClientSession {
-    fn drop(&mut self) {
-        drop(self.channel.take());
-        if let Some(worker) = self.worker.take() {
-            if let Err(error) = worker.join() {
-                logging!("ScaffoldingClient", "Session worker panicked while stopping: {:?}", error);
+    impl Drop for ClientSession {
+        fn drop(&mut self) {
+            // Closing the channel wakes a worker blocked in recv(); shutdown also
+            // interrupts a worker currently blocked in read_exact()/write_all().
+            drop(self.channel.take());
+            let _ = self.interrupt.shutdown(Shutdown::Both);
+            if let Some(worker) = self.worker.take() {
+                if let Err(error) = worker.join() {
+                    logging!("ScaffoldingClient", "Session worker panicked while stopping: {:?}", error);
+                }
             }
         }
     }
-}
 """,
         "join client session worker on drop",
     )
@@ -480,7 +572,8 @@ extern "system" fn jni_stop_and_wait<'l>(
     for path, markers in (
         (api_path, ("pub fn stop_and_wait(timeout_ms: u64) -> bool", "STOP_WAIT_ACTIVE.store(true, Ordering::Release)", "SESSION_WORKERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(worker)", "let fetch_worker = thread::spawn", "push(fetch_worker)")),
         (room_path, ("pub fn start_host", "pub fn start_guest")),
-        (client_path, ("impl Drop for ClientSession", "worker: Some(worker)", "self.channel.take()")),
+        (client_path, ("impl Drop for ClientSession", "worker: Some(worker)", "self.channel.take()", "cancelled()", "self.interrupt.shutdown(Shutdown::Both)")),
+        (room_path, ("|| !capture.can_capture()", "player_profiles_list")),
         (fake_server_path, ("impl Drop for FakeServer", "worker: Some(worker)", "self.holder.take()")),
         (scanner_path, ("impl Drop for MinecraftScanner", "worker: Some(worker)", "self.holder.take()")),
         (lib_path, ('of!["stopAndWait0", "(J)Z", jni_stop_and_wait]', "controller::stop_and_wait(")),
