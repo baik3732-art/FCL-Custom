@@ -38,8 +38,7 @@ public class FCLApp extends Application implements Application.ActivityLifecycle
                 Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
             try {
-                ChatGPTProxyService.recordDiagnostic(this, "process.uncaughtException",
-                        "thread=" + thread.getName(), error);
+                ChatGPTProxyService.recordDiagnostic(this, "process.uncaughtException", error);
             } catch (Throwable ignored) {
                 // Preserve the platform crash handler even if diagnostics fail.
             }
