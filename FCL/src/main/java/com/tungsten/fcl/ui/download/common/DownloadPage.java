@@ -492,16 +492,16 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return aggregateModrinthRepository;
     }
 
-    /**
-     * 与 FCL 原版保持一致：聚合搜索按结果来源路由；单源搜索优先使用当前仓库，
-     * 对缓存中来自另一平台的条目才切换到对应固定仓库。
-     */
-    /** Identifies full Modrinth projects and lightweight search-result records alike. */
+    /** 识别完整 Modrinth 项目与轻量搜索结果，避免详情页把后者误路由到 CurseForge。 */
     static boolean isModrinthSearchResultClass(Class<?> type) {
         return type != null && (ModrinthRemoteModRepository.Project.class.isAssignableFrom(type)
                 || ModrinthRemoteModRepository.ProjectSearchResult.class.isAssignableFrom(type));
     }
 
+    /**
+     * 与 FCL 原版保持一致：聚合搜索按结果来源路由；单源搜索优先使用当前仓库，
+     * 对缓存中来自另一平台的条目才切换到对应固定仓库。
+     */
     static <T> T repositoryForSource(boolean curseForge, boolean aggregate, boolean modrinthSourceSelected,
                                      T curseRepository, T modrinthRepository, T fallback) {
         if (!aggregate && curseForge != modrinthSourceSelected) {
