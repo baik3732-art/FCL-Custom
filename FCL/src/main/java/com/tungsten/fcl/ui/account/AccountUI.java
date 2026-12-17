@@ -86,13 +86,9 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
         connectNode.setOnClickListener(this);
         disconnectNode.setOnClickListener(this);
         refreshChatGPTNodeStatus();
+        nodeStatus.setOnClickListener(v -> showVpnDiagnostics());
         nodeStatus.setOnLongClickListener(v -> {
-            String diagnostics = ChatGPTProxyService.readDiagnostics(getContext());
-            ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard != null) {
-                clipboard.setPrimaryClip(ClipData.newPlainText("ChatGPT node diagnostics", diagnostics));
-                Toast.makeText(getContext(), R.string.message_copy, Toast.LENGTH_SHORT).show();
-            }
+            copyVpnDiagnostics();
             return true;
         });
 
@@ -215,6 +211,34 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
                 Toast.makeText(getContext(), "VPN 授权被拒绝，未启动全局 VPN。", Toast.LENGTH_LONG).show();
             }
         });
+    }
+
+    private void copyVpnDiagnostics() {
+        String diagnostics = ChatGPTProxyService.readDiagnostics(getContext());
+        ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("FCL VPN diagnostics", diagnostics));
+            Toast.makeText(getContext(), R.string.message_copy, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showVpnDiagnostics() {
+        String diagnostics = ChatGPTProxyService.readDiagnostics(getContext());
+        ChatGPTProxyService.recordDiagnostic(getContext(), "diagnostics.center.open");
+        new AlertDialog.Builder(getContext())
+                .setTitle("VPN 诊断中心")
+                .setMessage(diagnostics.length() > 9000
+                        ? diagnostics.substring(diagnostics.length() - 9000) : diagnostics)
+                .setPositiveButton("分享日志", (dialog, which) -> {
+                    Intent share = new Intent(Intent.ACTION_SEND);
+                    share.setType("text/plain");
+                    share.putExtra(Intent.EXTRA_SUBJECT, "FCL VPN diagnostics");
+                    share.putExtra(Intent.EXTRA_TEXT, ChatGPTProxyService.readDiagnostics(getContext()));
+                    getContext().startActivity(Intent.createChooser(share, "分享 VPN 诊断日志"));
+                })
+                .setNegativeButton("复制日志", (dialog, which) -> copyVpnDiagnostics())
+                .setNeutralButton("关闭", null)
+                .show();
     }
 
     private boolean hasForeignVpnActive() {
