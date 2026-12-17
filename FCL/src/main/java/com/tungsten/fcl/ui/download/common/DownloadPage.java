@@ -472,8 +472,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         }
         Object data = mod.getData();
         boolean curse = data instanceof CurseAddon;
-        boolean modrinth = data instanceof ModrinthRemoteModRepository.Project
-                || data instanceof ModrinthRemoteModRepository.ProjectSearchResult;
+        boolean modrinth = isModrinthSearchResultClass(data.getClass());
         if (!curse && !modrinth) {
             return repository;
         }
@@ -497,6 +496,12 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      * 与 FCL 原版保持一致：聚合搜索按结果来源路由；单源搜索优先使用当前仓库，
      * 对缓存中来自另一平台的条目才切换到对应固定仓库。
      */
+    /** Identifies full Modrinth projects and lightweight search-result records alike. */
+    static boolean isModrinthSearchResultClass(Class<?> type) {
+        return type != null && (ModrinthRemoteModRepository.Project.class.isAssignableFrom(type)
+                || ModrinthRemoteModRepository.ProjectSearchResult.class.isAssignableFrom(type));
+    }
+
     static <T> T repositoryForSource(boolean curseForge, boolean aggregate, boolean modrinthSourceSelected,
                                      T curseRepository, T modrinthRepository, T fallback) {
         if (!aggregate && curseForge != modrinthSourceSelected) {
@@ -512,8 +517,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         if (mod.getData() instanceof CurseAddon) {
             return getContext().getString(R.string.mods_curseforge);
         }
-        if (mod.getData() instanceof ModrinthRemoteModRepository.Project
-                || mod.getData() instanceof ModrinthRemoteModRepository.ProjectSearchResult) {
+        if (isModrinthSearchResultClass(mod.getData().getClass())) {
             return getContext().getString(R.string.mods_modrinth);
         }
         return "";
@@ -588,7 +592,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
 
     public void search(String userGameVersion, Object category, int pageOffset, String searchFilter, RemoteModRepository.SortType sort) {
         String requestKey = buildSearchRequestKey(userGameVersion, category, pageOffset, searchFilter, sort);
-        if (searchState.loading && requestKey.equals(searchState.activeSearchKey)) {
+        if (shouldSuppressDuplicateSearch(searchState.loading, searchState.activeSearchKey, requestKey)) {
             LOG.info("[MOD_DIAG] duplicate_search_suppressed mode=" + pageId
                     + " source=" + downloadSource.get() + " pageOffset=" + pageOffset);
             return;
@@ -736,16 +740,28 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 }).executor(true);
     }
 
-    /** 稳定标识一次搜索的全部有效输入，用于合并 UI 事件造成的同参数重复请求。 */
-    private String buildSearchRequestKey(String userGameVersion, Object category, int pageOffset,
-                                         String searchFilter, RemoteModRepository.SortType sort) {
-        return pageId + "|" + Objects.toString(downloadSource.get(), "")
+    /** Stable key for every input that can change the result set. */
+    String buildSearchRequestKey(String userGameVersion, Object category, int pageOffset,
+                                 String searchFilter, RemoteModRepository.SortType sort) {
+        return buildSearchRequestKey(pageId, downloadSource.get(), userGameVersion, category,
+                pageOffset, searchFilter, sort,
+                pageId == PAGE_ID_DOWNLOAD_MOD ? searchState.modLoaderPosition : -1);
+    }
+
+    static String buildSearchRequestKey(int pageId, String source, String userGameVersion,
+                                        Object category, int pageOffset, String searchFilter,
+                                        RemoteModRepository.SortType sort, int modLoaderPosition) {
+        return pageId + "|" + Objects.toString(source, "")
                 + "|" + Objects.toString(userGameVersion, "")
                 + "|" + Objects.toString(category, "")
                 + "|" + pageOffset
                 + "|" + Objects.toString(searchFilter, "")
                 + "|" + Objects.toString(sort, "")
-                + "|" + (pageId == PAGE_ID_DOWNLOAD_MOD ? searchState.modLoaderPosition : -1);
+                + "|" + (pageId == PAGE_ID_DOWNLOAD_MOD ? modLoaderPosition : -1);
+    }
+
+    static boolean shouldSuppressDuplicateSearch(boolean loading, String activeKey, String requestKey) {
+        return loading && requestKey != null && requestKey.equals(activeKey);
     }
 
     /**
@@ -904,10 +920,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         }
         boolean firstCurse = first.getData() instanceof CurseAddon;
         boolean secondCurse = second.getData() instanceof CurseAddon;
-        boolean firstModrinth = first.getData() instanceof ModrinthRemoteModRepository.Project
-                || first.getData() instanceof ModrinthRemoteModRepository.ProjectSearchResult;
-        boolean secondModrinth = second.getData() instanceof ModrinthRemoteModRepository.Project
-                || second.getData() instanceof ModrinthRemoteModRepository.ProjectSearchResult;
+        boolean firstModrinth = isModrinthSearchResultClass(first.getData().getClass());
+        boolean secondModrinth = isModrinthSearchResultClass(second.getData().getClass());
         if (!(firstCurse && secondModrinth) && !(secondCurse && firstModrinth)) {
             return false;
         }
