@@ -28,6 +28,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.tungsten.fcl.R;
 import com.tungsten.fcl.activity.WebActivity;
+import com.tungsten.fcl.addon.AddonProjectInfoRegistry;
 import com.tungsten.fcl.databinding.PageDownloadBinding;
 import com.tungsten.fcl.game.LocalizedRemoteModRepository;
 import com.tungsten.fcl.setting.DownloadProviders;
@@ -53,6 +54,7 @@ import com.tungsten.fclcore.fakefx.beans.property.SimpleStringProperty;
 import com.tungsten.fclcore.fakefx.beans.property.StringProperty;
 import com.tungsten.fclcore.fakefx.collections.FXCollections;
 import com.tungsten.fclcore.mod.ModLoaderType;
+import com.tungsten.fclcore.mod.ModProjectInfo;
 import com.tungsten.fclcore.mod.ModDependenciesResolver;
 import com.tungsten.fclcore.mod.ModManager;
 import com.tungsten.fclcore.mod.LocalModFile;
@@ -890,33 +892,42 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return normalized.isEmpty() ? null : normalized;
     }
 
-    /**
-     * 同一项目在两平台的更新时间可能相差很久，不能再用 7 天窗口决定是否去重。
-     * 以完全一致的 slug 作为强身份键；slug 不同则要求标题和作者都完全匹配，
-     * 避免仅凭常见标题（例如 "World Map"）误合并不同项目。
-     */
-    static boolean sameProjectIdentity(RemoteMod first, RemoteMod second) {
-        if (first == null || second == null) return false;
-        String firstSlug = normalizeKey(first.getSlug());
-        String secondSlug = normalizeKey(second.getSlug());
-        if (firstSlug != null && firstSlug.equals(secondSlug)) return true;
+    /** 从本地维护的项目映射表读取 CurseForge 项目对应的 Modrinth slug；不猜测跨平台 ID。 */
+    private static String curatedModrinthSlug(RemoteMod curseForgeMod) {
+        ModProjectInfo info = AddonProjectInfoRegistry.MOD.getInfoByCurseForgeId(curseForgeMod.getSlug());
+        return info == null ? null : info.modrinthId();
+    }
 
-        String firstTitle = normalizeKey(first.getTitle());
-        String secondTitle = normalizeKey(second.getTitle());
-        String firstAuthor = normalizeKey(first.getAuthor());
-        String secondAuthor = normalizeKey(second.getAuthor());
-        return firstTitle != null && firstTitle.equals(secondTitle)
-                && firstAuthor != null && firstAuthor.equals(secondAuthor);
+    private static boolean isCrossSourceDuplicate(RemoteMod first, RemoteMod second) {
+        if (first == null || second == null || first.getData() == null || second.getData() == null) {
+            return false;
+        }
+        boolean firstCurse = first.getData() instanceof CurseAddon;
+        boolean secondCurse = second.getData() instanceof CurseAddon;
+        boolean firstModrinth = first.getData() instanceof ModrinthRemoteModRepository.Project
+                || first.getData() instanceof ModrinthRemoteModRepository.ProjectSearchResult;
+        boolean secondModrinth = second.getData() instanceof ModrinthRemoteModRepository.Project
+                || second.getData() instanceof ModrinthRemoteModRepository.ProjectSearchResult;
+        if (!(firstCurse && secondModrinth) && !(secondCurse && firstModrinth)) {
+            return false;
+        }
+
+        RemoteMod curseMod = firstCurse ? first : second;
+        String mappedModrinthSlug = curatedModrinthSlug(curseMod);
+        return CrossSourceProjectDeduplicator.isSameCrossSourceProject(
+                first.getSlug(), lastModified(first), firstCurse,
+                second.getSlug(), lastModified(second), secondCurse,
+                mappedModrinthSlug);
     }
 
     private static void addIfDistinct(ArrayList<RemoteMod> merged, RemoteMod mod) {
         for (RemoteMod existing : merged) {
-            if (sameProjectIdentity(existing, mod)) {
+            if (isCrossSourceDuplicate(existing, mod)) {
                 Logging.LOG.info("[MOD_DIAG] aggregate_duplicate_suppressed"
                         + " title=" + mod.getTitle()
                         + " slug=" + mod.getSlug()
-                        + " keptSource=" + (existing.getData() == null ? "unknown" : existing.getData().getClass().getSimpleName())
-                        + " skippedSource=" + (mod.getData() == null ? "unknown" : mod.getData().getClass().getSimpleName()));
+                        + " keptSource=" + existing.getData().getClass().getSimpleName()
+                        + " skippedSource=" + mod.getData().getClass().getSimpleName());
                 return;
             }
         }
