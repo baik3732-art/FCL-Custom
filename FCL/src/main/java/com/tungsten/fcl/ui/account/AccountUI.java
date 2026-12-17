@@ -242,9 +242,10 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
         boolean connected = ChatGPTProxyManager.isConnected(getContext());
         if (connected) {
             String report = ChatGPTProxyManager.getConnectionReport(getContext());
-            nodeStatus.setText(report.isEmpty()
+            String connectedText = report.isEmpty()
                     ? getResources().getString(R.string.chatgpt_node_connected)
-                    : getResources().getString(R.string.chatgpt_node_connected) + " · " + report);
+                    : getResources().getString(R.string.chatgpt_node_connected) + " · " + report;
+            nodeStatus.setText((CharSequence) connectedText);
         } else {
             nodeStatus.setText(R.string.chatgpt_node_disconnected);
         }
