@@ -285,7 +285,7 @@ class ChatGPTProxyService : VpnService() {
                 val ipv6Ranges = options.inet6RouteRange
                 while (ipv6Ranges.hasNext()) {
                     val address = ipv6Ranges.next()
-                    builder.addRoute(address.address, address.prefix)
+                    builder.addRoute(address.address, address.prefix())
                 }
             }
 
