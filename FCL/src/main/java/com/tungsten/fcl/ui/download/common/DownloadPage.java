@@ -86,7 +86,6 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -470,7 +469,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         }
         Object data = mod.getData();
         boolean curse = data instanceof CurseAddon;
-        boolean modrinth = data instanceof ModrinthRemoteModRepository.Project;
+        boolean modrinth = data instanceof ModrinthRemoteModRepository.Project
+                || data instanceof ModrinthRemoteModRepository.ProjectSearchResult;
         if (!curse && !modrinth) {
             return repository;
         }
@@ -509,7 +509,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         if (mod.getData() instanceof CurseAddon) {
             return getContext().getString(R.string.mods_curseforge);
         }
-        if (mod.getData() instanceof ModrinthRemoteModRepository.Project) {
+        if (mod.getData() instanceof ModrinthRemoteModRepository.Project
+                || mod.getData() instanceof ModrinthRemoteModRepository.ProjectSearchResult) {
             return getContext().getString(R.string.mods_modrinth);
         }
         return "";
@@ -780,10 +781,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         List<RemoteMod> curseMods = curseResult == null ? List.of() : curseResult.getResults().collect(Collectors.toList());
         List<RemoteMod> modrinthMods = modrinthResult == null ? List.of() : modrinthResult.getResults().collect(Collectors.toList());
         ArrayList<RemoteMod> merged = new ArrayList<>(curseMods.size() + modrinthMods.size());
-        Map<String, Instant> seenKeys = new HashMap<>();
         for (int i = 0; i < Math.max(curseMods.size(), modrinthMods.size()); i++) {
-            if (i < curseMods.size()) addIfDistinct(merged, seenKeys, curseMods.get(i));
-            if (i < modrinthMods.size()) addIfDistinct(merged, seenKeys, modrinthMods.get(i));
+            if (i < curseMods.size()) addIfDistinct(merged, curseMods.get(i));
+            if (i < modrinthMods.size()) addIfDistinct(merged, modrinthMods.get(i));
         }
 
         int totalPages = Math.max(curseResult == null ? 0 : curseResult.getTotalPages(), modrinthResult == null ? 0 : modrinthResult.getTotalPages());
@@ -868,50 +868,35 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return normalized.isEmpty() ? null : normalized;
     }
 
-    /** 跨平台重复条目的合并窗口：最近更新时间相差不超过该天数才视为同一工程的同步数据（PCL 的保守合并策略） */
-    private static final long MERGE_WINDOW_DAYS = 7;
+    /**
+     * 同一项目在两平台的更新时间可能相差很久，不能再用 7 天窗口决定是否去重。
+     * 以完全一致的 slug 作为强身份键；slug 不同则要求标题和作者都完全匹配，
+     * 避免仅凭常见标题（例如 "World Map"）误合并不同项目。
+     */
+    static boolean sameProjectIdentity(RemoteMod first, RemoteMod second) {
+        if (first == null || second == null) return false;
+        String firstSlug = normalizeKey(first.getSlug());
+        String secondSlug = normalizeKey(second.getSlug());
+        if (firstSlug != null && firstSlug.equals(secondSlug)) return true;
 
-    /** 条目的最近更新时间（用于跨平台合并的同步性确认；数据不可得返回 null） */
-    private static Instant lastModified(RemoteMod mod) {
-        Object data = mod.getData();
-        if (data instanceof CurseAddon addon) {
-            return addon.dateModified();
-        }
-        if (data instanceof ModrinthRemoteModRepository.Project project) {
-            return project.updated();
-        }
-        return null;
+        String firstTitle = normalizeKey(first.getTitle());
+        String secondTitle = normalizeKey(second.getTitle());
+        String firstAuthor = normalizeKey(first.getAuthor());
+        String secondAuthor = normalizeKey(second.getAuthor());
+        return firstTitle != null && firstTitle.equals(secondTitle)
+                && firstAuthor != null && firstAuthor.equals(secondAuthor);
     }
 
-    /**
-     * 跨平台合并判定：归一化后的 slug 或标题一致，且两平台最近更新时间相差不超过
-     * {@link #MERGE_WINDOW_DAYS} 天（同一工程的同步数据）才隐藏其一（保留先出现的条目）；
-     * 数据不同步或时间不可得时两个平台的条目都显示，由用户自行选择前置/依赖更完整的源。
-     */
-    private static void addIfDistinct(ArrayList<RemoteMod> merged, Map<String, Instant> seenKeys, RemoteMod mod) {
-        String slugKey = normalizeKey(mod.getSlug());
-        String titleKey = normalizeKey(mod.getTitle());
-        String hit = null;
-        if (slugKey != null && seenKeys.containsKey("slug:" + slugKey)) {
-            hit = "slug:" + slugKey;
-        } else if (titleKey != null && seenKeys.containsKey("title:" + titleKey)) {
-            hit = "title:" + titleKey;
-        }
-        if (hit != null) {
-            Instant existing = seenKeys.get(hit);
-            Instant modified = lastModified(mod);
-            if (existing == null || modified == null
-                    || Math.abs(Duration.between(existing, modified).toDays()) > MERGE_WINDOW_DAYS) {
-                merged.add(mod);
+    private static void addIfDistinct(ArrayList<RemoteMod> merged, RemoteMod mod) {
+        for (RemoteMod existing : merged) {
+            if (sameProjectIdentity(existing, mod)) {
+                Logging.LOG.info("[MOD_DIAG] aggregate_duplicate_suppressed"
+                        + " title=" + mod.getTitle()
+                        + " slug=" + mod.getSlug()
+                        + " keptSource=" + (existing.getData() == null ? "unknown" : existing.getData().getClass().getSimpleName())
+                        + " skippedSource=" + (mod.getData() == null ? "unknown" : mod.getData().getClass().getSimpleName()));
+                return;
             }
-            return;
-        }
-        Instant modified = lastModified(mod);
-        if (slugKey != null) {
-            seenKeys.put("slug:" + slugKey, modified);
-        }
-        if (titleKey != null) {
-            seenKeys.put("title:" + titleKey, modified);
         }
         merged.add(mod);
     }
