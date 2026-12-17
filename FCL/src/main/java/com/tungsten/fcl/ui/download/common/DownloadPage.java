@@ -914,6 +914,27 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return info == null ? null : info.modrinthId();
     }
 
+    /**
+     * Extract the provider's project update timestamp from its actual API model.
+     * RemoteMod is only the shared display wrapper and intentionally has no timestamp.
+     */
+    private static Instant lastModified(RemoteMod mod) {
+        if (mod == null || mod.getData() == null) {
+            return null;
+        }
+        Object data = mod.getData();
+        if (data instanceof CurseAddon curseAddon) {
+            return curseAddon.dateModified();
+        }
+        if (data instanceof ModrinthRemoteModRepository.ProjectSearchResult searchResult) {
+            return searchResult.dateModified();
+        }
+        if (data instanceof ModrinthRemoteModRepository.Project project) {
+            return project.updated();
+        }
+        return null;
+    }
+
     private static boolean isCrossSourceDuplicate(RemoteMod first, RemoteMod second) {
         if (first == null || second == null || first.getData() == null || second.getData() == null) {
             return false;
