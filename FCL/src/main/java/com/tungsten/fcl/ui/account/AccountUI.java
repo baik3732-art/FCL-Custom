@@ -224,7 +224,7 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
 
     private void showVpnDiagnostics() {
         String diagnostics = ChatGPTProxyService.readDiagnostics(getContext());
-        ChatGPTProxyService.recordDiagnostic(getContext(), "diagnostics.center.open");
+        ChatGPTProxyService.recordDiagnostic(getContext(), "diagnostics.center.open", "");
         new AlertDialog.Builder(getContext())
                 .setTitle("VPN 诊断中心")
                 .setMessage(diagnostics.length() > 9000
