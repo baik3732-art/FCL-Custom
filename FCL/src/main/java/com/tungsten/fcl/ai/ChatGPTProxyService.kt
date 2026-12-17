@@ -6,29 +6,39 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager.NameNotFoundException
+import android.net.IpPrefix
+import android.net.ProxyInfo
+import android.net.VpnService
 import android.os.Build
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import io.nekohasekai.libbox.CommandServer
+import io.nekohasekai.libbox.DNSModeDisabled
 import io.nekohasekai.libbox.CommandServerHandler
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.PlatformInterface
 import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.SystemProxyStatus
+import io.nekohasekai.libbox.TunOptions
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.io.File
+import java.net.InetAddress
 import java.util.Collections
 import java.util.concurrent.Executors
 
 /**
- * Runs sing-box in ordinary proxy mode. This deliberately does not extend VpnService
- * and does not create a TUN, avoiding conflict with the existing EasyTier VPN service.
+ * Hosts the user-started ChatGPT sing-box session and its Android TUN interface.
+ * This is a separate VPN backend from Terracotta/EasyTier; Android permits only one
+ * active VPN at a time, so callers must handle the existing VPN conflict explicitly.
  */
-class ChatGPTProxyService : Service() {
+class ChatGPTProxyService : VpnService() {
     private var commandServer: CommandServer? = null
+    @Volatile private var vpnInterface: ParcelFileDescriptor? = null
     private val lock = Any()
     private val stateLock = Any()
     private val configureExecutor = Executors.newSingleThreadExecutor()
@@ -166,12 +176,11 @@ class ChatGPTProxyService : Service() {
                     return@InvocationHandler when (method.name) {
                         "hashCode" -> System.identityHashCode(proxyObject)
                         "equals" -> proxyObject === args?.firstOrNull()
-                        "toString" -> "FCL ChatGPT local proxy platform"
+                        "toString" -> "FCL ChatGPT global VPN platform"
                         else -> null
                     }
                 }
                 when (method.name) {
-                    "usePlatformAutoDetectInterfaceControl",
                     "underNetworkExtension",
                     "underAppStore",
                     "includeAllNetworks",
@@ -187,12 +196,99 @@ class ChatGPTProxyService : Service() {
                     "closeNeighborMonitor",
                     "registerMyInterface",
                     "autoDetectInterfaceControl" -> null
-                    "openTun" -> throw UnsupportedOperationException("ChatGPT proxy mode does not create a TUN")
+                    "usePlatformAutoDetectInterfaceControl" -> true
+                    "autoDetectInterfaceControl" -> {
+                        val fd = (args?.firstOrNull() as? Number)?.toInt()
+                            ?: throw IllegalArgumentException("Missing outbound socket descriptor")
+                        if (!protect(fd)) throw IllegalStateException("Unable to protect sing-box outbound socket")
+                        null
+                    }
+                    "openTun" -> {
+                        val options = args?.firstOrNull() as? TunOptions
+                            ?: throw IllegalArgumentException("Missing sing-box TUN options")
+                        openTun(options)
+                    }
                     else -> defaultValue(method)
                 }
             }
         )
         return proxy as PlatformInterface
+    }
+
+    private fun openTun(options: TunOptions): Int {
+        if (VpnService.prepare(this) != null) {
+            throw IllegalStateException("Android VPN permission has not been granted")
+        }
+
+        val builder = Builder()
+            .setSession("FCL ChatGPT Global VPN")
+            .setMtu(options.mtu)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
+        options.inet4Address.forEach { builder.addAddress(it.address, it.prefix) }
+        options.inet6Address.forEach { builder.addAddress(it.address, it.prefix) }
+
+        if (options.autoRoute) {
+            if (options.dnsMode != DNSModeDisabled) {
+                options.dnsServerAddress.forEach { builder.addDnsServer(it) }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                options.inet4RouteAddress.forEach {
+                    builder.addRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
+                }
+                if (options.inet4RouteAddress.isEmpty() && options.inet4Address.isNotEmpty()) {
+                    builder.addRoute("0.0.0.0", 0)
+                }
+                options.inet6RouteAddress.forEach {
+                    builder.addRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
+                }
+                if (options.inet6RouteAddress.isEmpty() && options.inet6Address.isNotEmpty()) {
+                    builder.addRoute("::", 0)
+                }
+                options.inet4RouteExcludeAddress.forEach {
+                    builder.excludeRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
+                }
+                options.inet6RouteExcludeAddress.forEach {
+                    builder.excludeRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
+                }
+            } else {
+                options.inet4RouteRange.forEach { builder.addRoute(it.address, it.prefix) }
+                options.inet6RouteRange.forEach { builder.addRoute(it.address, it.prefix) }
+            }
+
+            options.includePackage.forEach { packageName ->
+                try {
+                    builder.addAllowedApplication(packageName)
+                } catch (e: NameNotFoundException) {
+                    recordDiagnostic(this, "tun.package.include.missing", packageName)
+                }
+            }
+            options.excludePackage.forEach { packageName ->
+                try {
+                    builder.addDisallowedApplication(packageName)
+                } catch (e: NameNotFoundException) {
+                    recordDiagnostic(this, "tun.package.exclude.missing", packageName)
+                }
+            }
+        }
+
+        if (options.httpProxyEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            builder.setHttpProxy(
+                ProxyInfo.buildDirectProxy(
+                    options.httpProxyServer,
+                    options.httpProxyServerPort,
+                    options.httpProxyBypassDomain
+                )
+            )
+        }
+
+        val descriptor = builder.establish()
+            ?: throw IllegalStateException("Android refused to establish the VPN TUN interface")
+        val previous = vpnInterface
+        vpnInterface = descriptor
+        runCatching { previous?.close() }
+        recordDiagnostic(this, "tun.established", "mtu=" + options.mtu + " ipv4=" + options.inet4Address.size + " ipv6=" + options.inet6Address.size + " autoRoute=" + options.autoRoute)
+        return descriptor.fd
     }
 
     private fun defaultValue(method: Method): Any? {
@@ -261,7 +357,7 @@ class ChatGPTProxyService : Service() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "ChatGPT proxy", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "ChatGPT global VPN", NotificationManager.IMPORTANCE_LOW)
             )
         }
     }
@@ -270,9 +366,21 @@ class ChatGPTProxyService : Service() {
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(getString(com.tungsten.fcl.R.string.chatgpt_node_title))
-            .setContentText(getString(com.tungsten.fcl.R.string.chatgpt_node_running))
+            .setContentText("ChatGPT global VPN is running")
             .setOngoing(true)
             .build()
+    }
+
+    override fun onRevoke() {
+        recordDiagnostic(this, "vpn.permission.revoked")
+        configureExecutor.execute {
+            stopCore()
+            runCatching { vpnInterface?.close() }
+            vpnInterface = null
+            setState(STATE_DISCONNECTED, "VPN permission revoked")
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
@@ -283,10 +391,14 @@ class ChatGPTProxyService : Service() {
         }
         configureExecutor.shutdownNow()
         stopCore()
+        runCatching { vpnInterface?.close() }
+        vpnInterface = null
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onBind(intent: Intent?): IBinder? {
+        return if (intent?.action == SERVICE_INTERFACE) super.onBind(intent) else null
+    }
 
     companion object {
         private const val DIAGNOSTIC_FILE_NAME = "chatgpt-node-diagnostics.log"
