@@ -504,7 +504,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      */
     static <T> T repositoryForSource(boolean curseForge, boolean aggregate, boolean modrinthSourceSelected,
                                      T curseRepository, T modrinthRepository, T fallback) {
-        if (!aggregate && curseForge != modrinthSourceSelected) {
+        if (!aggregate && curseForge == modrinthSourceSelected) {
             return fallback;
         }
         T sourceRepository = curseForge ? curseRepository : modrinthRepository;
