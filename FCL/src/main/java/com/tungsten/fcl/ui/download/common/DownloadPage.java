@@ -220,6 +220,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         if (searchState != null && searchState != nextState) {
             searchState.requestGeneration++;
             searchState.loading = false;
+            searchState.activeSearchKey = null;
             if (executor != null && !executor.isCancelled()) {
                 executor.cancel();
             }
@@ -584,6 +585,12 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     }
 
     public void search(String userGameVersion, Object category, int pageOffset, String searchFilter, RemoteModRepository.SortType sort) {
+        String requestKey = buildSearchRequestKey(userGameVersion, category, pageOffset, searchFilter, sort);
+        if (searchState.loading && requestKey.equals(searchState.activeSearchKey)) {
+            LOG.info("[MOD_DIAG] duplicate_search_suppressed mode=" + pageId
+                    + " source=" + downloadSource.get() + " pageOffset=" + pageOffset);
+            return;
+        }
         expandSearchHeader();
         retrySearch = null;
         setLoading(true);
@@ -598,6 +605,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         searchState.sortType = sort;
         searchState.source = downloadSource.get();
         searchState.loading = true;
+        searchState.activeSearchKey = requestKey;
         searchState.failed = false;
         int searchPageId = pageId;
         DownloadSearchViewModel.State startState = searchState;
@@ -679,6 +687,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     // 模式已切换时跳过过期回调。模式切换时已复位该状态的 loading。
                     if (searchPageId != pageId) {
                         startState.loading = false;
+                        startState.activeSearchKey = null;
                         return;
                     }
                     if (exception instanceof CancellationException) {
@@ -686,6 +695,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         return;
                     }
                     startState.loading = false;
+                    startState.activeSearchKey = null;
                     // 宿主 Activity 已销毁（切换缩放/语言重建后在途回调落地）：只保存纯数据，不再访问旧视图。
                     if (getActivity().isDestroyed() || getActivity().isFinishing()) {
                         if (exception == null) {
@@ -722,6 +732,18 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         retrySearch = () -> search(userGameVersion, category, pageOffset, searchFilter, sort);
                     }
                 }).executor(true);
+    }
+
+    /** 稳定标识一次搜索的全部有效输入，用于合并 UI 事件造成的同参数重复请求。 */
+    private String buildSearchRequestKey(String userGameVersion, Object category, int pageOffset,
+                                         String searchFilter, RemoteModRepository.SortType sort) {
+        return pageId + "|" + Objects.toString(downloadSource.get(), "")
+                + "|" + Objects.toString(userGameVersion, "")
+                + "|" + Objects.toString(category, "")
+                + "|" + pageOffset
+                + "|" + Objects.toString(searchFilter, "")
+                + "|" + Objects.toString(sort, "")
+                + "|" + (pageId == PAGE_ID_DOWNLOAD_MOD ? searchState.modLoaderPosition : -1);
     }
 
     /**
