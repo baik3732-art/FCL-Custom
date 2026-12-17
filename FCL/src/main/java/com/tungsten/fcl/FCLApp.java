@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.StrictMode;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -28,6 +29,27 @@ public class FCLApp extends Application implements Application.ActivityLifecycle
         // enabledStrictMode();
         super.onCreate();
         this.registerActivityLifecycleCallbacks(this);
+        ChatGPTProxyService.recordDiagnostic(this, "process.start",
+                "device=" + Build.MANUFACTURER + " " + Build.MODEL
+                        + " android=" + Build.VERSION.RELEASE
+                        + " sdk=" + Build.VERSION.SDK_INT);
+        final Thread.UncaughtExceptionHandler previousHandler =
+                Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try {
+                ChatGPTProxyService.recordDiagnostic(this, "process.uncaughtException",
+                        "thread=" + thread.getName() + " " + error.getClass().getName()
+                                + ": " + error.getMessage());
+                for (StackTraceElement frame : error.getStackTrace()) {
+                    ChatGPTProxyService.recordDiagnostic(this, "process.crash.frame", frame.toString());
+                }
+            } catch (Throwable ignored) {
+                // Preserve the platform crash handler even if diagnostics fail.
+            }
+            if (previousHandler != null) {
+                previousHandler.uncaughtException(thread, error);
+            }
+        });
 //        PerfUtil.install();
     }
 
