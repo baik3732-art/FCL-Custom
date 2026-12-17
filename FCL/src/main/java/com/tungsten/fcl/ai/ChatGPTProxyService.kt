@@ -229,13 +229,13 @@ class ChatGPTProxyService : VpnService() {
         val ipv4Addresses = options.inet4Address
         while (ipv4Addresses.hasNext()) {
             val address = ipv4Addresses.next()
-            builder.addAddress(address.address, address.prefix)
+            builder.addAddress(address.address(), address.prefix())
             ipv4Count++
         }
         val ipv6Addresses = options.inet6Address
         while (ipv6Addresses.hasNext()) {
             val address = ipv6Addresses.next()
-            builder.addAddress(address.address, address.prefix)
+            builder.addAddress(address.address(), address.prefix())
             ipv6Count++
         }
 
@@ -252,7 +252,7 @@ class ChatGPTProxyService : VpnService() {
                 val ipv4Routes = options.inet4RouteAddress
                 while (ipv4Routes.hasNext()) {
                     val address = ipv4Routes.next()
-                    builder.addRoute(IpPrefix(InetAddress.getByName(address.address), address.prefix))
+                    builder.addRoute(IpPrefix(InetAddress.getByName(address.address()), address.prefix()))
                     ipv4RouteCount++
                 }
                 if (ipv4RouteCount == 0 && ipv4Count > 0) builder.addRoute("0.0.0.0", 0)
@@ -261,7 +261,7 @@ class ChatGPTProxyService : VpnService() {
                 val ipv6Routes = options.inet6RouteAddress
                 while (ipv6Routes.hasNext()) {
                     val address = ipv6Routes.next()
-                    builder.addRoute(IpPrefix(InetAddress.getByName(address.address), address.prefix))
+                    builder.addRoute(IpPrefix(InetAddress.getByName(address.address()), address.prefix()))
                     ipv6RouteCount++
                 }
                 if (ipv6RouteCount == 0 && ipv6Count > 0) builder.addRoute("::", 0)
@@ -269,23 +269,23 @@ class ChatGPTProxyService : VpnService() {
                 val ipv4Excludes = options.inet4RouteExcludeAddress
                 while (ipv4Excludes.hasNext()) {
                     val address = ipv4Excludes.next()
-                    builder.excludeRoute(IpPrefix(InetAddress.getByName(address.address), address.prefix))
+                    builder.excludeRoute(IpPrefix(InetAddress.getByName(address.address()), address.prefix()))
                 }
                 val ipv6Excludes = options.inet6RouteExcludeAddress
                 while (ipv6Excludes.hasNext()) {
                     val address = ipv6Excludes.next()
-                    builder.excludeRoute(IpPrefix(InetAddress.getByName(address.address), address.prefix))
+                    builder.excludeRoute(IpPrefix(InetAddress.getByName(address.address()), address.prefix()))
                 }
             } else {
                 val ipv4Ranges = options.inet4RouteRange
                 while (ipv4Ranges.hasNext()) {
                     val address = ipv4Ranges.next()
-                    builder.addRoute(address.address, address.prefix)
+                    builder.addRoute(address.address(), address.prefix())
                 }
                 val ipv6Ranges = options.inet6RouteRange
                 while (ipv6Ranges.hasNext()) {
                     val address = ipv6Ranges.next()
-                    builder.addRoute(address.address, address.prefix())
+                    builder.addRoute(address.address(), address.prefix())
                 }
             }
 
