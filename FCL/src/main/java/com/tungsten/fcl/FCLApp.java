@@ -4,11 +4,7 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.StrictMode;
-import com.tungsten.fcl.ai.ChatGPTProxyManager;
-
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -19,13 +15,11 @@ import java.lang.ref.WeakReference;
 public class FCLApp extends Application implements Application.ActivityLifecycleCallbacks {
     private static FCLApp instance;
     private static WeakReference<Activity> currentActivity;
-    private int startedActivityCount = 0;
-    private final Handler backgroundHandler = new Handler(Looper.getMainLooper());
 
     @Override
     protected void attachBaseContext(Context base) {
         super.attachBaseContext(base);
-        // 在 attachBaseContext 赋值，早于任何 Activity/ContentProvider，保证全局可用
+        // Set the application instance before any Activity or ContentProvider starts.
         instance = this;
     }
 
@@ -52,10 +46,6 @@ public class FCLApp extends Application implements Application.ActivityLifecycle
         return null;
     }
 
-    private final Runnable stopChatGPTProxyWhenBackgrounded = () -> {
-        if (startedActivityCount == 0) ChatGPTProxyManager.stop(getApplicationContext());
-    };
-
     private void enabledStrictMode() {
         StrictMode.setThreadPolicy(new StrictMode.ThreadPolicy.Builder().detectNetwork()
                 .detectCustomSlowCalls()
@@ -80,30 +70,26 @@ public class FCLApp extends Application implements Application.ActivityLifecycle
 
     @Override
     public void onActivityStarted(@NonNull Activity activity) {
-        startedActivityCount++;
-        backgroundHandler.removeCallbacks(stopChatGPTProxyWhenBackgrounded);
         currentActivity = new WeakReference<>(activity);
     }
 
     @Override
     public void onActivityResumed(@NonNull Activity activity) {
-
     }
 
     @Override
     public void onActivityPaused(@NonNull Activity activity) {
-
     }
 
     @Override
     public void onActivityStopped(@NonNull Activity activity) {
-        startedActivityCount = Math.max(0, startedActivityCount - 1);
-        if (startedActivityCount == 0) backgroundHandler.postDelayed(stopChatGPTProxyWhenBackgrounded, 1800);
+        // Do not stop the user-controlled global VPN when Android temporarily
+        // backgrounds FCL for the VPN permission confirmation or another system UI.
+        // The VPN must remain active until the user explicitly disconnects it.
     }
 
     @Override
     public void onActivitySaveInstanceState(@NonNull Activity activity, @NonNull Bundle bundle) {
-
     }
 
     @Override
