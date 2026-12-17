@@ -15,8 +15,6 @@ import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
-import java.net.InetSocketAddress;
-import java.net.Proxy;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -27,7 +25,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
-/** User-controlled multi-region node manager; uses only a loopback SOCKS proxy. */
+/** User-controlled multi-region node manager backed by Android VpnService TUN. */
 public final class ChatGPTProxyManager {
     public static final int LOCAL_PROXY_PORT = 20808;
     // Regional public feeds. Keep a small, diverse pool rather than relying on US only.
@@ -81,7 +79,7 @@ public final class ChatGPTProxyManager {
                     ChatGPTProxyService.recordDiagnostic(app, "node.attempt",
                             "index=" + candidateIndex + " type=" + node.optString("type", "unknown"));
                     if (!isCurrentRequest(requestId)) return;
-                    startOrReconfigure(app, buildLocalProxyConfig(node), requestId);
+                    startOrReconfigure(app, buildTunConfig(node), requestId);
                     String state = awaitState(app, 15000, requestId);
                     if (!isCurrentRequest(requestId)) return;
                     if (!ChatGPTProxyService.STATE_CONNECTED.equals(state)) {
@@ -182,17 +180,46 @@ public final class ChatGPTProxyManager {
         return tls != null && tls.optBoolean("enabled", false) && !tls.optBoolean("insecure", false);
     }
 
-    private static String buildLocalProxyConfig(JSONObject node) throws Exception {
+    private static String buildTunConfig(JSONObject node) throws Exception {
         String tag = node.optString("tag", "");
         if (tag.isEmpty()) throw new IllegalArgumentException("Node has no outbound tag");
+
+        // Android VpnService supplies the file descriptor through PlatformInterface.openTun.
+        // auto_route installs the default IPv4/IPv6 routes so all applications use this tunnel.
         JSONObject inbound = new JSONObject()
-                .put("type", "mixed")
-                .put("tag", "chatgpt-local")
-                .put("listen", "127.0.0.1")
-                .put("listen_port", LOCAL_PROXY_PORT);
-        JSONObject route = new JSONObject().put("final", tag);
+                .put("type", "tun")
+                .put("tag", "fcl-global-tun")
+                .put("address", new JSONArray()
+                        .put("172.19.0.1/30")
+                        .put("fdfe:dcba:9876::1/126"))
+                .put("mtu", 1500)
+                .put("stack", "system")
+                .put("dns_mode", "hijack")
+                .put("auto_route", true);
+
+        // Resolve DNS through the selected proxy node instead of leaking queries to
+        // the carrier or Wi-Fi resolver. The TUN's DNS address is handled by hijack mode.
+        JSONObject dnsServer = new JSONObject()
+                .put("tag", "fcl-remote-dns")
+                .put("type", "tls")
+                .put("server", "1.1.1.1")
+                .put("server_port", 853)
+                .put("detour", tag);
+        JSONObject dns = new JSONObject()
+                .put("servers", new JSONArray().put(dnsServer))
+                .put("final", "fcl-remote-dns");
+
+        JSONObject dnsRule = new JSONObject()
+                .put("protocol", "dns")
+                .put("action", "hijack-dns");
+        JSONObject route = new JSONObject()
+                .put("auto_detect_interface", true)
+                .put("rules", new JSONArray().put(dnsRule))
+                .put("final", tag);
+
         return new JSONObject()
                 .put("log", new JSONObject().put("level", "warn"))
+                .put("dns", dns)
                 .put("inbounds", new JSONArray().put(inbound))
                 .put("outbounds", new JSONArray().put(node))
                 .put("route", route)
@@ -300,8 +327,9 @@ public final class ChatGPTProxyManager {
     private static boolean probeChatGPT(Context app) {
         HttpURLConnection connection = null;
         try {
-            Proxy proxy = new Proxy(Proxy.Type.SOCKS, new InetSocketAddress("127.0.0.1", LOCAL_PROXY_PORT));
-            connection = (HttpURLConnection) new URL("https://chatgpt.com/").openConnection(proxy);
+            // This request is intentionally direct: this app is included in the Android
+            // VPN, so it validates the actual system TUN path rather than a loopback proxy.
+            connection = (HttpURLConnection) new URL("https://chatgpt.com/").openConnection();
             connection.setConnectTimeout(12000);
             connection.setReadTimeout(12000);
             connection.setInstanceFollowRedirects(false);

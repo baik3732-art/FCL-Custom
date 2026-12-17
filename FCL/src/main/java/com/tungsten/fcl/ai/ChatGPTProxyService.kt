@@ -277,16 +277,23 @@ class ChatGPTProxyService : VpnService() {
                     builder.excludeRoute(IpPrefix(InetAddress.getByName(address.address()), address.prefix()))
                 }
             } else {
+                var ipv4RouteCount = 0
                 val ipv4Ranges = options.inet4RouteRange
                 while (ipv4Ranges.hasNext()) {
                     val address = ipv4Ranges.next()
                     builder.addRoute(address.address(), address.prefix())
+                    ipv4RouteCount++
                 }
+                if (ipv4RouteCount == 0 && ipv4Count > 0) builder.addRoute("0.0.0.0", 0)
+
+                var ipv6RouteCount = 0
                 val ipv6Ranges = options.inet6RouteRange
                 while (ipv6Ranges.hasNext()) {
                     val address = ipv6Ranges.next()
                     builder.addRoute(address.address(), address.prefix())
+                    ipv6RouteCount++
                 }
+                if (ipv6RouteCount == 0 && ipv6Count > 0) builder.addRoute("::", 0)
             }
 
             val includedPackages = options.includePackage
@@ -369,7 +376,14 @@ class ChatGPTProxyService : VpnService() {
                 }
             }
         }
+        closeTunInterface()
         recordDiagnostic(this, "singbox.stop.done")
+    }
+
+    private fun closeTunInterface() {
+        val descriptor = vpnInterface
+        vpnInterface = null
+        runCatching { descriptor?.close() }
     }
 
     private fun isCurrentRequest(requestId: Long): Boolean = latestRequestId == requestId
@@ -416,8 +430,7 @@ class ChatGPTProxyService : VpnService() {
         recordDiagnostic(this, "vpn.permission.revoked")
         configureExecutor.execute {
             stopCore()
-            runCatching { vpnInterface?.close() }
-            vpnInterface = null
+            closeTunInterface()
             setState(STATE_DISCONNECTED, "VPN permission revoked")
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -432,8 +445,7 @@ class ChatGPTProxyService : VpnService() {
         }
         configureExecutor.shutdownNow()
         stopCore()
-        runCatching { vpnInterface?.close() }
-        vpnInterface = null
+        closeTunInterface()
         super.onDestroy()
     }
 

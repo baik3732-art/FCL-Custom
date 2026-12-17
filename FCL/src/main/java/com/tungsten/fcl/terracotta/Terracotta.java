@@ -3,6 +3,8 @@ package com.tungsten.fcl.terracotta;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
 import android.net.VpnService;
 import android.widget.Toast;
 
@@ -35,6 +37,7 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.logging.Level;
+import java.util.function.Consumer;
 
 public class Terracotta {
 
@@ -100,6 +103,39 @@ public class Terracotta {
         }, "Terracotta Background Daemon", true);
 
         initialized = true;
+    }
+
+    /**
+     * Stop EasyTier's native session workers before handing Android's single VPN slot
+     * to another VpnService. The existing Terracotta VPN is released only after the
+     * native stop barrier succeeds; callers must obtain explicit user consent first.
+     */
+    public static void stopAndWaitForVpnHandoff(Context context, Consumer<Boolean> callback) {
+        Context app = context.getApplicationContext();
+        new Thread(() -> {
+            boolean stopped = false;
+            try {
+                stopped = initialized && TerracottaAndroidAPI.stopAndWait(15_000L);
+                if (!initialized) stopped = !TerracottaVPNService.isRunning();
+                if (stopped && TerracottaVPNService.isRunning()) {
+                    Intent intent = new Intent(app, TerracottaVPNService.class)
+                            .setAction(TerracottaVPNService.ACTION_STOP);
+                    ContextCompat.startForegroundService(app, intent);
+                    long deadline = System.currentTimeMillis() + 5_000L;
+                    while (TerracottaVPNService.isRunning() && System.currentTimeMillis() < deadline) {
+                        Thread.sleep(50L);
+                    }
+                    stopped = !TerracottaVPNService.isRunning();
+                }
+            } catch (Throwable error) {
+                Logging.LOG.log(Level.WARNING, "Unable to hand off VPN ownership safely", error);
+                stopped = false;
+            }
+            boolean result = stopped;
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (callback != null) callback.accept(result);
+            });
+        }, "Terracotta VPN handoff").start();
     }
 
     public static void setWaiting(Context context, boolean manual) {

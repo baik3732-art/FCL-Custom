@@ -5,6 +5,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.net.VpnService;
 import android.view.View;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -12,6 +13,9 @@ import androidx.appcompat.app.AlertDialog;
 import com.tungsten.fcl.ai.ChatGPTProxyManager;
 import com.tungsten.fcl.ai.ChatGPTProxyService;
 import com.tungsten.fcl.activity.ChatGPTActivity;
+import com.tungsten.fcl.terracotta.Terracotta;
+import com.tungsten.fcl.terracotta.TerracottaVPNService;
+import com.tungsten.fcllibrary.component.FCLActivity;
 import android.widget.ListView;
 
 import androidx.annotation.NonNull;
@@ -152,6 +156,62 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
         }
     }
 
+    private void beginChatGPTVpnConnection() {
+        if (TerracottaVPNService.isRunning()) {
+            new AlertDialog.Builder(getContext())
+                    .setTitle("VPN 正在被 EasyTier 使用")
+                    .setMessage("Android 同一时间只能运行一个 VPN。继续后会先安全暂停 EasyTier；断开全局 VPN 后，需要你手动重新启动 EasyTier。是否继续？")
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton("暂停 EasyTier 并继续", (dialog, which) -> {
+                        nodeStatus.setText(R.string.chatgpt_node_connecting);
+                        connectNode.setEnabled(false);
+                        Terracotta.stopAndWaitForVpnHandoff(getContext(), stopped -> {
+                            if (!stopped) {
+                                connectNode.setEnabled(true);
+                                refreshChatGPTNodeStatus();
+                                Toast.makeText(getContext(), "EasyTier 未能安全停止，已取消 VPN 切换。", Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            requestChatGPTVpnPermission();
+                        });
+                    }).show();
+        } else {
+            requestChatGPTVpnPermission();
+        }
+    }
+
+    private void requestChatGPTVpnPermission() {
+        if (!(getContext() instanceof FCLActivity)) {
+            connectNode.setEnabled(true);
+            Toast.makeText(getContext(), "无法启动 Android VPN 授权界面。", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent permissionIntent = VpnService.prepare(getContext());
+        if (permissionIntent == null) {
+            startChatGPTNodeConnection();
+            return;
+        }
+        ((FCLActivity) getContext()).startActivityForResult(permissionIntent, result -> {
+            if (result.getResultCode() == Activity.RESULT_OK) {
+                startChatGPTNodeConnection();
+            } else {
+                connectNode.setEnabled(true);
+                refreshChatGPTNodeStatus();
+                Toast.makeText(getContext(), "VPN 授权被拒绝，未启动全局 VPN。", Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void startChatGPTNodeConnection() {
+        nodeStatus.setText(R.string.chatgpt_node_connecting);
+        connectNode.setEnabled(false);
+        ChatGPTProxyManager.connect(getContext(), message -> {
+            connectNode.setEnabled(true);
+            refreshChatGPTNodeStatus();
+            Toast.makeText(getContext(), message, Toast.LENGTH_LONG).show();
+        });
+    }
+
     private void refreshChatGPTNodeStatus() {
         if (nodeStatus == null) return;
         boolean connected = ChatGPTProxyManager.isConnected(getContext());
@@ -191,13 +251,7 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
                     .setMessage(R.string.chatgpt_node_warning_message)
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                        nodeStatus.setText(R.string.chatgpt_node_connecting);
-                        connectNode.setEnabled(false);
-                        ChatGPTProxyManager.connect(getContext(), message -> {
-                            connectNode.setEnabled(true);
-                            refreshChatGPTNodeStatus();
-                            Toast.makeText(getContext(), message, Toast.LENGTH_LONG).show();
-                        });
+                        beginChatGPTVpnConnection();
                     }).show();
         }
         if (view == disconnectNode) {
