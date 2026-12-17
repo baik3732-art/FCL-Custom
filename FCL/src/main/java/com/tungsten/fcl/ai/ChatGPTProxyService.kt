@@ -15,7 +15,6 @@ import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import io.nekohasekai.libbox.CommandServer
-import io.nekohasekai.libbox.DNSModeDisabled
 import io.nekohasekai.libbox.CommandServerHandler
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.OverrideOptions
@@ -224,45 +223,84 @@ class ChatGPTProxyService : VpnService() {
             .setMtu(options.mtu)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
-        options.inet4Address.forEach { builder.addAddress(it.address, it.prefix) }
-        options.inet6Address.forEach { builder.addAddress(it.address, it.prefix) }
+
+        var ipv4Count = 0
+        var ipv6Count = 0
+        val ipv4Addresses = options.inet4Address
+        while (ipv4Addresses.hasNext()) {
+            val address = ipv4Addresses.next()
+            builder.addAddress(address.address, address.prefix)
+            ipv4Count++
+        }
+        val ipv6Addresses = options.inet6Address
+        while (ipv6Addresses.hasNext()) {
+            val address = ipv6Addresses.next()
+            builder.addAddress(address.address, address.prefix)
+            ipv6Count++
+        }
 
         if (options.autoRoute) {
-            if (options.dnsMode != DNSModeDisabled) {
-                options.dnsServerAddress.forEach { builder.addDnsServer(it) }
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                options.inet4RouteAddress.forEach {
-                    builder.addRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
-                }
-                if (options.inet4RouteAddress.isEmpty() && options.inet4Address.isNotEmpty()) {
-                    builder.addRoute("0.0.0.0", 0)
-                }
-                options.inet6RouteAddress.forEach {
-                    builder.addRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
-                }
-                if (options.inet6RouteAddress.isEmpty() && options.inet6Address.isNotEmpty()) {
-                    builder.addRoute("::", 0)
-                }
-                options.inet4RouteExcludeAddress.forEach {
-                    builder.excludeRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
-                }
-                options.inet6RouteExcludeAddress.forEach {
-                    builder.excludeRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
-                }
-            } else {
-                options.inet4RouteRange.forEach { builder.addRoute(it.address, it.prefix) }
-                options.inet6RouteRange.forEach { builder.addRoute(it.address, it.prefix) }
+            // libbox 1.14.7 exposes Go iterators, not Kotlin Iterable collections.
+            // An empty DNS iterator is valid when DNS mode is disabled.
+            val dnsServers = options.dnsServerAddress
+            while (dnsServers.hasNext()) {
+                builder.addDnsServer(dnsServers.next())
             }
 
-            options.includePackage.forEach { packageName ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                var ipv4RouteCount = 0
+                val ipv4Routes = options.inet4RouteAddress
+                while (ipv4Routes.hasNext()) {
+                    val address = ipv4Routes.next()
+                    builder.addRoute(IpPrefix(InetAddress.getByName(address.address), address.prefix))
+                    ipv4RouteCount++
+                }
+                if (ipv4RouteCount == 0 && ipv4Count > 0) builder.addRoute("0.0.0.0", 0)
+
+                var ipv6RouteCount = 0
+                val ipv6Routes = options.inet6RouteAddress
+                while (ipv6Routes.hasNext()) {
+                    val address = ipv6Routes.next()
+                    builder.addRoute(IpPrefix(InetAddress.getByName(address.address), address.prefix))
+                    ipv6RouteCount++
+                }
+                if (ipv6RouteCount == 0 && ipv6Count > 0) builder.addRoute("::", 0)
+
+                val ipv4Excludes = options.inet4RouteExcludeAddress
+                while (ipv4Excludes.hasNext()) {
+                    val address = ipv4Excludes.next()
+                    builder.excludeRoute(IpPrefix(InetAddress.getByName(address.address), address.prefix))
+                }
+                val ipv6Excludes = options.inet6RouteExcludeAddress
+                while (ipv6Excludes.hasNext()) {
+                    val address = ipv6Excludes.next()
+                    builder.excludeRoute(IpPrefix(InetAddress.getByName(address.address), address.prefix))
+                }
+            } else {
+                val ipv4Ranges = options.inet4RouteRange
+                while (ipv4Ranges.hasNext()) {
+                    val address = ipv4Ranges.next()
+                    builder.addRoute(address.address, address.prefix)
+                }
+                val ipv6Ranges = options.inet6RouteRange
+                while (ipv6Ranges.hasNext()) {
+                    val address = ipv6Ranges.next()
+                    builder.addRoute(address.address, address.prefix)
+                }
+            }
+
+            val includedPackages = options.includePackage
+            while (includedPackages.hasNext()) {
+                val packageName = includedPackages.next()
                 try {
                     builder.addAllowedApplication(packageName)
                 } catch (e: NameNotFoundException) {
                     recordDiagnostic(this, "tun.package.include.missing", packageName)
                 }
             }
-            options.excludePackage.forEach { packageName ->
+            val excludedPackages = options.excludePackage
+            while (excludedPackages.hasNext()) {
+                val packageName = excludedPackages.next()
                 try {
                     builder.addDisallowedApplication(packageName)
                 } catch (e: NameNotFoundException) {
@@ -271,12 +309,15 @@ class ChatGPTProxyService : VpnService() {
             }
         }
 
-        if (options.httpProxyEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (options.isHTTPProxyEnabled() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val bypassDomains = ArrayList<String>()
+            val bypassIterator = options.httpProxyBypassDomain
+            while (bypassIterator.hasNext()) bypassDomains.add(bypassIterator.next())
             builder.setHttpProxy(
                 ProxyInfo.buildDirectProxy(
                     options.httpProxyServer,
                     options.httpProxyServerPort,
-                    options.httpProxyBypassDomain
+                    bypassDomains
                 )
             )
         }
@@ -286,7 +327,8 @@ class ChatGPTProxyService : VpnService() {
         val previous = vpnInterface
         vpnInterface = descriptor
         runCatching { previous?.close() }
-        recordDiagnostic(this, "tun.established", "mtu=" + options.mtu + " ipv4=" + options.inet4Address.size + " ipv6=" + options.inet6Address.size + " autoRoute=" + options.autoRoute)
+        recordDiagnostic(this, "tun.established",
+            "mtu=" + options.mtu + " ipv4=" + ipv4Count + " ipv6=" + ipv6Count + " autoRoute=" + options.autoRoute)
         return descriptor.fd
     }
 
