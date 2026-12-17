@@ -1,6 +1,7 @@
 package com.tungsten.fcl.ui.download.common;
 
 import com.tungsten.fclcore.download.BMCLAPIDownloadProvider;
+import com.tungsten.fclcore.mod.RemoteMod;
 import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository;
 
 import org.junit.Test;
@@ -13,6 +14,34 @@ import static org.junit.Assert.assertSame;
 
 /** Regression tests for the original FCL single-source and aggregate repository routing policy. */
 public class DownloadPageRepositoryRoutingTest {
+
+    @Test
+    public void aggregateSearchDeduplicatesSameTitleAndAuthorEvenWhenUpdatedFarApart() {
+        RemoteMod curse = remote("iris", "Iris Shaders", "coderbot");
+        RemoteMod modrinth = remote("irisshaders", "Iris Shaders", "coderbot");
+
+        org.junit.Assert.assertTrue(DownloadPage.sameProjectIdentity(curse, modrinth));
+    }
+
+    @Test
+    public void aggregateSearchDoesNotMergeSameTitleFromDifferentAuthors() {
+        RemoteMod first = remote("project-one", "World Map", "author-one");
+        RemoteMod second = remote("project-two", "World Map", "author-two");
+
+        org.junit.Assert.assertFalse(DownloadPage.sameProjectIdentity(first, second));
+    }
+
+    @Test
+    public void aggregateSearchUsesExactSlugAsStrongIdentity() {
+        RemoteMod first = remote("Iris-Shaders", "Old title", "author-one");
+        RemoteMod second = remote("iris_shaders", "New title", "author-two");
+
+        org.junit.Assert.assertTrue(DownloadPage.sameProjectIdentity(first, second));
+    }
+
+    private static RemoteMod remote(String slug, String title, String author) {
+        return new RemoteMod(slug, author, title, "", List.of(), "", "", null, 0, "");
+    }
 
     @Test
     public void curseForgeDetailEndpointsKeepOfficialAndMirrorCandidates() {
