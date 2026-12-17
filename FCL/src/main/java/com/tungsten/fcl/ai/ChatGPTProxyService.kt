@@ -194,8 +194,7 @@ class ChatGPTProxyService : VpnService() {
                     "clearDNSCache",
                     "startNeighborMonitor",
                     "closeNeighborMonitor",
-                    "registerMyInterface",
-                    "autoDetectInterfaceControl" -> null
+                    "registerMyInterface" -> null
                     "usePlatformAutoDetectInterfaceControl" -> true
                     "autoDetectInterfaceControl" -> {
                         val fd = (args?.firstOrNull() as? Number)?.toInt()
