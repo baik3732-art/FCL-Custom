@@ -6,6 +6,7 @@ import android.content.Context;
 import android.os.Bundle;
 import android.os.Build;
 import android.os.StrictMode;
+import com.tungsten.fcl.ai.ChatGPTProxyService;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -38,11 +39,7 @@ public class FCLApp extends Application implements Application.ActivityLifecycle
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
             try {
                 ChatGPTProxyService.recordDiagnostic(this, "process.uncaughtException",
-                        "thread=" + thread.getName() + " " + error.getClass().getName()
-                                + ": " + error.getMessage());
-                for (StackTraceElement frame : error.getStackTrace()) {
-                    ChatGPTProxyService.recordDiagnostic(this, "process.crash.frame", frame.toString());
-                }
+                        "thread=" + thread.getName(), error);
             } catch (Throwable ignored) {
                 // Preserve the platform crash handler even if diagnostics fail.
             }
