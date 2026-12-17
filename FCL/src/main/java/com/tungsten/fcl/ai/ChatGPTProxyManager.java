@@ -347,7 +347,9 @@ public final class ChatGPTProxyManager {
             connection.setConnectTimeout(10000);
             connection.setReadTimeout(10000);
             connection.setInstanceFollowRedirects(false);
-            connection.setRequestMethod("HEAD");
+            // Use a tiny ranged GET: some edge/CDN endpoints reject HEAD even when
+            // normal WebView GET requests are allowed.
+            connection.setRequestProperty("Range", "bytes=0-0");
             connection.setRequestProperty("User-Agent",
                     "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36");
             int code = connection.getResponseCode();
