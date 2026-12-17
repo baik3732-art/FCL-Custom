@@ -269,9 +269,10 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
             String connectedText = report.isEmpty()
                     ? getContext().getResources().getString(R.string.chatgpt_node_connected)
                     : getContext().getResources().getString(R.string.chatgpt_node_connected) + " · " + report;
-            nodeStatus.setText((CharSequence) connectedText);
+            nodeStatus.setText(connectedText + " · 点击查看 VPN 诊断");
         } else {
-            nodeStatus.setText(R.string.chatgpt_node_disconnected);
+            nodeStatus.setText(getContext().getResources().getString(R.string.chatgpt_node_disconnected)
+                    + " · 点击查看 VPN 诊断");
         }
         // Keep both controls available: connect also acts as reconnect, while
         // forced disconnect must remain usable even when persisted state is stale.
