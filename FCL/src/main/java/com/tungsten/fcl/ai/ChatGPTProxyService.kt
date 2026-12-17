@@ -330,8 +330,12 @@ class ChatGPTProxyService : VpnService() {
             )
         }
 
+        recordDiagnostic(this, "tun.establish.begin",
+            "mtu=" + options.mtu + " ipv4=" + ipv4Count + " ipv6=" + ipv6Count
+                    + " autoRoute=" + options.autoRoute)
         val descriptor = builder.establish()
-            ?: throw IllegalStateException("Android refused to establish the VPN TUN interface")
+        recordDiagnostic(this, "tun.establish.returned", "descriptorPresent=" + (descriptor != null))
+        descriptor ?: throw IllegalStateException("Android refused to establish the VPN TUN interface")
         val previous = vpnInterface
         vpnInterface = descriptor
         runCatching { previous?.close() }
