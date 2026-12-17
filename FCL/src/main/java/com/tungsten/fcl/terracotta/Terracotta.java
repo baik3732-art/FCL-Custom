@@ -120,7 +120,8 @@ public class Terracotta {
                 if (stopped && TerracottaVPNService.isRunning()) {
                     Intent intent = new Intent(app, TerracottaVPNService.class)
                             .setAction(TerracottaVPNService.ACTION_STOP);
-                    ContextCompat.startForegroundService(app, intent);
+                    // The service is already running; send a stop command without requesting a new FGS start.
+                    app.startService(intent);
                     long deadline = System.currentTimeMillis() + 5_000L;
                     while (TerracottaVPNService.isRunning() && System.currentTimeMillis() < deadline) {
                         Thread.sleep(50L);
