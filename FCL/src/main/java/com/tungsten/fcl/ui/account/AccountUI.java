@@ -5,6 +5,9 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.VpnService;
 import android.view.View;
 import android.widget.TextView;
@@ -181,6 +184,18 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
     }
 
     private void requestChatGPTVpnPermission() {
+        // Never silently pre-empt a VPN owned by another app. EasyTier is handled
+        // by the explicit handoff flow above; third-party VPNs must be disconnected by the user.
+        if (hasForeignVpnActive()) {
+            connectNode.setEnabled(true);
+            refreshChatGPTNodeStatus();
+            new AlertDialog.Builder(getContext())
+                    .setTitle("检测到其他 VPN")
+                    .setMessage("Android 同一时间只能运行一个 VPN。请先手动断开当前 VPN，再回来连接 FCL 全局 VPN。")
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+            return;
+        }
         if (!(getContext() instanceof FCLActivity)) {
             connectNode.setEnabled(true);
             Toast.makeText(getContext(), "无法启动 Android VPN 授权界面。", Toast.LENGTH_LONG).show();
@@ -200,6 +215,16 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
                 Toast.makeText(getContext(), "VPN 授权被拒绝，未启动全局 VPN。", Toast.LENGTH_LONG).show();
             }
         });
+    }
+
+    private boolean hasForeignVpnActive() {
+        if (ChatGPTProxyManager.isConnected(getContext())) return false;
+        ConnectivityManager connectivity = (ConnectivityManager) getContext()
+                .getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (connectivity == null) return false;
+        Network active = connectivity.getActiveNetwork();
+        NetworkCapabilities capabilities = active == null ? null : connectivity.getNetworkCapabilities(active);
+        return capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
     }
 
     private void startChatGPTNodeConnection() {

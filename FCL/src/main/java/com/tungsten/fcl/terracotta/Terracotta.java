@@ -3,6 +3,9 @@ package com.tungsten.fcl.terracotta;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Handler;
 import android.os.Looper;
 import android.net.VpnService;
@@ -123,10 +126,11 @@ public class Terracotta {
                     // The service is already running; send a stop command without requesting a new FGS start.
                     app.startService(intent);
                     long deadline = System.currentTimeMillis() + 5_000L;
-                    while (TerracottaVPNService.isRunning() && System.currentTimeMillis() < deadline) {
+                    while ((TerracottaVPNService.isRunning() || hasActiveVpnTransport(app))
+                            && System.currentTimeMillis() < deadline) {
                         Thread.sleep(50L);
                     }
-                    stopped = !TerracottaVPNService.isRunning();
+                    stopped = !TerracottaVPNService.isRunning() && !hasActiveVpnTransport(app);
                 }
             } catch (Throwable error) {
                 Logging.LOG.log(Level.WARNING, "Unable to hand off VPN ownership safely", error);
@@ -137,6 +141,14 @@ public class Terracotta {
                 if (callback != null) callback.accept(result);
             });
         }, "Terracotta VPN handoff").start();
+    }
+
+    private static boolean hasActiveVpnTransport(Context context) {
+        ConnectivityManager connectivity = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (connectivity == null) return false;
+        Network active = connectivity.getActiveNetwork();
+        NetworkCapabilities capabilities = active == null ? null : connectivity.getNetworkCapabilities(active);
+        return capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
     }
 
     public static void setWaiting(Context context, boolean manual) {
