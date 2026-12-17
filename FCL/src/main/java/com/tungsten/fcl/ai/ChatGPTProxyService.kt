@@ -222,7 +222,8 @@ class ChatGPTProxyService : VpnService() {
             .setSession("FCL ChatGPT Global VPN")
             .setMtu(options.mtu)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
+        // Preserve the underlying network's metered policy instead of advertising
+        // cellular-backed VPN traffic as unmetered.
 
         var ipv4Count = 0
         var ipv6Count = 0
@@ -507,6 +508,7 @@ class ChatGPTProxyService : VpnService() {
         const val KEY_REQUEST_ID = "request_id"
         const val KEY_STATE = "state"
         const val KEY_ERROR = "error"
+        const val KEY_LAST_REPORT = "last_report"
         const val STATE_CONNECTING = "connecting"
         const val STATE_CONNECTED = "connected"
         const val STATE_ERROR = "error"

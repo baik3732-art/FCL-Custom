@@ -240,7 +240,14 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
     private void refreshChatGPTNodeStatus() {
         if (nodeStatus == null) return;
         boolean connected = ChatGPTProxyManager.isConnected(getContext());
-        nodeStatus.setText(connected ? R.string.chatgpt_node_connected : R.string.chatgpt_node_disconnected);
+        if (connected) {
+            String report = ChatGPTProxyManager.getConnectionReport(getContext());
+            nodeStatus.setText(report.isEmpty()
+                    ? getResources().getString(R.string.chatgpt_node_connected)
+                    : getResources().getString(R.string.chatgpt_node_connected) + " · " + report);
+        } else {
+            nodeStatus.setText(R.string.chatgpt_node_disconnected);
+        }
         // Keep both controls available: connect also acts as reconnect, while
         // forced disconnect must remain usable even when persisted state is stale.
         connectNode.setVisibility(View.VISIBLE);

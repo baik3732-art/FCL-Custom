@@ -58,6 +58,7 @@ public final class ChatGPTProxyManager {
         WORKER.execute(() -> {
             try {
                 ChatGPTProxyService.recordDiagnostic(app, "manager.connect.begin", "request=" + requestId);
+                saveConnectionReport(app, "正在获取并检测节点…");
                 ChatGPTProxyService.recordDiagnostic(app, "feed.download.begin", "");
                 JSONObject root = new JSONObject(downloadFeed(app));
                 if (!isCurrentRequest(requestId)) return;
@@ -88,21 +89,30 @@ public final class ChatGPTProxyManager {
                         lastFailure = readError(app, "Node startup failed");
                         continue;
                     }
-                    if (probeChatGPT(app)) {
-                        ChatGPTProxyService.recordDiagnostic(app, "node.connected", "index=" + candidateIndex);
+                    ProbeResult probe = probeChatGPT(app);
+                    String region = regionForNode(node);
+                    if (probe.isUsable()) {
+                        String report = region + " · HTTP " + probe.httpStatus + " · " + probe.latencyMs + " ms";
+                        saveConnectionReport(app, report);
+                        ChatGPTProxyService.recordDiagnostic(app, "node.connected",
+                                "index=" + candidateIndex + " region=" + region
+                                        + " http=" + probe.httpStatus + " latency_ms=" + probe.latencyMs);
                         completeIfCurrent(callback,
-                                "Connected through a tested public node. The node remains untrusted.", requestId);
+                                "已连接：" + report + "。公共节点不受 FCL 控制，请勿传输敏感信息。", requestId);
                         return;
                     }
-                    ChatGPTProxyService.recordDiagnostic(app, "node.probe.failed", "index=" + candidateIndex);
-                    lastFailure = "Node started but ChatGPT returned an inaccessible HTTP response";
+                    ChatGPTProxyService.recordDiagnostic(app, "node.probe.failed",
+                            "index=" + candidateIndex + " region=" + region
+                                    + " http=" + probe.httpStatus + " error=" + probe.error);
+                    lastFailure = probe.error;
                 }
                 throw new IllegalStateException(lastFailure);
             } catch (Throwable e) {
                 if (!isCurrentRequest(requestId)) return;
                 ChatGPTProxyService.recordDiagnostic(app, "manager.connect.failed", e);
+                saveConnectionReport(app, "连接失败：" + safeMessage(e));
                 stop(app);
-                complete(callback, "Connection failed: " + safeMessage(e));
+                complete(callback, "连接失败：" + safeMessage(e));
             }
         });
     }
@@ -204,6 +214,9 @@ public final class ChatGPTProxyManager {
                 .put("type", "tls")
                 .put("server", "1.1.1.1")
                 .put("server_port", 853)
+                .put("tls", new JSONObject()
+                        .put("enabled", true)
+                        .put("server_name", "cloudflare-dns.com"))
                 .put("detour", tag);
         JSONObject dns = new JSONObject()
                 .put("servers", new JSONArray().put(dnsServer))
@@ -324,28 +337,69 @@ public final class ChatGPTProxyManager {
         throw new IllegalStateException(String.join("; ", failures));
     }
 
-    private static boolean probeChatGPT(Context app) {
+    private static ProbeResult probeChatGPT(Context app) {
         HttpURLConnection connection = null;
+        long startedAt = System.nanoTime();
         try {
             // This request is intentionally direct: this app is included in the Android
             // VPN, so it validates the actual system TUN path rather than a loopback proxy.
             connection = (HttpURLConnection) new URL("https://chatgpt.com/").openConnection();
-            connection.setConnectTimeout(12000);
-            connection.setReadTimeout(12000);
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(10000);
             connection.setInstanceFollowRedirects(false);
+            connection.setRequestMethod("HEAD");
             connection.setRequestProperty("User-Agent",
                     "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36");
             int code = connection.getResponseCode();
-            ChatGPTProxyService.recordDiagnostic(app, "chatgpt.probe.response", "http=" + code);
-            // A TCP/TLS response alone is not enough: 4xx/5xx means ChatGPT is not
-            // usable through this candidate. Accept redirects because the endpoint
-            // may legitimately redirect to a regional/login URL.
-            return code >= 200 && code < 400;
+            long latencyMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                    System.nanoTime() - startedAt);
+            ChatGPTProxyService.recordDiagnostic(app, "chatgpt.probe.response",
+                    "http=" + code + " latency_ms=" + latencyMs);
+            return new ProbeResult(code, latencyMs,
+                    code >= 200 && code < 400 ? "" : "ChatGPT HTTP " + code);
         } catch (Exception e) {
-            ChatGPTProxyService.recordDiagnostic(app, "chatgpt.probe.failed", e.getClass().getSimpleName());
-            return false;
+            long latencyMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                    System.nanoTime() - startedAt);
+            ChatGPTProxyService.recordDiagnostic(app, "chatgpt.probe.failed",
+                    e.getClass().getSimpleName() + " latency_ms=" + latencyMs);
+            return new ProbeResult(-1, latencyMs,
+                    e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
         } finally {
             if (connection != null) connection.disconnect();
+        }
+    }
+
+    private static String regionForNode(JSONObject node) {
+        String tag = node.optString("tag", "");
+        int separator = tag.indexOf('-');
+        return separator > 0 ? tag.substring(0, separator).toUpperCase(java.util.Locale.ROOT) : "未知地区";
+    }
+
+    private static void saveConnectionReport(Context app, String report) {
+        app.getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString(ChatGPTProxyService.KEY_LAST_REPORT, report)
+                .apply();
+    }
+
+    public static String getConnectionReport(Context context) {
+        return context.getApplicationContext()
+                .getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(ChatGPTProxyService.KEY_LAST_REPORT, "");
+    }
+
+    private static final class ProbeResult {
+        final int httpStatus;
+        final long latencyMs;
+        final String error;
+
+        ProbeResult(int httpStatus, long latencyMs, String error) {
+            this.httpStatus = httpStatus;
+            this.latencyMs = latencyMs;
+            this.error = error;
+        }
+
+        boolean isUsable() {
+            return httpStatus >= 200 && httpStatus < 400;
         }
     }
 
