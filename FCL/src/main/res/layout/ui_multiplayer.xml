@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="18dp">
+
+        <com.tungsten.fcllibrary.component.view.FCLTextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/multiplayer_page_title"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <com.tungsten.fcllibrary.component.view.FCLTextView
+            android:id="@+id/multiplayer_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:padding="12dp"
+            android:background="@drawable/bg_container_white"
+            android:text="@string/multiplayer_waiting"
+            android:textSize="16sp"
+            app:auto_text_tint="true"
+            app:auto_text_background_tint="true" />
+
+        <com.tungsten.fcllibrary.component.view.FCLProgressBar
+            android:id="@+id/multiplayer_progress"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_marginTop="10dp"
+            android:indeterminate="true"
+            android:visibility="gone"
+            style="@style/Widget.AppCompat.ProgressBar.Horizontal" />
+
+        <com.tungsten.fcllibrary.component.view.FCLTextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="@string/multiplayer_host_hint"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <com.tungsten.fcllibrary.component.view.FCLButton
+            android:id="@+id/multiplayer_create_room"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/multiplayer_create_room"
+            android:visibility="gone" />
+
+        <com.tungsten.fcllibrary.component.view.FCLTextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="@string/multiplayer_join_section"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <com.tungsten.fcllibrary.component.view.FCLEditText
+            android:id="@+id/multiplayer_room_code"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="@string/multiplayer_room_code_hint"
+            android:singleLine="true"
+            android:inputType="textCapCharacters|textNoSuggestions" />
+
+        <com.tungsten.fcllibrary.component.view.FCLButton
+            android:id="@+id/multiplayer_join_room"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/multiplayer_join_room" />
+
+        <com.tungsten.fcllibrary.component.view.FCLTextView
+            android:id="@+id/multiplayer_result"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:padding="12dp"
+            android:background="@drawable/bg_container_white"
+            android:textIsSelectable="true"
+            android:textSize="18sp"
+            android:visibility="gone"
+            app:auto_text_tint="true"
+            app:auto_text_background_tint="true" />
+
+        <com.tungsten.fcllibrary.component.view.FCLTextView
+            android:id="@+id/multiplayer_players"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:visibility="gone"
+            android:textSize="13sp" />
+
+        <com.tungsten.fcllibrary.component.view.FCLButton
+            android:id="@+id/multiplayer_copy_result"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/multiplayer_copy_result"
+            android:visibility="gone" />
+
+        <com.tungsten.fcllibrary.component.view.FCLButton
+            android:id="@+id/multiplayer_stop_room"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/multiplayer_stop_room"
+            android:visibility="gone" />
+
+    </androidx.appcompat.widget.LinearLayoutCompat>
+</ScrollView>
