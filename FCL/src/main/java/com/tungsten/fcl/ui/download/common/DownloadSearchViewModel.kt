@@ -41,6 +41,9 @@ class DownloadSearchViewModel : ViewModel() {
         /** 当前模式最新请求序号；旧响应必须丢弃，不能覆盖后发起的查询。 */
         @JvmField
         var requestGeneration: Long = 0L
+        /** 当前在途请求的参数签名；相同参数的重复触发直接合并，避免短时间重复打 API。 */
+        @JvmField
+        var activeSearchKey: String? = null
         /** 上次搜索失败（恢复时据此直接渲染失败态与重试入口而不重搜） */
         @JvmField
         var failed: Boolean = false
