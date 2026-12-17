@@ -50,6 +50,22 @@ public class CrossSourceProjectDeduplicatorTest {
 
 
     @Test
+    public void curatedMappingDeduplicatesDifferentPlatformSlugsWithoutTimestampGuessing() {
+        assertTrue(CrossSourceProjectDeduplicator.isSameCrossSourceProject(
+                "irisshaders", null, true,
+                "iris", null, false,
+                "iris"));
+    }
+
+    @Test
+    public void curatedMappingDoesNotMergeSameProviderResults() {
+        assertFalse(CrossSourceProjectDeduplicator.isSameCrossSourceProject(
+                "irisshaders", UPDATED, true,
+                "iris", UPDATED, true,
+                "iris"));
+    }
+
+    @Test
     public void replacesBrokenEarlierSourceWithUsableMirror() {
         assertTrue(CrossSourceProjectDeduplicator.shouldReplaceExisting(false, true));
     }
