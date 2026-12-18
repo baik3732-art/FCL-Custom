@@ -9,8 +9,11 @@ import android.content.Intent
 import android.content.pm.PackageManager.NameNotFoundException
 import android.net.ConnectivityManager
 import android.net.IpPrefix
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.ProxyInfo
 import android.net.VpnService
+import android.system.OsConstants
 import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
@@ -18,19 +21,25 @@ import android.os.Process
 import android.util.Log
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
+import io.nekohasekai.libbox.ConnectionOwner
+import io.nekohasekai.libbox.InterfaceUpdateListener
 import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.NetworkInterfaceIterator
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.PlatformInterface
 import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
+import io.nekohasekai.libbox.StringIterator
+import io.nekohasekai.libbox.NetworkInterface as LibboxNetworkInterface
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface as AndroidNetworkInterface
 import java.util.Collections
 import java.util.concurrent.Executors
 
@@ -46,6 +55,9 @@ class ChatGPTProxyService : VpnService() {
     private val stateLock = Any()
     private val configureExecutor = Executors.newSingleThreadExecutor()
     @Volatile private var latestRequestId = 0L
+    @Volatile private var interfaceMonitorCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var monitoredInterfaceListener: InterfaceUpdateListener? = null
+    @Volatile private var ownTunInterfaceName: String = ""
 
     override fun onCreate() {
         super.onCreate()
@@ -190,15 +202,26 @@ class ChatGPTProxyService : VpnService() {
                     "usePlatformShell",
                     "usePlatformBridge",
                     "usePlatformAutoRedirect" -> false
-                    "getInterfaces" -> Collections.emptyList<Any>()
+                    "getInterfaces" -> getNetworkInterfaces()
                     "readWIFIState" -> WIFIState("", "")
                     "localDNSTransport" -> null
-                    "startDefaultInterfaceMonitor",
-                    "closeDefaultInterfaceMonitor",
-                    "clearDNSCache",
-                    "startNeighborMonitor",
-                    "closeNeighborMonitor",
-                    "registerMyInterface" -> null
+                    "startDefaultInterfaceMonitor" -> {
+                        val listener = args?.firstOrNull() as? InterfaceUpdateListener
+                            ?: throw IllegalArgumentException("Missing default-interface listener")
+                        startDefaultInterfaceMonitor(listener)
+                        null
+                    }
+                    "closeDefaultInterfaceMonitor" -> {
+                        val listener = args?.firstOrNull() as? InterfaceUpdateListener
+                        closeDefaultInterfaceMonitor(listener)
+                        null
+                    }
+                    "registerMyInterface" -> {
+                        ownTunInterfaceName = args?.firstOrNull() as? String ?: ""
+                        recordDiagnostic(this, "tun.interface.registered", ownTunInterfaceName)
+                        null
+                    }
+                    "clearDNSCache", "startNeighborMonitor", "closeNeighborMonitor" -> null
                     "usePlatformAutoDetectInterfaceControl" -> true
                     "autoDetectInterfaceControl" -> {
                         val fd = (args?.firstOrNull() as? Number)?.toInt()
@@ -223,7 +246,7 @@ class ChatGPTProxyService : VpnService() {
      * Resolve the UID behind a socket using Android's supported VPN API.
      * Returning null here is unsafe: libbox expects a ConnectionOwner or an error.
      */
-    private fun findConnectionOwner(args: Array<out Any?>?): Any {
+    private fun findConnectionOwner(args: Array<out Any?>?): ConnectionOwner {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             throw UnsupportedOperationException("Connection owner lookup requires Android 10 or newer")
         }
@@ -248,14 +271,135 @@ class ChatGPTProxyService : VpnService() {
         }
 
         val packages = packageManager.getPackagesForUid(uid)?.toList() ?: emptyList()
-        val ownerClass = Class.forName("io.nekohasekai.libbox.ConnectionOwner")
-        val constructor = ownerClass.getConstructor(
-            Int::class.javaPrimitiveType!!, String::class.java, String::class.java,
-            List::class.java, List::class.java
-        )
-        val owner = constructor.newInstance(uid, packages.firstOrNull() ?: "", "", emptyList<String>(), packages)
+        val owner = ConnectionOwner().apply {
+            userId = uid
+            userName = packages.firstOrNull() ?: ""
+            setAndroidPackageNames(StringArray(packages.iterator()))
+        }
         recordDiagnostic(this, "connectionOwner.resolved", "protocol=$protocol uid=$uid packages=${packages.size}")
         return owner
+    }
+
+    /**
+     * Enumerate the physical Android networks for sing-box. The TUN interface itself
+     * must not be returned, otherwise auto-detect can select the VPN as its own uplink.
+     */
+    private fun getNetworkInterfaces(): NetworkInterfaceIterator {
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+            ?: throw IllegalStateException("ConnectivityManager is unavailable")
+        val androidInterfaces = Collections.list(AndroidNetworkInterface.getNetworkInterfaces())
+        val result = ArrayList<LibboxNetworkInterface>()
+
+        for (network in connectivity.allNetworks) {
+            val linkProperties = connectivity.getLinkProperties(network) ?: continue
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: continue
+            val interfaceName = linkProperties.interfaceName ?: continue
+            if (interfaceName.isBlank() || interfaceName == ownTunInterfaceName) continue
+
+            val androidInterface = androidInterfaces.firstOrNull { it.name == interfaceName } ?: continue
+            val item = LibboxNetworkInterface().apply {
+                name = interfaceName
+                index = androidInterface.index
+                mtu = runCatching { androidInterface.mtu }.getOrDefault(0)
+                addresses = StringArray(androidInterface.interfaceAddresses.map {
+                    "${it.address.hostAddress}/${it.networkPrefixLength}"
+                }.iterator())
+                dnsServer = StringArray(linkProperties.dnsServers.mapNotNull { it.hostAddress }.iterator())
+                gateway = StringArray(linkProperties.routes
+                    .filter { it.destination.prefixLength == 0 }
+                    .mapNotNull { it.gateway }
+                    .filterNot { it.isAnyLocalAddress }
+                    .mapNotNull { it.hostAddress }
+                    .iterator())
+                type = when {
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Libbox.InterfaceTypeCellular
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> Libbox.InterfaceTypeEthernet
+                    else -> Libbox.InterfaceTypeOther
+                }
+                var interfaceFlags = 0
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    interfaceFlags = interfaceFlags or OsConstants.IFF_UP or OsConstants.IFF_RUNNING
+                }
+                if (androidInterface.isLoopback) interfaceFlags = interfaceFlags or OsConstants.IFF_LOOPBACK
+                if (androidInterface.isPointToPoint) interfaceFlags = interfaceFlags or OsConstants.IFF_POINTOPOINT
+                if (androidInterface.supportsMulticast()) interfaceFlags = interfaceFlags or OsConstants.IFF_MULTICAST
+                flags = interfaceFlags
+                metered = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            }
+            result.add(item)
+        }
+
+        recordDiagnostic(this, "interfaces.enumerated", "count=${result.size} names=${result.joinToString(",") { it.name }}")
+        return InterfaceArray(result.iterator())
+    }
+
+    private fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+            ?: throw IllegalStateException("ConnectivityManager is unavailable")
+        closeDefaultInterfaceMonitor(monitoredInterfaceListener)
+        monitoredInterfaceListener = listener
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                notifyDefaultInterface(network, listener)
+            }
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: android.net.LinkProperties) {
+                if (network == connectivity.activeNetwork) notifyDefaultInterface(network, listener)
+            }
+
+            override fun onLost(network: Network) {
+                if (network == connectivity.activeNetwork) {
+                    listener.updateDefaultInterface("", -1, false, false)
+                }
+            }
+        }
+        interfaceMonitorCallback = callback
+        connectivity.registerDefaultNetworkCallback(callback)
+        connectivity.activeNetwork?.let { notifyDefaultInterface(it, listener) }
+        recordDiagnostic(this, "network.monitor.started")
+    }
+
+    private fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener?) {
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+            ?: return
+        val callback = interfaceMonitorCallback ?: return
+        if (listener != null && monitoredInterfaceListener !== listener) return
+        runCatching { connectivity.unregisterNetworkCallback(callback) }
+        interfaceMonitorCallback = null
+        monitoredInterfaceListener = null
+        recordDiagnostic(this, "network.monitor.stopped")
+    }
+
+    private fun notifyDefaultInterface(network: Network, listener: InterfaceUpdateListener) {
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
+        val properties = connectivity.getLinkProperties(network) ?: return
+        val name = properties.interfaceName ?: return
+        if (name == ownTunInterfaceName) return
+        val index = runCatching { AndroidNetworkInterface.getByName(name)?.index ?: -1 }.getOrDefault(-1)
+        if (index < 0) {
+            recordDiagnostic(this, "network.monitor.interfaceMissing", "name=$name")
+            return
+        }
+        val capabilities = connectivity.getNetworkCapabilities(network)
+        val metered = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true
+        listener.updateDefaultInterface(name, index, metered, false)
+        recordDiagnostic(this, "network.default.updated", "name=$name index=$index metered=$metered")
+    }
+
+    private class InterfaceArray(
+        private val iterator: Iterator<LibboxNetworkInterface>
+    ) : NetworkInterfaceIterator {
+        override fun hasNext(): Boolean = iterator.hasNext()
+        override fun next(): LibboxNetworkInterface = iterator.next()
+    }
+
+    private class StringArray(
+        private val iterator: Iterator<String>
+    ) : StringIterator {
+        override fun len(): Int = 0
+        override fun hasNext(): Boolean = iterator.hasNext()
+        override fun next(): String = iterator.next()
     }
 
     private fun openTun(options: TunOptions): Int {
