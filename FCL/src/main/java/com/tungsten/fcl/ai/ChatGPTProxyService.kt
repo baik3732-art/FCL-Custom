@@ -171,7 +171,7 @@ class ChatGPTProxyService : VpnService() {
         val proxy = Proxy.newProxyInstance(
             CommandServerHandler::class.java.classLoader,
             arrayOf(CommandServerHandler::class.java),
-            InvocationHandler { _, method, _ ->
+            InvocationHandler { _, method, args ->
                 when (method.name) {
                     "getSystemProxyStatus" -> SystemProxyStatus()
                     "serviceStop" -> {
