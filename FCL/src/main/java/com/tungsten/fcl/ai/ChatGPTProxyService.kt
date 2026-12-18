@@ -361,8 +361,11 @@ class ChatGPTProxyService : VpnService() {
             }
 
             override fun onLost(network: Network) {
-                if (network == connectivity.activeNetwork) {
+                val activeNetwork = connectivity.activeNetwork
+                if (activeNetwork == null) {
                     listener.updateDefaultInterface("", -1, false, false)
+                } else {
+                    notifyDefaultInterface(activeNetwork, listener)
                 }
             }
         }
