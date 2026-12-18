@@ -250,7 +250,7 @@ class ChatGPTProxyService : VpnService() {
         val packages = packageManager.getPackagesForUid(uid)?.toList() ?: emptyList()
         val ownerClass = Class.forName("io.nekohasekai.libbox.ConnectionOwner")
         val constructor = ownerClass.getConstructor(
-            Int::class.javaPrimitiveType, String::class.java, String::class.java,
+            Int::class.javaPrimitiveType!!, String::class.java, String::class.java,
             List::class.java, List::class.java
         )
         val owner = constructor.newInstance(uid, packages.firstOrNull() ?: "", "", emptyList<String>(), packages)
