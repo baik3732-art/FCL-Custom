@@ -248,7 +248,19 @@ class ChatGPTProxyService : VpnService() {
      */
     private fun findConnectionOwner(args: Array<out Any?>?): ConnectionOwner {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            throw UnsupportedOperationException("Connection owner lookup requires Android 10 or newer")
+            val protocol = (args?.getOrNull(0) as? Number)?.toInt()
+                ?: throw IllegalArgumentException("Missing IP protocol")
+            val sourceAddress = args.getOrNull(1) as? String
+                ?: throw IllegalArgumentException("Missing source address")
+            val sourcePort = (args.getOrNull(2) as? Number)?.toInt()
+                ?: throw IllegalArgumentException("Missing source port")
+            val destinationAddress = args.getOrNull(3) as? String
+                ?: throw IllegalArgumentException("Missing destination address")
+            val destinationPort = (args.getOrNull(4) as? Number)?.toInt()
+                ?: throw IllegalArgumentException("Missing destination port")
+            return Libbox.findConnectionOwner(
+                protocol, sourceAddress, sourcePort, destinationAddress, destinationPort
+            ) ?: throw IllegalStateException("libbox could not identify the socket owner")
         }
         val values = args ?: throw IllegalArgumentException("Missing connection owner arguments")
         if (values.size < 5) throw IllegalArgumentException("Incomplete connection owner arguments")
