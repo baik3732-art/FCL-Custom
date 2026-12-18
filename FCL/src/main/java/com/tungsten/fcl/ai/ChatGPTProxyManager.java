@@ -89,10 +89,12 @@ public final class ChatGPTProxyManager {
                         lastFailure = readError(app, "Node startup failed");
                         continue;
                     }
+                    DnsDiagnostic dnsDiagnostic = runDnsDiagnostics(app);
                     ProbeResult probe = probeChatGPT(app);
                     String region = regionForNode(node);
                     if (probe.isUsable()) {
-                        String report = region + " · HTTP " + probe.httpStatus + " · " + probe.latencyMs + " ms";
+                        String report = region + " · HTTP " + probe.httpStatus + " · " + probe.latencyMs
+                                + " ms · DNS " + dnsDiagnostic.summary;
                         saveConnectionReport(app, report);
                         ChatGPTProxyService.recordDiagnostic(app, "node.connected",
                                 "index=" + candidateIndex + " region=" + region
@@ -335,6 +337,176 @@ public final class ChatGPTProxyManager {
             }
         }
         throw new IllegalStateException(String.join("; ", failures));
+    }
+
+    /**
+     * Compares Android's resolver (which should be routed through the TUN DNS hijack)
+     * with two independent DNS-over-HTTPS resolvers. A mismatch is evidence of
+     * inconsistent DNS answers, not proof of deliberate DNS poisoning: CDN answers
+     * can legitimately vary by resolver and location.
+     */
+    private static DnsDiagnostic runDnsDiagnostics(Context app) {
+        final String domain = "chatgpt.com";
+        long systemStarted = System.nanoTime();
+        java.util.Set<String> systemAnswers = new java.util.TreeSet<>();
+        String systemError = "";
+        try {
+            for (java.net.InetAddress address : java.net.InetAddress.getAllByName(domain)) {
+                systemAnswers.add(address.getHostAddress());
+            }
+        } catch (Exception e) {
+            systemError = e.getClass().getSimpleName() + ": " + safeMessage(e);
+        }
+        long systemMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                System.nanoTime() - systemStarted);
+
+        DnsOverHttpsResult cloudflare = queryDnsOverHttps(
+                "https://cloudflare-dns.com/dns-query?name=" + domain + "&type=A",
+                "application/dns-json");
+        DnsOverHttpsResult google = queryDnsOverHttps(
+                "https://dns.google/resolve?name=" + domain + "&type=A",
+                "application/dns-json");
+
+        boolean hasSystem = !systemAnswers.isEmpty();
+        boolean hasReference = !cloudflare.addresses.isEmpty() || !google.addresses.isEmpty();
+        boolean overlap = intersects(systemAnswers, cloudflare.addresses)
+                || intersects(systemAnswers, google.addresses);
+        String classification;
+        if (!hasSystem && !hasReference) {
+            classification = "DNS_ALL_FAILED";
+        } else if (!hasSystem) {
+            classification = "SYSTEM_DNS_FAILED";
+        } else if (!hasReference) {
+            classification = "DOH_UNAVAILABLE";
+        } else if (overlap) {
+            classification = "DNS_MATCH_OR_CDN_VARIANCE";
+        } else {
+            classification = "DNS_ANSWER_MISMATCH_POSSIBLE_INTERFERENCE";
+        }
+
+        String detail = "domain=" + domain
+                + " system_ms=" + systemMs
+                + " system=" + joinAddresses(systemAnswers)
+                + " system_error=" + systemError
+                + " cloudflare_http=" + cloudflare.httpStatus
+                + " cloudflare_ms=" + cloudflare.latencyMs
+                + " cloudflare=" + joinAddresses(cloudflare.addresses)
+                + " cloudflare_error=" + cloudflare.error
+                + " google_http=" + google.httpStatus
+                + " google_ms=" + google.latencyMs
+                + " google=" + joinAddresses(google.addresses)
+                + " google_error=" + google.error
+                + " classification=" + classification;
+        ChatGPTProxyService.recordDiagnostic(app, "dns.diagnostic", detail);
+
+        String summary;
+        switch (classification) {
+            case "DNS_ALL_FAILED":
+                summary = "解析全部失败";
+                break;
+            case "SYSTEM_DNS_FAILED":
+                summary = "系统 DNS 失败";
+                break;
+            case "DOH_UNAVAILABLE":
+                summary = "加密 DNS 不可达";
+                break;
+            case "DNS_ANSWER_MISMATCH_POSSIBLE_INTERFERENCE":
+                summary = "解析结果不一致（待核实）";
+                break;
+            default:
+                summary = "解析有响应";
+                break;
+        }
+        return new DnsDiagnostic(classification, summary);
+    }
+
+    private static DnsOverHttpsResult queryDnsOverHttps(String endpoint, String accept) {
+        HttpURLConnection connection = null;
+        long started = System.nanoTime();
+        try {
+            connection = (HttpURLConnection) new URL(endpoint).openConnection();
+            connection.setConnectTimeout(7000);
+            connection.setReadTimeout(7000);
+            connection.setRequestProperty("Accept", accept);
+            connection.setRequestProperty("User-Agent", "FCL-Custom-VPN-Diagnostics/1.3.8.1");
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) {
+                return new DnsOverHttpsResult(code, elapsedMs(started),
+                        new java.util.TreeSet<>(), "HTTP " + code);
+            }
+            try (InputStream input = connection.getInputStream();
+                 BufferedReader reader = new BufferedReader(
+                         new InputStreamReader(input, StandardCharsets.UTF_8))) {
+                StringBuilder body = new StringBuilder();
+                char[] buffer = new char[4096];
+                int count;
+                while ((count = reader.read(buffer)) != -1) {
+                    body.append(buffer, 0, count);
+                    if (body.length() > 128 * 1024) throw new IllegalStateException("DNS response too large");
+                }
+                JSONObject root = new JSONObject(body.toString());
+                int status = root.optInt("Status", -1);
+                if (status != 0) {
+                    return new DnsOverHttpsResult(code, elapsedMs(started),
+                            new java.util.TreeSet<>(), "DNS status " + status);
+                }
+                java.util.Set<String> addresses = new java.util.TreeSet<>();
+                JSONArray answers = root.optJSONArray("Answer");
+                if (answers != null) {
+                    for (int i = 0; i < answers.length(); i++) {
+                        JSONObject answer = answers.optJSONObject(i);
+                        if (answer != null && answer.optInt("type", -1) == 1) {
+                            String data = answer.optString("data", "").trim();
+                            if (!data.isEmpty()) addresses.add(data);
+                        }
+                    }
+                }
+                return new DnsOverHttpsResult(code, elapsedMs(started), addresses, "");
+            }
+        } catch (Exception e) {
+            return new DnsOverHttpsResult(-1, elapsedMs(started),
+                    new java.util.TreeSet<>(), e.getClass().getSimpleName() + ": " + safeMessage(e));
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private static boolean intersects(java.util.Set<String> first, java.util.Set<String> second) {
+        for (String value : first) if (second.contains(value)) return true;
+        return false;
+    }
+
+    private static String joinAddresses(java.util.Set<String> addresses) {
+        return addresses.isEmpty() ? "none" : String.join(",", addresses);
+    }
+
+    private static long elapsedMs(long startedAt) {
+        return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+    }
+
+    private static final class DnsDiagnostic {
+        final String classification;
+        final String summary;
+
+        DnsDiagnostic(String classification, String summary) {
+            this.classification = classification;
+            this.summary = summary;
+        }
+    }
+
+    private static final class DnsOverHttpsResult {
+        final int httpStatus;
+        final long latencyMs;
+        final java.util.Set<String> addresses;
+        final String error;
+
+        DnsOverHttpsResult(int httpStatus, long latencyMs,
+                           java.util.Set<String> addresses, String error) {
+            this.httpStatus = httpStatus;
+            this.latencyMs = latencyMs;
+            this.addresses = addresses;
+            this.error = error;
+        }
     }
 
     private static ProbeResult probeChatGPT(Context app) {
