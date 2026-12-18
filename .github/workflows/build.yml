@@ -53,14 +53,18 @@ jobs:
 
       - name: Install Rust nightly, Android target and native build tools
         run: |
-          rustup toolchain install nightly --profile minimal --component rust-src
-          rustup target add --toolchain nightly "${{ matrix.target }}"
+          rustup toolchain install nightly-2026-11-13 --profile minimal --component rust-src
+          rustup target add --toolchain nightly-2026-11-13 "${{ matrix.target }}"
           cargo install cargo-ndk --locked --force
           sudo apt-get update
           sudo apt-get install -y protobuf-compiler libprotobuf-dev
 
       - name: Apply the pinned native lifecycle patch
         run: python3 fcl/scripts/patch_terracotta_native.py terracotta
+
+      - name: Pin JNI dependency to the last verified compatible patch
+        working-directory: terracotta
+        run: cargo update -p jni@0.22.5 --precise 0.22.4
 
       - name: Test Terracotta client cancellation and socket teardown
         if: ${{ matrix.abi == 'arm64-v8a' }}
@@ -166,7 +170,7 @@ jobs:
               }
           }
           EOF
-          cargo +nightly test --manifest-path "$test_dir/Cargo.toml" -- --nocapture
+          cargo +nightly-2026-11-13 test --manifest-path "$test_dir/Cargo.toml" -- --nocapture
 
       - name: Build Terracotta native library
         working-directory: terracotta
@@ -176,7 +180,7 @@ jobs:
         run: |
           export NDK_HOME="${ANDROID_NDK_HOME}"
           export PATH="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin:${PATH}"
-          cargo +nightly ndk build --release --lib --target "${{ matrix.target }}" \
+          cargo +nightly-2026-11-13 ndk build --release --lib --target "${{ matrix.target }}" \
             -Z build-std=core,std,alloc,proc_macro,panic_abort \
             -Z build-std-features=default,optimize_for_size
 
