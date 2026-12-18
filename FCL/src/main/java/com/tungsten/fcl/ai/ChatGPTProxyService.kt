@@ -306,7 +306,7 @@ class ChatGPTProxyService : VpnService() {
             val linkProperties = connectivity.getLinkProperties(network) ?: continue
             val capabilities = connectivity.getNetworkCapabilities(network) ?: continue
             val interfaceName = linkProperties.interfaceName ?: continue
-            if (interfaceName.isBlank() || interfaceName == ownTunInterfaceName) continue
+            if (interfaceName.isBlank() || interfaceName == ownTunInterfaceName || interfaceName.startsWith("tun")) continue
 
             val androidInterface = androidInterfaces.firstOrNull { it.name == interfaceName } ?: continue
             val item = LibboxNetworkInterface().apply {
@@ -314,7 +314,7 @@ class ChatGPTProxyService : VpnService() {
                 index = androidInterface.index
                 mtu = runCatching { androidInterface.mtu }.getOrDefault(0)
                 addresses = StringArray(androidInterface.interfaceAddresses.map {
-                    "${it.address.hostAddress}/${it.networkPrefixLength}"
+                    "${it.address.hostAddress.substringBefore('%')}/${it.networkPrefixLength}"
                 }.iterator())
                 dnsServer = StringArray(linkProperties.dnsServers.mapNotNull { it.hostAddress }.iterator())
                 gateway = StringArray(linkProperties.routes
