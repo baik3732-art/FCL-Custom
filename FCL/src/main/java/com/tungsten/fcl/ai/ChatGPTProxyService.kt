@@ -28,6 +28,7 @@ import io.nekohasekai.libbox.NetworkInterfaceIterator
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.PlatformInterface
 import io.nekohasekai.libbox.SetupOptions
+import io.nekohasekai.libbox.StatusMessage
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
@@ -58,6 +59,9 @@ class ChatGPTProxyService : VpnService() {
     @Volatile private var interfaceMonitorCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var monitoredInterfaceListener: InterfaceUpdateListener? = null
     @Volatile private var ownTunInterfaceName: String = ""
+    private val trafficDiagnosticLock = Any()
+    private var lastTrafficSnapshot = ""
+    private var lastTrafficLogAt = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -175,11 +179,29 @@ class ChatGPTProxyService : VpnService() {
                         null
                     }
                     "serviceReload", "setSystemProxyEnabled" -> null
+                    "writeStatus" -> {
+                        val status = args?.firstOrNull() as? StatusMessage
+                        if (status != null) recordTrafficStatus(status)
+                        null
+                    }
                     else -> defaultValue(method)
                 }
             }
         )
         return proxy as CommandServerHandler
+    }
+
+    private fun recordTrafficStatus(status: StatusMessage) {
+        val snapshot = "available=${status.trafficAvailable}" +
+            " up=${status.uplink} down=${status.downlink}" +
+            " upTotal=${status.uplinkTotal} downTotal=${status.downlinkTotal}"
+        val now = System.currentTimeMillis()
+        synchronized(trafficDiagnosticLock) {
+            if (snapshot == lastTrafficSnapshot || now - lastTrafficLogAt < 1000L) return
+            lastTrafficSnapshot = snapshot
+            lastTrafficLogAt = now
+        }
+        recordDiagnostic(this, "traffic.status", snapshot)
     }
 
     private fun createPlatformInterface(): PlatformInterface {
