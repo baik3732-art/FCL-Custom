@@ -7,12 +7,14 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager.NameNotFoundException
+import android.net.ConnectivityManager
 import android.net.IpPrefix
 import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.util.Log
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
@@ -27,6 +29,7 @@ import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.io.File
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.util.Collections
 import java.util.concurrent.Executors
 
@@ -201,6 +204,7 @@ class ChatGPTProxyService : VpnService() {
                         if (!protect(fd)) throw IllegalStateException("Unable to protect sing-box outbound socket")
                         null
                     }
+                    "findConnectionOwner" -> findConnectionOwner(args)
                     "openTun" -> {
                         val options = args?.firstOrNull() as? TunOptions
                             ?: throw IllegalArgumentException("Missing sing-box TUN options")
@@ -211,6 +215,45 @@ class ChatGPTProxyService : VpnService() {
             }
         )
         return proxy as PlatformInterface
+    }
+
+    /**
+     * Resolve the UID behind a socket using Android's supported VPN API.
+     * Returning null here is unsafe: libbox expects a ConnectionOwner or an error.
+     */
+    private fun findConnectionOwner(args: Array<out Any?>?): Any {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            throw UnsupportedOperationException("Connection owner lookup requires Android 10 or newer")
+        }
+        val values = args ?: throw IllegalArgumentException("Missing connection owner arguments")
+        if (values.size < 5) throw IllegalArgumentException("Incomplete connection owner arguments")
+        val protocol = (values[0] as? Number)?.toInt() ?: throw IllegalArgumentException("Missing IP protocol")
+        val sourceAddress = values[1] as? String ?: throw IllegalArgumentException("Missing source address")
+        val sourcePort = (values[2] as? Number)?.toInt() ?: throw IllegalArgumentException("Missing source port")
+        val destinationAddress = values[3] as? String ?: throw IllegalArgumentException("Missing destination address")
+        val destinationPort = (values[4] as? Number)?.toInt() ?: throw IllegalArgumentException("Missing destination port")
+
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+            ?: throw IllegalStateException("ConnectivityManager is unavailable")
+        val uid = connectivity.getConnectionOwnerUid(
+            protocol,
+            InetSocketAddress(InetAddress.getByName(sourceAddress), sourcePort),
+            InetSocketAddress(InetAddress.getByName(destinationAddress), destinationPort)
+        )
+        if (uid == Process.INVALID_UID) {
+            recordDiagnostic(this, "connectionOwner.notFound", "protocol=$protocol")
+            throw IllegalStateException("Android could not identify the socket owner")
+        }
+
+        val packages = packageManager.getPackagesForUid(uid)?.toList() ?: emptyList()
+        val ownerClass = Class.forName("io.nekohasekai.libbox.ConnectionOwner")
+        val constructor = ownerClass.getConstructor(
+            Int::class.javaPrimitiveType, String::class.java, String::class.java,
+            List::class.java, List::class.java
+        )
+        val owner = constructor.newInstance(uid, packages.firstOrNull() ?: "", "", emptyList<String>(), packages)
+        recordDiagnostic(this, "connectionOwner.resolved", "protocol=$protocol uid=$uid packages=${packages.size}")
+        return owner
     }
 
     private fun openTun(options: TunOptions): Int {
