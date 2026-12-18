@@ -24,6 +24,7 @@ import io.nekohasekai.libbox.PlatformInterface
 import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
+import io.nekohasekai.libbox.WIFIState
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
@@ -190,7 +191,8 @@ class ChatGPTProxyService : VpnService() {
                     "usePlatformBridge",
                     "usePlatformAutoRedirect" -> false
                     "getInterfaces" -> Collections.emptyList<Any>()
-                    "readWIFIState", "localDNSTransport" -> null
+                    "readWIFIState" -> WIFIState("", "")
+                    "localDNSTransport" -> null
                     "startDefaultInterfaceMonitor",
                     "closeDefaultInterfaceMonitor",
                     "clearDNSCache",
