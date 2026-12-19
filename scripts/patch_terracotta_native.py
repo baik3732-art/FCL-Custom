@@ -599,9 +599,17 @@ impl Drop for MinecraftScanner {
     replace_once(
         lib_path,
         'of!["setWaiting0", "()V", jni_set_waiting],',
-        'of!["setWaiting0", "()V", jni_set_waiting],\\n                of!["stopAndWait0", "(J)Z", jni_stop_and_wait],',
+        'of!["setWaiting0", "()V", jni_set_waiting],' + "\n" + '                of!["stopAndWait0", "(J)Z", jni_stop_and_wait],',
         "register stopAndWait0 JNI method",
     )
+    patched_lib = lib_path.read_text(encoding="utf-8")
+    expected_stop_registration = (
+        'of!["setWaiting0", "()V", jni_set_waiting],'
+        + "\n"
+        + '                of!["stopAndWait0", "(J)Z", jni_stop_and_wait],'
+    )
+    if expected_stop_registration not in patched_lib:
+        raise SystemExit("post-patch verification failed: stopAndWait0 JNI registration is not on its own line")
     replace_once(
         lib_path,
         """extern "system" fn jni_set_waiting<'l>(jenv: JNIEnv<'l>, _: JClass<'l>) {
