@@ -119,6 +119,9 @@ public final class ChatGPTProxyManager {
 
                 String lastFailure = "No candidate node connected";
                 int candidateIndex = 0;
+                // DNS diagnostics are expensive and describe the active tunnel path, not
+                // each candidate independently. Run them once after the first TUN is ready.
+                DnsDiagnostic dnsDiagnostic = null;
                 for (JSONObject node : candidates) {
                     candidateIndex++;
                     ChatGPTProxyService.recordDiagnostic(app, "node.attempt",
@@ -133,7 +136,7 @@ public final class ChatGPTProxyManager {
                         lastFailure = readError(app, "Node startup failed");
                         continue;
                     }
-                    DnsDiagnostic dnsDiagnostic = runDnsDiagnostics(app);
+                    if (dnsDiagnostic == null) dnsDiagnostic = runDnsDiagnostics(app);
                     ProbeResult probe = probeChatGPT(app);
                     String region = regionForNode(node);
                     if (probe.isUsable()) {
@@ -526,7 +529,14 @@ public final class ChatGPTProxyManager {
         boolean overlap = intersects(systemAnswers, cloudflare.addresses)
                 || intersects(systemAnswers, google.addresses);
         String classification;
-        if (!hasSystem && !hasReference) {
+        if (!hasSystem && !hasReference
+                && (cloudflare.error.contains("UnknownHostException")
+                || google.error.contains("UnknownHostException"))) {
+            // Both DoH endpoints are addressed by hostname. If the tunnel's resolver
+            // is broken, these probes fail before reaching either resolver; this is
+            // not evidence that all upstream DNS services are down.
+            classification = "DNS_DIAGNOSTIC_PATH_UNAVAILABLE";
+        } else if (!hasSystem && !hasReference) {
             classification = "DNS_ALL_FAILED";
         } else if (!hasSystem) {
             classification = "SYSTEM_DNS_FAILED";
@@ -557,6 +567,9 @@ public final class ChatGPTProxyManager {
         switch (classification) {
             case "DNS_ALL_FAILED":
                 summary = "解析全部失败";
+                break;
+            case "DNS_DIAGNOSTIC_PATH_UNAVAILABLE":
+                summary = "诊断域名解析链路不可用（尚不能判断上游 DNS）";
                 break;
             case "SYSTEM_DNS_FAILED":
                 summary = "系统 DNS 失败";
