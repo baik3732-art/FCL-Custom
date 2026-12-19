@@ -1761,4 +1761,7 @@
     <string name="chatgpt_node_required">Connect the US node from the Account page before opening ChatGPT.</string>
     <string name="chatgpt_proxy_unsupported">This Android System WebView does not support the required proxy feature.</string>
 
+    <string name="settings_launcher_music_library">Music library</string>
+    <string name="settings_launcher_music_open">Choose and play</string>
+    <string name="settings_launcher_music_library_desc">Put audio files in Music/SYN 2IR on your device, then choose a track here. Playback pauses when the launcher leaves the foreground.</string>
 </resources>
