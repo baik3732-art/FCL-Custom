@@ -632,6 +632,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
         videoPrepared = false
         mediaPlayer = null
         binding.videoView.stopPlayback()
+        if (!isChangingConfigurations) LauncherMusicPlayer.stop()
     }
 
     override fun onSelect(view: FCLMenuView) {
