@@ -280,6 +280,14 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
             disconnectNode.setEnabled(true);
             return;
         }
+        if (ChatGPTProxyManager.isConnecting(getContext())) {
+            nodeStatus.setText("全局 VPN 正在连接或检测节点…");
+            connectNode.setVisibility(View.VISIBLE);
+            disconnectNode.setVisibility(View.VISIBLE);
+            connectNode.setEnabled(false);
+            disconnectNode.setEnabled(true);
+            return;
+        }
         boolean connected = ChatGPTProxyManager.isConnected(getContext());
         if (connected) {
             String report = ChatGPTProxyManager.getConnectionReport(getContext());
