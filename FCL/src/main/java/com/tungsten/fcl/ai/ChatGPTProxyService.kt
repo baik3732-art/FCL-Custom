@@ -326,18 +326,21 @@ class ChatGPTProxyService : VpnService() {
 
         try {
             val addresses = network.getAllByName(domain)
-            if (addresses.isEmpty()) {
-                invokeDnsExchangeContext(exchangeContext, "errorCode", 2)
-                recordDiagnostic(this, "localdns.lookup.empty", "network=$networkType")
-                return
+            val matchingAddresses = addresses.filter { address ->
+                when (networkType) {
+                    "ip4" -> address !is Inet6Address
+                    "ip6" -> address is Inet6Address
+                    else -> true
+                }
             }
-            val answer = addresses.joinToString("\n") { address ->
+            // A valid empty family-specific answer is not a DNS failure.
+            val answer = matchingAddresses.joinToString("\n") { address ->
                 val host = address.hostAddress.substringBefore('%')
                 if (address is Inet6Address) "[$host]:0" else "$host:0"
             }
             invokeDnsExchangeContext(exchangeContext, "success", answer)
             recordDiagnostic(this, "localdns.lookup.done",
-                "network=$networkType answers=${addresses.size}")
+                "network=$networkType answers=${matchingAddresses.size}")
         } catch (error: UnknownHostException) {
             invokeDnsExchangeContext(exchangeContext, "errorCode", 3)
             recordDiagnostic(this, "localdns.lookup.nxdomain", "network=$networkType")
@@ -536,9 +539,9 @@ class ChatGPTProxyService : VpnService() {
     private fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener?) {
         val connectivity = getSystemService(ConnectivityManager::class.java)
             ?: return
-        val callback = interfaceMonitorCallback ?: return
         if (listener != null && monitoredInterfaceListener !== listener) return
-        runCatching { connectivity.unregisterNetworkCallback(callback) }
+        val callback = interfaceMonitorCallback
+        if (callback != null) runCatching { connectivity.unregisterNetworkCallback(callback) }
         interfaceMonitorCallback = null
         monitoredInterfaceListener = null
         defaultAndroidNetwork = null
