@@ -133,8 +133,12 @@ public final class ChatGPTProxyManager {
                 DnsDiagnostic dnsDiagnostic = null;
                 for (JSONObject node : candidates) {
                     candidateIndex++;
+                    JSONObject tls = node.optJSONObject("tls");
                     ChatGPTProxyService.recordDiagnostic(app, "node.attempt",
-                            "index=" + candidateIndex + " type=" + node.optString("type", "unknown"));
+                            "index=" + candidateIndex
+                                    + " type=" + node.optString("type", "unknown")
+                                    + " server=" + node.optString("server", "")
+                                    + " tls_sni=" + (tls == null ? "" : tls.optString("server_name", "")));
                     if (!isCurrentRequest(requestId)) return;
                     startOrReconfigure(app, buildTunConfig(node), requestId);
                     String state = awaitState(app, 15000, requestId);
