@@ -41,6 +41,7 @@ public final class ChatGPTProxyManager {
     private static final ExecutorService STOP_WORKER = Executors.newSingleThreadExecutor();
     private static final AtomicLong REQUEST_SEQUENCE = new AtomicLong();
     private static final Object REQUEST_LOCK = new Object();
+    private static volatile long ACTIVE_REQUEST_ID = -1L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private ChatGPTProxyManager() { }
@@ -79,7 +80,7 @@ public final class ChatGPTProxyManager {
             }
             if (ChatGPTProxyService.STATE_CONNECTING.equals(state)
                     || ChatGPTProxyService.STATE_CORE_READY.equals(state)) {
-                if (ChatGPTProxyService.isServiceActive()) {
+                if (ACTIVE_REQUEST_ID > 0L || ChatGPTProxyService.isServiceActive()) {
                     ChatGPTProxyService.recordDiagnostic(app, "manager.connect.rejected",
                             "reason=connection_already_in_progress");
                     complete(callback, "VPN 正在连接或检测节点，请勿重复点击。");
@@ -91,6 +92,7 @@ public final class ChatGPTProxyManager {
                         .commit();
             }
             requestId = REQUEST_SEQUENCE.incrementAndGet();
+            ACTIVE_REQUEST_ID = requestId;
             prefs.edit()
                     .putLong(ChatGPTProxyService.KEY_REQUEST_ID, requestId)
                     .putString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_CONNECTING)
@@ -136,6 +138,7 @@ public final class ChatGPTProxyManager {
                     String region = regionForNode(node);
                     if (probe.isUsable()) {
                         if (!markConnected(app, requestId)) return;
+                        clearActiveRequest(requestId);
                         String report = region + " · HTTP " + probe.httpStatus + " · " + probe.latencyMs
                                 + " ms · DNS " + dnsDiagnostic.summary;
                         saveConnectionReport(app, report);
@@ -193,6 +196,7 @@ public final class ChatGPTProxyManager {
         Context app = context.getApplicationContext();
         synchronized (REQUEST_LOCK) {
             REQUEST_SEQUENCE.incrementAndGet();
+            ACTIVE_REQUEST_ID = -1L;
             markDisconnecting(app, "user_requested");
         }
         ChatGPTProxyService.recordDiagnostic(app, "manager.stop.requested", "source=user");
@@ -206,11 +210,18 @@ public final class ChatGPTProxyManager {
     private static boolean stopAfterConnectFailure(Context app) {
         synchronized (REQUEST_LOCK) {
             REQUEST_SEQUENCE.incrementAndGet();
+            ACTIVE_REQUEST_ID = -1L;
             markDisconnecting(app, "connect_failed");
         }
         ChatGPTProxyService.recordDiagnostic(app, "manager.stop.requested", "source=connect_failure");
         clearWebViewProxy();
         return stopServiceAndAwait(app, "connect_failure");
+    }
+
+    private static void clearActiveRequest(long requestId) {
+        synchronized (REQUEST_LOCK) {
+            if (ACTIVE_REQUEST_ID == requestId) ACTIVE_REQUEST_ID = -1L;
+        }
     }
 
     private static void markDisconnecting(Context app, String reason) {
