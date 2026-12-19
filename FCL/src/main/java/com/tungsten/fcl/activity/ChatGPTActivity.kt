@@ -11,20 +11,14 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ProgressBar
 import android.widget.Toast
-import androidx.webkit.ProxyConfig
-import androidx.webkit.ProxyController
-import androidx.webkit.WebViewFeature
 import com.tungsten.fcl.R
 import com.tungsten.fcl.ai.ChatGPTProxyManager
 import com.tungsten.fcllibrary.component.FCLActivity
-import java.util.concurrent.Executor
 
-/** Embedded ChatGPT page using the user-started loopback SOCKS proxy. */
+/** Embedded ChatGPT page routed through the user-started Android global VPN. */
 class ChatGPTActivity : FCLActivity() {
     private var webView: WebView? = null
     private var progressBar: ProgressBar? = null
-    private var proxyReady = false
-    private val proxyExecutor: Executor = Executor { command -> runOnUiThread(command) }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,12 +32,6 @@ class ChatGPTActivity : FCLActivity() {
             finish()
             return
         }
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            Toast.makeText(this, R.string.chatgpt_proxy_unsupported, Toast.LENGTH_LONG).show()
-            finish()
-            return
-        }
-
         val view = webView ?: return
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
@@ -69,14 +57,8 @@ class ChatGPTActivity : FCLActivity() {
             setSupportMultipleWindows(false)
         }
 
-        val config = ProxyConfig.Builder()
-            .addProxyRule("socks://127.0.0.1:${ChatGPTProxyManager.LOCAL_PROXY_PORT}")
-            .build()
-        ProxyController.getInstance().setProxyOverride(config, proxyExecutor) {
-            if (isFinishing || isDestroyed) return@setProxyOverride
-            proxyReady = true
-            view.loadUrl(CHATGPT_URL)
-        }
+        // This app is included in the VPN; a WebView-only proxy would bypass the TUN.
+        view.loadUrl(CHATGPT_URL)
     }
 
     override fun onPause() {
@@ -88,7 +70,7 @@ class ChatGPTActivity : FCLActivity() {
     override fun onResume() {
         super.onResume()
         webView?.onResume()
-        if (proxyReady && !ChatGPTProxyManager.isConnected(this)) {
+        if (!ChatGPTProxyManager.isConnected(this)) {
             Toast.makeText(this, R.string.chatgpt_node_disconnected, Toast.LENGTH_LONG).show()
         }
     }
@@ -103,7 +85,6 @@ class ChatGPTActivity : FCLActivity() {
     }
 
     override fun onDestroy() {
-        clearProxyOverride()
         webView?.apply {
             stopLoading()
             removeAllViews()
@@ -112,12 +93,6 @@ class ChatGPTActivity : FCLActivity() {
         webView = null
         progressBar = null
         super.onDestroy()
-    }
-
-    private fun clearProxyOverride() {
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            runCatching { ProxyController.getInstance().clearProxyOverride(proxyExecutor) {} }
-        }
     }
 
     companion object {

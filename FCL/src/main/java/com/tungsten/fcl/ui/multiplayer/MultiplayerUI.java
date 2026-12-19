@@ -143,6 +143,11 @@ public class MultiplayerUI extends FCLCommonUI implements View.OnClickListener {
                     setBusy(false);
                     showMessage(R.string.multiplayer_invalid_code);
                 }
+            } catch (LinkageError e) {
+                Logging.LOG.log(Level.SEVERE, "MultiplayerUI: Terracotta native linkage failed", e);
+                setBusy(false);
+                status.setText(R.string.multiplayer_connection_failed);
+                showMessage(R.string.multiplayer_connection_failed);
             } catch (Exception e) {
                 Logging.LOG.log(Level.SEVERE, "MultiplayerUI: room operation failed", e);
                 setBusy(false);

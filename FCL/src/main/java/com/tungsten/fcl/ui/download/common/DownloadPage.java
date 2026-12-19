@@ -28,6 +28,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.tungsten.fcl.R;
 import com.tungsten.fcl.activity.WebActivity;
+import com.tungsten.fcl.addon.AddonProjectInfoRegistry;
 import com.tungsten.fcl.databinding.PageDownloadBinding;
 import com.tungsten.fcl.game.LocalizedRemoteModRepository;
 import com.tungsten.fcl.setting.DownloadProviders;
@@ -53,6 +54,7 @@ import com.tungsten.fclcore.fakefx.beans.property.SimpleStringProperty;
 import com.tungsten.fclcore.fakefx.beans.property.StringProperty;
 import com.tungsten.fclcore.fakefx.collections.FXCollections;
 import com.tungsten.fclcore.mod.ModLoaderType;
+import com.tungsten.fclcore.mod.ModProjectInfo;
 import com.tungsten.fclcore.mod.ModDependenciesResolver;
 import com.tungsten.fclcore.mod.ModManager;
 import com.tungsten.fclcore.mod.LocalModFile;
@@ -86,7 +88,6 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -221,6 +222,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         if (searchState != null && searchState != nextState) {
             searchState.requestGeneration++;
             searchState.loading = false;
+            searchState.activeSearchKey = null;
             if (executor != null && !executor.isCancelled()) {
                 executor.cancel();
             }
@@ -470,7 +472,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         }
         Object data = mod.getData();
         boolean curse = data instanceof CurseAddon;
-        boolean modrinth = data instanceof ModrinthRemoteModRepository.Project;
+        boolean modrinth = isModrinthSearchResultClass(data.getClass());
         if (!curse && !modrinth) {
             return repository;
         }
@@ -490,13 +492,19 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return aggregateModrinthRepository;
     }
 
+    /** 识别完整 Modrinth 项目与轻量搜索结果，避免详情页把后者误路由到 CurseForge。 */
+    static boolean isModrinthSearchResultClass(Class<?> type) {
+        return type != null && (ModrinthRemoteModRepository.Project.class.isAssignableFrom(type)
+                || ModrinthRemoteModRepository.ProjectSearchResult.class.isAssignableFrom(type));
+    }
+
     /**
      * 与 FCL 原版保持一致：聚合搜索按结果来源路由；单源搜索优先使用当前仓库，
      * 对缓存中来自另一平台的条目才切换到对应固定仓库。
      */
     static <T> T repositoryForSource(boolean curseForge, boolean aggregate, boolean modrinthSourceSelected,
                                      T curseRepository, T modrinthRepository, T fallback) {
-        if (!aggregate && curseForge != modrinthSourceSelected) {
+        if (!aggregate && curseForge == modrinthSourceSelected) {
             return fallback;
         }
         T sourceRepository = curseForge ? curseRepository : modrinthRepository;
@@ -509,7 +517,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         if (mod.getData() instanceof CurseAddon) {
             return getContext().getString(R.string.mods_curseforge);
         }
-        if (mod.getData() instanceof ModrinthRemoteModRepository.Project) {
+        if (isModrinthSearchResultClass(mod.getData().getClass())) {
             return getContext().getString(R.string.mods_modrinth);
         }
         return "";
@@ -583,6 +591,12 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     }
 
     public void search(String userGameVersion, Object category, int pageOffset, String searchFilter, RemoteModRepository.SortType sort) {
+        String requestKey = buildSearchRequestKey(userGameVersion, category, pageOffset, searchFilter, sort);
+        if (shouldSuppressDuplicateSearch(searchState.loading, searchState.activeSearchKey, requestKey)) {
+            LOG.info("[MOD_DIAG] duplicate_search_suppressed mode=" + pageId
+                    + " source=" + downloadSource.get() + " pageOffset=" + pageOffset);
+            return;
+        }
         expandSearchHeader();
         retrySearch = null;
         setLoading(true);
@@ -597,6 +611,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         searchState.sortType = sort;
         searchState.source = downloadSource.get();
         searchState.loading = true;
+        searchState.activeSearchKey = requestKey;
         searchState.failed = false;
         int searchPageId = pageId;
         DownloadSearchViewModel.State startState = searchState;
@@ -678,6 +693,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     // 模式已切换时跳过过期回调。模式切换时已复位该状态的 loading。
                     if (searchPageId != pageId) {
                         startState.loading = false;
+                        startState.activeSearchKey = null;
                         return;
                     }
                     if (exception instanceof CancellationException) {
@@ -685,6 +701,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         return;
                     }
                     startState.loading = false;
+                    startState.activeSearchKey = null;
                     // 宿主 Activity 已销毁（切换缩放/语言重建后在途回调落地）：只保存纯数据，不再访问旧视图。
                     if (getActivity().isDestroyed() || getActivity().isFinishing()) {
                         if (exception == null) {
@@ -721,6 +738,30 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         retrySearch = () -> search(userGameVersion, category, pageOffset, searchFilter, sort);
                     }
                 }).executor(true);
+    }
+
+    /** Stable key for every input that can change the result set. */
+    String buildSearchRequestKey(String userGameVersion, Object category, int pageOffset,
+                                 String searchFilter, RemoteModRepository.SortType sort) {
+        return buildSearchRequestKey(pageId, downloadSource.get(), userGameVersion, category,
+                pageOffset, searchFilter, sort,
+                pageId == PAGE_ID_DOWNLOAD_MOD ? searchState.modLoaderPosition : -1);
+    }
+
+    static String buildSearchRequestKey(int pageId, String source, String userGameVersion,
+                                        Object category, int pageOffset, String searchFilter,
+                                        RemoteModRepository.SortType sort, int modLoaderPosition) {
+        return pageId + "|" + Objects.toString(source, "")
+                + "|" + Objects.toString(userGameVersion, "")
+                + "|" + Objects.toString(category, "")
+                + "|" + pageOffset
+                + "|" + Objects.toString(searchFilter, "")
+                + "|" + Objects.toString(sort, "")
+                + "|" + (pageId == PAGE_ID_DOWNLOAD_MOD ? modLoaderPosition : -1);
+    }
+
+    static boolean shouldSuppressDuplicateSearch(boolean loading, String activeKey, String requestKey) {
+        return loading && requestKey != null && requestKey.equals(activeKey);
     }
 
     /**
@@ -780,10 +821,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         List<RemoteMod> curseMods = curseResult == null ? List.of() : curseResult.getResults().collect(Collectors.toList());
         List<RemoteMod> modrinthMods = modrinthResult == null ? List.of() : modrinthResult.getResults().collect(Collectors.toList());
         ArrayList<RemoteMod> merged = new ArrayList<>(curseMods.size() + modrinthMods.size());
-        Map<String, Instant> seenKeys = new HashMap<>();
         for (int i = 0; i < Math.max(curseMods.size(), modrinthMods.size()); i++) {
-            if (i < curseMods.size()) addIfDistinct(merged, seenKeys, curseMods.get(i));
-            if (i < modrinthMods.size()) addIfDistinct(merged, seenKeys, modrinthMods.get(i));
+            if (i < curseMods.size()) addIfDistinct(merged, curseMods.get(i));
+            if (i < modrinthMods.size()) addIfDistinct(merged, modrinthMods.get(i));
         }
 
         int totalPages = Math.max(curseResult == null ? 0 : curseResult.getTotalPages(), modrinthResult == null ? 0 : modrinthResult.getTotalPages());
@@ -868,14 +908,26 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return normalized.isEmpty() ? null : normalized;
     }
 
-    /** 跨平台重复条目的合并窗口：最近更新时间相差不超过该天数才视为同一工程的同步数据（PCL 的保守合并策略） */
-    private static final long MERGE_WINDOW_DAYS = 7;
+    /** 从本地维护的项目映射表读取 CurseForge 项目对应的 Modrinth slug；不猜测跨平台 ID。 */
+    private static String curatedModrinthSlug(RemoteMod curseForgeMod) {
+        ModProjectInfo info = AddonProjectInfoRegistry.MOD.getInfoByCurseForgeId(curseForgeMod.getSlug());
+        return info == null ? null : info.modrinthId();
+    }
 
-    /** 条目的最近更新时间（用于跨平台合并的同步性确认；数据不可得返回 null） */
+    /**
+     * Extract the provider's project update timestamp from its actual API model.
+     * RemoteMod is only the shared display wrapper and intentionally has no timestamp.
+     */
     private static Instant lastModified(RemoteMod mod) {
+        if (mod == null || mod.getData() == null) {
+            return null;
+        }
         Object data = mod.getData();
-        if (data instanceof CurseAddon addon) {
-            return addon.dateModified();
+        if (data instanceof CurseAddon curseAddon) {
+            return curseAddon.dateModified();
+        }
+        if (data instanceof ModrinthRemoteModRepository.ProjectSearchResult searchResult) {
+            return searchResult.dateModified();
         }
         if (data instanceof ModrinthRemoteModRepository.Project project) {
             return project.updated();
@@ -883,35 +935,36 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return null;
     }
 
-    /**
-     * 跨平台合并判定：归一化后的 slug 或标题一致，且两平台最近更新时间相差不超过
-     * {@link #MERGE_WINDOW_DAYS} 天（同一工程的同步数据）才隐藏其一（保留先出现的条目）；
-     * 数据不同步或时间不可得时两个平台的条目都显示，由用户自行选择前置/依赖更完整的源。
-     */
-    private static void addIfDistinct(ArrayList<RemoteMod> merged, Map<String, Instant> seenKeys, RemoteMod mod) {
-        String slugKey = normalizeKey(mod.getSlug());
-        String titleKey = normalizeKey(mod.getTitle());
-        String hit = null;
-        if (slugKey != null && seenKeys.containsKey("slug:" + slugKey)) {
-            hit = "slug:" + slugKey;
-        } else if (titleKey != null && seenKeys.containsKey("title:" + titleKey)) {
-            hit = "title:" + titleKey;
+    private static boolean isCrossSourceDuplicate(RemoteMod first, RemoteMod second) {
+        if (first == null || second == null || first.getData() == null || second.getData() == null) {
+            return false;
         }
-        if (hit != null) {
-            Instant existing = seenKeys.get(hit);
-            Instant modified = lastModified(mod);
-            if (existing == null || modified == null
-                    || Math.abs(Duration.between(existing, modified).toDays()) > MERGE_WINDOW_DAYS) {
-                merged.add(mod);
+        boolean firstCurse = first.getData() instanceof CurseAddon;
+        boolean secondCurse = second.getData() instanceof CurseAddon;
+        boolean firstModrinth = isModrinthSearchResultClass(first.getData().getClass());
+        boolean secondModrinth = isModrinthSearchResultClass(second.getData().getClass());
+        if (!(firstCurse && secondModrinth) && !(secondCurse && firstModrinth)) {
+            return false;
+        }
+
+        RemoteMod curseMod = firstCurse ? first : second;
+        String mappedModrinthSlug = curatedModrinthSlug(curseMod);
+        return CrossSourceProjectDeduplicator.isSameCrossSourceProject(
+                first.getSlug(), lastModified(first), firstCurse,
+                second.getSlug(), lastModified(second), secondCurse,
+                mappedModrinthSlug);
+    }
+
+    private static void addIfDistinct(ArrayList<RemoteMod> merged, RemoteMod mod) {
+        for (RemoteMod existing : merged) {
+            if (isCrossSourceDuplicate(existing, mod)) {
+                Logging.LOG.info("[MOD_DIAG] aggregate_duplicate_suppressed"
+                        + " title=" + mod.getTitle()
+                        + " slug=" + mod.getSlug()
+                        + " keptSource=" + existing.getData().getClass().getSimpleName()
+                        + " skippedSource=" + mod.getData().getClass().getSimpleName());
+                return;
             }
-            return;
-        }
-        Instant modified = lastModified(mod);
-        if (slugKey != null) {
-            seenKeys.put("slug:" + slugKey, modified);
-        }
-        if (titleKey != null) {
-            seenKeys.put("title:" + titleKey, modified);
         }
         merged.add(mod);
     }
