@@ -77,6 +77,19 @@ public final class ChatGPTProxyManager {
                 complete(callback, "上一次 VPN 连接仍在释放，请稍后再试。");
                 return;
             }
+            if (ChatGPTProxyService.STATE_CONNECTING.equals(state)
+                    || ChatGPTProxyService.STATE_CORE_READY.equals(state)) {
+                if (ChatGPTProxyService.isServiceActive()) {
+                    ChatGPTProxyService.recordDiagnostic(app, "manager.connect.rejected",
+                            "reason=connection_already_in_progress");
+                    complete(callback, "VPN 正在连接或检测节点，请勿重复点击。");
+                    return;
+                }
+                prefs.edit()
+                        .putString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_DISCONNECTED)
+                        .putString(ChatGPTProxyService.KEY_ERROR, "")
+                        .commit();
+            }
             requestId = REQUEST_SEQUENCE.incrementAndGet();
         }
         WORKER.execute(() -> {
@@ -150,6 +163,14 @@ public final class ChatGPTProxyManager {
 
     private static boolean isCurrentRequest(long requestId) {
         return REQUEST_SEQUENCE.get() == requestId;
+    }
+
+    public static boolean isConnecting(Context context) {
+        String state = context.getApplicationContext()
+                .getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_DISCONNECTED);
+        return ChatGPTProxyService.STATE_CONNECTING.equals(state)
+                || ChatGPTProxyService.STATE_CORE_READY.equals(state);
     }
 
     public static boolean isStopping(Context context) {
