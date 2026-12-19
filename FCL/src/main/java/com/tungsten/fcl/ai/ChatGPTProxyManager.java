@@ -19,6 +19,8 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -361,6 +363,47 @@ public final class ChatGPTProxyManager {
         return tls != null && tls.optBoolean("enabled", false) && !tls.optBoolean("insecure", false);
     }
 
+    /**
+     * Stable identity for an outbound, ignoring only its display tag.
+     * Sorting object keys prevents JSON key order from changing identity, while
+     * retaining every connection-relevant field (TLS/SNI, Reality, transport,
+     * authentication, flow, packet encoding, multiplex and future sing-box fields).
+     */
+    private static String nodeIdentity(JSONObject node) throws Exception {
+        JSONObject identity = new JSONObject(node.toString());
+        identity.remove("tag");
+        return canonicalJson(identity);
+    }
+
+    private static String canonicalJson(Object value) throws Exception {
+        if (value instanceof JSONObject) {
+            JSONObject object = (JSONObject) value;
+            List<String> keys = new ArrayList<>();
+            Iterator<String> iterator = object.keys();
+            while (iterator.hasNext()) keys.add(iterator.next());
+            Collections.sort(keys);
+            StringBuilder result = new StringBuilder("{");
+            for (String key : keys) {
+                if (result.length() > 1) result.append(',');
+                result.append(JSONObject.quote(key)).append(':')
+                        .append(canonicalJson(object.get(key)));
+            }
+            return result.append('}').toString();
+        }
+        if (value instanceof JSONArray) {
+            JSONArray array = (JSONArray) value;
+            StringBuilder result = new StringBuilder("[");
+            for (int i = 0; i < array.length(); i++) {
+                if (i > 0) result.append(',');
+                result.append(canonicalJson(array.get(i)));
+            }
+            return result.append(']').toString();
+        }
+        if (value == JSONObject.NULL) return "null";
+        if (value instanceof String) return JSONObject.quote((String) value);
+        return String.valueOf(value);
+    }
+
     private static String buildTunConfig(JSONObject node) throws Exception {
         String tag = node.optString("tag", "");
         if (tag.isEmpty()) throw new IllegalArgumentException("Node has no outbound tag");
@@ -440,9 +483,14 @@ public final class ChatGPTProxyManager {
                             && combined.length() < MAX_CANDIDATES; n++) {
                         JSONObject node = outbounds.optJSONObject(n);
                         if (!isCandidate(node)) continue;
-                        String identity = node.optString("type") + "|"
-                                + node.optString("server") + "|" + node.optInt("server_port");
-                        if (!seen.add(identity)) continue;
+                        // Same endpoint does not mean same node: TLS/SNI, Reality,
+                        // transport, credentials and protocol options can differ.
+                        String identity = nodeIdentity(node);
+                        if (!seen.add(identity)) {
+                            ChatGPTProxyService.recordDiagnostic(app, "feed.node.duplicate",
+                                    "region=" + region + " identity=full_outbound");
+                            continue;
+                        }
                         JSONObject copy = new JSONObject(node.toString());
                         String tag = copy.optString("tag", "node-" + n);
                         copy.put("tag", region + "-" + tag);
