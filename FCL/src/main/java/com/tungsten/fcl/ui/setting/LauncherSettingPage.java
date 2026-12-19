@@ -32,7 +32,6 @@ import com.tungsten.fcl.R;
 import com.tungsten.fcl.activity.MainActivity;
 import com.tungsten.fcl.databinding.PageSettingListBinding;
 import com.tungsten.fcl.setting.DownloadSource;
-import com.tungsten.fcl.ui.setting.LauncherMusicPlayer;
 import com.tungsten.fcl.upgrade.UpdateChecker;
 import com.tungsten.fclcore.mod.RemoteModCache;
 import com.tungsten.fclauncher.utils.FCLPath;
