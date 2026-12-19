@@ -111,7 +111,7 @@ class AboutPage(context: Context?, id: Int) : FCLPage(context, id, R.layout.page
         }
     }
 
-    /** FCL-Custom 自有 GitHub 入口与本地法律文档。 */
+    /** SYN 2IR 项目仓库入口与本地法律文档。 */
     private data class LinkItem(val titleRes: Int, val link: String?, val document: LegalAgreement.Document? = null)
 
     private class AboutAdapter(
