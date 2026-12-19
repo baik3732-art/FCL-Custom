@@ -1608,4 +1608,7 @@
     <string name="chatgpt_node_required">请先返回账号界面手动连接美国节点，再打开 ChatGPT。</string>
     <string name="chatgpt_proxy_unsupported">当前 Android System WebView 不支持所需的代理功能。</string>
 
+    <string name="settings_launcher_music_library">音乐库</string>
+    <string name="settings_launcher_music_open">选择并播放</string>
+    <string name="settings_launcher_music_library_desc">将音乐文件放入手机 Music/SYN 2IR 文件夹，然后在这里选择播放。启动器退到后台时自动暂停。</string>
 </resources>
