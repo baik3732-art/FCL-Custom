@@ -237,6 +237,10 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
     }
 
     private void showMusicLibrary() {
+        if (FCLPath.MUSIC_DIR == null) {
+            Toast.makeText(getContext(), "请先授予启动器文件访问权限", Toast.LENGTH_LONG).show();
+            return;
+        }
         File musicDir = new File(FCLPath.MUSIC_DIR);
         if (!musicDir.exists() && !musicDir.mkdirs()) {
             Toast.makeText(getContext(), "无法创建音乐文件夹", Toast.LENGTH_LONG).show();
