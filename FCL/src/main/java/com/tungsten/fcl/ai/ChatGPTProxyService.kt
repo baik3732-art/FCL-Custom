@@ -89,7 +89,10 @@ class ChatGPTProxyService : VpnService() {
                 configureExecutor.execute {
                     try {
                         configure(config)
-                        setStateForRequest(requestId, STATE_CONNECTED, "")
+                        // Core reload/TUN establishment is only a transport-ready stage.
+                        // The manager must pass an actual routed HTTPS probe before the UI
+                        // may report a fully connected session.
+                        setStateForRequest(requestId, STATE_CORE_READY, "")
                     } catch (e: Throwable) {
                         Log.e(TAG, "Failed to start local sing-box proxy", e)
                         recordDiagnostic(this, "configure.failed", e)
@@ -740,6 +743,7 @@ class ChatGPTProxyService : VpnService() {
         const val KEY_ERROR = "error"
         const val KEY_LAST_REPORT = "last_report"
         const val STATE_CONNECTING = "connecting"
+        const val STATE_CORE_READY = "core_ready"
         const val STATE_CONNECTED = "connected"
         const val STATE_ERROR = "error"
         const val STATE_DISCONNECTED = "disconnected"
