@@ -36,6 +36,8 @@ public class FCLPath {
     public static String SKIN_DIR;
     public static String CONTROLLER_DIR;
     public static String SHARE_DIR;
+    /** User-managed launcher music library in the public Music directory. */
+    public static String MUSIC_DIR;
 
     public static String PRIVATE_COMMON_DIR;
     public static String SHARED_COMMON_DIR = Environment.getExternalStorageDirectory().getAbsolutePath() + "/FCL/.minecraft";
@@ -73,6 +75,7 @@ public class FCLPath {
         SKIN_DIR = FILES_DIR + "/skin";
         CONTROLLER_DIR = Environment.getExternalStorageDirectory().getAbsolutePath() + "/FCL/control";
         SHARE_DIR = Environment.getExternalStorageDirectory().getAbsolutePath() + "/FCL/share";
+        MUSIC_DIR = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "SYN 2IR").getAbsolutePath();
         File externalFilesDir = context.getExternalFilesDir(null);
         if (externalFilesDir == null) {
             externalFilesDir = new File(Environment.getExternalStorageDirectory(), "Android/data/" + context.getPackageName() + "/files");
@@ -104,6 +107,7 @@ public class FCLPath {
         init(SKIN_DIR);
         init(CONTROLLER_DIR);
         init(SHARE_DIR);
+        init(MUSIC_DIR);
         init(PRIVATE_COMMON_DIR);
         init(SHARED_COMMON_DIR);
     }
