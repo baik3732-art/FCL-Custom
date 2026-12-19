@@ -339,15 +339,20 @@ class ChatGPTProxyService : VpnService() {
                 if (address is Inet6Address) "[$host]:0" else "$host:0"
             }
             invokeDnsExchangeContext(exchangeContext, "success", answer)
+            val underlayName = getSystemService(ConnectivityManager::class.java)
+                ?.getLinkProperties(network)?.interfaceName ?: "unknown"
+            val resolved = matchingAddresses.joinToString(",") {
+                it.hostAddress.substringBefore('%')
+            }
             recordDiagnostic(this, "localdns.lookup.done",
-                "network=$networkType answers=${matchingAddresses.size}")
+                "domain=$domain underlay=$underlayName network=$networkType answers=${matchingAddresses.size} resolved=$resolved")
         } catch (error: UnknownHostException) {
             invokeDnsExchangeContext(exchangeContext, "errorCode", 3)
-            recordDiagnostic(this, "localdns.lookup.nxdomain", "network=$networkType")
+            recordDiagnostic(this, "localdns.lookup.nxdomain", "domain=$domain network=$networkType")
         } catch (error: Throwable) {
             invokeDnsExchangeContext(exchangeContext, "errorCode", 2)
             recordDiagnostic(this, "localdns.lookup.failed",
-                "network=$networkType error=${error.javaClass.simpleName}")
+                "domain=$domain network=$networkType error=${error.javaClass.simpleName}")
         }
     }
 
