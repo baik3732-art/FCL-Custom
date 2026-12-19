@@ -67,6 +67,7 @@ import com.tungsten.fcl.ui.UIManager
 import com.tungsten.fcl.ui.download.common.DownloadSearchViewModel
 import com.tungsten.fcl.ui.download.modpack.LocalModpackPage
 import com.tungsten.fcl.ui.main.MainUI
+import com.tungsten.fcl.ui.setting.LauncherMusicPlayer
 import com.tungsten.fcl.ui.version.VersionListViewModel
 import com.tungsten.fcl.ui.version.Versions
 import com.tungsten.fcl.upgrade.UpdateChecker
@@ -577,6 +578,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
 
     override fun onPause() {
         activityResumed = false
+        LauncherMusicPlayer.pauseForBackground()
         super.onPause()
         _uiManager?.onPause()
         if (shouldPlayVideo() && videoPrepared && binding.videoView.isPlaying) {
@@ -588,6 +590,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
     override fun onResume() {
         super.onResume()
         activityResumed = true
+        LauncherMusicPlayer.resumeInForeground()
         _uiManager?.onResume()
         if (shouldPlayVideo() && videoPrepared && !binding.videoView.isPlaying) {
             binding.videoView.seekTo(videoPosition)
