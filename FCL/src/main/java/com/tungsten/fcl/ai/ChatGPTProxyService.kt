@@ -668,12 +668,23 @@ class ChatGPTProxyService : VpnService() {
 
     override fun onRevoke() {
         recordDiagnostic(this, "vpn.permission.revoked")
+        val requestId = synchronized(stateLock) {
+            latestRequestId += 1L
+            setStateLocked(STATE_DISCONNECTING, "VPN permission revoked", latestRequestId)
+            latestRequestId
+        }
         configureExecutor.execute {
-            stopCore()
-            closeTunInterface()
-            setState(STATE_DISCONNECTED, "VPN permission revoked")
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            try {
+                stopCore()
+            } catch (error: Throwable) {
+                Log.e(TAG, "Error while releasing revoked VPN", error)
+                recordDiagnostic(this, "vpn.permission.release.failed", error)
+            } finally {
+                closeTunInterface()
+                setStateForRequest(requestId, STATE_DISCONNECTED, "VPN permission revoked")
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
     }
 
@@ -687,11 +698,12 @@ class ChatGPTProxyService : VpnService() {
         configureExecutor.shutdownNow()
         try {
             stopCore()
-            closeTunInterface()
         } catch (error: Throwable) {
-            Log.e(TAG, "Error while releasing VPN service", error)
-            recordDiagnostic(this, "service.shutdown.failed", error)
+            Log.e(TAG, "Error while stopping sing-box core", error)
+            recordDiagnostic(this, "service.shutdown.core.failed", error)
         } finally {
+            // Close the Android descriptor even if native command-server shutdown failed.
+            closeTunInterface()
             setStateForRequest(shutdownRequestId, STATE_DISCONNECTED, "")
             serviceInstanceActive = false
             recordDiagnostic(this, "service.lifecycle.stopped")
