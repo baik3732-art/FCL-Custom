@@ -767,7 +767,7 @@
     <string name="modpack_type_server">服务器自动更新整合包</string>
     <string name="modpack_type_server_export">允许服务器管理员远程更新游戏客户端</string>
     <string name="modpack_type_server_malformed">服务器整合包配置格式错误，请联系服务器管理员解决此问题</string>
-    <string name="modpack_unsupported">Fold Craft Launcher 不支持该整合包格式</string>
+    <string name="modpack_unsupported">SYN 2IR 不支持该整合包格式</string>
     <string name="modpack_update">正在升级整合包</string>
     <string name="modpack_wizard">导出整合包向导</string>
     <string name="modpack_wizard_step_1">基本设置</string>
