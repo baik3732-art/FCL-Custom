@@ -91,6 +91,11 @@ public final class ChatGPTProxyManager {
                         .commit();
             }
             requestId = REQUEST_SEQUENCE.incrementAndGet();
+            prefs.edit()
+                    .putLong(ChatGPTProxyService.KEY_REQUEST_ID, requestId)
+                    .putString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_CONNECTING)
+                    .putString(ChatGPTProxyService.KEY_ERROR, "")
+                    .commit();
         }
         WORKER.execute(() -> {
             try {
