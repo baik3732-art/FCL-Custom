@@ -11,7 +11,10 @@ import android.net.ConnectivityManager
 import android.net.IpPrefix
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.ProxyInfo
+import android.os.Handler
+import android.os.Looper
 import android.net.VpnService
 import android.system.OsConstants
 import android.os.Build
@@ -39,7 +42,9 @@ import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.io.File
 import java.net.InetAddress
+import java.net.Inet6Address
 import java.net.InetSocketAddress
+import java.net.UnknownHostException
 import java.net.NetworkInterface as AndroidNetworkInterface
 import java.util.Collections
 import java.util.concurrent.Executors
@@ -58,6 +63,8 @@ class ChatGPTProxyService : VpnService() {
     @Volatile private var latestRequestId = 0L
     @Volatile private var interfaceMonitorCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var monitoredInterfaceListener: InterfaceUpdateListener? = null
+    // Must be the selected physical underlay, never Android's VPN default network.
+    @Volatile private var defaultAndroidNetwork: Network? = null
     @Volatile private var ownTunInterfaceName: String = ""
     private val trafficDiagnosticLock = Any()
     private var lastTrafficSnapshot = ""
@@ -239,7 +246,7 @@ class ChatGPTProxyService : VpnService() {
                     "usePlatformAutoRedirect" -> false
                     "getInterfaces" -> getNetworkInterfaces()
                     "readWIFIState" -> WIFIState("", "")
-                    "localDNSTransport" -> null
+                    "localDNSTransport" -> createLocalDnsTransport()
                     "startDefaultInterfaceMonitor" -> {
                         val listener = args?.firstOrNull() as? InterfaceUpdateListener
                             ?: throw IllegalArgumentException("Missing default-interface listener")
@@ -275,6 +282,84 @@ class ChatGPTProxyService : VpnService() {
             }
         )
         return proxy as PlatformInterface
+    }
+
+    /**
+     * libbox 1.14.7 exposes the callback-based LocalDNSTransport API.
+     * raw=false asks sing-box for A/AAAA lookups; Network.getAllByName binds those
+     * lookups to the selected physical network and avoids routing bootstrap DNS
+     * back into this VPN's own TUN.
+     */
+    private fun createLocalDnsTransport(): Any {
+        val transportClass = Class.forName("io.nekohasekai.libbox.LocalDNSTransport")
+        return Proxy.newProxyInstance(
+            transportClass.classLoader,
+            arrayOf(transportClass),
+            InvocationHandler { proxyObject, method, args ->
+                when (method.name) {
+                    "raw" -> false
+                    "lookup" -> {
+                        lookupLocalDns(args)
+                        null
+                    }
+                    "toString" -> "FCL Android physical-network DNS transport"
+                    "hashCode" -> System.identityHashCode(proxyObject)
+                    "equals" -> proxyObject === args?.firstOrNull()
+                    "exchange" -> throw UnsupportedOperationException(
+                        "Raw DNS exchange is disabled for libbox 1.14.7 compatibility"
+                    )
+                    else -> defaultValue(method)
+                }
+            }
+        )
+    }
+
+    private fun lookupLocalDns(args: Array<out Any?>?) {
+        val exchangeContext = args?.getOrNull(0)
+            ?: throw IllegalArgumentException("Missing libbox DNS exchange context")
+        val networkType = args.getOrNull(1) as? String
+            ?: throw IllegalArgumentException("Missing DNS network type")
+        val domain = args.getOrNull(2) as? String
+            ?: throw IllegalArgumentException("Missing DNS domain")
+        val network = defaultAndroidNetwork
+            ?: throw IllegalStateException("No physical underlay network is available for bootstrap DNS")
+
+        try {
+            val addresses = network.getAllByName(domain)
+            if (addresses.isEmpty()) {
+                invokeDnsExchangeContext(exchangeContext, "errorCode", 2)
+                recordDiagnostic(this, "localdns.lookup.empty", "network=$networkType")
+                return
+            }
+            val answer = addresses.joinToString("\n") { address ->
+                val host = address.hostAddress.substringBefore('%')
+                if (address is Inet6Address) "[$host]:0" else "$host:0"
+            }
+            invokeDnsExchangeContext(exchangeContext, "success", answer)
+            recordDiagnostic(this, "localdns.lookup.done",
+                "network=$networkType answers=${addresses.size}")
+        } catch (error: UnknownHostException) {
+            invokeDnsExchangeContext(exchangeContext, "errorCode", 3)
+            recordDiagnostic(this, "localdns.lookup.nxdomain", "network=$networkType")
+        } catch (error: Throwable) {
+            invokeDnsExchangeContext(exchangeContext, "errorCode", 2)
+            recordDiagnostic(this, "localdns.lookup.failed",
+                "network=$networkType error=${error.javaClass.simpleName}")
+        }
+    }
+
+    private fun invokeDnsExchangeContext(context: Any, methodName: String, value: Any) {
+        val callback = context.javaClass.methods.firstOrNull {
+            it.name == methodName && it.parameterTypes.size == 1
+        } ?: throw IllegalStateException("libbox ExchangeContext.$methodName is unavailable")
+        callback.invoke(context, value)
+    }
+
+    private fun isPhysicalNetwork(network: Network): Boolean {
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return false
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
     }
 
     /**
@@ -387,26 +472,65 @@ class ChatGPTProxyService : VpnService() {
         monitoredInterfaceListener = listener
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                if (!isPhysicalNetwork(network)) {
+                    recordDiagnostic(this@ChatGPTProxyService, "network.monitor.ignored",
+                        "reason=vpn_or_non_internet_network")
+                    return
+                }
+                defaultAndroidNetwork = network
                 notifyDefaultInterface(network, listener)
             }
 
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                if (isPhysicalNetwork(network)) {
+                    defaultAndroidNetwork = network
+                    notifyDefaultInterface(network, listener)
+                }
+            }
+
             override fun onLinkPropertiesChanged(network: Network, linkProperties: android.net.LinkProperties) {
-                if (network == connectivity.activeNetwork) notifyDefaultInterface(network, listener)
+                if (isPhysicalNetwork(network)) {
+                    defaultAndroidNetwork = network
+                    notifyDefaultInterface(network, listener)
+                }
             }
 
             override fun onLost(network: Network) {
-                val activeNetwork = connectivity.activeNetwork
-                if (activeNetwork == null) {
+                if (defaultAndroidNetwork == network) {
+                    defaultAndroidNetwork = null
+                    recordDiagnostic(this@ChatGPTProxyService, "network.underlay.lost")
                     listener.updateDefaultInterface("", -1, false, false)
-                } else {
-                    notifyDefaultInterface(activeNetwork, listener)
                 }
             }
         }
         interfaceMonitorCallback = callback
-        connectivity.registerDefaultNetworkCallback(callback)
-        connectivity.activeNetwork?.let { notifyDefaultInterface(it, listener) }
-        recordDiagnostic(this, "network.monitor.started")
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+            .build()
+        val callbackHandler = Handler(Looper.getMainLooper())
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                // Android 12+: unlike registerDefaultNetworkCallback, this selects
+                // the best matching non-VPN underlay when a VPN is already active.
+                connectivity.registerBestMatchingNetworkCallback(request, callback, callbackHandler)
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
+                // Android 9-11: registerDefaultNetworkCallback may report the VPN itself.
+                connectivity.requestNetwork(request, callback, callbackHandler)
+            }
+            else -> connectivity.registerDefaultNetworkCallback(callback, callbackHandler)
+        }
+        connectivity.activeNetwork?.takeIf { isPhysicalNetwork(it) }?.let {
+            defaultAndroidNetwork = it
+            notifyDefaultInterface(it, listener)
+        }
+        recordDiagnostic(this, "network.monitor.started",
+            "strategy=" + when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> "best_matching"
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> "request_network"
+                else -> "default_callback"
+            })
     }
 
     private fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener?) {
@@ -417,10 +541,13 @@ class ChatGPTProxyService : VpnService() {
         runCatching { connectivity.unregisterNetworkCallback(callback) }
         interfaceMonitorCallback = null
         monitoredInterfaceListener = null
+        defaultAndroidNetwork = null
         recordDiagnostic(this, "network.monitor.stopped")
     }
 
     private fun notifyDefaultInterface(network: Network, listener: InterfaceUpdateListener) {
+        if (!isPhysicalNetwork(network)) return
+        defaultAndroidNetwork = network
         val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
         val properties = connectivity.getLinkProperties(network) ?: return
         val name = properties.interfaceName ?: return
