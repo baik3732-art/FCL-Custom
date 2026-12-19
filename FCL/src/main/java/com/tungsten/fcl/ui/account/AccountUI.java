@@ -156,6 +156,10 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
     }
 
     private void beginChatGPTVpnConnection() {
+        if (ChatGPTProxyManager.isStopping(getContext())) {
+            Toast.makeText(getContext(), "VPN 隧道仍在释放，请稍后再连接。", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (TerracottaVPNService.isRunning()) {
             new AlertDialog.Builder(getContext())
                     .setTitle("VPN 正在被 EasyTier 使用")
@@ -242,7 +246,12 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
     }
 
     private boolean hasForeignVpnActive() {
-        if (ChatGPTProxyManager.isConnected(getContext())) return false;
+        // The active VPN transport may be FCL's own tunnel even when the ChatGPT
+        // HTTPS probe failed. Never classify our still-running service as foreign.
+        if (ChatGPTProxyService.isServiceActive()
+                || ChatGPTProxyService.isProxyCoreRunning()
+                || TerracottaVPNService.isRunning()
+                || ChatGPTProxyManager.isConnected(getContext())) return false;
         ConnectivityManager connectivity = (ConnectivityManager) getContext()
                 .getSystemService(Context.CONNECTIVITY_SERVICE);
         if (connectivity == null) return false;
@@ -263,6 +272,14 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
 
     private void refreshChatGPTNodeStatus() {
         if (nodeStatus == null) return;
+        if (ChatGPTProxyManager.isStopping(getContext())) {
+            nodeStatus.setText("正在释放全局 VPN 隧道…");
+            connectNode.setVisibility(View.VISIBLE);
+            disconnectNode.setVisibility(View.VISIBLE);
+            connectNode.setEnabled(false);
+            disconnectNode.setEnabled(true);
+            return;
+        }
         boolean connected = ChatGPTProxyManager.isConnected(getContext());
         if (connected) {
             String report = ChatGPTProxyManager.getConnectionReport(getContext());
@@ -313,9 +330,14 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
                     }).show();
         }
         if (view == disconnectNode) {
-            ChatGPTProxyManager.stop(getContext());
+            ChatGPTProxyManager.stop(getContext(), released -> {
+                refreshChatGPTNodeStatus();
+                String message = released
+                        ? getContext().getString(R.string.chatgpt_node_disconnected)
+                        : "VPN 服务尚未完全释放，请再次尝试断开后再重连。";
+                Toast.makeText(getContext(), message, Toast.LENGTH_LONG).show();
+            });
             refreshChatGPTNodeStatus();
-            Toast.makeText(getContext(), R.string.chatgpt_node_disconnected, Toast.LENGTH_SHORT).show();
         }
     }
 
