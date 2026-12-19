@@ -38,16 +38,16 @@ object LauncherMusicPlayer {
             next.isLooping = true
             next.setOnPreparedListener { ready ->
                 synchronized(this) {
-                    if (player !== ready || !wantsPlayback) {
-                        ready.release()
-                        return@synchronized
-                    }
-                    prepared = true
-                    if (activityForeground) {
-                        ready.start()
-                        resumeAfterForeground = false
+                    if (player === ready && wantsPlayback) {
+                        prepared = true
+                        if (activityForeground) {
+                            ready.start()
+                            resumeAfterForeground = false
+                        } else {
+                            resumeAfterForeground = true
+                        }
                     } else {
-                        resumeAfterForeground = true
+                        ready.release()
                     }
                 }
             }
