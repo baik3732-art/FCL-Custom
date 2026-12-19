@@ -37,12 +37,36 @@ final class CrossSourceProjectDeduplicator {
             String secondSlug,
             Instant secondModified,
             boolean secondIsCurseForge) {
-        if (firstIsCurseForge == secondIsCurseForge
-                || firstModified == null
-                || secondModified == null) {
+        return isSameCrossSourceProject(firstSlug, firstModified, firstIsCurseForge,
+                secondSlug, secondModified, secondIsCurseForge, null);
+    }
+
+    /**
+     * A curated mapping from the launcher metadata is stronger evidence than slug/date
+     * similarity. It safely handles projects whose CurseForge and Modrinth slugs differ
+     * (for example, CurseForge "irisshaders" and Modrinth "iris").
+     */
+    static boolean isSameCrossSourceProject(
+            String firstSlug,
+            Instant firstModified,
+            boolean firstIsCurseForge,
+            String secondSlug,
+            Instant secondModified,
+            boolean secondIsCurseForge,
+            String curatedModrinthSlug) {
+        if (firstIsCurseForge == secondIsCurseForge) {
             return false;
         }
 
+        String modrinthSlug = firstIsCurseForge ? secondSlug : firstSlug;
+        String curatedKey = normalizeSlug(curatedModrinthSlug);
+        if (curatedKey != null && curatedKey.equals(normalizeSlug(modrinthSlug))) {
+            return true;
+        }
+
+        if (firstModified == null || secondModified == null) {
+            return false;
+        }
         String firstKey = normalizeSlug(firstSlug);
         String secondKey = normalizeSlug(secondSlug);
         if (firstKey == null || !firstKey.equals(secondKey)) {
