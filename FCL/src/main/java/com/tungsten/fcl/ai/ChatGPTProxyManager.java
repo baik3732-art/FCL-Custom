@@ -29,12 +29,14 @@ import java.util.function.Consumer;
 public final class ChatGPTProxyManager {
     public static final int LOCAL_PROXY_PORT = 20808;
     // Regional public feeds. Keep a small, diverse pool rather than relying on US only.
+    // Only request country feeds currently published by the upstream repository.
+    // Start with nearby Asian regions, then retain a broad international fallback.
     private static final List<String> NODE_REGIONS = Arrays.asList(
-            "US", "JP", "SG", "HK", "KR", "TW",
-            "CA", "AU", "DE", "NL", "GB", "FR"
+            "JP", "SG", "HK", "KR", "TW", "TH", "IN",
+            "AU", "CA", "DE", "US"
     );
-    private static final int MAX_CANDIDATES = 24;
-    private static final int CANDIDATES_PER_REGION = 2;
+    private static final int MAX_CANDIDATES = 33;
+    private static final int CANDIDATES_PER_REGION = 3;
     private static final List<String> ALLOWED_TYPES = Arrays.asList(
             "vless", "vmess", "shadowsocks", "trojan", "hysteria2", "tuic", "socks", "http");
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
@@ -116,6 +118,11 @@ public final class ChatGPTProxyManager {
                     if (isCandidate(node)) candidates.add(node);
                 }
                 if (candidates.isEmpty()) throw new IllegalStateException("No valid TLS-enabled node candidates found");
+                // Try literal-IP endpoints first so a broken bootstrap DNS path cannot
+                // prevent every node attempt. Domain endpoints remain available afterward.
+                candidates.sort((left, right) -> Boolean.compare(
+                        !isIpLiteral(left.optString("server", "")),
+                        !isIpLiteral(right.optString("server", ""))));
 
                 String lastFailure = "No candidate node connected";
                 int candidateIndex = 0;
@@ -340,6 +347,11 @@ public final class ChatGPTProxyManager {
                 .getString(ChatGPTProxyService.KEY_ERROR, fallback);
     }
 
+    private static boolean isIpLiteral(String host) {
+        String value = host == null ? "" : host.trim();
+        return value.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}") || value.indexOf(':') >= 0;
+    }
+
     private static boolean isCandidate(JSONObject node) {
         if (node == null || !ALLOWED_TYPES.contains(node.optString("type", ""))) return false;
         String server = node.optString("server", "").trim();
@@ -352,6 +364,9 @@ public final class ChatGPTProxyManager {
     private static String buildTunConfig(JSONObject node) throws Exception {
         String tag = node.optString("tag", "");
         if (tag.isEmpty()) throw new IllegalArgumentException("Node has no outbound tag");
+        // Resolve domain-based node endpoints through Android's platform resolver.
+        // Do not make the node depend on the remote DNS server that itself detours through it.
+        node.put("domain_resolver", "fcl-bootstrap-dns");
 
         // Android VpnService supplies the file descriptor through PlatformInterface.openTun.
         // auto_route installs the default IPv4/IPv6 routes so all applications use this tunnel.
@@ -377,8 +392,11 @@ public final class ChatGPTProxyManager {
                         .put("enabled", true)
                         .put("server_name", "cloudflare-dns.com"))
                 .put("detour", tag);
+        JSONObject bootstrapDns = new JSONObject()
+                .put("type", "local")
+                .put("tag", "fcl-bootstrap-dns");
         JSONObject dns = new JSONObject()
-                .put("servers", new JSONArray().put(dnsServer))
+                .put("servers", new JSONArray().put(bootstrapDns).put(dnsServer))
                 .put("final", "fcl-remote-dns");
 
         JSONObject dnsRule = new JSONObject()
@@ -386,6 +404,7 @@ public final class ChatGPTProxyManager {
                 .put("action", "hijack-dns");
         JSONObject route = new JSONObject()
                 .put("auto_detect_interface", true)
+                .put("default_domain_resolver", "fcl-bootstrap-dns")
                 .put("rules", new JSONArray().put(dnsRule))
                 .put("final", tag);
 
