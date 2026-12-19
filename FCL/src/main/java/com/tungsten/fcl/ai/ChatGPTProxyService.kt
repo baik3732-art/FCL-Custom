@@ -184,7 +184,9 @@ class ChatGPTProxyService : VpnService() {
                             .getString(KEY_STATE, STATE_DISCONNECTED)
                         // sing-box can call serviceStop before Android's TUN descriptor
                         // has been closed. Preserve the disconnecting barrier until cleanup ends.
-                        if (state != STATE_DISCONNECTING) {
+                        if (state != STATE_DISCONNECTING
+                            && state != STATE_CONNECTING
+                            && state != STATE_CORE_READY) {
                             setState(STATE_DISCONNECTED, "")
                         }
                         null
