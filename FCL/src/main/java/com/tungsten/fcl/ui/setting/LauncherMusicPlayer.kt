@@ -17,6 +17,7 @@ object LauncherMusicPlayer {
     private var activityForeground = true
     private var resumeAfterForeground = false
 
+    @JvmStatic
     @Synchronized
     fun play(context: Context, file: File) {
         stop()
@@ -95,6 +96,7 @@ object LauncherMusicPlayer {
         }
     }
 
+    @JvmStatic
     @Synchronized
     fun stop() {
         wantsPlayback = false
