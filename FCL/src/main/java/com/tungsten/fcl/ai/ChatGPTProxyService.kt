@@ -109,6 +109,7 @@ class ChatGPTProxyService : VpnService() {
                 val requestId = synchronized(stateLock) {
                     val next = latestRequestId + 1L
                     latestRequestId = next
+                    setStateLocked(STATE_DISCONNECTING, "", next)
                     next
                 }
                 configureExecutor.execute {
@@ -179,7 +180,13 @@ class ChatGPTProxyService : VpnService() {
                 when (method.name) {
                     "getSystemProxyStatus" -> SystemProxyStatus()
                     "serviceStop" -> {
-                        setState(STATE_DISCONNECTED, "")
+                        val state = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                            .getString(KEY_STATE, STATE_DISCONNECTED)
+                        // sing-box can call serviceStop before Android's TUN descriptor
+                        // has been closed. Preserve the disconnecting barrier until cleanup ends.
+                        if (state != STATE_DISCONNECTING) {
+                            setState(STATE_DISCONNECTED, "")
+                        }
                         null
                     }
                     "serviceReload", "setSystemProxyEnabled" -> null
