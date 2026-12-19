@@ -58,6 +58,7 @@ enum class LauncherSettingTag {
     CURSOR_SET,
     MENU_ICON_RESET,
     MENU_ICON_SET,
+    MUSIC_LIBRARY,
 
     // 开关行
     SWITCH_AUTO_EXIT,
@@ -263,6 +264,12 @@ class LauncherSettingAdapter(
                 { prefs.getInt("videoBackgroundVolume", 100) },
                 LauncherSettingTag.SEEKBAR_VIDEO_VOLUME, "%",
                 R.string.settings_launcher_background_video_volume_desc,
+                group = SettingGroup.Background
+            ),
+            Row.ButtonRow(
+                R.string.settings_launcher_music_library,
+                listOf(Triple(0, R.string.settings_launcher_music_open, LauncherSettingTag.MUSIC_LIBRARY)),
+                R.string.settings_launcher_music_library_desc,
                 group = SettingGroup.Background
             ),
             Row.ButtonRow(
