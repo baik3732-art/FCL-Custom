@@ -65,6 +65,7 @@ class ChatGPTProxyService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
+        serviceInstanceActive = true
         recordDiagnostic(this, "service.onCreate")
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
@@ -311,7 +312,7 @@ class ChatGPTProxyService : VpnService() {
         val owner = ConnectionOwner().apply {
             userId = uid
             userName = packages.firstOrNull() ?: ""
-            setAndroidPackageNames(StringArray(packages.iterator()))
+            setAndroidPackageNames(StringArray(packages))
         }
         recordDiagnostic(this, "connectionOwner.resolved", "protocol=$protocol uid=$uid packages=${packages.size}")
         return owner
@@ -340,14 +341,13 @@ class ChatGPTProxyService : VpnService() {
                 mtu = runCatching { androidInterface.mtu }.getOrDefault(0)
                 addresses = StringArray(androidInterface.interfaceAddresses.map {
                     "${it.address.hostAddress.substringBefore('%')}/${it.networkPrefixLength}"
-                }.iterator())
-                dnsServer = StringArray(linkProperties.dnsServers.mapNotNull { it.hostAddress }.iterator())
+                })
+                dnsServer = StringArray(linkProperties.dnsServers.mapNotNull { it.hostAddress })
                 gateway = StringArray(linkProperties.routes
                     .filter { it.destination.prefixLength == 0 }
                     .mapNotNull { it.gateway }
                     .filterNot { it.isAnyLocalAddress }
-                    .mapNotNull { it.hostAddress }
-                    .iterator())
+                    .mapNotNull { it.hostAddress })
                 type = when {
                     capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
                     capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Libbox.InterfaceTypeCellular
@@ -435,11 +435,12 @@ class ChatGPTProxyService : VpnService() {
     }
 
     private class StringArray(
-        private val iterator: Iterator<String>
+        private val values: List<String>
     ) : StringIterator {
-        override fun len(): Int = 0
-        override fun hasNext(): Boolean = iterator.hasNext()
-        override fun next(): String = iterator.next()
+        private var index = 0
+        override fun len(): Int = values.size
+        override fun hasNext(): Boolean = index < values.size
+        override fun next(): String = values[index++]
     }
 
     private fun openTun(options: TunOptions): Int {
@@ -617,7 +618,12 @@ class ChatGPTProxyService : VpnService() {
     private fun closeTunInterface() {
         val descriptor = vpnInterface
         vpnInterface = null
-        runCatching { descriptor?.close() }
+        val result = runCatching { descriptor?.close() }
+        if (result.isFailure) {
+            recordDiagnostic(this, "tun.close.failed", result.exceptionOrNull()!!)
+        } else {
+            recordDiagnostic(this, "tun.close.done", "descriptorPresent=${descriptor != null}")
+        }
     }
 
     private fun isCurrentRequest(requestId: Long): Boolean = latestRequestId == requestId
@@ -673,13 +679,23 @@ class ChatGPTProxyService : VpnService() {
 
     override fun onDestroy() {
         recordDiagnostic(this, "service.onDestroy")
-        synchronized(stateLock) {
+        val shutdownRequestId = synchronized(stateLock) {
             latestRequestId += 1L
-            setStateLocked(STATE_DISCONNECTED, "", latestRequestId)
+            setStateLocked(STATE_DISCONNECTING, "", latestRequestId)
+            latestRequestId
         }
         configureExecutor.shutdownNow()
-        stopCore()
-        closeTunInterface()
+        try {
+            stopCore()
+            closeTunInterface()
+        } catch (error: Throwable) {
+            Log.e(TAG, "Error while releasing VPN service", error)
+            recordDiagnostic(this, "service.shutdown.failed", error)
+        } finally {
+            setStateForRequest(shutdownRequestId, STATE_DISCONNECTED, "")
+            serviceInstanceActive = false
+            recordDiagnostic(this, "service.lifecycle.stopped")
+        }
         super.onDestroy()
     }
 
@@ -729,9 +745,13 @@ class ChatGPTProxyService : VpnService() {
         }
 
         @Volatile private var proxyCoreRunning = false
+        @Volatile private var serviceInstanceActive = false
 
         @JvmStatic
         fun isProxyCoreRunning(): Boolean = proxyCoreRunning
+
+        @JvmStatic
+        fun isServiceActive(): Boolean = serviceInstanceActive
 
         const val ACTION_CONFIGURE = "com.tungsten.fcl.ai.CONFIGURE"
         const val ACTION_STOP = "com.tungsten.fcl.ai.STOP"
@@ -746,6 +766,7 @@ class ChatGPTProxyService : VpnService() {
         const val STATE_CORE_READY = "core_ready"
         const val STATE_CONNECTED = "connected"
         const val STATE_ERROR = "error"
+        const val STATE_DISCONNECTING = "disconnecting"
         const val STATE_DISCONNECTED = "disconnected"
         private const val TAG = "ChatGPTProxyService"
         private const val CHANNEL_ID = "fcl_chatgpt_proxy"
