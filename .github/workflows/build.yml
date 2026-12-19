@@ -203,6 +203,8 @@ jobs:
           grep -Fq "$EXPECTED_MACHINE" elf-header.txt
           strings "$LIB" > lib-strings.txt
           grep -Fq "stopAndWait0" lib-strings.txt
+          grep -Fq '(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V' lib-strings.txt
+          grep -Fq '(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z' lib-strings.txt
           mkdir -p "../output/${{ matrix.abi }}"
           cp "$LIB" "../output/${{ matrix.abi }}/libterracotta.so"
 
