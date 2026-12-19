@@ -526,8 +526,80 @@ impl Drop for MinecraftScanner {
 
     replace_once(
         lib_path,
+        'of!["setScanning0", "(Ljava/lang/String;Ljava/lang/String;)V", jni_set_scanning],',
+        'of!["setScanning0", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V", jni_set_scanning],',
+        "register extra-node host JNI signature",
+    )
+    replace_once(
+        lib_path,
+        'of!["setGuesting0", "(Ljava/lang/String;Ljava/lang/String;)Z", jni_set_guesting],',
+        'of!["setGuesting0", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z", jni_set_guesting],',
+        "register extra-node guest JNI signature",
+    )
+    replace_once(
+        lib_path,
+        """extern "system" fn jni_set_scanning<'l>(jenv: JNIEnv<'l>, _: JClass<'l>, room: JString<'l>, player: JString<'l>) {
+    try_jvm! { |jenv|
+        let room = parse_jstring(&jenv, &room);
+        let player = parse_jstring(&jenv, &player);
+        controller::set_scanning(room, player, vec![]);
+    }
+}
+""",
+        """extern "system" fn jni_set_scanning<'l>(
+    jenv: JNIEnv<'l>, _: JClass<'l>, room: JString<'l>, player: JString<'l>, extra_nodes: JString<'l>
+) {
+    try_jvm! { |jenv|
+        let room = parse_jstring(&jenv, &room);
+        let player = parse_jstring(&jenv, &player);
+        let extra_nodes: Vec<String> = parse_jstring(&jenv, &extra_nodes)
+            .map(|nodes| nodes.split('\\0').filter(|node| !node.is_empty()).map(str::to_owned).collect())
+            .unwrap_or_default();
+        controller::set_scanning(room, player, extra_nodes);
+    }
+}
+""",
+        "pass extra nodes to host JNI",
+    )
+    replace_once(
+        lib_path,
+        """extern "system" fn jni_set_guesting<'l>(jenv: JNIEnv<'l>, _: JClass<'l>, room: JString<'l>, player: JString<'l>) -> jboolean {
+    try_jvm! { |jenv|
+        let room = parse_jstring(&jenv, &room).expect("'room' must not be NULL.");
+        let player = parse_jstring(&jenv, &player);
+
+        if let Some(room) = Room::from(&room) && controller::set_guesting(room, player, vec![]) {
+            JNI_TRUE
+        } else {
+            JNI_FALSE
+        }
+    }
+}
+""",
+        """extern "system" fn jni_set_guesting<'l>(
+    jenv: JNIEnv<'l>, _: JClass<'l>, room: JString<'l>, player: JString<'l>, extra_nodes: JString<'l>
+) -> jboolean {
+    try_jvm! { |jenv|
+        let room = parse_jstring(&jenv, &room).expect("'room' must not be NULL.");
+        let player = parse_jstring(&jenv, &player);
+        let extra_nodes: Vec<String> = parse_jstring(&jenv, &extra_nodes)
+            .map(|nodes| nodes.split('\\0').filter(|node| !node.is_empty()).map(str::to_owned).collect())
+            .unwrap_or_default();
+
+        if let Some(room) = Room::from(&room) && controller::set_guesting(room, player, extra_nodes) {
+            JNI_TRUE
+        } else {
+            JNI_FALSE
+        }
+    }
+}
+""",
+        "pass extra nodes to guest JNI",
+    )
+    replace_once(
+        lib_path,
         'of!["setWaiting0", "()V", jni_set_waiting],',
-        'of!["setWaiting0", "()V", jni_set_waiting],\n                of!["stopAndWait0", "(J)Z", jni_stop_and_wait],',
+        'of!["setWaiting0", "()V", jni_set_waiting],\\n                of!["stopAndWait0", "(J)Z", jni_stop_and_wait],',
         "register stopAndWait0 JNI method",
     )
     replace_once(
@@ -577,7 +649,7 @@ extern "system" fn jni_stop_and_wait<'l>(
         (room_path, ("|| !capture.can_capture()", "player_profiles_list")),
         (fake_server_path, ("impl Drop for FakeServer", "worker: Some(worker)", "self.holder.take()")),
         (scanner_path, ("impl Drop for MinecraftScanner", "worker: Some(worker)", "self.holder.take()")),
-        (lib_path, ('of!["stopAndWait0", "(J)Z", jni_stop_and_wait]', "controller::stop_and_wait(")),
+        (lib_path, ('of!["setScanning0", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V", jni_set_scanning]', 'of!["setGuesting0", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z", jni_set_guesting]', "let extra_nodes: Vec<String> =", "controller::stop_and_wait(")),
         (cargo_path, ('rev = "66c82d0a99ae6733463e37eaa3b8c91f584c4689"',)),
     ):
         text = path.read_text(encoding="utf-8")
