@@ -38,7 +38,9 @@ public final class ChatGPTProxyManager {
     private static final List<String> ALLOWED_TYPES = Arrays.asList(
             "vless", "vmess", "shadowsocks", "trojan", "hysteria2", "tuic", "socks", "http");
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
+    private static final ExecutorService STOP_WORKER = Executors.newSingleThreadExecutor();
     private static final AtomicLong REQUEST_SEQUENCE = new AtomicLong();
+    private static final Object REQUEST_LOCK = new Object();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private ChatGPTProxyManager() { }
@@ -54,7 +56,29 @@ public final class ChatGPTProxyManager {
 
     public static void connect(Context context, Consumer<String> callback) {
         Context app = context.getApplicationContext();
-        final long requestId = REQUEST_SEQUENCE.incrementAndGet();
+        final long requestId;
+        synchronized (REQUEST_LOCK) {
+            android.content.SharedPreferences prefs =
+                    app.getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE);
+            String state = prefs.getString(ChatGPTProxyService.KEY_STATE,
+                    ChatGPTProxyService.STATE_DISCONNECTED);
+            if (ChatGPTProxyService.STATE_DISCONNECTING.equals(state)
+                    && !ChatGPTProxyService.isServiceActive()
+                    && !ChatGPTProxyService.isProxyCoreRunning()) {
+                prefs.edit()
+                        .putString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_DISCONNECTED)
+                        .putString(ChatGPTProxyService.KEY_ERROR, "")
+                        .commit();
+                state = ChatGPTProxyService.STATE_DISCONNECTED;
+            }
+            if (ChatGPTProxyService.STATE_DISCONNECTING.equals(state)) {
+                ChatGPTProxyService.recordDiagnostic(app, "manager.connect.rejected",
+                        "reason=previous_service_still_releasing");
+                complete(callback, "上一次 VPN 连接仍在释放，请稍后再试。");
+                return;
+            }
+            requestId = REQUEST_SEQUENCE.incrementAndGet();
+        }
         WORKER.execute(() -> {
             try {
                 ChatGPTProxyService.recordDiagnostic(app, "manager.connect.begin", "request=" + requestId);
@@ -83,7 +107,7 @@ public final class ChatGPTProxyManager {
                     startOrReconfigure(app, buildTunConfig(node), requestId);
                     String state = awaitState(app, 15000, requestId);
                     if (!isCurrentRequest(requestId)) return;
-                    if (!ChatGPTProxyService.STATE_CONNECTED.equals(state)) {
+                    if (!ChatGPTProxyService.STATE_CORE_READY.equals(state)) {
                         ChatGPTProxyService.recordDiagnostic(app, "node.start.failed",
                                 "index=" + candidateIndex + " state=" + state);
                         lastFailure = readError(app, "Node startup failed");
@@ -114,8 +138,12 @@ public final class ChatGPTProxyManager {
                 if (!isCurrentRequest(requestId)) return;
                 ChatGPTProxyService.recordDiagnostic(app, "manager.connect.failed", e);
                 saveConnectionReport(app, "连接失败：" + safeMessage(e));
-                stop(app);
-                complete(callback, "连接失败：" + safeMessage(e));
+                boolean released = stopAfterConnectFailure(app);
+                String message = "连接失败：" + safeMessage(e);
+                if (!released) {
+                    message += "；旧 VPN 隧道尚未确认释放，请勿立即重连。可以再次点断开，或强行停止 FCL 后重试。";
+                }
+                complete(callback, message);
             }
         });
     }
@@ -124,20 +152,83 @@ public final class ChatGPTProxyManager {
         return REQUEST_SEQUENCE.get() == requestId;
     }
 
-    public static void stop(Context context) {
-        // Invalidate in-flight feed downloads and node attempts before tearing down the service.
-        REQUEST_SEQUENCE.incrementAndGet();
-        Context app = context.getApplicationContext();
-        ChatGPTProxyService.recordDiagnostic(app, "manager.stop.requested", "");
-        clearWebViewProxy();
+    public static boolean isStopping(Context context) {
+        return ChatGPTProxyService.STATE_DISCONNECTING.equals(
+                context.getApplicationContext()
+                        .getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE)
+                        .getString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_DISCONNECTED));
+    }
 
-        // Always request service teardown, even if preferences claim "disconnected".
-        // This also repairs stale UI state left behind by a previous crash.
-        app.stopService(new Intent(app, ChatGPTProxyService.class));
+    public static void stop(Context context) {
+        stop(context, null);
+    }
+
+    public static void stop(Context context, Consumer<Boolean> callback) {
+        Context app = context.getApplicationContext();
+        synchronized (REQUEST_LOCK) {
+            REQUEST_SEQUENCE.incrementAndGet();
+            markDisconnecting(app, "user_requested");
+        }
+        ChatGPTProxyService.recordDiagnostic(app, "manager.stop.requested", "source=user");
+        clearWebViewProxy();
+        STOP_WORKER.execute(() -> {
+            boolean released = stopServiceAndAwait(app, "user");
+            if (callback != null) MAIN.post(() -> callback.accept(released));
+        });
+    }
+
+    private static boolean stopAfterConnectFailure(Context app) {
+        synchronized (REQUEST_LOCK) {
+            REQUEST_SEQUENCE.incrementAndGet();
+            markDisconnecting(app, "connect_failed");
+        }
+        ChatGPTProxyService.recordDiagnostic(app, "manager.stop.requested", "source=connect_failure");
+        clearWebViewProxy();
+        return stopServiceAndAwait(app, "connect_failure");
+    }
+
+    private static void markDisconnecting(Context app, String reason) {
         app.getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_DISCONNECTING)
+                .putString(ChatGPTProxyService.KEY_ERROR, "VPN service is releasing: " + reason)
+                .commit();
+    }
+
+    private static boolean stopServiceAndAwait(Context app, String source) {
+        boolean requested = app.stopService(new Intent(app, ChatGPTProxyService.class));
+        ChatGPTProxyService.recordDiagnostic(app, "manager.stop.service.requested",
+                "source=" + source + " accepted=" + requested
+                        + " serviceActive=" + ChatGPTProxyService.isServiceActive()
+                        + " coreRunning=" + ChatGPTProxyService.isProxyCoreRunning());
+
+        long deadline = System.currentTimeMillis() + 12000L;
+        while (ChatGPTProxyService.isServiceActive() || ChatGPTProxyService.isProxyCoreRunning()) {
+            if (System.currentTimeMillis() >= deadline) {
+                ChatGPTProxyService.recordDiagnostic(app, "manager.stop.timeout",
+                        "source=" + source + " serviceActive=" + ChatGPTProxyService.isServiceActive()
+                                + " coreRunning=" + ChatGPTProxyService.isProxyCoreRunning());
+                app.getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                        .putString(ChatGPTProxyService.KEY_ERROR, "VPN service shutdown timed out")
+                        .commit();
+                return false;
+            }
+            try {
+                Thread.sleep(50L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                ChatGPTProxyService.recordDiagnostic(app, "manager.stop.interrupted",
+                        "source=" + source);
+                return false;
+            }
+        }
+
+        boolean saved = app.getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_DISCONNECTED)
                 .putString(ChatGPTProxyService.KEY_ERROR, "")
                 .commit();
+        ChatGPTProxyService.recordDiagnostic(app, "manager.stop.completed",
+                "source=" + source + " stateSaved=" + saved);
+        return saved;
     }
 
     public static void clearWebViewProxy() {
