@@ -93,6 +93,7 @@ public final class ChatGPTProxyManager {
                     ProbeResult probe = probeChatGPT(app);
                     String region = regionForNode(node);
                     if (probe.isUsable()) {
+                        if (!markConnected(app, requestId)) return;
                         String report = region + " · HTTP " + probe.httpStatus + " · " + probe.latencyMs
                                 + " ms · DNS " + dnsDiagnostic.summary;
                         saveConnectionReport(app, report);
@@ -171,11 +172,36 @@ public final class ChatGPTProxyManager {
             String state = prefs.getString(ChatGPTProxyService.KEY_STATE,
                     ChatGPTProxyService.STATE_DISCONNECTED);
             if (activeRequestId == requestId
-                    && (ChatGPTProxyService.STATE_CONNECTED.equals(state)
+                    && (ChatGPTProxyService.STATE_CORE_READY.equals(state)
                     || ChatGPTProxyService.STATE_ERROR.equals(state))) return state;
             Thread.sleep(200);
         }
         return ChatGPTProxyService.STATE_ERROR;
+    }
+
+    private static boolean markConnected(Context app, long requestId) {
+        if (!isCurrentRequest(requestId)) return false;
+        android.content.SharedPreferences prefs =
+                app.getSharedPreferences(ChatGPTProxyService.PREFS_NAME, Context.MODE_PRIVATE);
+        synchronized (prefs) {
+            if (!isCurrentRequest(requestId)
+                    || prefs.getLong(ChatGPTProxyService.KEY_REQUEST_ID, -1L) != requestId
+                    || !ChatGPTProxyService.STATE_CORE_READY.equals(
+                            prefs.getString(ChatGPTProxyService.KEY_STATE, ""))) {
+                ChatGPTProxyService.recordDiagnostic(app, "manager.connected.reject",
+                        "request=" + requestId + " reason=stale_or_not_core_ready");
+                return false;
+            }
+            boolean saved = prefs.edit()
+                    .putString(ChatGPTProxyService.KEY_STATE, ChatGPTProxyService.STATE_CONNECTED)
+                    .putString(ChatGPTProxyService.KEY_ERROR, "")
+                    .commit();
+            if (saved) {
+                ChatGPTProxyService.recordDiagnostic(app, "manager.connected.verified",
+                        "request=" + requestId + " probe=chatgpt_https");
+            }
+            return saved;
+        }
     }
 
     private static String readError(Context app, String fallback) {
