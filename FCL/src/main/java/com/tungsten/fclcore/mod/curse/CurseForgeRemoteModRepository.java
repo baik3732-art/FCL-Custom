@@ -42,6 +42,7 @@ import com.tungsten.fclcore.util.io.ResponseCodeException;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
@@ -68,6 +69,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
     private static final String apiKey = FCLApp.getAppContext().getString(R.string.curse_api_key);
 
     private static final int WORD_PERFECT_MATCH_WEIGHT = 5;
+    private static final int SEARCH_TIMEOUT_MILLIS = 8_000;
     private static volatile boolean officialApiKeyRejected;
 
     private static <R extends HttpRequest> R withApiKey(R request) {
@@ -213,6 +215,15 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         return "asc";
     }
 
+    private static int remainingSearchTimeoutMillis(long deadlineNanos) throws SocketTimeoutException {
+        long remainingNanos = deadlineNanos - System.nanoTime();
+        if (remainingNanos <= 0L) {
+            throw new SocketTimeoutException("CurseForge search exceeded the 8-second total deadline");
+        }
+        return (int) Math.max(1L, Math.min(Integer.MAX_VALUE,
+                (remainingNanos + 999_999L) / 1_000_000L));
+    }
+
     private int calculateTotalPages(Response<List<CurseAddon>> response, int pageSize) {
         return (int) Math.ceil((double) Math.min(response.pagination.totalCount, 10000) / pageSize);
     }
@@ -242,11 +253,28 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         List<CurseAddon> availableAddons = Collections.emptyList();
         IOException exception = null;
         boolean receivedValidResponse = false;
+        long searchDeadlineNanos = System.nanoTime() + SEARCH_TIMEOUT_MILLIS * 1_000_000L;
         List<URL> candidates = getCandidates(NetworkUtils.withQuery(PREFIX + "/v1/mods/search", query), downloadProvider);
         for (URL candidate : candidates) {
-            LOG.info("[CF_DIAG] search_request candidate=" + candidate);
+            int remainingTimeoutMillis;
             try {
-                Response<List<CurseAddon>> candidateResponse = withApiKey(HttpRequest.GET(candidate.toString()))
+                remainingTimeoutMillis = remainingSearchTimeoutMillis(searchDeadlineNanos);
+            } catch (SocketTimeoutException timeout) {
+                LOG.warning("[CF_DIAG] search_timeout elapsedMs=" + SEARCH_TIMEOUT_MILLIS
+                        + " candidatesRemaining=" + (candidates.size() - candidates.indexOf(candidate)));
+                if (exception == null) {
+                    exception = timeout;
+                } else {
+                    exception.addSuppressed(timeout);
+                }
+                break;
+            }
+            LOG.info("[CF_DIAG] search_request candidate=" + candidate
+                    + " remainingTimeoutMs=" + remainingTimeoutMillis);
+            try {
+                HttpRequest request = withApiKey(HttpRequest.GET(candidate.toString()));
+                request.timeout(remainingTimeoutMillis);
+                Response<List<CurseAddon>> candidateResponse = request
                         .getJson(new TypeToken<Response<List<CurseAddon>>>() {
                         }.getType());
                 if (candidateResponse == null || candidateResponse.data() == null) {
