@@ -9,7 +9,9 @@
  */
 package com.tungsten.fclcore.mod.mcmod;
 
-import com.tungsten.fclcore.mod.RemoteMod;\nimport com.tungsten.fclcore.mod.RemoteModRepository;\nimport com.tungsten.fclcore.util.io.HttpRequest;
+import com.tungsten.fclcore.mod.RemoteMod;
+import com.tungsten.fclcore.mod.RemoteModRepository;
+import com.tungsten.fclcore.util.io.HttpRequest;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -22,7 +24,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.regex.Pattern;\nimport java.util.stream.Stream;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Read-only search adapter for the public MC百科 search page.
@@ -118,6 +121,29 @@ public final class McModSearchClient {
         }
     }
 
-    public record Result(String pageUrl, String title, String description, String snapshotTime) {
+    public record Result(String pageUrl, String title, String description, String snapshotTime)
+            implements RemoteMod.IMod {
+        public RemoteMod toRemoteMod() {
+            String id = pageUrl.substring(pageUrl.lastIndexOf('/') + 1)
+                    .replace(".html", "");
+            return new RemoteMod("mcmod-" + id, "", title, description,
+                    Collections.emptyList(), pageUrl, "", this, 0, "mcmod-" + id);
+        }
+
+        @Override
+        public List<RemoteMod> loadDependencies(RemoteModRepository repository) {
+            return Collections.emptyList();
+        }
+
+        @Override
+        public Stream<RemoteMod.Version> loadVersions(RemoteModRepository repository) {
+            // MC百科 indexes project information; it does not provide authorized mod files.
+            return Stream.empty();
+        }
+
+        @Override
+        public List<RemoteMod.Screenshot> loadScreenshots(RemoteModRepository repository) {
+            return Collections.emptyList();
+        }
     }
 }
