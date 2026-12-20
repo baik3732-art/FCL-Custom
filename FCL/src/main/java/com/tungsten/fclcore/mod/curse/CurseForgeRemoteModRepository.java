@@ -504,6 +504,10 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                             }.getType());
                     return response.data();
                 });
+        if (file == null || !file.isAvailable() || StringUtils.isBlank(file.downloadUrl())) {
+            throw new FileNotFoundException("CurseForge file is unavailable for third-party distribution: "
+                    + modId + "/" + fileId);
+        }
         return file.toVersion().file();
     }
 
@@ -596,8 +600,9 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         }
 
         return files.stream()
-                .filter(file -> file != null && file.id() > 0
-                        && file.fileName() != null && !file.fileName().isBlank())
+                .filter(file -> file != null && file.isAvailable() && file.id() > 0
+                        && file.fileName() != null && !file.fileName().isBlank()
+                        && StringUtils.isNotBlank(file.downloadUrl()))
                 .map(CurseAddon.LatestFile::toVersion);
     }
 
