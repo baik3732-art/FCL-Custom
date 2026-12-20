@@ -900,6 +900,7 @@
     <string name="mods_mcmod_search">在 MCMOD 搜索</string>
     <string name="mods_modrinth">Modrinth</string>
     <string name="mods_aggregate">聚合搜索</string>
+    <string name="mods_mirror_experimental">镜像搜索（实验）</string>
     <string name="search_aggregate_partial">无法连接到 %1$s，当前仅显示 %2$s 的搜索结果，可能不全</string>
     <string name="favorites">收藏</string>
     <string name="favorite_empty_title">暂无收藏</string>
