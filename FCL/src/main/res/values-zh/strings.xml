@@ -901,6 +901,7 @@
     <string name="mods_modrinth">Modrinth</string>
     <string name="mods_aggregate">聚合搜索</string>
     <string name="mods_mirror_experimental">镜像搜索（实验）</string>
+    <string name="mods_mirror_experimental_notice">当前实验仅将搜索请求路由到 MCIM 镜像；项目详情、版本列表和下载尚未全部镜像化，可能仍会访问官方接口。</string>
     <string name="search_aggregate_partial">无法连接到 %1$s，当前仅显示 %2$s 的搜索结果，可能不全</string>
     <string name="favorites">收藏</string>
     <string name="favorite_empty_title">暂无收藏</string>
