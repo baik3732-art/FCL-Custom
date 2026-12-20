@@ -303,6 +303,10 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                 if (markOfficialApiKeyRejected(candidate, e)) {
                     LOG.warning("[CF_DIAG] official_api_key_rejected during search; official endpoint disabled for this app session");
                 }
+                if (System.nanoTime() >= searchDeadlineNanos || e instanceof SocketTimeoutException) {
+                    LOG.warning("[CF_DIAG] search_timeout elapsedMs=" + SEARCH_TIMEOUT_MILLIS
+                            + " candidate=" + candidate + " error=" + e);
+                }
                 LOG.warning("[CF_DIAG] search_candidate_failed candidate=" + candidate + " error=" + e);
                 if (exception == null) {
                     exception = new IOException("All CurseForge search candidates failed");
