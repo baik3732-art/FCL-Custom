@@ -162,6 +162,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private FCLEditText nameEditText;
     private FCLTextView sourceText;
     private FCLSpinner<String> sourceSpinner;
+    private FCLButton mirrorToggle;
     private FCLSpinner<String> gameVersionSpinner;
     private FCLSpinner<String> categorySpinner;
     /** 分类数据（与 spinner 显示的本地化文本按下标对应）：本地化模式为 DownloadCategory，世界模式为 CategoryIndented */
@@ -298,18 +299,18 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         downloadSource.removeListener(sourceListener);
         boolean localized = pageId != PAGE_ID_DOWNLOAD_WORLD;
         if (localized) {
-            downloadSources.get().setAll(getContext().getString(R.string.mods_aggregate), getContext().getString(R.string.mods_curseforge), getContext().getString(R.string.mods_modrinth), getContext().getString(R.string.mods_mirror_experimental));
+            downloadSources.get().setAll(getContext().getString(R.string.mods_aggregate), getContext().getString(R.string.mods_curseforge), getContext().getString(R.string.mods_modrinth));
             downloadSource.set(getContext().getString(R.string.mods_aggregate));
         } else {
-            // World results are CurseForge-only, but the experimental mirror entry is still available.
-            downloadSources.get().setAll(getContext().getString(R.string.mods_curseforge),
-                    getContext().getString(R.string.mods_mirror_experimental));
+            // World results remain CurseForge-only; mirror mode is an independent toggle.
+            downloadSources.get().setAll(getContext().getString(R.string.mods_curseforge));
             downloadSource.set(getContext().getString(R.string.mods_curseforge));
         }
         if (searchState.source != null) {
             downloadSource.set(searchState.source);
         }
         initSourceSpinner();
+        updateMirrorToggle();
         downloadSource.addListener(sourceListener);
 
         // 特有控件显隐
@@ -404,7 +405,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private int sourceIndexOf(String source) {
         if (getContext().getString(R.string.mods_curseforge).equals(source)) return 1;
         if (getContext().getString(R.string.mods_modrinth).equals(source)) return 2;
-        if (getContext().getString(R.string.mods_mirror_experimental).equals(source)) return pageId == PAGE_ID_DOWNLOAD_WORLD ? 1 : 3;
         return 0;
     }
 
@@ -487,7 +487,28 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     }
 
     private boolean isMirrorSearch() {
-        return getContext().getString(R.string.mods_mirror_experimental).equals(downloadSource.get());
+        return searchState != null && searchState.mirrorSearch;
+    }
+
+    /** 正方形按钮只切换搜索路由，不改动原有下载源选择。 */
+    private void toggleMirrorSearch() {
+        if (searchState == null) return;
+        searchState.mirrorSearch = !searchState.mirrorSearch;
+        updateMirrorToggle();
+        pageOffset.set(0);
+        if (isMirrorSearch()) {
+            Toast.makeText(getContext(), R.string.mods_mirror_experimental_notice, Toast.LENGTH_LONG).show();
+        }
+        search();
+    }
+
+    private void updateMirrorToggle() {
+        if (mirrorToggle == null) return;
+        boolean enabled = isMirrorSearch();
+        mirrorToggle.setText(enabled ? "■" : "□");
+        mirrorToggle.setContentDescription(enabled ? "镜像搜索已开启，点击关闭" : "镜像搜索已关闭，点击开启");
+        mirrorToggle.setSelected(enabled);
+        mirrorToggle.setAlpha(enabled ? 1.0f : 0.68f);
     }
 
     /**
@@ -591,6 +612,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             search.setEnabled(!loading);
             nameEditText.setEnabled(!loading);
             sourceSpinner.setEnabled(!loading);
+            if (mirrorToggle != null) mirrorToggle.setEnabled(!loading);
             gameVersionSpinner.setEnabled(!loading);
             categorySpinner.setEnabled(!loading);
             sortSpinner.setEnabled(!loading);
@@ -649,7 +671,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
 
         // 在后台线程启动前固定本次请求的来源与仓库。切换来源/模式时，旧请求不能偷读新页面的可变字段。
         String selectedSource = downloadSource.get();
-        boolean mirrorSearch = getContext().getString(R.string.mods_mirror_experimental).equals(selectedSource);
+        boolean mirrorSearch = isMirrorSearch();
         boolean aggregateSearch = searchPageId != PAGE_ID_DOWNLOAD_WORLD
                 && (getContext().getString(R.string.mods_aggregate).equals(selectedSource) || mirrorSearch);
         DownloadProvider searchDownloadProvider = mirrorSearch ? mirrorSearchDownloadProvider : downloadProvider;
@@ -662,7 +684,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         RemoteModRepository modrinthSearchRepository = aggregateModrinthRepository;
         RemoteModRepository.Category selectedCategory = toSingleSourceCategory(category, modrinthSourceSelected);
         LOG.info("[MOD_DIAG] search_start mode=" + searchPageId
-                + " source=" + selectedSource
+                + " source=" + (mirrorSearch ? "mirror-experimental/" : "") + selectedSource
                 + " mirrorOnly=" + mirrorSearch
                 + " aggregate=" + aggregateSearch
                 + " selectedRepository=" + (selectedRepository == null ? "<null>" : selectedRepository.getClass().getName())
@@ -1200,6 +1222,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         nameEditText = findViewById(R.id.name);
         sourceText = findViewById(R.id.download_source_text);
         sourceSpinner = findViewById(R.id.download_source);
+        mirrorToggle = findViewById(R.id.mirror_search_toggle);
+        mirrorToggle.setOnClickListener(view -> toggleMirrorSearch());
         gameVersionSpinner = findViewById(R.id.game_version);
         categorySpinner = findViewById(R.id.category);
         sortSpinner = findViewById(R.id.sort);
