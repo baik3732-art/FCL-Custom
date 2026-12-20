@@ -112,6 +112,8 @@ import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -861,7 +863,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                     userGameVersion, toCurseCategory(category), pageOffset,
                                     searchFilter, sort),
                             Schedulers.io());
-            curseResult = joinSearch(future);
+            curseResult = joinSearch(future, 8_000L);
         } catch (IOException e) {
             curseError = e;
             Logging.LOG.log(Level.WARNING, "聚合搜索 CurseForge 兜底源失败", e);
@@ -961,9 +963,21 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
 
     /** 取异步搜索结果，统一包装为 IOException */
     private static RemoteModRepository.SearchResult joinSearch(CompletableFuture<RemoteModRepository.SearchResult> future) throws IOException {
+        return joinSearch(future, 0L);
+    }
+
+    /** 可选硬等待上限；超时后取消 future，避免迟到结果进入页面。 */
+    private static RemoteModRepository.SearchResult joinSearch(
+            CompletableFuture<RemoteModRepository.SearchResult> future, long timeoutMillis) throws IOException {
         try {
-            return future.get();
+            return timeoutMillis > 0L
+                    ? future.get(timeoutMillis, TimeUnit.MILLISECONDS)
+                    : future.get();
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            throw new IOException("CurseForge search timed out after " + timeoutMillis + " ms", e);
         } catch (InterruptedException e) {
+            future.cancel(true);
             Thread.currentThread().interrupt();
             throw new IOException(e);
         } catch (ExecutionException e) {
