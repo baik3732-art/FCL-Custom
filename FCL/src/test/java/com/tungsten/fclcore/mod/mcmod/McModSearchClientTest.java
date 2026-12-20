@@ -44,6 +44,15 @@ public class McModSearchClientTest {
     }
 
     @Test
+    public void encyclopediaEntriesNeverInventDownloadableVersions() {
+        McModSearchClient.Result result = new McModSearchClient.Result(
+                "https://www.mcmod.cn/class/2.html", "工业时代2", "描述", "2026-12-01");
+
+        assertEquals("https://www.mcmod.cn/class/2.html", result.toRemoteMod().getPageUrl());
+        assertEquals(0, result.loadVersions(null).count());
+    }
+
+    @Test
     public void emptySearchPageReturnsNoResults() {
         assertEquals(0, McModSearchClient.parseResults("<html><body>blocked</body></html>").size());
     }
