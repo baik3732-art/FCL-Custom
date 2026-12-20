@@ -307,7 +307,16 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             downloadSource.set(getContext().getString(R.string.mods_curseforge));
         }
         if (searchState.source != null) {
-            downloadSource.set(searchState.source);
+            // 兼容旧实验版：此前镜像模式曾作为下载源名称保存，迁移为独立开关。
+            if (getContext().getString(R.string.mods_mirror_experimental).equals(searchState.source)) {
+                searchState.mirrorSearch = true;
+                downloadSource.set(pageId == PAGE_ID_DOWNLOAD_WORLD
+                        ? getContext().getString(R.string.mods_curseforge)
+                        : getContext().getString(R.string.mods_aggregate));
+                searchState.source = downloadSource.get();
+            } else {
+                downloadSource.set(searchState.source);
+            }
         }
         initSourceSpinner();
         updateMirrorToggle();
@@ -611,7 +620,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         Schedulers.androidUIThread().execute(() -> {
             search.setEnabled(!loading);
             nameEditText.setEnabled(!loading);
-            sourceSpinner.setEnabled(!loading);
+            sourceSpinner.setEnabled(!loading && !isMirrorSearch());
             if (mirrorToggle != null) mirrorToggle.setEnabled(!loading);
             gameVersionSpinner.setEnabled(!loading);
             categorySpinner.setEnabled(!loading);
