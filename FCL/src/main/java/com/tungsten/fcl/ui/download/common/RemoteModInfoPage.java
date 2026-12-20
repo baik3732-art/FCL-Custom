@@ -50,7 +50,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -59,9 +58,9 @@ import java.util.logging.Level;
 public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
     /** Exact cross-platform identity confirmed for the Fair-Play project. */
-    private static final Map<String, String> VERIFIED_CURSEFORGE_TO_MODRINTH = Map.of(
-            "263466", "xaeros-minimap-fair"
-    );
+    private static String getVerifiedModrinthId(String curseForgeId) {
+        return "263466".equals(curseForgeId) ? "xaeros-minimap-fair" : null;
+    }
 
     private final RemoteModRepository repository;
     private final RemoteMod addon;
@@ -282,7 +281,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
             String modrinthId = mod == null ? null : mod.modrinthId();
             if (StringUtils.isBlank(modrinthId)) {
-                modrinthId = VERIFIED_CURSEFORGE_TO_MODRINTH.get(addon.getModID());
+                modrinthId = getVerifiedModrinthId(addon.getModID());
             }
             if (StringUtils.isBlank(modrinthId)) {
                 Logging.LOG.warning("[MOD_DIAG] versions_fallback_skipped_no_verified_mapping project="
