@@ -401,6 +401,9 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                             }
                             return response.data().exactMatches().get(0).file();
                         } catch (IOException e) {
+                            if (markOfficialApiKeyRejected(candidate, e)) {
+                                LOG.warning("[CF_DIAG] official_api_key_rejected during fingerprint lookup; official endpoint disabled for this app session");
+                            }
                             LOG.warning("[CF_DIAG] fingerprint_candidate_failed candidate=" + candidate + " error=" + e);
                             if (failure == null) {
                                 failure = new IOException("All CurseForge fingerprint candidates failed");
