@@ -20,7 +20,7 @@ object LauncherMusicPlayer {
     @JvmStatic
     @Synchronized
     fun play(context: Context, file: File) {
-        stop()
+        releasePlayer()
         currentPath = file.absolutePath
         context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
             .edit().putString("musicSelectedPath", currentPath).apply()
