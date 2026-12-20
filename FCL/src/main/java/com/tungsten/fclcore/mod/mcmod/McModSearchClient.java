@@ -36,7 +36,8 @@ import java.util.stream.Stream;
  */
 public final class McModSearchClient {
     private static final String SEARCH_URL = "https://search.mcmod.cn/s?key=";
-    private static final String USER_AGENT = "SYN-Launcher/1.0 (MCMod search; https://github.com/baik3732-art/FCL-Custom)";
+    private static final String USER_AGENT =
+            "SYN-Launcher/1.0 (MCMod search; https://github.com/baik3732-art/FCL-Custom)";
     private static final Pattern ALLOWED_PATH =
             Pattern.compile("^/(?:class|modpack)/[0-9]+\\.html$");
 
