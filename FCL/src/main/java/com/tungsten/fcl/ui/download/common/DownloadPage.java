@@ -792,7 +792,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                            String userGameVersion, @Nullable DownloadCategory category,
                                            int pageOffset, String searchFilter,
                                            RemoteModRepository.SortType sort,
-                                           @Nullable ModLoaderType loaderForSearch) throws IOException {
+                                           @Nullable ModLoaderType loaderForSearch,
+                                           boolean allowMcModFallback) throws IOException {
         boolean canSearchModrinth = category == null || category.isAll() || category.getMrId() != null;
         boolean canSearchCurseForge = category == null || category.isAll() || category.getCfId() != null;
         RemoteModRepository.SearchResult modrinthResult = null;
