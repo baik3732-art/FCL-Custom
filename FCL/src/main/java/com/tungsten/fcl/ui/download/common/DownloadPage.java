@@ -685,7 +685,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     ArrayList<RemoteMod> displayable = filterRenderableSearchResults(outcome.mods());
                     // 恢复 FCL 原版加载器兼容性筛选。若某源版本接口暂时异常，沿用 FCL 行为保留条目，
                     // 避免单个平台瞬时故障把整页搜索结果清空。
-                    if (loaderForSearch != null) {
+                    if (loaderForSearch != null && !mirrorSearch) {
                         displayable = (ArrayList<RemoteMod>) displayable.parallelStream().filter(mod -> {
                             try {
                                 RemoteModRepository itemRepository = repositoryForSource(
@@ -703,6 +703,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                 return true;
                             }
                         }).collect(Collectors.toCollection(ArrayList::new));
+                    } else if (loaderForSearch != null) {
+                        // Experimental mirror mode currently validates search endpoint accuracy only.
+                        // Do not call version/detail APIs through the normal provider and contaminate the mirror-only test.
+                        LOG.info("[MOD_DIAG] mirror_loader_filter_skipped reason=version_endpoints_not_yet_mirror_routed");
                     }
                     return outcome.withMods(displayable);
                 })
