@@ -67,6 +67,7 @@ object RemoteModCache {
      * 缓存读写失败仅记录日志并降级为直连网络，不影响查询本身。
      */
     @JvmStatic
+    @Throws(IOException::class)
     fun <T> getOrFetch(key: String, ttlMillis: Long, type: Type, fetcher: Callable<T>): T {
         val mine = CompletableFuture<Any?>()
         val running = inFlight.putIfAbsent(key, mine)
