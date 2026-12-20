@@ -827,20 +827,18 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         // MC百科 is the second-priority metadata source: query it after Modrinth
         // has no usable results, before spending time on CurseForge.
         // Its entries open the encyclopedia page; no download URL is synthesized.
-        if (curseMods.isEmpty()) {
-            try {
-                McModSearchClient.Page page = McModSearchClient.searchFallback(searchFilter,
-                        pageOffset, SEARCH_PAGE_SIZE, allowMcModFallback, category == null || category.isAll());
-                if (page != null) {
-                    Logging.LOG.info("[MOD_SEARCH_ROUTE] source=MC百科 fallbackReason=providers_empty"
-                            + " resultCount=" + page.results().size());
-                    return new SearchOutcome(new ArrayList<>(page.results()), page.totalPages(),
-                            "当前结果来自 MC 百科，仅提供资料页面，不代表存在可下载文件。");
-                }
-            } catch (IOException mcModError) {
-                Logging.LOG.log(Level.WARNING, "MC百科 metadata fallback failed", mcModError);
-                // A metadata-source failure must not block the final CurseForge fallback.
+        try {
+            McModSearchClient.Page page = McModSearchClient.searchFallback(searchFilter,
+                    pageOffset, SEARCH_PAGE_SIZE, allowMcModFallback, category == null || category.isAll());
+            if (page != null && !page.results().isEmpty()) {
+                Logging.LOG.info("[MOD_SEARCH_ROUTE] source=MC百科 fallbackReason=providers_empty"
+                        + " resultCount=" + page.results().size());
+                return new SearchOutcome(new ArrayList<>(page.results()), page.totalPages(),
+                        "当前结果来自 MC 百科，仅提供资料页面，不代表存在可下载文件。");
             }
+        } catch (IOException mcModError) {
+            Logging.LOG.log(Level.WARNING, "MC百科 metadata fallback failed", mcModError);
+            // A metadata-source failure must not block the final CurseForge fallback.
         }
         if (!canSearchCurseForge) {
             if (modrinthError != null) {
