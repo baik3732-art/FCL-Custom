@@ -56,6 +56,26 @@ public final class McModSearchClient {
         return parseResults(html);
     }
 
+    public static Page searchFallback(String keyword, int pageOffset, int pageSize,
+                                      boolean enabled, boolean allCategories) throws IOException {
+        if (!enabled || !allCategories || keyword == null || keyword.isBlank()
+                || pageOffset < 0 || pageSize <= 0) {
+            return null;
+        }
+        List<Result> all = search(keyword);
+        int start = Math.min(pageOffset * pageSize, all.size());
+        int end = Math.min(start + pageSize, all.size());
+        if (start >= end) {
+            return null;
+        }
+        List<RemoteMod> mods = all.subList(start, end).stream()
+                .map(Result::toRemoteMod).toList();
+        return new Page(mods, (int) Math.ceil((double) all.size() / pageSize));
+    }
+
+    public record Page(List<RemoteMod> results, int totalPages) {
+    }
+
     static List<Result> parseResults(String html) {
         if (html == null || html.isEmpty()) {
             return Collections.emptyList();
