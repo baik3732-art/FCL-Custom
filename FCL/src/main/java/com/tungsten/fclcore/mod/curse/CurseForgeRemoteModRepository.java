@@ -256,7 +256,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                 }
 
                 List<CurseAddon> candidateAddons = candidateResponse.data().stream()
-                        .filter(Objects::nonNull)
+                        .filter(addon -> addon != null)
                         .filter(CurseAddon::hasAvailableFile)
                         .collect(Collectors.toList());
                 if (candidateAddons.isEmpty()) {
