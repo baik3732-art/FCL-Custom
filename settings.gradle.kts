@@ -1,8 +1,18 @@
 pluginManagement {
     repositories {
-        gradlePluginPortal()
+        // Resolve Android Gradle Plugin artifacts directly from Google's Maven
+        // repository instead of depending on the plugin-marker lookup.
         google()
+        gradlePluginPortal()
         mavenCentral()
+    }
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "com.android.application" ||
+                requested.id.id == "com.android.library") {
+                useModule("com.android.tools.build:gradle:${requested.version}")
+            }
+        }
     }
 }
 plugins {
