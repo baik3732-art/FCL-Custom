@@ -664,7 +664,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     if (aggregateSearch) {
                         outcome = searchAggregated(curseSearchRepository, modrinthSearchRepository,
                                 searchDownloadProvider, userGameVersion, category instanceof DownloadCategory dc ? dc : null,
-                                pageOffset, searchFilter, sort);
+                                pageOffset, searchFilter, sort, loaderForSearch);
                     } else {
                         RemoteModRepository.SearchResult result = selectedRepository.search(
                                 searchDownloadProvider, userGameVersion, selectedCategory, pageOffset,
@@ -675,7 +675,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     ArrayList<RemoteMod> displayable = filterRenderableSearchResults(outcome.mods());
                     // 恢复 FCL 原版加载器兼容性筛选。若某源版本接口暂时异常，沿用 FCL 行为保留条目，
                     // 避免单个平台瞬时故障把整页搜索结果清空。
-                    if (loaderForSearch != null) {
+                    if (loaderForSearch != null && !aggregateSearch) {
                         displayable = (ArrayList<RemoteMod>) displayable.parallelStream().filter(mod -> {
                             try {
                                 RemoteModRepository itemRepository = repositoryForSource(
@@ -808,7 +808,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                            DownloadProvider searchDownloadProvider,
                                            String userGameVersion, @Nullable DownloadCategory category,
                                            int pageOffset, String searchFilter,
-                                           RemoteModRepository.SortType sort) throws IOException {
+                                           RemoteModRepository.SortType sort,
+                                           @Nullable ModLoaderType loaderForSearch) throws IOException {
         boolean canSearchModrinth = category == null || category.isAll() || category.getMrId() != null;
         boolean canSearchCurseForge = category == null || category.isAll() || category.getCfId() != null;
 
@@ -834,6 +835,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         ArrayList<RemoteMod> modrinthMods = modrinthResult == null
                 ? new ArrayList<>()
                 : modrinthResult.getResults().collect(Collectors.toCollection(ArrayList::new));
+        modrinthMods = filterLoaderCompatibleResults(modrinthMods, loaderForSearch,
+                curseSearchRepository, modrinthSearchRepository);
         if (!modrinthMods.isEmpty()) {
             Logging.LOG.info("[MOD_SEARCH_ROUTE] source=Modrinth resultCount=" + modrinthMods.size()
                     + " curseForgeFallback=skipped");
@@ -875,6 +878,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         ArrayList<RemoteMod> curseMods = curseResult == null
                 ? new ArrayList<>()
                 : curseResult.getResults().collect(Collectors.toCollection(ArrayList::new));
+        curseMods = filterLoaderCompatibleResults(curseMods, loaderForSearch,
+                curseSearchRepository, modrinthSearchRepository);
         String warning = modrinthError != null
                 ? getContext().getString(R.string.search_aggregate_partial,
                         getContext().getString(R.string.mods_modrinth),
@@ -885,6 +890,32 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 + " resultCount=" + curseMods.size());
         return new SearchOutcome(curseMods,
                 curseResult == null ? 0 : curseResult.getTotalPages(), warning);
+    }
+
+    /**
+     * 在决定是否启动 CurseForge 兜底前，先应用当前加载器兼容性筛选。
+     * 如果 Modrinth 只返回了其他加载器的项目，这些项目不应阻止 CurseForge 兜底。
+     * 版本接口临时失败时沿用原版行为保留条目，避免网络抖动误删结果。
+     */
+    private ArrayList<RemoteMod> filterLoaderCompatibleResults(
+            List<RemoteMod> mods, @Nullable ModLoaderType loader,
+            RemoteModRepository curseSearchRepository,
+            RemoteModRepository modrinthSearchRepository) {
+        if (loader == null || mods.isEmpty()) {
+            return new ArrayList<>(mods);
+        }
+        return mods.parallelStream().filter(mod -> {
+            try {
+                RemoteModRepository itemRepository = repositoryForSource(
+                        mod.getData() instanceof CurseAddon, true, false,
+                        curseSearchRepository, modrinthSearchRepository, null);
+                return mod.getData().loadVersions(itemRepository)
+                        .flatMap(version -> version.loaders().stream())
+                        .anyMatch(loader::equals);
+            } catch (Throwable ignore) {
+                return true;
+            }
+        }).collect(Collectors.toCollection(ArrayList::new));
     }
 
     /** 单源检索的分类参数：世界模式为原生分类直传，本地化模式按当前下载源取统一条目的对应平台 id */
