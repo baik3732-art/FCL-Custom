@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -58,7 +59,7 @@ public final class McModSearchClient {
 
     public static Page searchFallback(String keyword, int pageOffset, int pageSize,
                                       boolean enabled, boolean allCategories) throws IOException {
-        if (!enabled || !allCategories || keyword == null || keyword.isBlank()
+        if (!enabled || !allCategories || keyword == null || keyword.trim().isEmpty()
                 || pageOffset < 0 || pageSize <= 0) {
             return null;
         }
@@ -69,7 +70,7 @@ public final class McModSearchClient {
             return null;
         }
         List<RemoteMod> mods = all.subList(start, end).stream()
-                .map(Result::toRemoteMod).toList();
+                .map(Result::toRemoteMod).collect(Collectors.toList());
         return new Page(mods, (int) Math.ceil((double) all.size() / pageSize));
     }
 
@@ -113,7 +114,7 @@ public final class McModSearchClient {
     }
 
     static String normalizeProjectUrl(String href) {
-        if (href == null || href.isBlank()) {
+        if (href == null || href.trim().isEmpty()) {
             return null;
         }
         String candidate = href.trim();
