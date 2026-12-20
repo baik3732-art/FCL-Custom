@@ -53,6 +53,24 @@ public class McModSearchClientTest {
     }
 
     @Test
+    public void discoversOnlyExplicitModrinthModLinksFromMcModPage() {
+        String html = """
+                <html><body>
+                  <a href="https://modrinth.com/mod/sodium">Modrinth</a>
+                  <a href="https://github.com/CaffeineMC/sodium">GitHub</a>
+                  <a href="https://evil.example/mod/not-sodium">External</a>
+                  <a href="https://modrinth.com/shader/sodium-shader">Not a mod</a>
+                </body></html>
+                """;
+
+        assertEquals("sodium", McModSearchClient.findLinkedModrinthProjectId(html));
+        assertNull(McModSearchClient.findLinkedModrinthProjectId(
+                "<a href=\"https://evil.example/mod/fake-project\">fake</a>"));
+        assertNull(McModSearchClient.findLinkedModrinthProjectId(
+                "<a href=\"https://modrinth.com/shader/sodium-shader\">shader</a>"));
+    }
+
+    @Test
     public void emptySearchPageReturnsNoResults() {
         assertEquals(0, McModSearchClient.parseResults("<html><body>blocked</body></html>").size());
     }
