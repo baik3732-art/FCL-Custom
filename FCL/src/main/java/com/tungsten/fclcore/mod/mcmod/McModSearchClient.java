@@ -9,7 +9,7 @@
  */
 package com.tungsten.fclcore.mod.mcmod;
 
-import com.tungsten.fclcore.util.io.HttpRequest;
+import com.tungsten.fclcore.mod.RemoteMod;\nimport com.tungsten.fclcore.mod.RemoteModRepository;\nimport com.tungsten.fclcore.util.io.HttpRequest;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -22,7 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.regex.Pattern;
+import java.util.regex.Pattern;\nimport java.util.stream.Stream;
 
 /**
  * Read-only search adapter for the public MC百科 search page.
