@@ -171,8 +171,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private final ArrayList<String> versionList = new ArrayList<>();
 
     private FCLButton search;
-    private FCLButton bingSearch;
     private FCLButton aiSearch;
+    private View chatgptPanel;
     private FCLButton chatgptEntry;
     private FCLButton chatgptConnect;
     private FCLButton chatgptDisconnect;
@@ -1180,10 +1180,15 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
 
         search = findViewById(R.id.search);
         search.setOnClickListener(this);
-        bingSearch = findViewById(R.id.bing_search);
-        bingSearch.setOnClickListener(view -> openBingSearch());
         aiSearch = findViewById(R.id.ai_search);
-        aiSearch.setOnClickListener(view -> openDeepSeekSearch());
+        chatgptPanel = findViewById(R.id.chatgpt_panel);
+        chatgptPanel.setVisibility(View.GONE);
+        aiSearch.setText("AI⌄");
+        aiSearch.setOnClickListener(view -> {
+            boolean expand = chatgptPanel.getVisibility() != View.VISIBLE;
+            chatgptPanel.setVisibility(expand ? View.VISIBLE : View.GONE);
+            aiSearch.setText(expand ? "AI⌃" : "AI⌄");
+        });
         chatgptEntry = findViewById(R.id.chatgpt_entry);
         chatgptConnect = findViewById(R.id.chatgpt_node_connect);
         chatgptDisconnect = findViewById(R.id.chatgpt_node_disconnect);
