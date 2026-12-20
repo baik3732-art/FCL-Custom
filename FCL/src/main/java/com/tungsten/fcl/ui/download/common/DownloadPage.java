@@ -797,10 +797,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     }
 
     /**
-     * 聚合搜索：Modrinth 结果优先展示，CurseForge 仅补充未重复项目，并做跨平台保守合并
-     * （归一化 slug/标题一致且两平台更新时间接近才隐藏其一，否则两个源的版本都显示）；
-     * 分类筛选按各源自身的 id 过滤（仅一侧有该分类时只检索该侧）；
-     * 单源失败不阻断另一源（降级为单源结果并提示），双源均失败时抛出异常。
+     * 聚合搜索严格按优先级顺序执行：先查 Modrinth；只有没有当前加载器可用的结果时才查询 CurseForge。
+     * 分类筛选按各源自身的 id 过滤；Modrinth 请求失败也会进入 CurseForge 兜底。
+     * 版本兼容性接口临时失败时保留条目，避免误删；两个来源均不可用时才报告搜索失败。
      * 参考 ResourceSearcher（https://github.com/Meloong-Git/PCL/blob/main/Plain%20Craft%20Launcher%202/Modules/Resource/ResourceSearcher.vb）
      */
     private SearchOutcome searchAggregated(RemoteModRepository curseSearchRepository,
