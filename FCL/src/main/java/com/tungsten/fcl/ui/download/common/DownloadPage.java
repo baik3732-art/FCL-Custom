@@ -124,7 +124,7 @@ import kotlin.Unit;
  * 下载页：5 个下载模式（Mod/整合包/资源包/世界/光影）共享同一个页面实例，
  * 通过 {@link #switchType(int)} 切换 repository、下载回调与特有控件，
  * 各模式的搜索状态由 ViewModel 按页面 id 保存，切回时直接恢复。
- * 下载源支持聚合（CurseForge + Modrinth 并行检索、交错合并）或单源检索。
+ * 下载源支持聚合（Modrinth 优先，CurseForge 超时兜底）或单源检索。
  */
 public class DownloadPage extends FCLPage implements View.OnClickListener {
 
