@@ -25,6 +25,8 @@ import com.google.gson.reflect.TypeToken;
 import com.tungsten.fcl.FCLApp;
 import com.tungsten.fcl.R;
 import com.tungsten.fclcore.download.DownloadProvider;
+import com.tungsten.fclcore.download.DownloadProviderWrapper;
+import com.tungsten.fclcore.download.MirrorSearchDownloadProvider;
 import com.tungsten.fclcore.mod.LocalModFile;
 import com.tungsten.fclcore.mod.RemoteMod;
 import com.tungsten.fclcore.mod.RemoteModCache;
@@ -83,15 +85,29 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
     }
 
     /** Resolve official/mirror candidates and avoid a known-unusable official API key. */
+    private static boolean isMirrorSearchProvider(@Nullable DownloadProvider provider) {
+        // DownloadPage keeps a stable wrapper and swaps its delegate when the mode changes.
+        while (provider instanceof DownloadProviderWrapper wrapper) {
+            provider = wrapper.getProvider();
+        }
+        return provider instanceof MirrorSearchDownloadProvider;
+    }
+
     private static List<URL> getCandidates(String baseUrl, @Nullable DownloadProvider downloadProvider) {
         List<URL> candidates;
         if (downloadProvider == null) {
             candidates = new ArrayList<>(Collections.singletonList(NetworkUtils.toURL(baseUrl)));
         } else {
             List<URL> injected = downloadProvider.injectURLWithCandidates(baseUrl);
-            candidates = new ArrayList<>(injected == null || injected.isEmpty()
-                    ? Collections.singletonList(NetworkUtils.toURL(baseUrl))
-                    : injected);
+            if (injected == null || injected.isEmpty()) {
+                // Strict isolation: mirror mode must never silently fall back to api.curseforge.com.
+                // An empty candidate list is surfaced to the caller as a clear request failure.
+                candidates = isMirrorSearchProvider(downloadProvider)
+                        ? new ArrayList<>()
+                        : new ArrayList<>(Collections.singletonList(NetworkUtils.toURL(baseUrl)));
+            } else {
+                candidates = new ArrayList<>(injected);
+            }
         }
         // CurseForge requires x-api-key. If absent or rejected, configured mirrors remain eligible.
         if (!isAvailable() || officialApiKeyRejected) {
