@@ -516,13 +516,16 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         }
 
         /**
-         * Search results can include projects without a published latest version.
-         * Require the project identity and latest-version ID before exposing the result.
+         * Modrinth search hits expose both latest_version and versions. Some valid hits
+         * have a populated versions list while latest_version is absent (for example,
+         * when the API cannot select one canonical latest version for the query).
+         * Do not discard those projects: their version list can still be loaded by ID.
          */
         public boolean hasDownloadableVersion() {
             return StringUtils.isNotBlank(projectId)
                     && StringUtils.isNotBlank(title)
-                    && StringUtils.isNotBlank(latestVersion);
+                    && (StringUtils.isNotBlank(latestVersion)
+                    || (versions != null && !versions.isEmpty()));
         }
 
         @Override
