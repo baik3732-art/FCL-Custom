@@ -1156,8 +1156,15 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             return true;
         });
         getContentView().addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override public void onViewAttachedToWindow(View view) { refreshChatGPTNodeStatus(); }
-            @Override public void onViewDetachedFromWindow(View view) { }
+            @Override
+            public void onViewAttachedToWindow(View view) {
+                refreshChatGPTNodeStatus();
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View view) {
+                // No action required when detached.
+            }
         });
         refreshChatGPTNodeStatus();
         filterToggle = findViewById(R.id.toggle_filters);
