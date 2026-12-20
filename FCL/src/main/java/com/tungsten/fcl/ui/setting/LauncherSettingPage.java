@@ -267,7 +267,7 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
                         Toast.makeText(getContext(), "无法播放该音频：" + e.getMessage(), Toast.LENGTH_LONG).show();
                     }
                 })
-                .setPositiveButton("停止播放", (d, which) -> LauncherMusicPlayer.stop())
+                .setPositiveButton("停止播放", (d, which) -> LauncherMusicPlayer.stop(getContext()))
                 .setNegativeButton(R.string.dialog_negative, null)
                 .create();
         dialog.show();
