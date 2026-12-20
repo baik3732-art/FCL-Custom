@@ -1122,14 +1122,17 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 Toast.makeText(getContext(), "正在查找作者发布的可下载文件…", Toast.LENGTH_SHORT).show();
                 Task.supplyAsync(() -> {
                     try {
-                        return McModSearchClient.resolveLinkedModrinthProject(mcMod.pageUrl());
+                        return McModSearchClient.resolveLinkedProject(mcMod.pageUrl(),
+                                automaticSearchDownloadProvider, gameVersion.get());
                     } catch (IOException e) {
                         throw new UncheckedIOException(e);
                     }
                 }).whenComplete(Schedulers.androidUIThread(), (linkedProject, error) -> {
                     if (error == null && linkedProject != null) {
-                        Logging.LOG.info("[MC百科_RESOLVE] linkedSource=Modrinth project="
-                                + linkedProject.getSlug() + " result=resolved");
+                        String linkedSource = linkedProject.getData() instanceof CurseAddon
+                                ? "CurseForge" : "Modrinth";
+                        Logging.LOG.info("[MC百科_RESOLVE] linkedSource=" + linkedSource
+                                + " project=" + linkedProject.getSlug() + " result=resolved");
                         RemoteModInfoPage detail = new RemoteModInfoPage(getContext(),
                                 FCLPage.PAGE_ID_TEMP, this, linkedProject, callback);
                         UIManager.getInstance().getDownloadUI().showTempPage(detail);
