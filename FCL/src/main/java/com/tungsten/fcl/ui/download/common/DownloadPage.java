@@ -697,7 +697,18 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         return;
                     }
                     if (exception instanceof CancellationException) {
-                        // 任务被取消（重新搜索/切换模式发起了新任务）：不改变界面状态
+                        // No newer request owns this generation. Clear the in-flight marker so
+                        // a cancelled request cannot leave the page permanently stuck in loading.
+                        startState.loading = false;
+                        startState.activeSearchKey = null;
+                        if (searchPageId == pageId && !getActivity().isDestroyed() && !getActivity().isFinishing()) {
+                            setLoading(false);
+                            if (startState.result == null) {
+                                setFailed();
+                                startState.failed = true;
+                                retrySearch = () -> search(userGameVersion, category, pageOffset, searchFilter, sort);
+                            }
+                        }
                         return;
                     }
                     startState.loading = false;
