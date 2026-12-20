@@ -121,7 +121,23 @@ public final class NetworkUtils {
         connection.setConnectTimeout(TIME_OUT);
         connection.setReadTimeout(TIME_OUT);
         connection.setRequestProperty("Accept-Language", Locale.getDefault().toLanguageTag());
+        injectCurseForgeCdnApiKey(url, connection);
         return connection;
+    }
+
+    private static boolean isCurseForgeCdnHost(URL url) {
+        return "edge.forgecdn.net".equalsIgnoreCase(url.getHost());
+    }
+
+    private static void injectCurseForgeCdnApiKey(URL url, URLConnection connection) {
+        if (!(connection instanceof HttpURLConnection) || !isCurseForgeCdnHost(url)) {
+            return;
+        }
+
+        String apiKey = FCLApp.getAppContext().getString(R.string.curse_api_key);
+        if (apiKey != null && !apiKey.isBlank() && !apiKey.equalsIgnoreCase("null")) {
+            connection.setRequestProperty("x-api-key", apiKey);
+        }
     }
 
     public static HttpURLConnection createHttpConnection(URL url) throws IOException {
@@ -206,10 +222,14 @@ public final class NetworkUtils {
                     throw new IOException("Too much redirects");
                 }
 
-                HttpURLConnection redirected = (HttpURLConnection) new URL(conn.getURL(), encodeLocation(newURL))
-                        .openConnection();
-                properties
-                        .forEach((key, value) -> value.forEach(element -> redirected.addRequestProperty(key, element)));
+                URL redirectedUrl = new URL(conn.getURL(), encodeLocation(newURL));
+                HttpURLConnection redirected = (HttpURLConnection) redirectedUrl.openConnection();
+                properties.forEach((key, value) -> {
+                    if (!"x-api-key".equalsIgnoreCase(key) || isCurseForgeCdnHost(redirectedUrl)) {
+                        value.forEach(element -> redirected.addRequestProperty(key, element));
+                    }
+                });
+                injectCurseForgeCdnApiKey(redirectedUrl, redirected);
                 redirected.setRequestMethod(method);
                 conn = redirected;
                 ++redirect;
