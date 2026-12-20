@@ -1119,12 +1119,39 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private RemoteModListAdapter createAdapter(ArrayList<RemoteMod> list) {
         return new RemoteModListAdapter(getContext(), this, list, mod -> {
             if (mod != null && mod.getData() instanceof McModSearchClient.Result mcMod) {
-                try {
-                    getContext().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(mcMod.pageUrl())));
-                } catch (Exception e) {
-                    Toast.makeText(getContext(), "无法打开 MC 百科页面", Toast.LENGTH_SHORT).show();
-                    Logging.LOG.log(Level.WARNING, "Failed to open MC百科 project page", e);
-                }
+                Toast.makeText(getContext(), "正在查找作者发布的可下载文件…", Toast.LENGTH_SHORT).show();
+                Task.supplyAsync(() -> {
+                    try {
+                        return McModSearchClient.resolveLinkedModrinthProject(mcMod.pageUrl());
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                }).whenComplete(Schedulers.androidUIThread(), (linkedProject, error) -> {
+                    if (error == null && linkedProject != null) {
+                        Logging.LOG.info("[MC百科_RESOLVE] linkedSource=Modrinth project="
+                                + linkedProject.getSlug() + " result=resolved");
+                        RemoteModInfoPage detail = new RemoteModInfoPage(getContext(),
+                                FCLPage.PAGE_ID_TEMP, this, linkedProject, callback);
+                        UIManager.getInstance().getDownloadUI().showTempPage(detail);
+                        return;
+                    }
+                    if (error != null) {
+                        Logging.LOG.log(Level.INFO, "[MC百科_RESOLVE] linkedSource=Modrinth result=unavailable",
+                                error);
+                    } else {
+                        Logging.LOG.info("[MC百科_RESOLVE] linkedSource=Modrinth result=not_listed");
+                    }
+                    // Keep navigation inside SYN. The encyclopedia page remains available
+                    // for metadata and other author-provided links when no Modrinth project exists.
+                    try {
+                        Intent intent = new Intent(getContext(), WebActivity.class);
+                        intent.putExtra("url", mcMod.pageUrl());
+                        getContext().startActivity(intent);
+                    } catch (Exception e) {
+                        Toast.makeText(getContext(), "无法在启动器内打开 MC 百科页面", Toast.LENGTH_SHORT).show();
+                        Logging.LOG.log(Level.WARNING, "Failed to open MC百科 project page in-app", e);
+                    }
+                }).start();
                 return;
             }
             RemoteModInfoPage page = new RemoteModInfoPage(getContext(), FCLPage.PAGE_ID_TEMP, this, mod, callback);
