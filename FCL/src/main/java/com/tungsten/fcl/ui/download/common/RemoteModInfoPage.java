@@ -25,6 +25,7 @@ import com.tungsten.fclcore.download.LibraryAnalyzer;
 import com.tungsten.fclcore.mod.LocalModFile;
 import com.tungsten.fclcore.mod.ModLoaderType;
 import com.tungsten.fclcore.mod.RemoteMod;
+import com.tungsten.fclcore.mod.curse.CurseAddon;
 import com.tungsten.fclcore.mod.RemoteModRepository;
 import com.tungsten.fclcore.task.Schedulers;
 import com.tungsten.fclcore.task.Task;
@@ -127,8 +128,8 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                 + " pageMode=" + pinnedPageId);
         AddonProjectInfoRegistry<?> registry = repository != null
                 ? AddonProjectInfoRegistry.getByAddonType(repository.getType()) : null;
-        this.mod = registry != null && addon != null
-                ? registry.getInfoByCurseForgeId(addon.getSlug()) : null;
+        this.mod = registry != null && addon != null && addon.getData() instanceof CurseAddon
+                ? registry.getInfoByCurseForgeId(addon.getModID()) : null;
         this.callback = callback;
 
         try {

@@ -288,9 +288,10 @@ class RemoteModListAdapter(
     }
 
     private fun buildTitle(remoteMod: RemoteMod): String {
+        val curseForgeId = if (remoteMod.data is CurseAddon) remoteMod.modID else null
         val mod =
             AddonProjectInfoRegistry.getByAddonType(downloadPage.repository.getType())
-                ?.getInfoByCurseForgeId(remoteMod.slug)
+                ?.getInfoByCurseForgeId(curseForgeId)
         val title =
             if (mod != null && LocaleUtils.isChinese(context)) mod.displayName() else remoteMod.title
         return if (downloadPage.pageId == DownloadUI.PAGE_ID_DOWNLOAD_MOD && modIdList.contains(remoteMod.modID)) {
