@@ -202,6 +202,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      */
     private final InvalidationListener sourceListener = observable -> {
         pageOffset.set(0);
+        if (isMirrorSearch()) {
+            Toast.makeText(getContext(), R.string.mods_mirror_experimental_notice, Toast.LENGTH_LONG).show();
+        }
         search();
     };
 
@@ -470,7 +473,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         public Stream<RemoteMod.Version> getRemoteVersionsById(String id) throws IOException {
             RemoteModRepository backed = getBackedRemoteModRepository();
             if (backed instanceof CurseForgeRemoteModRepository curseForge) {
-                return curseForge.getRemoteVersionsById(id, downloadProvider);
+                return curseForge.getRemoteVersionsById(id, isMirrorSearch() ? mirrorSearchDownloadProvider : downloadProvider);
             }
             return backed.getRemoteVersionsById(id);
         }
@@ -512,7 +515,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      * 仅对聚合模式启用，单源模式仍严格遵循用户选择的数据源。
      */
     RemoteModRepository fallbackRepositoryFor(RemoteMod mod) {
-        if (!isAggregate() || mod == null || !(mod.getData() instanceof CurseAddon)) {
+        if (!isAggregate() || isMirrorSearch() || mod == null || !(mod.getData() instanceof CurseAddon)) {
             return null;
         }
         return aggregateModrinthRepository;
