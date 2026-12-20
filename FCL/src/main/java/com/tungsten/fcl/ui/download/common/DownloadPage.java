@@ -861,13 +861,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             Logging.LOG.log(Level.WARNING, "聚合搜索 CurseForge 兜底源失败", e);
         }
 
-        if (curseResult == null && modrinthError != null) {
-            throw modrinthError;
-        }
-        if (curseResult == null && curseError != null && modrinthResult == null) {
-            throw curseError;
-        }
-
         ArrayList<RemoteMod> curseMods = curseResult == null
                 ? new ArrayList<>()
                 : curseResult.getResults().collect(Collectors.toCollection(ArrayList::new));
@@ -880,19 +873,33 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         if (curseMods.isEmpty() && allowMcModFallback
                 && (category == null || category.isAll())
                 && StringUtils.isNotBlank(searchFilter)) {
-            List<McModSearchClient.Result> encyclopediaResults = McModSearchClient.search(searchFilter);
-            int start = Math.min(pageOffset * SEARCH_PAGE_SIZE, encyclopediaResults.size());
-            int end = Math.min(start + SEARCH_PAGE_SIZE, encyclopediaResults.size());
-            ArrayList<RemoteMod> mcModResults = encyclopediaResults.subList(start, end).stream()
-                    .map(McModSearchClient.Result::toRemoteMod)
-                    .collect(Collectors.toCollection(ArrayList::new));
-            if (!mcModResults.isEmpty()) {
-                Logging.LOG.info("[MOD_SEARCH_ROUTE] source=MC百科 fallbackReason=providers_empty"
-                        + " resultCount=" + mcModResults.size());
-                return new SearchOutcome(mcModResults,
-                        (int) Math.ceil((double) encyclopediaResults.size() / SEARCH_PAGE_SIZE),
-                        "当前结果来自 MC 百科，仅提供资料页面，不代表存在可下载文件。");
+            try {
+                List<McModSearchClient.Result> encyclopediaResults = McModSearchClient.search(searchFilter);
+                int start = Math.min(pageOffset * SEARCH_PAGE_SIZE, encyclopediaResults.size());
+                int end = Math.min(start + SEARCH_PAGE_SIZE, encyclopediaResults.size());
+                ArrayList<RemoteMod> mcModResults = encyclopediaResults.subList(start, end).stream()
+                        .map(McModSearchClient.Result::toRemoteMod)
+                        .collect(Collectors.toCollection(ArrayList::new));
+                if (!mcModResults.isEmpty()) {
+                    Logging.LOG.info("[MOD_SEARCH_ROUTE] source=MC百科 fallbackReason=providers_empty"
+                            + " resultCount=" + mcModResults.size());
+                    return new SearchOutcome(mcModResults,
+                            (int) Math.ceil((double) encyclopediaResults.size() / SEARCH_PAGE_SIZE),
+                            "当前结果来自 MC 百科，仅提供资料页面，不代表存在可下载文件。");
+                }
+            } catch (IOException mcModError) {
+                Logging.LOG.log(Level.WARNING, "MC百科 metadata fallback failed", mcModError);
+                if (modrinthError != null) throw modrinthError;
+                if (curseError != null && modrinthResult == null) throw curseError;
+                throw mcModError;
             }
+        }
+
+        if (curseResult == null && modrinthError != null) {
+            throw modrinthError;
+        }
+        if (curseResult == null && curseError != null && modrinthResult == null) {
+            throw curseError;
         }
 
         String warning = modrinthError != null
