@@ -11,6 +11,7 @@ package com.tungsten.fclcore.mod.mcmod;
 
 import com.tungsten.fclcore.mod.RemoteMod;
 import com.tungsten.fclcore.mod.RemoteModRepository;
+import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository;
 import com.tungsten.fclcore.util.io.HttpRequest;
 
 import org.jsoup.Jsoup;
@@ -56,6 +57,56 @@ public final class McModSearchClient {
                 .retry(1)
                 .getString();
         return parseResults(html);
+    }
+
+    /**
+     * Resolve a project through a Modrinth link explicitly listed on its MC百科 page.
+     * This is a source-discovery bridge, not a guessed title/slug match: only a validated
+     * modrinth.com/mod/<slug> link on the encyclopedia page is accepted.
+     */
+    public static RemoteMod resolveLinkedModrinthProject(String pageUrl) throws IOException {
+        String normalizedPageUrl = normalizeProjectUrl(pageUrl);
+        if (normalizedPageUrl == null) {
+            throw new IOException("Invalid MC百科 project URL");
+        }
+        String html = HttpRequest.GET(normalizedPageUrl)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml")
+                .timeout(6000)
+                .retry(0)
+                .getString();
+        String projectId = findLinkedModrinthProjectId(html);
+        if (projectId == null) {
+            return null;
+        }
+        RemoteMod project = ModrinthRemoteModRepository.MODS.getModById(projectId);
+        return project == null || project.getData() == null ? null : project;
+    }
+
+    static String findLinkedModrinthProjectId(String html) {
+        if (html == null || html.isEmpty()) {
+            return null;
+        }
+        Document document = Jsoup.parse(html);
+        for (Element link : document.select("a[href]")) {
+            String href = link.attr("href").trim();
+            try {
+                java.net.URI uri = java.net.URI.create(href.startsWith("//") ? "https:" + href : href);
+                String host = uri.getHost();
+                if (host == null || !(host.equalsIgnoreCase("modrinth.com")
+                        || host.equalsIgnoreCase("www.modrinth.com"))) {
+                    continue;
+                }
+                String[] segments = uri.getPath().split("/");
+                if (segments.length == 3 && "mod".equals(segments[1])
+                        && segments[2].matches("[A-Za-z0-9_-]{2,128}")) {
+                    return segments[2];
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Ignore malformed or relative non-platform links.
+            }
+        }
+        return null;
     }
 
     public static Page searchFallback(String keyword, int pageOffset, int pageSize,
