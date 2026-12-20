@@ -100,7 +100,9 @@ public final class McModSearchClient {
                                 && curseForgeSlug.equalsIgnoreCase(project.getSlug()))
                         .findFirst().orElse(null);
                 if (matched != null) {
-                    return CurseForgeRemoteModRepository.MODS.getModById(matched.getModID());
+                    // Keep the provider-aware search result. A second direct getModById call
+                    // would bypass the configured mirror candidate path.
+                    return matched;
                 }
             } catch (IOException e) {
                 if (sourceFailure == null) sourceFailure = e;
