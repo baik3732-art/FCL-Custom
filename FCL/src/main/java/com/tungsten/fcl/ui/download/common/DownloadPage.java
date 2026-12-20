@@ -54,6 +54,7 @@ import com.mio.download.DownloadManager;
 import com.mio.data.ModsChanged;
 import com.mio.util.AndroidUtilKt;
 import com.tungsten.fclcore.download.DownloadProvider;
+import com.tungsten.fclcore.download.MirrorSearchDownloadProvider;
 import com.tungsten.fclcore.fakefx.beans.InvalidationListener;
 import com.tungsten.fclcore.fakefx.beans.property.BooleanProperty;
 import com.tungsten.fclcore.fakefx.beans.property.IntegerProperty;
@@ -190,6 +191,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     protected PageDownloadBinding binding;
     protected ModLoaderType selectedModLoader;
     private final DownloadProvider downloadProvider;
+    /** Strict mirror-only provider used only by the experimental mirror search entry. */
+    private final DownloadProvider mirrorSearchDownloadProvider = new MirrorSearchDownloadProvider();
     /**
      * 搜索状态（挂 Activity 的 ViewModel，模式切换与页面重建后恢复）
      */
@@ -292,7 +295,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         downloadSource.removeListener(sourceListener);
         boolean localized = pageId != PAGE_ID_DOWNLOAD_WORLD;
         if (localized) {
-            downloadSources.get().setAll(getContext().getString(R.string.mods_aggregate), getContext().getString(R.string.mods_curseforge), getContext().getString(R.string.mods_modrinth));
+            downloadSources.get().setAll(getContext().getString(R.string.mods_aggregate), getContext().getString(R.string.mods_curseforge), getContext().getString(R.string.mods_modrinth), getContext().getString(R.string.mods_mirror_experimental));
             downloadSource.set(getContext().getString(R.string.mods_aggregate));
         } else {
             downloadSources.clear();
@@ -396,6 +399,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private int sourceIndexOf(String source) {
         if (getContext().getString(R.string.mods_curseforge).equals(source)) return 1;
         if (getContext().getString(R.string.mods_modrinth).equals(source)) return 2;
+        if (getContext().getString(R.string.mods_mirror_experimental).equals(source)) return 3;
         return 0;
     }
 
@@ -474,7 +478,12 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
 
     /** 当前是否为聚合搜索（下载源选中聚合，仅本地化模式可选） */
     private boolean isAggregate() {
-        return pageId != PAGE_ID_DOWNLOAD_WORLD && getContext().getString(R.string.mods_aggregate).equals(downloadSource.get());
+        return pageId != PAGE_ID_DOWNLOAD_WORLD && (getContext().getString(R.string.mods_aggregate).equals(downloadSource.get()) || isMirrorSearch());
+    }
+
+    private boolean isMirrorSearch() {
+        return pageId != PAGE_ID_DOWNLOAD_WORLD
+                && getContext().getString(R.string.mods_mirror_experimental).equals(downloadSource.get());
     }
 
     /**
@@ -636,8 +645,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
 
         // 在后台线程启动前固定本次请求的来源与仓库。切换来源/模式时，旧请求不能偷读新页面的可变字段。
         String selectedSource = downloadSource.get();
+        boolean mirrorSearch = searchPageId != PAGE_ID_DOWNLOAD_WORLD
+                && getContext().getString(R.string.mods_mirror_experimental).equals(selectedSource);
         boolean aggregateSearch = searchPageId != PAGE_ID_DOWNLOAD_WORLD
-                && getContext().getString(R.string.mods_aggregate).equals(selectedSource);
+                && (getContext().getString(R.string.mods_aggregate).equals(selectedSource) || mirrorSearch);
+        DownloadProvider searchDownloadProvider = mirrorSearch ? mirrorSearchDownloadProvider : downloadProvider;
         boolean modrinthSourceSelected = searchPageId != PAGE_ID_DOWNLOAD_WORLD
                 && getContext().getString(R.string.mods_modrinth).equals(selectedSource);
         RemoteModRepository selectedRepository = searchPageId == PAGE_ID_DOWNLOAD_WORLD
@@ -648,6 +660,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         RemoteModRepository.Category selectedCategory = toSingleSourceCategory(category, modrinthSourceSelected);
         LOG.info("[MOD_DIAG] search_start mode=" + searchPageId
                 + " source=" + selectedSource
+                + " mirrorOnly=" + mirrorSearch
                 + " aggregate=" + aggregateSearch
                 + " selectedRepository=" + (selectedRepository == null ? "<null>" : selectedRepository.getClass().getName())
                 + " gameVersion=" + userGameVersion
@@ -660,11 +673,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     SearchOutcome outcome;
                     if (aggregateSearch) {
                         outcome = searchAggregated(curseSearchRepository, modrinthSearchRepository,
-                                userGameVersion, category instanceof DownloadCategory dc ? dc : null,
+                                searchDownloadProvider, userGameVersion, category instanceof DownloadCategory dc ? dc : null,
                                 pageOffset, searchFilter, sort);
                     } else {
                         RemoteModRepository.SearchResult result = selectedRepository.search(
-                                downloadProvider, userGameVersion, selectedCategory, pageOffset,
+                                searchDownloadProvider, userGameVersion, selectedCategory, pageOffset,
                                 SEARCH_PAGE_SIZE, searchFilter, sort, RemoteModRepository.SortOrder.DESC);
                         outcome = new SearchOutcome((ArrayList<RemoteMod>) result.getResults().collect(Collectors.toList()), result.getTotalPages(), null);
                     }
@@ -696,10 +709,12 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 .whenComplete(Schedulers.androidUIThread(), (outcome, exception) -> {
                     if (exception != null) {
                         LOG.log(Level.WARNING, "[MOD_DIAG] search_failed mode=" + searchPageId
-                                + " source=" + selectedSource, exception);
+                                + " source=" + selectedSource
+                                + " mirrorOnly=" + mirrorSearch, exception);
                     } else {
                         LOG.info("[MOD_DIAG] search_success mode=" + searchPageId
                                 + " source=" + selectedSource
+                                + " mirrorOnly=" + mirrorSearch
                                 + " resultCount=" + (outcome == null ? -1 : outcome.mods().size())
                                 + " totalPages=" + (outcome == null ? -1 : outcome.totalPages()));
                     }
@@ -801,18 +816,19 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      */
     private SearchOutcome searchAggregated(RemoteModRepository curseSearchRepository,
                                            RemoteModRepository modrinthSearchRepository,
+                                           DownloadProvider searchDownloadProvider,
                                            String userGameVersion, @Nullable DownloadCategory category,
                                            int pageOffset, String searchFilter,
                                            RemoteModRepository.SortType sort) throws IOException {
         // 「全部」或未选分类时两源都搜；单侧分类只搜拥有它的源
         CompletableFuture<RemoteModRepository.SearchResult> curseFuture = category == null || category.isAll() || category.getCfId() != null
                 ? CompletableFuture.supplyAsync(
-                        () -> searchUnchecked(curseSearchRepository, downloadProvider, userGameVersion, toCurseCategory(category), pageOffset, searchFilter, sort),
+                        () -> searchUnchecked(curseSearchRepository, searchDownloadProvider, userGameVersion, toCurseCategory(category), pageOffset, searchFilter, sort),
                         Schedulers.io())
                 : null;
         CompletableFuture<RemoteModRepository.SearchResult> modrinthFuture = category == null || category.isAll() || category.getMrId() != null
                 ? CompletableFuture.supplyAsync(
-                        () -> searchUnchecked(modrinthSearchRepository, downloadProvider, userGameVersion, toModrinthCategory(category), pageOffset, searchFilter, sort),
+                        () -> searchUnchecked(modrinthSearchRepository, searchDownloadProvider, userGameVersion, toModrinthCategory(category), pageOffset, searchFilter, sort),
                         Schedulers.io())
                 : null;
 
