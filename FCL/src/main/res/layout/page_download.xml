@@ -89,6 +89,8 @@
                     android:orientation="horizontal">
 
                     <com.tungsten.fcllibrary.component.view.FCLButton
+                        android:id="@+id/deepseek_search" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.8" android:text="DeepSeek" app:ripple="true" />
+                    <com.tungsten.fcllibrary.component.view.FCLButton
                         android:id="@+id/chatgpt_entry"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
