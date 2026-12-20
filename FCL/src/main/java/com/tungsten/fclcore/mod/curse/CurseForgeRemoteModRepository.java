@@ -147,7 +147,12 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         query.put("classId", Integer.toString(section));
         if (categoryId != 0)
             query.put("categoryId", Integer.toString(categoryId));
-        query.put("gameVersion", gameVersion);
+        // An empty gameVersion is the "all versions" state used by the World page.
+        // Sending gameVersion= as an explicit empty query parameter can be interpreted
+        // differently by CurseForge and some mirrors, producing empty search results.
+        if (StringUtils.isNotBlank(gameVersion)) {
+            query.put("gameVersion", gameVersion);
+        }
         query.put("searchFilter", searchFilter);
         query.put("sortField", Integer.toString(toModsSearchSortField(sortType)));
         query.put("sortOrder", toSortOrder(sortOrder));
