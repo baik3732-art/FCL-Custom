@@ -590,6 +590,8 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
     override fun onResume() {
         super.onResume()
         activityResumed = true
+        // Recreate the last selected track if the launcher Activity/process was recreated.
+        LauncherMusicPlayer.restoreLastSelection(this)
         LauncherMusicPlayer.resumeInForeground()
         _uiManager?.onResume()
         if (shouldPlayVideo() && videoPrepared && !binding.videoView.isPlaying) {
@@ -632,7 +634,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
         videoPrepared = false
         mediaPlayer = null
         binding.videoView.stopPlayback()
-        if (!isChangingConfigurations) LauncherMusicPlayer.stop()
+        if (!isChangingConfigurations) LauncherMusicPlayer.stopForExit()
     }
 
     override fun onSelect(view: FCLMenuView) {
