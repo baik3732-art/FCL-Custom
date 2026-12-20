@@ -4,13 +4,20 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.Color
 import android.graphics.drawable.RotateDrawable
+import android.text.Spannable
+import android.text.SpannableString
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.util.AttributeSet
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.ArrayAdapter
 import android.widget.ListPopupWindow
+import android.widget.TextView
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.content.ContextCompat
 import com.tungsten.fcl.R
@@ -38,6 +45,9 @@ class FCLSpinner<T> @JvmOverloads constructor(
     private var items: List<T> = emptyList()
     private var selectedIndex = -1
     private var listener: OnItemSelectedListener<T>? = null
+    private var warningItem: T? = null
+    private var warningSymbol: String? = null
+    private var warningColor: Int = Color.RED
 
     /** 文字随主题 autoTint（与主色对比的黑/白）；白底对话框场景应关闭以继承默认文字色 */
     private var autoTextTint = true
@@ -95,7 +105,15 @@ class FCLSpinner<T> @JvmOverloads constructor(
     private fun showPopup() {
         if (items.isEmpty()) return
         val popup = ListPopupWindow(context)
-        popup.setAdapter(ArrayAdapter(context, R.layout.item_spinner_dropdown, items))
+        popup.setAdapter(object : ArrayAdapter<T>(context, R.layout.item_spinner_dropdown, items) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                return applyItemLabel(super.getView(position, convertView, parent), position)
+            }
+
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+                return applyItemLabel(super.getDropDownView(position, convertView, parent), position)
+            }
+        })
         popup.setAnchorView(this)
         // 弹窗底色取当前亮暗模式的主色，与条目背景（FCLCheckedTextView 主题化）一致
         popup.setBackgroundDrawable(ColorDrawable(ThemeEngine.getTheme().color))
@@ -133,8 +151,36 @@ class FCLSpinner<T> @JvmOverloads constructor(
         arrowAnimator = null
     }
 
+    private fun applyItemLabel(view: View, position: Int): View {
+        (view as? TextView)?.text = formatItemLabel(items.getOrNull(position))
+        return view
+    }
+
+    private fun formatItemLabel(item: T?): CharSequence {
+        val label = item?.toString().orEmpty()
+        if (item == null || item != warningItem || warningSymbol.isNullOrEmpty()) {
+            return label
+        }
+        val decorated = SpannableString("$label $warningSymbol")
+        decorated.setSpan(
+            ForegroundColorSpan(warningColor),
+            label.length + 1,
+            decorated.length,
+            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        return decorated
+    }
+
+    /** 给指定下拉项附加彩色警告符号；不改变实际选项值与监听回调 */
+    fun setWarningItem(item: T?, symbol: String?, color: Int = Color.RED) {
+        warningItem = item
+        warningSymbol = symbol
+        warningColor = color
+        refreshText()
+    }
+
     private fun refreshText() {
-        text = items.getOrNull(selectedIndex)?.toString().orEmpty()
+        text = formatItemLabel(items.getOrNull(selectedIndex))
     }
 
     /** 设置条目（内部持有副本），选中项重置为第 0 项，不触发监听 */
