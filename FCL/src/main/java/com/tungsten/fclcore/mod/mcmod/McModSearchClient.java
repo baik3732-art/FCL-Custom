@@ -62,6 +62,58 @@ public final class McModSearchClient {
     }
 
     /**
+     * Resolve an author-linked install source in priority order: Modrinth, then CurseForge.
+     * The MC百科 page is fetched once; only links explicitly published on that page are used.
+     */
+    public static RemoteMod resolveLinkedProject(String pageUrl, DownloadProvider downloadProvider,
+                                                  String gameVersion) throws IOException {
+        String normalizedPageUrl = normalizeProjectUrl(pageUrl);
+        if (normalizedPageUrl == null) {
+            throw new IOException("Invalid MC百科 project URL");
+        }
+        String html = HttpRequest.GET(normalizedPageUrl)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml")
+                .timeout(6000)
+                .retry(0)
+                .getString();
+        IOException sourceFailure = null;
+        String modrinthId = findLinkedModrinthProjectId(html);
+        if (modrinthId != null) {
+            try {
+                RemoteMod project = ModrinthRemoteModRepository.MODS.getModById(modrinthId);
+                if (project != null && project.getData() != null) {
+                    return project;
+                }
+            } catch (IOException e) {
+                sourceFailure = e;
+            }
+        }
+        String curseForgeSlug = findLinkedCurseForgeProjectSlug(html);
+        if (curseForgeSlug != null) {
+            try {
+                RemoteModRepository.SearchResult result = CurseForgeRemoteModRepository.MODS.search(
+                        downloadProvider, gameVersion == null ? "" : gameVersion, null, 0, 20,
+                        curseForgeSlug, RemoteModRepository.SortType.POPULARITY, RemoteModRepository.SortOrder.DESC);
+                RemoteMod matched = result.getResults()
+                        .filter(project -> project != null && project.getData() != null
+                                && curseForgeSlug.equalsIgnoreCase(project.getSlug()))
+                        .findFirst().orElse(null);
+                if (matched != null) {
+                    return CurseForgeRemoteModRepository.MODS.getModById(matched.getModID());
+                }
+            } catch (IOException e) {
+                if (sourceFailure == null) sourceFailure = e;
+                else sourceFailure.addSuppressed(e);
+            }
+        }
+        if (sourceFailure != null) {
+            throw sourceFailure;
+        }
+        return null;
+    }
+
+    /**
      * Resolve a project through a Modrinth link explicitly listed on its MC百科 page.
      * This is a source-discovery bridge, not a guessed title/slug match: only a validated
      * modrinth.com/mod/<slug> link on the encyclopedia page is accepted.
