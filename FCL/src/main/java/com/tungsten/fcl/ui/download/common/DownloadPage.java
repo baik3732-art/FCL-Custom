@@ -514,8 +514,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private void updateMirrorToggle() {
         if (mirrorToggle == null) return;
         boolean enabled = isMirrorSearch();
-        mirrorToggle.setText(enabled ? "■" : "□");
-        mirrorToggle.setContentDescription(enabled ? "镜像搜索已开启，点击关闭" : "镜像搜索已关闭，点击开启");
+        mirrorToggle.setText("镜像");
+        mirrorToggle.setContentDescription(enabled ? "镜像备用已开启，官方源失败或无结果时尝试镜像，点击关闭" : "镜像备用已关闭，点击开启");
         mirrorToggle.setSelected(enabled);
         mirrorToggle.setAlpha(enabled ? 1.0f : 0.68f);
     }
