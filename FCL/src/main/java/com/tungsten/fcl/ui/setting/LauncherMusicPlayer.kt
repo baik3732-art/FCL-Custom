@@ -86,6 +86,17 @@ object LauncherMusicPlayer {
         }
     }
 
+    /** Re-create the last selected track after the launcher process has been destroyed. */
+    @JvmStatic
+    @Synchronized
+    fun restoreLastSelection(context: Context) {
+        if (player != null || wantsPlayback) return
+        val path = selectedPath(context) ?: return
+        val file = File(path)
+        if (!file.isFile || !file.canRead()) return
+        runCatching { play(context.applicationContext, file) }
+    }
+
     @Synchronized
     fun resumeInForeground() {
         activityForeground = true
@@ -96,9 +107,23 @@ object LauncherMusicPlayer {
         }
     }
 
+    /** Explicit user stop: release playback and forget the selected track. */
     @JvmStatic
     @Synchronized
-    fun stop() {
+    fun stop(context: Context) {
+        releasePlayer()
+        context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            .edit().remove("musicSelectedPath").apply()
+    }
+
+    /** Activity teardown: stop playback but retain the selected path for next launch. */
+    @JvmStatic
+    @Synchronized
+    fun stopForExit() {
+        releasePlayer()
+    }
+
+    private fun releasePlayer() {
         wantsPlayback = false
         resumeAfterForeground = false
         prepared = false
@@ -107,6 +132,7 @@ object LauncherMusicPlayer {
             it.release()
         }
         player = null
+        activityForeground = true
     }
 
     @Synchronized
