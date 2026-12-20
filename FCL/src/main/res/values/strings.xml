@@ -1747,6 +1747,7 @@
     <string name="quark_promo_open">Open Quark Drive</string>
     <string name="quark_promo_start">Start Game</string>
 
+    <string name="account_third_party_section">第三方登录</string>
     <string name="account_ai_section">AI tools</string>
     <string name="account_chatgpt">ChatGPT</string>
     <string name="chatgpt_node_title">US node for ChatGPT</string>
