@@ -11,6 +11,9 @@ import java.io.IOException
 import java.io.Writer
 import java.lang.reflect.Type
 import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
 import java.util.logging.Level
 
 /**
@@ -44,6 +47,9 @@ object RemoteModCache {
 
     private val dbLock = Any()
 
+    /** Identical cache misses share one in-flight fetch. */
+    private val inFlight = ConcurrentHashMap<String, CompletableFuture<Any?>>()
+
     private fun db(): ModCacheDatabase {
         database?.let { return it }
         synchronized(dbLock) {
@@ -62,24 +68,53 @@ object RemoteModCache {
      */
     @JvmStatic
     fun <T> getOrFetch(key: String, ttlMillis: Long, type: Type, fetcher: Callable<T>): T {
-        val hit = try {
-            lookup(key, type)
-        } catch (e: Exception) {
-            LOG.log(Level.WARNING, "Failed to read mod cache entry: $key", e)
-            null
+        val mine = CompletableFuture<Any?>()
+        val running = inFlight.putIfAbsent(key, mine)
+        if (running != null) {
+            try {
+                @Suppress("UNCHECKED_CAST")
+                return running.get() as T
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Interrupted while waiting for mod cache request: $key", e)
+            } catch (e: ExecutionException) {
+                val cause = e.cause ?: e
+                when (cause) {
+                    is IOException -> throw cause
+                    is RuntimeException -> throw cause
+                    is Error -> throw cause
+                    else -> throw IOException("Failed to fetch mod cache entry: $key", cause)
+                }
+            }
         }
-        if (hit != null) {
-            LOG.info("Mod cache hit: $key")
-            @Suppress("UNCHECKED_CAST")
-            return hit.value as T
-        }
-        val result = fetcher.call()
+
         try {
-            store(key, ttlMillis, result, type)
-        } catch (e: Exception) {
-            LOG.log(Level.WARNING, "Failed to write mod cache entry: $key", e)
+            val hit = try {
+                lookup(key, type)
+            } catch (e: Exception) {
+                LOG.log(Level.WARNING, "Failed to read mod cache entry: $key", e)
+                null
+            }
+            if (hit != null) {
+                mine.complete(hit.value)
+                @Suppress("UNCHECKED_CAST")
+                return hit.value as T
+            }
+
+            val result = fetcher.call()
+            try {
+                store(key, ttlMillis, result, type)
+            } catch (e: Exception) {
+                LOG.log(Level.WARNING, "Failed to write mod cache entry: $key", e)
+            }
+            mine.complete(result)
+            return result
+        } catch (e: Throwable) {
+            mine.completeExceptionally(e)
+            throw e
+        } finally {
+            inFlight.remove(key, mine)
         }
-        return result
     }
 
     /** 清空全部缓存条目（设置页"清除模组缓存"入口调用，须在后台线程） */

@@ -156,6 +156,8 @@ public record CurseAddon(int id, int gameId, String name, String slug, Links lin
         }
 
         public RemoteMod.Version toVersion() {
+            List<Dependency> safeDependencies = dependencies == null ? Collections.emptyList() : dependencies;
+            List<String> safeGameVersions = gameVersions == null ? Collections.emptyList() : gameVersions;
             RemoteMod.VersionType versionType = switch (releaseType()) {
                 case 2 -> RemoteMod.VersionType.Beta;
                 case 3 -> RemoteMod.VersionType.Alpha;
@@ -171,14 +173,14 @@ public record CurseAddon(int id, int gameId, String name, String slug, Links lin
                     fileDate(),
                     versionType,
                     new RemoteMod.File(Collections.emptyMap(), downloadUrl(), fileName()),
-                    dependencies.stream().map(dependency -> {
+                    safeDependencies.stream().filter(Objects::nonNull).map(dependency -> {
                         if (!RELATION_TYPE.containsKey(dependency.relationType())) {
                             throw new IllegalStateException("Broken datas.");
                         }
                         return RemoteMod.Dependency.ofGeneral(RELATION_TYPE.get(dependency.relationType()), CurseForgeRemoteModRepository.MODS, Integer.toString(dependency.modId()));
                     }).distinct().filter(Objects::nonNull).collect(Collectors.toList()),
-                    gameVersions.stream().filter(GameVersionNumber::isKnown).collect(Collectors.toList()),
-                    gameVersions.stream().flatMap(version -> {
+                    safeGameVersions.stream().filter(Objects::nonNull).filter(GameVersionNumber::isKnown).collect(Collectors.toList()),
+                    safeGameVersions.stream().flatMap(version -> {
                         if ("fabric".equalsIgnoreCase(version))
                             return Stream.of(ModLoaderType.FABRIC);
                         else if ("forge".equalsIgnoreCase(version))

@@ -50,12 +50,18 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.logging.Level;
 
 public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
+
+    /** Exact cross-platform identity confirmed for the Fair-Play project. */
+    private static final Map<String, String> VERIFIED_CURSEFORGE_TO_MODRINTH = Map.of(
+            "263466", "xaeros-minimap-fair"
+    );
 
     private final RemoteModRepository repository;
     private final RemoteMod addon;
@@ -207,8 +213,13 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
     }
 
     private void loadGameVersions() {
+        String unknownVersion = getContext().getString(R.string.message_unknown);
         List<String> list = versions.keys().stream()
-                .sorted(Collections.reverseOrder(VersionNumber::compare))
+                .sorted((left, right) -> {
+                    if (left.equals(unknownVersion)) return right.equals(unknownVersion) ? 0 : 1;
+                    if (right.equals(unknownVersion)) return -1;
+                    return VersionNumber.compare(left, right);
+                })
                 .filter(it -> it.contains(Optional.ofNullable(search.getStringValue()).orElse("")))
                 .collect(Collectors.toList());
         if (list.contains(recommendedVersion)) {
@@ -270,6 +281,9 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
             }
 
             String modrinthId = mod == null ? null : mod.modrinthId();
+            if (StringUtils.isBlank(modrinthId)) {
+                modrinthId = VERIFIED_CURSEFORGE_TO_MODRINTH.get(addon.getModID());
+            }
             if (StringUtils.isBlank(modrinthId)) {
                 Logging.LOG.warning("[MOD_DIAG] versions_fallback_skipped_no_verified_mapping project="
                         + addon.getSlug());
@@ -371,15 +385,25 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
     private SimpleMultimap<String, RemoteMod.Version, List<RemoteMod.Version>> sortVersions(List<RemoteMod.Version> versions) {
         SimpleMultimap<String, RemoteMod.Version, List<RemoteMod.Version>> classifiedVersions
                 = new SimpleMultimap<>(HashMap::new, ArrayList::new);
+        String unknownVersion = getContext().getString(R.string.message_unknown);
         for (RemoteMod.Version version : versions) {
-            for (String gameVersion : version.gameVersions()) {
-                classifiedVersions.put(gameVersion, version);
+            List<String> gameVersions = version.gameVersions();
+            if (gameVersions == null || gameVersions.isEmpty()) {
+                // Keep provider entries visible without claiming compatibility with a specific game version.
+                classifiedVersions.put(unknownVersion, version);
+                continue;
+            }
+            for (String gameVersion : gameVersions) {
+                if (gameVersion != null && !gameVersion.isBlank()) {
+                    classifiedVersions.put(gameVersion, version);
+                }
             }
         }
 
         for (String gameVersion : classifiedVersions.keys()) {
             List<RemoteMod.Version> versionList = classifiedVersions.get(gameVersion);
-            versionList.sort(Comparator.comparing(RemoteMod.Version::datePublished).reversed());
+            versionList.sort(Comparator.comparing(RemoteMod.Version::datePublished,
+                    Comparator.nullsLast(Comparator.reverseOrder())));
         }
         if (pinnedPageId != DownloadUI.PAGE_ID_DOWNLOAD_MODPACK) {
             Profile profile = Profiles.getSelectedProfile();
@@ -391,7 +415,9 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                 if (classifiedVersions.keys().contains(mcv)) {
                     classifiedVersions.get(mcv).stream().filter(v -> {
                         if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_MOD) {
-                            for (ModLoaderType loader : v.loaders()) {
+                            List<ModLoaderType> versionLoaders = v.loaders();
+                            if (versionLoaders == null) return false;
+                            for (ModLoaderType loader : versionLoaders) {
                                 if (modLoaders.contains(loader)) {
                                     recommendedVersion = getContext().getString(R.string.recommend_version) + ": " + mcv + " " + loader.name();
                                     return true;

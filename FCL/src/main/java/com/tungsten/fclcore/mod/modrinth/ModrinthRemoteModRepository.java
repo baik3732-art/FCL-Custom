@@ -413,9 +413,15 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                 type = RemoteMod.VersionType.Release;
             }
 
-            if (files.size() == 0) {
-                return Optional.empty();
-            }
+            List<ProjectVersionFile> safeFiles = files == null ? Collections.emptyList() : files;
+            ProjectVersionFile selectedFile = safeFiles.stream()
+                    .filter(file -> file != null && !StringUtils.isBlank(file.url()) && !StringUtils.isBlank(file.filename()))
+                    .findFirst().orElse(null);
+            if (selectedFile == null) return Optional.empty();
+
+            List<Dependency> safeDependencies = dependencies == null ? Collections.emptyList() : dependencies;
+            List<String> safeGameVersions = gameVersions == null ? Collections.emptyList() : gameVersions;
+            List<String> safeLoaders = loaders == null ? Collections.emptyList() : loaders;
 
             return Optional.of(new RemoteMod.Version(
                     this,
@@ -425,8 +431,8 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                     changelog,
                     datePublished,
                     type,
-                    files.get(0).toFile(),
-                    dependencies.stream().map(dependency -> {
+                    selectedFile.toFile(),
+                    safeDependencies.stream().filter(Objects::nonNull).map(dependency -> {
                         if (dependency.projectId == null) {
                             return RemoteMod.Dependency.ofBroken();
                         }
@@ -437,8 +443,8 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
 
                         return RemoteMod.Dependency.ofGeneral(DEPENDENCY_TYPE.get(dependency.dependencyType), MODS, dependency.projectId);
                     }).filter(Objects::nonNull).collect(Collectors.toList()),
-                    gameVersions,
-                    loaders.stream().flatMap(loader -> {
+                    safeGameVersions,
+                    safeLoaders.stream().filter(Objects::nonNull).flatMap(loader -> {
                         if ("fabric".equalsIgnoreCase(loader))
                             return Stream.of(ModLoaderType.FABRIC);
                         else if ("forge".equalsIgnoreCase(loader))
@@ -465,7 +471,7 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                                      boolean primary, int size) {
 
         public RemoteMod.File toFile() {
-            return new RemoteMod.File(hashes, url, filename);
+            return new RemoteMod.File(hashes == null ? Collections.emptyMap() : hashes, url, filename);
         }
     }
 

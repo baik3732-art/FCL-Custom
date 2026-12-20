@@ -152,6 +152,24 @@ public abstract class HttpRequest {
             return getStringWithRetry(() -> {
                 HttpURLConnection con = createConnection();
                 con = resolveConnection(con);
+                URL requestUrl = new URL(url);
+                int responseCode = con.getResponseCode();
+                if (responseCodeTester != null) {
+                    responseCodeTester.accept(requestUrl, responseCode);
+                } else if (responseCode / 100 != 2
+                        && !ignoreHttpCode
+                        && !toleratedHttpCodes.contains(responseCode)) {
+                    String responseData;
+                    try {
+                        responseData = NetworkUtils.readData(con);
+                    } catch (IOException e) {
+                        throw new ResponseCodeException(requestUrl, responseCode, e);
+                    }
+                    throw new ResponseCodeException(requestUrl, responseCode, responseData);
+                }
+                if (responseCode / 100 != 2) {
+                    return NetworkUtils.readData(con);
+                }
                 return IOUtils.readFullyAsString("gzip".equals(con.getContentEncoding()) ? IOUtils.wrapFromGZip(con.getInputStream()) : con.getInputStream());
             }, retryTimes);
         }
