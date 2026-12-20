@@ -796,7 +796,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     }
 
     /**
-     * 聚合搜索：两源并行检索后交错合并（同一序号 CurseForge 在前），并做跨平台保守合并
+     * 聚合搜索：Modrinth 结果优先展示，CurseForge 仅补充未重复项目，并做跨平台保守合并
      * （归一化 slug/标题一致且两平台更新时间接近才隐藏其一，否则两个源的版本都显示）；
      * 分类筛选按各源自身的 id 过滤（仅一侧有该分类时只检索该侧）；
      * 单源失败不阻断另一源（降级为单源结果并提示），双源均失败时抛出异常。
@@ -808,62 +808,66 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                            String userGameVersion, @Nullable DownloadCategory category,
                                            int pageOffset, String searchFilter,
                                            RemoteModRepository.SortType sort) throws IOException {
-        // 「全部」或未选分类时两源都搜；单侧分类只搜拥有它的源
-        CompletableFuture<RemoteModRepository.SearchResult> curseFuture = category == null || category.isAll() || category.getCfId() != null
-                ? CompletableFuture.supplyAsync(
-                        () -> searchUnchecked(curseSearchRepository, searchDownloadProvider, userGameVersion, toCurseCategory(category), pageOffset, searchFilter, sort),
-                        Schedulers.io())
-                : null;
+        // Modrinth is the primary source; CurseForge supplements it. Keep both requests concurrent
+        // so prioritizing Modrinth in the merged list does not add avoidable network latency.
         CompletableFuture<RemoteModRepository.SearchResult> modrinthFuture = category == null || category.isAll() || category.getMrId() != null
                 ? CompletableFuture.supplyAsync(
                         () -> searchUnchecked(modrinthSearchRepository, searchDownloadProvider, userGameVersion, toModrinthCategory(category), pageOffset, searchFilter, sort),
                         Schedulers.io())
                 : null;
+        CompletableFuture<RemoteModRepository.SearchResult> curseFuture = category == null || category.isAll() || category.getCfId() != null
+                ? CompletableFuture.supplyAsync(
+                        () -> searchUnchecked(curseSearchRepository, searchDownloadProvider, userGameVersion, toCurseCategory(category), pageOffset, searchFilter, sort),
+                        Schedulers.io())
+                : null;
 
-        RemoteModRepository.SearchResult curseResult = null;
         RemoteModRepository.SearchResult modrinthResult = null;
-        IOException curseError = null;
+        RemoteModRepository.SearchResult curseResult = null;
         IOException modrinthError = null;
-        if (curseFuture != null) {
-            try {
-                curseResult = joinSearch(curseFuture);
-            } catch (IOException e) {
-                curseError = e;
-                Logging.LOG.log(Level.WARNING, "聚合搜索 CurseForge 源失败", e);
-            }
-        }
+        IOException curseError = null;
         if (modrinthFuture != null) {
             try {
                 modrinthResult = joinSearch(modrinthFuture);
             } catch (IOException e) {
                 modrinthError = e;
-                Logging.LOG.log(Level.WARNING, "聚合搜索 Modrinth 源失败", e);
+                Logging.LOG.log(Level.WARNING, "聚合搜索 Modrinth 主源失败", e);
+            }
+        }
+        if (curseFuture != null) {
+            try {
+                curseResult = joinSearch(curseFuture);
+            } catch (IOException e) {
+                curseError = e;
+                Logging.LOG.log(Level.WARNING, "聚合搜索 CurseForge 补充源失败", e);
             }
         }
         if (curseResult == null && modrinthResult == null) {
-            if (curseError != null) {
-                throw curseError;
-            }
             if (modrinthError != null) {
                 throw modrinthError;
+            }
+            if (curseError != null) {
+                throw curseError;
             }
             throw new IOException("Aggregated search returned no result");
         }
 
-        List<RemoteMod> curseMods = curseResult == null ? List.of() : curseResult.getResults().collect(Collectors.toList());
         List<RemoteMod> modrinthMods = modrinthResult == null ? List.of() : modrinthResult.getResults().collect(Collectors.toList());
-        ArrayList<RemoteMod> merged = new ArrayList<>(curseMods.size() + modrinthMods.size());
-        for (int i = 0; i < Math.max(curseMods.size(), modrinthMods.size()); i++) {
-            if (i < curseMods.size()) addIfDistinct(merged, curseMods.get(i));
-            if (i < modrinthMods.size()) addIfDistinct(merged, modrinthMods.get(i));
+        List<RemoteMod> curseMods = curseResult == null ? List.of() : curseResult.getResults().collect(Collectors.toList());
+        // Preserve Modrinth ranking first; append only CurseForge entries not already represented.
+        ArrayList<RemoteMod> merged = new ArrayList<>(modrinthMods.size() + curseMods.size());
+        for (RemoteMod mod : modrinthMods) {
+            addIfDistinct(merged, mod);
+        }
+        for (RemoteMod mod : curseMods) {
+            addIfDistinct(merged, mod);
         }
 
-        int totalPages = Math.max(curseResult == null ? 0 : curseResult.getTotalPages(), modrinthResult == null ? 0 : modrinthResult.getTotalPages());
+        int totalPages = Math.max(modrinthResult == null ? 0 : modrinthResult.getTotalPages(), curseResult == null ? 0 : curseResult.getTotalPages());
         String warning = null;
-        if (curseError != null) {
-            warning = getContext().getString(R.string.search_aggregate_partial, getContext().getString(R.string.mods_curseforge), getContext().getString(R.string.mods_modrinth));
-        } else if (modrinthError != null) {
+        if (modrinthError != null) {
             warning = getContext().getString(R.string.search_aggregate_partial, getContext().getString(R.string.mods_modrinth), getContext().getString(R.string.mods_curseforge));
+        } else if (curseError != null) {
+            warning = getContext().getString(R.string.search_aggregate_partial, getContext().getString(R.string.mods_curseforge), getContext().getString(R.string.mods_modrinth));
         }
         return new SearchOutcome(merged, totalPages, warning);
     }
