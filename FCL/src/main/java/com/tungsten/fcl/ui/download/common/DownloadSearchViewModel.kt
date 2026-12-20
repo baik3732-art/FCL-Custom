@@ -31,6 +31,9 @@ class DownloadSearchViewModel : ViewModel() {
         /** 下载源名称（Modrinth/CurseForge，仅 Localized 模式） */
         @JvmField
         var source: String? = null
+        /** 是否启用实验镜像搜索；source 始终保留用户原先选择的平台/聚合来源。 */
+        @JvmField
+        var mirrorSearch: Boolean = false
         @JvmField
         var result: ArrayList<RemoteMod>? = null
         @JvmField
