@@ -301,7 +301,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             downloadSources.get().setAll(getContext().getString(R.string.mods_aggregate), getContext().getString(R.string.mods_curseforge), getContext().getString(R.string.mods_modrinth), getContext().getString(R.string.mods_mirror_experimental));
             downloadSource.set(getContext().getString(R.string.mods_aggregate));
         } else {
-            downloadSources.clear();
+            // World results are CurseForge-only, but the experimental mirror entry is still available.
+            downloadSources.get().setAll(getContext().getString(R.string.mods_curseforge),
+                    getContext().getString(R.string.mods_mirror_experimental));
             downloadSource.set(getContext().getString(R.string.mods_curseforge));
         }
         if (searchState.source != null) {
@@ -402,7 +404,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private int sourceIndexOf(String source) {
         if (getContext().getString(R.string.mods_curseforge).equals(source)) return 1;
         if (getContext().getString(R.string.mods_modrinth).equals(source)) return 2;
-        if (getContext().getString(R.string.mods_mirror_experimental).equals(source)) return 3;
+        if (getContext().getString(R.string.mods_mirror_experimental).equals(source)) return pageId == PAGE_ID_DOWNLOAD_WORLD ? 1 : 3;
         return 0;
     }
 
@@ -485,8 +487,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     }
 
     private boolean isMirrorSearch() {
-        return pageId != PAGE_ID_DOWNLOAD_WORLD
-                && getContext().getString(R.string.mods_mirror_experimental).equals(downloadSource.get());
+        return getContext().getString(R.string.mods_mirror_experimental).equals(downloadSource.get());
     }
 
     /**
@@ -648,8 +649,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
 
         // 在后台线程启动前固定本次请求的来源与仓库。切换来源/模式时，旧请求不能偷读新页面的可变字段。
         String selectedSource = downloadSource.get();
-        boolean mirrorSearch = searchPageId != PAGE_ID_DOWNLOAD_WORLD
-                && getContext().getString(R.string.mods_mirror_experimental).equals(selectedSource);
+        boolean mirrorSearch = getContext().getString(R.string.mods_mirror_experimental).equals(selectedSource);
         boolean aggregateSearch = searchPageId != PAGE_ID_DOWNLOAD_WORLD
                 && (getContext().getString(R.string.mods_aggregate).equals(selectedSource) || mirrorSearch);
         DownloadProvider searchDownloadProvider = mirrorSearch ? mirrorSearchDownloadProvider : downloadProvider;
