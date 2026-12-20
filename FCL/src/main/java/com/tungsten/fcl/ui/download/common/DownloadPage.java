@@ -870,21 +870,14 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         // MC百科 is a metadata-only final fallback: it is queried only after both
         // installable providers return no usable results, and only for the Mods tab.
         // Its entries open the encyclopedia page; no download URL is synthesized.
-        if (curseMods.isEmpty() && allowMcModFallback
-                && (category == null || category.isAll())
-                && StringUtils.isNotBlank(searchFilter)) {
+        if (curseMods.isEmpty()) {
             try {
-                List<McModSearchClient.Result> encyclopediaResults = McModSearchClient.search(searchFilter);
-                int start = Math.min(pageOffset * SEARCH_PAGE_SIZE, encyclopediaResults.size());
-                int end = Math.min(start + SEARCH_PAGE_SIZE, encyclopediaResults.size());
-                ArrayList<RemoteMod> mcModResults = encyclopediaResults.subList(start, end).stream()
-                        .map(McModSearchClient.Result::toRemoteMod)
-                        .collect(Collectors.toCollection(ArrayList::new));
-                if (!mcModResults.isEmpty()) {
+                McModSearchClient.Page page = McModSearchClient.searchFallback(searchFilter,
+                        pageOffset, SEARCH_PAGE_SIZE, allowMcModFallback, category == null || category.isAll());
+                if (page != null) {
                     Logging.LOG.info("[MOD_SEARCH_ROUTE] source=MC百科 fallbackReason=providers_empty"
-                            + " resultCount=" + mcModResults.size());
-                    return new SearchOutcome(mcModResults,
-                            (int) Math.ceil((double) encyclopediaResults.size() / SEARCH_PAGE_SIZE),
+                            + " resultCount=" + page.results().size());
+                    return new SearchOutcome(new ArrayList<>(page.results()), page.totalPages(),
                             "当前结果来自 MC 百科，仅提供资料页面，不代表存在可下载文件。");
                 }
             } catch (IOException mcModError) {
