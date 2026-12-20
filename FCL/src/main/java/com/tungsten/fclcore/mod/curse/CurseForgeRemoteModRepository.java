@@ -449,7 +449,9 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                     return null;
                 });
 
-        return match == null ? Optional.empty() : Optional.of(match.toVersion());
+        return match == null || !match.isAvailable() || StringUtils.isBlank(match.downloadUrl())
+                ? Optional.empty()
+                : Optional.of(match.toVersion());
     }
 
     /**
