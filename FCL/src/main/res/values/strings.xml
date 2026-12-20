@@ -1759,7 +1759,7 @@
     <string name="chatgpt_node_running">Local ChatGPT proxy is active</string>
     <string name="chatgpt_node_warning_title">Public node warning</string>
     <string name="chatgpt_node_warning_message">This node is provided by an unknown third party. It may observe connection metadata and may be unreliable. Do not use it for banking, payments, or sensitive accounts. Continue only if you accept this risk.</string>
-    <string name="chatgpt_node_required">Connect the US node from the Account page before opening ChatGPT.</string>
+    <string name="chatgpt_node_required">Connect the US node from the Search page before opening ChatGPT.</string>
     <string name="chatgpt_proxy_unsupported">This Android System WebView does not support the required proxy feature.</string>
 
     <string name="settings_launcher_music_library">Music library</string>
