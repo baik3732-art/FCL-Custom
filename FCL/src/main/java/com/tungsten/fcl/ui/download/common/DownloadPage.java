@@ -7,6 +7,19 @@ import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_SHADER_PA
 import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_WORLD;
 import static com.tungsten.fclcore.util.Logging.LOG;
 
+import android.app.Activity;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.VpnService;
+import android.widget.TextView;
+import androidx.appcompat.app.AlertDialog;
+import com.tungsten.fcl.ai.ChatGPTProxyManager;
+import com.tungsten.fcl.ai.ChatGPTProxyService;
+import com.tungsten.fcl.activity.ChatGPTActivity;
+import com.tungsten.fcl.terracotta.Terracotta;
+import com.tungsten.fcl.terracotta.TerracottaVPNService;
+import com.tungsten.fcllibrary.component.FCLActivity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -158,6 +171,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private FCLButton search;
     private FCLButton bingSearch;
     private FCLButton aiSearch;
+    private FCLButton chatgptEntry;
+    private FCLButton chatgptConnect;
+    private FCLButton chatgptDisconnect;
+    private TextView chatgptNodeStatus;
     private FCLButton installModpack;
     private FCLButton translate;
     private LinearLayoutCompat listLayout;
@@ -1113,6 +1130,36 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         bingSearch.setOnClickListener(view -> openBingSearch());
         aiSearch = findViewById(R.id.ai_search);
         aiSearch.setOnClickListener(view -> openDeepSeekSearch());
+        chatgptEntry = findViewById(R.id.chatgpt_entry);
+        chatgptConnect = findViewById(R.id.chatgpt_node_connect);
+        chatgptDisconnect = findViewById(R.id.chatgpt_node_disconnect);
+        chatgptNodeStatus = findViewById(R.id.chatgpt_node_status);
+        chatgptEntry.setOnClickListener(view -> openChatGPT());
+        chatgptConnect.setOnClickListener(view -> new AlertDialog.Builder(getContext())
+                .setTitle(R.string.chatgpt_node_warning_title)
+                .setMessage(R.string.chatgpt_node_warning_message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> beginChatGPTVpnConnection())
+                .show());
+        chatgptDisconnect.setOnClickListener(view -> {
+            ChatGPTProxyManager.stop(getContext(), released -> {
+                refreshChatGPTNodeStatus();
+                String message = released ? getContext().getString(R.string.chatgpt_node_disconnected)
+                        : "VPN 服务尚未完全释放，请再次尝试断开后再重连。";
+                Toast.makeText(getContext(), message, Toast.LENGTH_LONG).show();
+            });
+            refreshChatGPTNodeStatus();
+        });
+        chatgptNodeStatus.setOnClickListener(view -> showVpnDiagnostics());
+        chatgptNodeStatus.setOnLongClickListener(view -> {
+            copyVpnDiagnostics();
+            return true;
+        });
+        getContentView().addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) { refreshChatGPTNodeStatus(); }
+            @Override public void onViewDetachedFromWindow(View view) { }
+        });
+        refreshChatGPTNodeStatus();
         filterToggle = findViewById(R.id.toggle_filters);
         filterToggle.setOnClickListener(view -> expandSearchHeader());
         installModpack = findViewById(R.id.install_modpack);
@@ -1339,6 +1386,151 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         Toast.makeText(getContext(),
                 clipboard != null ? "搜索问题已复制，进入 DeepSeek 后粘贴即可" : "已打开 DeepSeek",
                 Toast.LENGTH_LONG).show();
+    }
+
+
+    private void openChatGPT() {
+        if (!ChatGPTProxyManager.isConnected(getContext())) {
+            Toast.makeText(getContext(), R.string.chatgpt_node_required, Toast.LENGTH_LONG).show();
+            return;
+        }
+        getContext().startActivity(new Intent(getContext(), ChatGPTActivity.class));
+    }
+
+    private void beginChatGPTVpnConnection() {
+        if (ChatGPTProxyManager.isStopping(getContext())) {
+            Toast.makeText(getContext(), "VPN 隧道仍在释放，请稍后再连接。", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (TerracottaVPNService.isRunning()) {
+            new AlertDialog.Builder(getContext())
+                    .setTitle("VPN 正在被 EasyTier 使用")
+                    .setMessage("Android 同一时间只能运行一个 VPN。继续后会先安全暂停 EasyTier；断开全局 VPN 后，需要你手动重新启动 EasyTier。是否继续？")
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton("暂停 EasyTier 并继续", (dialog, which) -> {
+                        chatgptNodeStatus.setText(R.string.chatgpt_node_connecting);
+                        chatgptConnect.setEnabled(false);
+                        Terracotta.stopAndWaitForVpnHandoff(getContext(), stopped -> {
+                            if (!stopped) {
+                                chatgptConnect.setEnabled(true);
+                                refreshChatGPTNodeStatus();
+                                Toast.makeText(getContext(), "EasyTier 未能安全停止，已取消 VPN 切换。", Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            requestChatGPTVpnPermission();
+                        });
+                    }).show();
+        } else {
+            requestChatGPTVpnPermission();
+        }
+    }
+
+    private void requestChatGPTVpnPermission() {
+        if (hasForeignVpnActive()) {
+            chatgptConnect.setEnabled(true);
+            refreshChatGPTNodeStatus();
+            new AlertDialog.Builder(getContext())
+                    .setTitle("检测到其他 VPN")
+                    .setMessage("Android 同一时间只能运行一个 VPN。请先手动断开当前 VPN，再回来连接 FCL 全局 VPN。")
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+            return;
+        }
+        if (!(getContext() instanceof FCLActivity)) {
+            chatgptConnect.setEnabled(true);
+            Toast.makeText(getContext(), "无法启动 Android VPN 授权界面。", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent permissionIntent = VpnService.prepare(getContext());
+        if (permissionIntent == null) {
+            startChatGPTNodeConnection();
+            return;
+        }
+        ((FCLActivity) getContext()).startActivityForResult(permissionIntent, result -> {
+            if (result.getResultCode() == Activity.RESULT_OK) {
+                startChatGPTNodeConnection();
+            } else {
+                chatgptConnect.setEnabled(true);
+                refreshChatGPTNodeStatus();
+                Toast.makeText(getContext(), "VPN 授权被拒绝，未启动全局 VPN。", Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private boolean hasForeignVpnActive() {
+        if (ChatGPTProxyService.isServiceActive() || ChatGPTProxyService.isProxyCoreRunning()
+                || TerracottaVPNService.isRunning() || ChatGPTProxyManager.isConnected(getContext())) return false;
+        ConnectivityManager connectivity = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (connectivity == null) return false;
+        Network active = connectivity.getActiveNetwork();
+        NetworkCapabilities capabilities = active == null ? null : connectivity.getNetworkCapabilities(active);
+        return capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+    }
+
+    private void startChatGPTNodeConnection() {
+        chatgptNodeStatus.setText(R.string.chatgpt_node_connecting);
+        chatgptConnect.setEnabled(false);
+        ChatGPTProxyManager.connect(getContext(), message -> {
+            chatgptConnect.setEnabled(true);
+            refreshChatGPTNodeStatus();
+            Toast.makeText(getContext(), message, Toast.LENGTH_LONG).show();
+        });
+    }
+
+    private void refreshChatGPTNodeStatus() {
+        if (chatgptNodeStatus == null) return;
+        if (ChatGPTProxyManager.isStopping(getContext())) {
+            chatgptNodeStatus.setText("正在释放全局 VPN 隧道…");
+            chatgptConnect.setEnabled(false);
+            chatgptDisconnect.setEnabled(true);
+            return;
+        }
+        if (ChatGPTProxyManager.isConnecting(getContext())) {
+            chatgptNodeStatus.setText("全局 VPN 正在连接或检测节点…");
+            chatgptConnect.setEnabled(false);
+            chatgptDisconnect.setEnabled(true);
+            return;
+        }
+        boolean connected = ChatGPTProxyManager.isConnected(getContext());
+        if (connected) {
+            String report = ChatGPTProxyManager.getConnectionReport(getContext());
+            String connectedText = report.isEmpty()
+                    ? getContext().getString(R.string.chatgpt_node_connected)
+                    : getContext().getString(R.string.chatgpt_node_connected) + " · " + report;
+            chatgptNodeStatus.setText(connectedText + " · 点击查看 VPN 诊断");
+        } else {
+            chatgptNodeStatus.setText(getContext().getString(R.string.chatgpt_node_disconnected)
+                    + " · 点击查看 VPN 诊断");
+        }
+        chatgptConnect.setEnabled(true);
+        chatgptDisconnect.setEnabled(true);
+    }
+
+    private void copyVpnDiagnostics() {
+        String diagnostics = ChatGPTProxyService.readDiagnostics(getContext());
+        ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("FCL VPN diagnostics", diagnostics));
+            Toast.makeText(getContext(), R.string.message_copy, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showVpnDiagnostics() {
+        String diagnostics = ChatGPTProxyService.readDiagnostics(getContext());
+        ChatGPTProxyService.recordDiagnostic(getContext(), "diagnostics.center.open", "");
+        new AlertDialog.Builder(getContext())
+                .setTitle("VPN 诊断中心")
+                .setMessage(diagnostics.length() > 9000 ? diagnostics.substring(diagnostics.length() - 9000) : diagnostics)
+                .setPositiveButton("分享日志", (dialog, which) -> {
+                    Intent share = new Intent(Intent.ACTION_SEND);
+                    share.setType("text/plain");
+                    share.putExtra(Intent.EXTRA_SUBJECT, "FCL VPN diagnostics");
+                    share.putExtra(Intent.EXTRA_TEXT, ChatGPTProxyService.readDiagnostics(getContext()));
+                    getContext().startActivity(Intent.createChooser(share, "分享 VPN 诊断日志"));
+                })
+                .setNegativeButton("复制日志", (dialog, which) -> copyVpnDiagnostics())
+                .setNeutralButton("关闭", null)
+                .show();
     }
 
     /**
