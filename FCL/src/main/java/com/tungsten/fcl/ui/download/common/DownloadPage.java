@@ -1189,6 +1189,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             chatgptPanel.setVisibility(expand ? View.VISIBLE : View.GONE);
             aiSearch.setText(expand ? "AI⌃" : "AI⌄");
         });
+        FCLButton deepseekSearch = findViewById(R.id.deepseek_search);
+        deepseekSearch.setOnClickListener(view -> openDeepSeekSearch());
         chatgptEntry = findViewById(R.id.chatgpt_entry);
         chatgptConnect = findViewById(R.id.chatgpt_node_connect);
         chatgptDisconnect = findViewById(R.id.chatgpt_node_disconnect);
