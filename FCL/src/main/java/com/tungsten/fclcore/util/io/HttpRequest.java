@@ -54,6 +54,7 @@ public abstract class HttpRequest {
     protected final Set<Integer> toleratedHttpCodes = new HashSet<>();
     protected int retryTimes = 1;
     protected boolean ignoreHttpCode;
+    protected int timeoutMillis;
 
     private HttpRequest(String url, String method) {
         this.url = url;
@@ -62,6 +63,15 @@ public abstract class HttpRequest {
 
     public String getUrl() {
         return url;
+    }
+
+    /** Set one total timeout for connection, redirects, headers, and response body. */
+    public HttpRequest timeout(int timeoutMillis) {
+        if (timeoutMillis <= 0) {
+            throw new IllegalArgumentException("timeoutMillis must be positive");
+        }
+        this.timeoutMillis = timeoutMillis;
+        return this;
     }
 
     public HttpRequest accept(String contentType) {
@@ -151,7 +161,20 @@ public abstract class HttpRequest {
         public String getString() throws IOException {
             return getStringWithRetry(() -> {
                 HttpURLConnection con = createConnection();
-                con = resolveConnection(con);
+                long deadlineNanos = timeoutMillis > 0
+                        ? System.nanoTime() + timeoutMillis * 1_000_000L
+                        : 0L;
+                con = timeoutMillis > 0
+                        ? resolveConnection(con, null, null, timeoutMillis)
+                        : resolveConnection(con);
+                if (deadlineNanos > 0L) {
+                    long remainingNanos = deadlineNanos - System.nanoTime();
+                    if (remainingNanos <= 0L) {
+                        throw new SocketTimeoutException("HTTP request exceeded its total timeout");
+                    }
+                    con.setReadTimeout((int) Math.max(1L,
+                            Math.min(Integer.MAX_VALUE, (remainingNanos + 999_999L) / 1_000_000L)));
+                }
                 URL requestUrl = new URL(url);
                 int responseCode = con.getResponseCode();
                 if (responseCodeTester != null) {
