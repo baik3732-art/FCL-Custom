@@ -1004,6 +1004,7 @@
     <string name="mods_modrinth">Modrinth</string>
     <string name="mods_aggregate">Aggregated</string>
     <string name="mods_mirror_experimental">Mirror Search (Experimental)</string>
+    <string name="mods_mirror_experimental_notice">Mirror experiment currently routes search requests only. Project details, version lists and downloads may still use official APIs.</string>
     <string name="search_aggregate_partial">Failed to connect to %1$s, currently only showing results from %2$s. Results may be incomplete.</string>
     <string name="favorites">Favorites</string>
     <string name="favorite_empty_title">No favorites yet</string>
