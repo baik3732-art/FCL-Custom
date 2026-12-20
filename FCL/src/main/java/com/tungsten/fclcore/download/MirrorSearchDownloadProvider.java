@@ -1,7 +1,4 @@
-/*
- * SYN 2IR experimental mirror-only search provider.
- * This provider deliberately does not fall back to official API hosts.
- */
+/* SYN 2IR official-first, MCIM mirror fallback provider. */
 package com.tungsten.fclcore.download;
 
 import com.tungsten.fclcore.game.GameComponentType;
@@ -14,9 +11,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Restricts Modrinth and CurseForge search requests to the configured MCIM mirror.
- * Unknown hosts produce no candidates so an experimental mirror search can never
- * silently become an official-source search.
+ * Try official endpoints first, then matching MCIM mirror endpoints. Unsupported hosts remain official-only.
  */
 public final class MirrorSearchDownloadProvider implements DownloadProvider {
     private final BMCLAPIDownloadProvider delegate =
@@ -60,7 +55,7 @@ public final class MirrorSearchDownloadProvider implements DownloadProvider {
                     prefix = "";
                     break;
                 default:
-                    return Collections.emptyList();
+                    return Collections.singletonList(NetworkUtils.toURL(baseURL));
             }
             StringBuilder mirror = new StringBuilder("https://mod.mcimirror.top")
                     .append(prefix)
@@ -71,9 +66,9 @@ public final class MirrorSearchDownloadProvider implements DownloadProvider {
             if (uri.getRawFragment() != null) {
                 mirror.append('#').append(uri.getRawFragment());
             }
-            return Collections.singletonList(NetworkUtils.toURL(mirror.toString()));
+            return java.util.Arrays.asList(NetworkUtils.toURL(baseURL), NetworkUtils.toURL(mirror.toString()));
         } catch (IllegalArgumentException e) {
-            return Collections.emptyList();
+            return Collections.singletonList(NetworkUtils.toURL(baseURL));
         }
     }
 
