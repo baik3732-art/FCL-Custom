@@ -387,6 +387,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         sourceSpinner.setVisibility(downloadSources.getSize() > 1 ? View.VISIBLE : View.GONE);
         if (downloadSources.getSize() > 1) {
             sourceSpinner.setItems(new ArrayList<>(downloadSources));
+            sourceSpinner.setWarningItem(getContext().getString(R.string.mods_curseforge), "⚠", Color.RED);
             sourceSpinner.setSelection(sourceIndexOf(downloadSource.get()));
             sourceSpinner.setOnItemSelectedListener((index, item) -> downloadSource.set(item));
         }
@@ -808,68 +809,82 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                            String userGameVersion, @Nullable DownloadCategory category,
                                            int pageOffset, String searchFilter,
                                            RemoteModRepository.SortType sort) throws IOException {
-        // Modrinth is the primary source; CurseForge supplements it. Keep both requests concurrent
-        // so prioritizing Modrinth in the merged list does not add avoidable network latency.
-        CompletableFuture<RemoteModRepository.SearchResult> modrinthFuture = category == null || category.isAll() || category.getMrId() != null
-                ? CompletableFuture.supplyAsync(
-                        () -> searchUnchecked(modrinthSearchRepository, searchDownloadProvider, userGameVersion, toModrinthCategory(category), pageOffset, searchFilter, sort),
-                        Schedulers.io())
-                : null;
-        CompletableFuture<RemoteModRepository.SearchResult> curseFuture = category == null || category.isAll() || category.getCfId() != null
-                ? CompletableFuture.supplyAsync(
-                        () -> searchUnchecked(curseSearchRepository, searchDownloadProvider, userGameVersion, toCurseCategory(category), pageOffset, searchFilter, sort),
-                        Schedulers.io())
-                : null;
+        boolean canSearchModrinth = category == null || category.isAll() || category.getMrId() != null;
+        boolean canSearchCurseForge = category == null || category.isAll() || category.getCfId() != null;
 
         RemoteModRepository.SearchResult modrinthResult = null;
-        RemoteModRepository.SearchResult curseResult = null;
         IOException modrinthError = null;
-        IOException curseError = null;
-        if (modrinthFuture != null) {
+        if (canSearchModrinth) {
             try {
-                modrinthResult = joinSearch(modrinthFuture);
+                // Strict priority: finish Modrinth first. Its repository already filters
+                // hits without a downloadable version before returning search results.
+                CompletableFuture<RemoteModRepository.SearchResult> future =
+                        CompletableFuture.supplyAsync(
+                                () -> searchUnchecked(modrinthSearchRepository, searchDownloadProvider,
+                                        userGameVersion, toModrinthCategory(category), pageOffset,
+                                        searchFilter, sort),
+                                Schedulers.io());
+                modrinthResult = joinSearch(future);
             } catch (IOException e) {
                 modrinthError = e;
-                Logging.LOG.log(Level.WARNING, "聚合搜索 Modrinth 主源失败", e);
+                Logging.LOG.log(Level.WARNING, "聚合搜索 Modrinth 主源失败，准备尝试 CurseForge 兜底", e);
             }
         }
-        if (curseFuture != null) {
-            try {
-                curseResult = joinSearch(curseFuture);
-            } catch (IOException e) {
-                curseError = e;
-                Logging.LOG.log(Level.WARNING, "聚合搜索 CurseForge 补充源失败", e);
-            }
+
+        ArrayList<RemoteMod> modrinthMods = modrinthResult == null
+                ? new ArrayList<>()
+                : modrinthResult.getResults().collect(Collectors.toCollection(ArrayList::new));
+        if (!modrinthMods.isEmpty()) {
+            Logging.LOG.info("[MOD_SEARCH_ROUTE] source=Modrinth resultCount=" + modrinthMods.size()
+                    + " curseForgeFallback=skipped");
+            return new SearchOutcome(modrinthMods, modrinthResult.getTotalPages(), null);
         }
-        if (curseResult == null && modrinthResult == null) {
+
+        if (!canSearchCurseForge) {
             if (modrinthError != null) {
                 throw modrinthError;
             }
-            if (curseError != null) {
-                throw curseError;
-            }
-            throw new IOException("Aggregated search returned no result");
+            return new SearchOutcome(new ArrayList<>(),
+                    modrinthResult == null ? 0 : modrinthResult.getTotalPages(), null);
         }
 
-        List<RemoteMod> modrinthMods = modrinthResult == null ? List.of() : modrinthResult.getResults().collect(Collectors.toList());
-        List<RemoteMod> curseMods = curseResult == null ? List.of() : curseResult.getResults().collect(Collectors.toList());
-        // Preserve Modrinth ranking first; append only CurseForge entries not already represented.
-        ArrayList<RemoteMod> merged = new ArrayList<>(modrinthMods.size() + curseMods.size());
-        for (RemoteMod mod : modrinthMods) {
-            addIfDistinct(merged, mod);
-        }
-        for (RemoteMod mod : curseMods) {
-            addIfDistinct(merged, mod);
+        // CurseForge is a last-resort source: query it only after Modrinth has failed
+        // or returned no installable projects for the same search/filter.
+        RemoteModRepository.SearchResult curseResult = null;
+        IOException curseError = null;
+        try {
+            CompletableFuture<RemoteModRepository.SearchResult> future =
+                    CompletableFuture.supplyAsync(
+                            () -> searchUnchecked(curseSearchRepository, searchDownloadProvider,
+                                    userGameVersion, toCurseCategory(category), pageOffset,
+                                    searchFilter, sort),
+                            Schedulers.io());
+            curseResult = joinSearch(future);
+        } catch (IOException e) {
+            curseError = e;
+            Logging.LOG.log(Level.WARNING, "聚合搜索 CurseForge 兜底源失败", e);
         }
 
-        int totalPages = Math.max(modrinthResult == null ? 0 : modrinthResult.getTotalPages(), curseResult == null ? 0 : curseResult.getTotalPages());
-        String warning = null;
-        if (modrinthError != null) {
-            warning = getContext().getString(R.string.search_aggregate_partial, getContext().getString(R.string.mods_modrinth), getContext().getString(R.string.mods_curseforge));
-        } else if (curseError != null) {
-            warning = getContext().getString(R.string.search_aggregate_partial, getContext().getString(R.string.mods_curseforge), getContext().getString(R.string.mods_modrinth));
+        if (curseResult == null && modrinthError != null) {
+            throw modrinthError;
         }
-        return new SearchOutcome(merged, totalPages, warning);
+        if (curseResult == null && curseError != null && modrinthResult == null) {
+            throw curseError;
+        }
+
+        ArrayList<RemoteMod> curseMods = curseResult == null
+                ? new ArrayList<>()
+                : curseResult.getResults().collect(Collectors.toCollection(ArrayList::new));
+        String warning = modrinthError != null
+                ? getContext().getString(R.string.search_aggregate_partial,
+                        getContext().getString(R.string.mods_modrinth),
+                        getContext().getString(R.string.mods_curseforge))
+                : null;
+        Logging.LOG.info("[MOD_SEARCH_ROUTE] source=CurseForge fallbackReason="
+                + (modrinthError == null ? "modrinth_empty" : "modrinth_failed")
+                + " resultCount=" + curseMods.size());
+        return new SearchOutcome(curseMods,
+                curseResult == null ? 0 : curseResult.getTotalPages(), warning);
     }
 
     /** 单源检索的分类参数：世界模式为原生分类直传，本地化模式按当前下载源取统一条目的对应平台 id */
