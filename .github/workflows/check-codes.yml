@@ -42,6 +42,7 @@ jobs:
           ./gradlew :FCL:testFordebugUnitTest \
             --tests com.tungsten.fcl.ui.download.common.CrossSourceProjectDeduplicatorTest \
             --tests com.tungsten.fcl.ui.download.common.DownloadPageRepositoryRoutingTest \
+            --tests com.tungsten.fclcore.mod.mcmod.McModSearchClientTest \
             --tests com.tungsten.fclcore.mod.RemoteModFileIntegrityTest \
             --tests com.tungsten.fclcore.util.StringUtilsTest \
             --tests com.tungsten.fcl.setting.MenuSettingPerformanceProfileTest \
