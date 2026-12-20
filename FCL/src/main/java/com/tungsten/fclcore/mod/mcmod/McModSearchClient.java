@@ -11,6 +11,8 @@ package com.tungsten.fclcore.mod.mcmod;
 
 import com.tungsten.fclcore.mod.RemoteMod;
 import com.tungsten.fclcore.mod.RemoteModRepository;
+import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository;
+import com.tungsten.fclcore.download.DownloadProvider;
 import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository;
 import com.tungsten.fclcore.util.io.HttpRequest;
 
@@ -81,6 +83,65 @@ public final class McModSearchClient {
         }
         RemoteMod project = ModrinthRemoteModRepository.MODS.getModById(projectId);
         return project == null || project.getData() == null ? null : project;
+    }
+
+    /**
+     * Resolve a CurseForge project only when the MC百科 page explicitly links to it.
+     * The existing configured download provider (including its mirror policy) is reused;
+     * this does not guess a CurseForge project from a translated title.
+     */
+    public static RemoteMod resolveLinkedCurseForgeProject(String pageUrl,
+                                                            DownloadProvider downloadProvider,
+                                                            String gameVersion) throws IOException {
+        String normalizedPageUrl = normalizeProjectUrl(pageUrl);
+        if (normalizedPageUrl == null) {
+            throw new IOException("Invalid MC百科 project URL");
+        }
+        String html = HttpRequest.GET(normalizedPageUrl)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml")
+                .timeout(6000)
+                .retry(0)
+                .getString();
+        String projectSlug = findLinkedCurseForgeProjectSlug(html);
+        if (projectSlug == null) {
+            return null;
+        }
+        RemoteModRepository.SearchResult result = CurseForgeRemoteModRepository.MODS.search(
+                downloadProvider, gameVersion == null ? "" : gameVersion, null, 0, 20,
+                projectSlug, RemoteModRepository.SortType.POPULARITY, RemoteModRepository.SortOrder.DESC);
+        RemoteMod matched = result.getResults()
+                .filter(project -> project != null && project.getData() != null
+                        && projectSlug.equalsIgnoreCase(project.getSlug()))
+                .findFirst().orElse(null);
+        return matched == null ? null : CurseForgeRemoteModRepository.MODS.getModById(matched.getModID());
+    }
+
+    static String findLinkedCurseForgeProjectSlug(String html) {
+        if (html == null || html.isEmpty()) {
+            return null;
+        }
+        Document document = Jsoup.parse(html);
+        for (Element link : document.select("a[href]")) {
+            String href = link.attr("href").trim();
+            try {
+                java.net.URI uri = java.net.URI.create(href.startsWith("//") ? "https:" + href : href);
+                String host = uri.getHost();
+                if (host == null || !(host.equalsIgnoreCase("curseforge.com")
+                        || host.equalsIgnoreCase("www.curseforge.com"))) {
+                    continue;
+                }
+                String[] segments = uri.getPath().split("/");
+                if (segments.length == 4 && "minecraft".equals(segments[1])
+                        && "mc-mods".equals(segments[2])
+                        && segments[3].matches("[A-Za-z0-9-]{2,128}")) {
+                    return segments[3];
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Ignore malformed or relative non-platform links.
+            }
+        }
+        return null;
     }
 
     static String findLinkedModrinthProjectId(String html) {
