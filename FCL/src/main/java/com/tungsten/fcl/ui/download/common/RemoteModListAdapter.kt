@@ -32,6 +32,7 @@ import com.tungsten.fclcore.mod.LocalModFile
 import com.tungsten.fclcore.mod.RemoteMod
 import com.tungsten.fclcore.mod.RemoteModRepository
 import com.tungsten.fclcore.mod.curse.CurseAddon
+import com.tungsten.fclcore.mod.mcmod.McModSearchClient
 import com.tungsten.fclcore.util.Logging
 import com.tungsten.fclcore.util.StringUtils
 import com.tungsten.fcllibrary.component.theme.ThemeEngine
@@ -219,12 +220,19 @@ class RemoteModListAdapter(
             )
         }
         // 左滑菜单收藏按钮：已收藏实心星形（点击取消），未收藏描边（点击弹分组选择后收藏）
-        val favoriteEntity = FavoriteManager.fromRemoteMod(remoteMod, favoriteType())
-        bindFavoriteIcon(binding.btnFavorite, favoriteEntity.id)
-        binding.btnFavorite.setOnClickListener {
-            // 触发动作后立即收起菜单
-            binding.root.closeMenu()
-            handleFavoriteClick(context, favoriteEntity)
+        if (remoteMod.data is McModSearchClient.Result) {
+            // MC百科 is an information-only fallback, not a downloadable/favoritable provider.
+            binding.btnFavorite.visibility = View.GONE
+            binding.btnFavorite.setOnClickListener(null)
+        } else {
+            binding.btnFavorite.visibility = View.VISIBLE
+            val favoriteEntity = FavoriteManager.fromRemoteMod(remoteMod, favoriteType())
+            bindFavoriteIcon(binding.btnFavorite, favoriteEntity.id)
+            binding.btnFavorite.setOnClickListener {
+                // 触发动作后立即收起菜单
+                binding.root.closeMenu()
+                handleFavoriteClick(context, favoriteEntity)
+            }
         }
         // 固定 90×90 占位（与 override 后图片内在尺寸一致）：图片加载完成替换时
         // drawable 内在尺寸不变，不触发 requestLayout，避免列表全局重排导致
