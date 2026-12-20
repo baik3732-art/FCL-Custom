@@ -1,0 +1,123 @@
+/*
+ * Hello Minecraft! Launcher
+ * Copyright (C) 2021  huangyuhui <huanghongxun2008@126.com> and contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ */
+package com.tungsten.fclcore.mod.mcmod;
+
+import com.tungsten.fclcore.util.io.HttpRequest;
+
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.jsoup.select.Elements;
+
+import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/**
+ * Read-only search adapter for the public MC百科 search page.
+ *
+ * MC百科 is an encyclopedia, not a file host. Results deliberately contain
+ * project-page links only; this class never invents download URLs.
+ */
+public final class McModSearchClient {
+    private static final String SEARCH_URL = "https://search.mcmod.cn/s?key=";
+    private static final String USER_AGENT = "SYN-Launcher/1.0 (MCMod search; https://github.com/baik3732-art/FCL-Custom)";
+    private static final Pattern ALLOWED_PATH =
+            Pattern.compile("^/(?:class|modpack)/[0-9]+\\.html$");
+
+    private McModSearchClient() {
+    }
+
+    public static List<Result> search(String keyword) throws IOException {
+        if (keyword == null || keyword.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        String encoded = URLEncoder.encode(keyword.trim(), StandardCharsets.UTF_8.name());
+        String html = HttpRequest.GET(SEARCH_URL + encoded)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml")
+                .timeout(6000)
+                .retry(1)
+                .getString();
+        return parseResults(html);
+    }
+
+    static List<Result> parseResults(String html) {
+        if (html == null || html.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Document document = Jsoup.parse(html);
+        Element list = document.selectFirst("div.search-result-list");
+        if (list == null) {
+            return Collections.emptyList();
+        }
+
+        List<Result> results = new ArrayList<>();
+        for (Element item : list.select("div.result-item")) {
+            Element link = item.selectFirst("span.info a[href]");
+            Element title = item.selectFirst("div.head");
+            if (link == null || title == null) {
+                continue;
+            }
+
+            String pageUrl = normalizeProjectUrl(link.attr("href"));
+            if (pageUrl == null) {
+                continue;
+            }
+
+            String name = title.text().trim();
+            if (name.isEmpty()) {
+                continue;
+            }
+            Element description = item.selectFirst("div.body");
+            Elements values = item.select("span.info span.value");
+            String snapshot = values.size() > 1 ? values.get(1).text().trim() : "";
+            results.add(new Result(pageUrl, name,
+                    description == null ? "" : description.text().trim(), snapshot));
+        }
+        return Collections.unmodifiableList(results);
+    }
+
+    static String normalizeProjectUrl(String href) {
+        if (href == null || href.isBlank()) {
+            return null;
+        }
+        String candidate = href.trim();
+        if (candidate.startsWith("//")) {
+            candidate = "https:" + candidate;
+        } else if (candidate.startsWith("/")) {
+            candidate = "https://www.mcmod.cn" + candidate;
+        }
+        try {
+            java.net.URI uri = java.net.URI.create(candidate);
+            String host = uri.getHost();
+            if (host == null || !(host.equalsIgnoreCase("mcmod.cn")
+                    || host.equalsIgnoreCase("www.mcmod.cn")
+                    || host.equalsIgnoreCase("search.mcmod.cn")
+                    || host.equalsIgnoreCase("center.mcmod.cn"))) {
+                return null;
+            }
+            String path = uri.getPath();
+            if (path == null || !ALLOWED_PATH.matcher(path).matches()) {
+                return null;
+            }
+            return "https://www.mcmod.cn" + path;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    public record Result(String pageUrl, String title, String description, String snapshotTime) {
+    }
+}
