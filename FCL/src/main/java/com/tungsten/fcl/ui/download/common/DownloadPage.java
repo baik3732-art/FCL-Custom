@@ -695,6 +695,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                 return true;
                             }
                         }).collect(Collectors.toCollection(ArrayList::new));
+                    }
                     return outcome.withMods(displayable);
                 })
                 .whenComplete(Schedulers.androidUIThread(), (outcome, exception) -> {
