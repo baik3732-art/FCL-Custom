@@ -127,9 +127,7 @@ import kotlin.Unit;
  * 下载源支持聚合（Modrinth 优先，CurseForge 超时兜底）或单源检索。
  */
 public class DownloadPage extends FCLPage implements View.OnClickListener {
-
     private static final int SEARCH_PAGE_SIZE = 30;
-
     private int pageId = PAGE_ID_DOWNLOAD_MOD;
     /** switchType 是否执行过：新建实例的 pageId 字段默认值（MOD 模式）不代表已完成初始化，仓库/回调仍为 null */
     private boolean typeInitialized;
@@ -149,14 +147,12 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private TaskExecutor executor;
     private Runnable retrySearch;
     private RemoteModListAdapter adapter;
-
     private ScrollView searchLayout;
     private FCLButton filterToggle;
     private int searchHeaderExpandedHeight;
     private int searchHeaderCollapsedHeight;
     private int searchHeaderCollapseOffset;
     private int searchHeaderLastAppliedHeight;
-
     private FCLEditText nameEditText;
     private FCLTextView sourceText;
     private FCLSpinner<String> sourceSpinner;
@@ -166,7 +162,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private final ArrayList<Object> categoryData = new ArrayList<>();
     private FCLSpinner<String> sortSpinner;
     private final ArrayList<String> versionList = new ArrayList<>();
-
     private FCLButton search;
     private FCLButton aiSearch;
     private View chatgptPanel;
@@ -185,7 +180,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private RecyclerView recyclerView;
     private FCLProgressBar progressBar;
     private FCLImageButton retry;
-
     protected PageDownloadBinding binding;
     protected ModLoaderType selectedModLoader;
     private final DownloadProvider downloadProvider;
@@ -202,7 +196,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         pageOffset.set(0);
         search();
     };
-
     public DownloadPage(Context context) {
         super(context, FCLPage.PAGE_ID_TEMP, R.layout.page_download);
         this.downloadProvider = DownloadProviders.getDownloadProvider();
@@ -246,7 +239,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             }
         }
         searchState = nextState;
-
         // 数据源
         switch (pageId) {
             case PAGE_ID_DOWNLOAD_MODPACK:
@@ -305,7 +297,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         }
         initSourceSpinner();
         downloadSource.addListener(sourceListener);
-
         // 特有控件显隐
         boolean mod = pageId == PAGE_ID_DOWNLOAD_MOD;
         binding.modloader.setVisibility(mod ? View.VISIBLE : View.GONE);
@@ -328,7 +319,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         gameVersion.set(versionList.get(versionIndex));
         sortSpinner.setSelection(searchState.sortType.ordinal());
         sortType.set(searchState.sortType);
-
         // 刷新分类并恢复搜索状态（有结果直接恢复，不重新搜索）
         if (pageId == PAGE_ID_DOWNLOAD_WORLD) {
             refreshCategory(false);
@@ -420,7 +410,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         private final RemoteModRepository curseRepository;
         private final Type type;
         private final String pinnedSource;
-
         LocalizedRepository(RemoteModRepository modrinthRepository, RemoteModRepository curseRepository, Type type, String pinnedSource) {
             this.modrinthRepository = modrinthRepository;
             this.curseRepository = curseRepository;
@@ -636,7 +625,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         int searchPageId = pageId;
         DownloadSearchViewModel.State startState = searchState;
         long requestGeneration = ++startState.requestGeneration;
-
         // 在后台线程启动前固定本次请求的来源与仓库。切换来源/模式时，旧请求不能偷读新页面的可变字段。
         String selectedSource = downloadSource.get();
         boolean aggregateSearch = searchPageId != PAGE_ID_DOWNLOAD_WORLD
@@ -660,7 +648,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         // 与 FCL 原版保持一致：模组页按当前所选加载器排除确定不兼容的项目。
         // 在发起请求时快照加载器，避免页面切换后旧任务读取到新选择。
         ModLoaderType loaderForSearch = searchPageId == PAGE_ID_DOWNLOAD_MOD ? selectedModLoader : null;
-
         executor = Task.supplyAsync(() -> {
                     SearchOutcome outcome;
                     if (aggregateSearch) {
@@ -814,7 +801,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                            @Nullable ModLoaderType loaderForSearch) throws IOException {
         boolean canSearchModrinth = category == null || category.isAll() || category.getMrId() != null;
         boolean canSearchCurseForge = category == null || category.isAll() || category.getCfId() != null;
-
         RemoteModRepository.SearchResult modrinthResult = null;
         IOException modrinthError = null;
         if (canSearchModrinth) {
@@ -1077,7 +1063,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         int missingSlug = 0;
         int curseForgeRecords = 0;
         int modrinthRecords = 0;
-
         for (RemoteMod mod : results) {
             if (mod == null) {
                 nullRecords++;
@@ -1102,7 +1087,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             boolean hasSlug = mod.getSlug() != null && !mod.getSlug().trim().isEmpty();
             if (!hasTitle) missingTitle++;
             if (!hasSlug) missingSlug++;
-
             if (!supportedSource || !hasDownloadableVersion || !hasTitle || !hasSlug) {
                 continue;
             }
@@ -1169,7 +1153,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         }
         StringBuilder result = new StringBuilder();
         result.append(StringUtils.repeats(' ', indented.indent() * 4));
-
         Object self = indented.category().self();
         boolean modrinth = self instanceof ModrinthRemoteModRepository.Category;
         String localized = getLocalizedCategory(indented.category().id(), modrinth);
