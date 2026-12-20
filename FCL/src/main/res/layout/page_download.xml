@@ -166,20 +166,6 @@
                         android:layout_width="112dp"
                         android:layout_height="wrap_content" />
 
-                    <com.tungsten.fcllibrary.component.view.FCLButton
-                        android:id="@+id/mirror_search_toggle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="36dp"
-                        android:layout_marginStart="4dp"
-                        android:minWidth="52dp"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="8dp"
-                        android:text="镜像"
-                        android:textSize="13sp"
-                        android:contentDescription="镜像备用开关"
-                        app:auto_padding="false"
-                        app:ripple="true" />
-
                     <com.tungsten.fcllibrary.component.view.FCLSpinner
                         android:id="@+id/game_version"
                         android:layout_width="104dp"
