@@ -70,20 +70,8 @@
                     android:layout_marginStart="4dp"
                     android:minWidth="52dp"
                     android:singleLine="true"
-                    android:text="AI"
+                    android:text="AI⌄"
                     android:contentDescription="DeepSeek AI 搜索"
-                    app:ripple="true" />
-                <com.tungsten.fcllibrary.component.view.FCLButton
-                    android:id="@+id/bing_search"
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:layout_marginStart="4dp"
-                    android:minWidth="44dp"
-                    android:alpha="0.68"
-                    android:singleLine="true"
-                    android:text="网页"
-                    android:textSize="11sp"
-                    android:contentDescription="Bing 网页搜索补充入口"
                     app:ripple="true" />
             </androidx.appcompat.widget.LinearLayoutCompat>
 
@@ -91,7 +79,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"
-                android:orientation="vertical">
+                android:orientation="vertical"
+                android:id="@+id/chatgpt_panel"
+                android:visibility="gone">
 
                 <androidx.appcompat.widget.LinearLayoutCompat
                     android:layout_width="match_parent"
@@ -176,14 +166,15 @@
 
                     <com.tungsten.fcllibrary.component.view.FCLButton
                         android:id="@+id/mirror_search_toggle"
-                        android:layout_width="36dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="36dp"
                         android:layout_marginStart="4dp"
-                        android:minWidth="0dp"
-                        android:padding="0dp"
-                        android:text="□"
-                        android:textSize="18sp"
-                        android:contentDescription="镜像搜索已关闭，点击开启"
+                        android:minWidth="52dp"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp"
+                        android:text="镜像"
+                        android:textSize="13sp"
+                        android:contentDescription="镜像备用开关"
                         app:auto_padding="false"
                         app:ripple="true" />
 
