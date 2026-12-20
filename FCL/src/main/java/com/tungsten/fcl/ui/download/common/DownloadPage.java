@@ -530,6 +530,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         if (isModrinthSearchResultClass(mod.getData().getClass())) {
             return getContext().getString(R.string.mods_modrinth);
         }
+        if (mod.getData() instanceof McModSearchClient.Result) {
+            return "MC百科";
+        }
         return "";
     }
 
