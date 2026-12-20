@@ -652,7 +652,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         RemoteModRepository.Category selectedCategory = toSingleSourceCategory(category, modrinthSourceSelected);
         LOG.info("[MOD_DIAG] search_start mode=" + searchPageId
                 + " source=" + selectedSource
-                + " automaticMirrorFallback=true
+                + " automaticMirrorFallback=true"
                 + " aggregate=" + aggregateSearch
                 + " selectedRepository=" + (selectedRepository == null ? "<null>" : selectedRepository.getClass().getName())
                 + " gameVersion=" + userGameVersion
@@ -705,7 +705,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     } else {
                         LOG.info("[MOD_DIAG] search_success mode=" + searchPageId
                                 + " source=" + selectedSource
-                                + " automaticMirrorFallback=true
+                                + " automaticMirrorFallback=true"
                                 + " resultCount=" + (outcome == null ? -1 : outcome.mods().size())
                                 + " totalPages=" + (outcome == null ? -1 : outcome.totalPages()));
                     }
