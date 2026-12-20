@@ -889,7 +889,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return new SearchOutcome(curseMods,
                 curseResult == null ? 0 : curseResult.getTotalPages(), warning);
     }
-
     /**
      * 在决定是否启动 CurseForge 兜底前，先应用当前加载器兼容性筛选。
      * 如果 Modrinth 只返回了其他加载器的项目，这些项目不应阻止 CurseForge 兜底。
