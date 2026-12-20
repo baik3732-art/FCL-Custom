@@ -71,6 +71,23 @@ public class McModSearchClientTest {
     }
 
     @Test
+    public void discoversOnlyExplicitCurseForgeModLinksFromMcModPage() {
+        String html = """
+                <html><body>
+                  <a href="https://www.curseforge.com/minecraft/mc-mods/creepereasybuilding">CurseForge</a>
+                  <a href="https://curseforge.com/minecraft/modpacks/example-pack">Not a mod</a>
+                  <a href="https://evil.example/minecraft/mc-mods/fake">External</a>
+                </body></html>
+                """;
+
+        assertEquals("creepereasybuilding", McModSearchClient.findLinkedCurseForgeProjectSlug(html));
+        assertNull(McModSearchClient.findLinkedCurseForgeProjectSlug(
+                "<a href=\"https://evil.example/minecraft/mc-mods/fake\">fake</a>"));
+        assertNull(McModSearchClient.findLinkedCurseForgeProjectSlug(
+                "<a href=\"https://curseforge.com/minecraft/modpacks/example-pack\">pack</a>"));
+    }
+
+    @Test
     public void emptySearchPageReturnsNoResults() {
         assertEquals(0, McModSearchClient.parseResults("<html><body>blocked</body></html>").size());
     }
