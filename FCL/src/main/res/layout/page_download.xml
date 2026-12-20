@@ -12,7 +12,7 @@
     <ScrollView
         android:id="@+id/search_layout"
         android:layout_width="0dp"
-        android:layout_height="174dp"
+        android:layout_height="242dp"
         android:background="@android:color/transparent"
         android:fillViewport="false"
         android:scrollbars="none"
@@ -85,6 +85,54 @@
                     android:textSize="11sp"
                     android:contentDescription="Bing 网页搜索补充入口"
                     app:ripple="true" />
+            </androidx.appcompat.widget.LinearLayoutCompat>
+
+            <androidx.appcompat.widget.LinearLayoutCompat
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:orientation="vertical">
+
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:layout_width="match_parent"
+                    android:layout_height="38dp"
+                    android:orientation="horizontal">
+
+                    <com.tungsten.fcllibrary.component.view.FCLButton
+                        android:id="@+id/chatgpt_entry"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:text="ChatGPT"
+                        app:ripple="true" />
+
+                    <com.tungsten.fcllibrary.component.view.FCLButton
+                        android:id="@+id/chatgpt_node_connect"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="5dp"
+                        android:layout_weight="1.25"
+                        android:text="连接 / 重连"
+                        app:ripple="true" />
+
+                    <com.tungsten.fcllibrary.component.view.FCLButton
+                        android:id="@+id/chatgpt_node_disconnect"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="5dp"
+                        android:layout_weight="0.8"
+                        android:text="断开"
+                        app:ripple="true" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
+
+                <com.tungsten.fcllibrary.component.view.FCLTextView
+                    android:id="@+id/chatgpt_node_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/chatgpt_node_disconnected"
+                    android:textSize="10sp"
+                    app:auto_text_tint="true" />
             </androidx.appcompat.widget.LinearLayoutCompat>
 
             <com.tungsten.fcllibrary.component.view.FCLTextView
