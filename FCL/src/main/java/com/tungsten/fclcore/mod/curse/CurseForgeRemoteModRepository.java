@@ -57,6 +57,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
+import java.util.logging.Level;
 import java.util.zip.Checksum;
 
 public final class CurseForgeRemoteModRepository implements RemoteModRepository {
