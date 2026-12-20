@@ -238,40 +238,62 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         query.put("index", Integer.toString(pageOffset * pageSize));
         query.put("pageSize", Integer.toString(pageSize));
 
-        Response<List<CurseAddon>> response = null;
-
+        Response<List<CurseAddon>> selectedResponse = null;
+        List<CurseAddon> availableAddons = Collections.emptyList();
         IOException exception = null;
+        boolean receivedValidResponse = false;
         List<URL> candidates = getCandidates(NetworkUtils.withQuery(PREFIX + "/v1/mods/search", query), downloadProvider);
         for (URL candidate : candidates) {
-            LOG.info("Fetching " + candidate);
+            LOG.info("[CF_DIAG] search_request candidate=" + candidate);
             try {
-                response = withApiKey(HttpRequest.GET(candidate.toString()))
+                Response<List<CurseAddon>> candidateResponse = withApiKey(HttpRequest.GET(candidate.toString()))
                         .getJson(new TypeToken<Response<List<CurseAddon>>>() {
                         }.getType());
-                if (searchFilter.isEmpty()) {
-                    return new SearchResult(response.data().stream()
-                            .filter(CurseAddon::hasAvailableFile)
-                            .map(CurseAddon::toMod), calculateTotalPages(response, pageSize));
+                if (candidateResponse == null || candidateResponse.data() == null) {
+                    LOG.warning("[CF_DIAG] search_empty_body candidate=" + candidate + "; trying next candidate");
+                    receivedValidResponse = true;
+                    continue;
                 }
+
+                List<CurseAddon> candidateAddons = candidateResponse.data().stream()
+                        .filter(Objects::nonNull)
+                        .filter(CurseAddon::hasAvailableFile)
+                        .collect(Collectors.toList());
+                if (candidateAddons.isEmpty()) {
+                    LOG.warning("[CF_DIAG] search_no_downloadable_results candidate=" + candidate
+                            + " rawCount=" + candidateResponse.data().size() + "; trying next candidate");
+                    receivedValidResponse = true;
+                    continue;
+                }
+
+                selectedResponse = candidateResponse;
+                availableAddons = candidateAddons;
+                LOG.info("[CF_DIAG] search_candidate_selected candidate=" + candidate
+                        + " downloadableCount=" + availableAddons.size());
                 break;
             } catch (IOException e) {
                 if (markOfficialApiKeyRejected(candidate, e)) {
                     LOG.warning("[CF_DIAG] official_api_key_rejected during search; official endpoint disabled for this app session");
                 }
-                LOG.warning("Failed to search addons: " + candidate + "\n" + e);
-                if (candidates.size() == 1) {
-                    exception = e;
-                } else {
-                    if (exception == null) {
-                        exception = new IOException("Failed to search addons");
-                    }
-                    exception.addSuppressed(e);
+                LOG.warning("[CF_DIAG] search_candidate_failed candidate=" + candidate + " error=" + e);
+                if (exception == null) {
+                    exception = new IOException("All CurseForge search candidates failed");
                 }
+                exception.addSuppressed(e);
             }
         }
 
-        if (response == null) {
-            throw exception != null ? exception : new IOException("No candidates found");
+        if (selectedResponse == null) {
+            if (receivedValidResponse) {
+                LOG.warning("[CF_DIAG] search_all_candidates_empty; returning an empty result instead of a network error");
+                return new SearchResult(Collections.<RemoteMod>emptyList().stream(), 0);
+            }
+            throw exception != null ? exception : new IOException("No CurseForge search URL candidates");
+        }
+
+        if (searchFilter.isEmpty()) {
+            return new SearchResult(availableAddons.stream().map(CurseAddon::toMod),
+                    calculateTotalPages(selectedResponse, pageSize));
         }
 
         String lowerCaseSearchFilter = searchFilter.toLowerCase(Locale.ROOT);
@@ -283,21 +305,15 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         StringUtils.LevCalculator levCalculator = new StringUtils.LevCalculator();
         String normalizedSearchFilter = normalizeRelevanceKey(lowerCaseSearchFilter);
 
-        return new SearchResult(response.data().stream()
-                .filter(CurseAddon::hasAvailableFile)
-                .map(CurseAddon::toMod).map(remoteMod -> {
+        return new SearchResult(availableAddons.stream().map(CurseAddon::toMod).map(remoteMod -> {
             String lowerCaseResult = remoteMod.getTitle().toLowerCase(Locale.ROOT);
             String normalizedResult = normalizeRelevanceKey(lowerCaseResult);
             int score;
             if (normalizedResult.equals(normalizedSearchFilter)) {
-                // 归一化后完全一致（忽略空格/标点/大小写，如 dragonminez ↔ DragonMine Z）
                 score = 3_000_000;
             } else if (normalizedResult.startsWith(normalizedSearchFilter)) {
-                // 归一化前缀命中：同档分相同，稳定排序保持 API 原序（默认热度序），正主通常热度最高
                 score = 2_000_000;
             } else {
-                // 其余按归一化 Levenshtein 距离（越小越相关）；
-                // 名称分词与查询词完全一致的进一步提前（词长越长、出现次数越多提前越多）
                 int diff = levCalculator.calc(normalizedSearchFilter, normalizedResult);
                 for (String s : StringUtils.tokenize(lowerCaseResult)) {
                     if (searchFilterWords.containsKey(s)) {
@@ -307,7 +323,8 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                 score = -diff;
             }
             return pair(remoteMod, score);
-        }).sorted(Comparator.comparingInt((Pair<RemoteMod, Integer> p) -> p.getValue()).reversed()).map(Pair::getKey), response.data().stream().map(CurseAddon::toMod), calculateTotalPages(response, pageSize));
+        }).sorted(Comparator.comparingInt((Pair<RemoteMod, Integer> p) -> p.getValue()).reversed()).map(Pair::getKey),
+                calculateTotalPages(selectedResponse, pageSize));
     }
 
     /** 归一化为仅含字母数字的小写串，用于忽略空格/标点/大小写差异的匹配比较 */
