@@ -1,5 +1,7 @@
 package com.tungsten.fcl.ui.download.common;
 
+import static com.tungsten.fclcore.util.Logging.LOG;
+
 import android.content.Context;
 import android.widget.ListView;
 
@@ -16,8 +18,6 @@ import com.tungsten.fclcore.task.TaskExecutor;
 import com.tungsten.fclcore.task.TaskListener;
 import com.tungsten.fclcore.util.io.NetworkUtils;
 import com.tungsten.fcllibrary.component.ui.FCLPage;
-
-import static com.tungsten.fclcore.util.Logging.LOG;
 
 import org.jetbrains.annotations.Nullable;
 
