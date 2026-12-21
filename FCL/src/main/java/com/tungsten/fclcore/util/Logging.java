@@ -44,6 +44,8 @@ public final class Logging {
             "(?i)([\\\"']?(?:x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)[\\\"']?\\s*[:=]\\s*[\\\"']?)([^\\s,;&\\\"']+)");
     private static final Pattern SECRET_QUERY_PATTERN = Pattern.compile(
             "(?i)([?&](?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|token)=)[^&\\s#]+");
+    private static final Pattern SEARCH_QUERY_PATTERN = Pattern.compile(
+            "(?i)([?&]searchFilter=)[^&\\s#]+");
 
     public static synchronized void registerAccessToken(String token) {
         if (token == null || token.isBlank() || Arrays.asList(accessTokens).contains(token)) {
@@ -72,6 +74,8 @@ public final class Logging {
         message = assignmentMatcher.replaceAll("$1<redacted>");
         Matcher queryMatcher = SECRET_QUERY_PATTERN.matcher(message);
         message = queryMatcher.replaceAll("$1<redacted>");
+        Matcher searchMatcher = SEARCH_QUERY_PATTERN.matcher(message);
+        message = searchMatcher.replaceAll("$1<redacted>");
         return message;
     }
 
