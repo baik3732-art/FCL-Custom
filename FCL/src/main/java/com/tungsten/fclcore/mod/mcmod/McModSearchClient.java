@@ -258,7 +258,8 @@ public final class McModSearchClient {
             return false;
         }
         List<ModLoaderType> loaders = version.loaders();
-        return loader == null || loaders == null || loaders.isEmpty() || loaders.contains(loader);
+        return loader == null || loaders == null || loaders.isEmpty()
+                || loaders.contains(loader) || loaders.contains(ModLoaderType.UNKNOWN);
     }
 
     public static Page searchFallback(String keyword, int pageOffset, int pageSize,
