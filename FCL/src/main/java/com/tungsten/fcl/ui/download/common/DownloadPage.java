@@ -30,7 +30,6 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.ScrollView;
 import android.widget.Toast;
-import androidx.annotation.NonNull;
 import androidx.appcompat.widget.LinearLayoutCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -50,7 +49,6 @@ import com.mio.download.DownloadManager;
 import com.mio.data.ModsChanged;
 import com.mio.util.AndroidUtilKt;
 import com.tungsten.fclcore.download.DownloadProvider;
-
 import com.tungsten.fclcore.fakefx.beans.InvalidationListener;
 import com.tungsten.fclcore.fakefx.beans.property.BooleanProperty;
 import com.tungsten.fclcore.fakefx.beans.property.IntegerProperty;
@@ -93,9 +91,7 @@ import com.tungsten.fcllibrary.component.view.FCLProgressBar;
 import com.tungsten.fcllibrary.component.view.FCLSpinner;
 import com.tungsten.fcllibrary.component.view.FCLTextView;
 import com.tungsten.fcllibrary.util.LocaleUtils;
-
 import org.jetbrains.annotations.Nullable;
-
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -118,9 +114,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import kotlin.Unit;
-
 /**
  * 下载页：5 个下载模式（Mod/整合包/资源包/世界/光影）共享同一个页面实例，
  * 通过 {@link #switchType(int)} 切换 repository、下载回调与特有控件，
@@ -149,11 +143,13 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private Runnable retrySearch;
     private RemoteModListAdapter adapter;
     private ScrollView searchLayout;
+    private LinearLayoutCompat searchExtraPanel;
     private FCLButton filterToggle;
+    private FCLButton searchHeaderToggle;
     private int searchHeaderExpandedHeight;
     private int searchHeaderCollapsedHeight;
-    private int searchHeaderCollapseOffset;
     private int searchHeaderLastAppliedHeight;
+    private boolean searchHeaderExpanded = true;
     private FCLEditText nameEditText;
     private FCLTextView sourceText;
     private FCLSpinner<String> sourceSpinner;
@@ -202,11 +198,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         this.downloadProvider = DownloadProviders.getDownloadProvider();
         create();
     }
-
     public int getPageId() {
         return pageId;
     }
-
     /** 当前在途搜索任务；新创建的实例恒为 null，供回归测试区分"等待在途"与"重新发起搜索" */
     public TaskExecutor getExecutor() {
         return executor;
@@ -599,7 +593,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     + " source=" + downloadSource.get() + " pageOffset=" + pageOffset);
             return;
         }
-        expandSearchHeader();
         retrySearch = null;
         setLoading(true);
         if (executor != null && !executor.isCancelled()) {
@@ -1174,6 +1167,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         binding = PageDownloadBinding.bind(getContentView());
         searchState = new ViewModelProvider(getActivity()).get(DownloadSearchViewModel.class).getState(getPageId());
         searchLayout = findViewById(R.id.search_layout);
+        searchExtraPanel = findViewById(R.id.search_extra_panel);
+        searchHeaderToggle = findViewById(R.id.toggle_search_header);
+        searchHeaderToggle.setOnClickListener(view -> setSearchHeaderExpanded(!searchHeaderExpanded));
         ThemeEngine.getInstance().registerEvent(searchLayout, () -> searchLayout.setBackgroundTintList(new ColorStateList(new int[][]{{}}, new int[]{ThemeEngine.getInstance().getTheme().getLtColor()})));
         search = findViewById(R.id.search);
         search.setOnClickListener(this);
@@ -1182,6 +1178,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         chatgptPanel.setVisibility(View.GONE);
         aiSearch.setText("AI⌄");
         aiSearch.setOnClickListener(view -> {
+            if (!searchHeaderExpanded) {
+                setSearchHeaderExpanded(true);
+            }
             boolean expand = chatgptPanel.getVisibility() != View.VISIBLE;
             chatgptPanel.setVisibility(expand ? View.VISIBLE : View.GONE);
             aiSearch.setText(expand ? "AI⌃" : "AI⌄");
@@ -1245,19 +1244,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         recyclerView = findViewById(R.id.list);
         float density = getContext().getResources().getDisplayMetrics().density;
         searchHeaderExpandedHeight = searchLayout.getLayoutParams().height;
-        searchHeaderCollapsedHeight = Math.min(searchHeaderExpandedHeight, Math.round(120 * density));
-        searchHeaderCollapseOffset = 0;
+        searchHeaderCollapsedHeight = Math.round(52 * density);
         searchHeaderLastAppliedHeight = searchHeaderExpandedHeight;
-        recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override
-            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                if (dy == 0 || searchHeaderExpandedHeight <= searchHeaderCollapsedHeight)
-                    return;
-                int range = searchHeaderExpandedHeight - searchHeaderCollapsedHeight;
-                searchHeaderCollapseOffset = Math.max(0, Math.min(range, searchHeaderCollapseOffset + dy));
-                applySearchHeaderHeight(searchHeaderExpandedHeight - searchHeaderCollapseOffset);
-            }
-        });
+        boolean headerExpanded = getContext().getSharedPreferences("syn_search_ui", Context.MODE_PRIVATE)
+                .getBoolean("search_header_expanded", true);
+        setSearchHeaderExpanded(headerExpanded);
         progressBar = findViewById(R.id.progress);
         retry = findViewById(R.id.retry);
         next.setOnClickListener(this);
@@ -1311,10 +1302,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         binding.modloader.setOnItemSelectedListener((index, item) -> applyModLoader(index));
     }
 
-    /**
-     * Gradually reclaim vertical space as the results list scrolls.
-     * The compact height deliberately keeps the search row and hot-search chips visible.
-     */
     private void applySearchHeaderHeight(int height) {
         if (height == searchHeaderLastAppliedHeight)
             return;
@@ -1324,16 +1311,26 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         searchHeaderLastAppliedHeight = height;
     }
 
-    /** Restore the full header so the user can reach all filters or start a new query. */
-    private void expandSearchHeader() {
-        searchHeaderCollapseOffset = 0;
-        applySearchHeaderHeight(searchHeaderExpandedHeight);
+    private void setSearchHeaderExpanded(boolean expanded) {
+        searchHeaderExpanded = expanded;
+        searchExtraPanel.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        if (!expanded) {
+            chatgptPanel.setVisibility(View.GONE);
+            aiSearch.setText("AI⌄");
+        }
+        searchHeaderToggle.setText(expanded ? "收起" : "展开");
+        searchHeaderToggle.setContentDescription(expanded ? "折叠搜索工具区" : "展开搜索工具区");
+        applySearchHeaderHeight(expanded ? searchHeaderExpandedHeight : searchHeaderCollapsedHeight);
+        getContext().getSharedPreferences("syn_search_ui", Context.MODE_PRIVATE)
+                .edit().putBoolean("search_header_expanded", expanded).apply();
     }
 
-    /**
-     * Google 风格资源搜索首页的热门关键词快捷入口。
-     * 点击后复用当前资源类型、版本、加载器与原有搜索/下载流程。
-     */
+    private void expandSearchHeader() {
+        if (!searchHeaderExpanded) {
+            setSearchHeaderExpanded(true);
+        }
+    }
+
     private void initHotSearches() {
         LinearLayoutCompat hotSearches = findViewById(R.id.hot_searches);
         if (hotSearches == null) return;
