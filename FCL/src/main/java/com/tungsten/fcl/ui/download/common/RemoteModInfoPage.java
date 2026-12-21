@@ -81,6 +81,8 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
      * 把模组下到光影包等目录。
      */
     private final int pinnedPageId;
+    private final long worldDiagnosticId;
+    private final long worldDiagnosticStartedNanos;
 
     private SimpleMultimap<String, RemoteMod.Version, List<RemoteMod.Version>> versions;
 
@@ -117,6 +119,9 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
         this.page = page;
         this.pinnedPageId = page != null ? page.getPageId() : FCLPage.PAGE_ID_TEMP;
+        this.worldDiagnosticId = pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD
+                ? com.tungsten.fclcore.mod.curse.WorldSearchDiagnostics.nextRequestId() : -1L;
+        this.worldDiagnosticStartedNanos = System.nanoTime();
         // 详情页必须能在仓库暂时不可用时先完成界面创建，不能在构造阶段因 repository.getType() 空指针而整页空白。
         this.addon = addon;
         this.repository = page != null && addon != null ? page.repositoryFor(addon) : null;
@@ -131,6 +136,16 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         this.mod = registry != null && addon != null && addon.getData() instanceof CurseAddon
                 ? registry.getInfoByCurseForgeId(addon.getModID()) : null;
         this.callback = callback;
+        if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
+            Logging.LOG.info("[WORLD_DIAG] detail_route requestId=" + worldDiagnosticId
+                    + " projectId=" + (addon == null ? "<null>" : addon.getModID())
+                    + " dataType=" + (addon == null || addon.getData() == null
+                    ? "<null>" : addon.getData().getClass().getSimpleName())
+                    + " repository=" + (repository == null ? "null" : repository.getClass().getSimpleName())
+                    + " fallbackRepository=" + (fallbackRepository == null ? "null" : fallbackRepository.getClass().getSimpleName())
+                    + " downloadCallbackPresent=" + (callback != null)
+                    + " elapsedSinceDetailOpen=" + WorldSearchDiagnostics.elapsed(worldDiagnosticStartedNanos));
+        }
 
         try {
             create();
@@ -226,7 +241,19 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
             list.remove(recommendedVersion);
             list.add(0, recommendedVersion);
         }
+        if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
+            Logging.LOG.info("[WORLD_DIAG] detail_game_version_groups requestId=" + worldDiagnosticId
+                    + " totalGroups=" + versions.keys().size()
+                    + " visibleGroups=" + list.size()
+                    + " recommendedVersionPresent=" + (recommendedVersion != null));
+        }
         ModGameVersionAdapter adapter = new ModGameVersionAdapter(getContext(), list, v -> {
+            if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
+                Logging.LOG.info("[WORLD_DIAG] detail_version_selected requestId=" + worldDiagnosticId
+                        + " gameVersion=" + v
+                        + " versionCount=" + versions.get(v).size()
+                        + " callbackPresent=" + (callback != null));
+            }
             RemoteModVersionPage page = new RemoteModVersionPage(getContext(), FCLPage.PAGE_ID_TEMP, new ArrayList<>(versions.get(v)), callback, RemoteModInfoPage.this.page, pinnedPageId);
             UIManager.getInstance().getDownloadUI().showTempPage(page);
         });
@@ -241,6 +268,13 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         Logging.LOG.info("[MOD_DIAG] versions_load_begin project=" + (addon == null ? "<null>" : addon.getSlug())
                 + " dataType=" + (addon == null || addon.getData() == null ? "<null>" : addon.getData().getClass().getName())
                 + " repository=" + (repository == null ? "<null>" : repository.getClass().getName()));
+        if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
+            Logging.LOG.info("[WORLD_DIAG] detail_versions_begin requestId=" + worldDiagnosticId
+                    + " projectId=" + addon.getModID()
+                    + " repository=" + (repository == null ? "null" : repository.getClass().getSimpleName())
+                    + " providerAwareRepository=" + (repository instanceof CurseForgeRemoteModRepository)
+                    + " downloadCallbackPresent=" + (callback != null));
+        }
 
         if (addon == null || addon.getData() == null || repository == null) {
             Logging.LOG.warning("[MOD_DIAG] versions_load_skipped_missing_project_data");
@@ -256,6 +290,16 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                                 + " count=" + result.size());
                         this.allVersions = result;
                         reloadVersions();
+                        if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
+                            long versionsWithoutGameTags = result.stream()
+                                    .filter(version -> version.gameVersions() == null || version.gameVersions().isEmpty())
+                                    .count();
+                            Logging.LOG.info("[WORLD_DIAG] detail_versions_materialized requestId=" + worldDiagnosticId
+                                    + " rawVersionCount=" + result.size()
+                                    + " versionsWithoutGameVersionTags=" + versionsWithoutGameTags
+                                    + " resultingGameVersionGroups=" + (versions == null ? -1 : versions.keys().size())
+                                    + " duration=" + WorldSearchDiagnostics.elapsed(worldDiagnosticStartedNanos));
+                        }
                         boolean empty = result.isEmpty();
                         versionListView.setVisibility(empty ? View.GONE : View.VISIBLE);
                         versionEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
@@ -263,6 +307,11 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                     } else {
                         Logging.LOG.log(Level.WARNING, "[MOD_DIAG] versions_load_failed project="
                                 + addon.getSlug() + " resultNull=" + (result == null), exception);
+                        if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
+                            Logging.LOG.log(Level.WARNING, "[WORLD_DIAG] detail_versions_failed requestId="
+                                    + worldDiagnosticId + " error="
+                                    + WorldSearchDiagnostics.errorSummary(exception), exception);
+                        }
                         setFailed();
                     }
                 }).start();
@@ -274,7 +323,15 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
      */
     private List<RemoteMod.Version> loadVersionsWithFallback() throws IOException {
         try {
-            return addon.getData().loadVersions(repository).collect(Collectors.toList());
+            List<RemoteMod.Version> primaryVersions = addon.getData().loadVersions(repository)
+                    .collect(Collectors.toList());
+            if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
+                Logging.LOG.info("[WORLD_DIAG] detail_versions_repository_return requestId=" + worldDiagnosticId
+                        + " projectId=" + addon.getModID()
+                        + " versionCount=" + primaryVersions.size()
+                        + " duration=" + WorldSearchDiagnostics.elapsed(worldDiagnosticStartedNanos));
+            }
+            return primaryVersions;
         } catch (IOException primaryFailure) {
             if (fallbackRepository == null) {
                 throw primaryFailure;
