@@ -26,6 +26,8 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.logging.*;
 
 public final class Logging {
@@ -36,8 +38,17 @@ public final class Logging {
     private static final ByteArrayOutputStream storedLogs = new ByteArrayOutputStream(IOUtils.DEFAULT_BUFFER_SIZE);
 
     private static volatile String[] accessTokens = new String[0];
+    private static final Pattern AUTHORIZATION_PATTERN = Pattern.compile(
+            "(?i)(authorization\\s*[:=]\\s*)(?:bearer\\s+)?([^\\s,;&\\\"']+)");
+    private static final Pattern SECRET_ASSIGNMENT_PATTERN = Pattern.compile(
+            "(?i)([\\\"']?(?:x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)[\\\"']?\\s*[:=]\\s*[\\\"']?)([^\\s,;&\\\"']+)");
+    private static final Pattern SECRET_QUERY_PATTERN = Pattern.compile(
+            "(?i)([?&](?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|token)=)[^&\\s#]+");
 
     public static synchronized void registerAccessToken(String token) {
+        if (token == null || token.isBlank() || Arrays.asList(accessTokens).contains(token)) {
+            return;
+        }
         final String[] oldAccessTokens = accessTokens;
         final String[] newAccessTokens = Arrays.copyOf(oldAccessTokens, oldAccessTokens.length + 1);
 
@@ -48,8 +59,19 @@ public final class Logging {
 
     public static String filterForbiddenToken(String message) {
         if (message == null) return "";
-        for (String token : accessTokens)
-            message = message.replace(token, "<access token>");
+        for (String token : accessTokens) {
+            if (token != null && !token.isBlank()) {
+                message = message.replace(token, "<redacted-token>");
+            }
+        }
+        // Defense in depth for accidental logging of request headers, config assignments,
+        // or signed URLs. This does not replace the rule to never log secret values.
+        Matcher authorizationMatcher = AUTHORIZATION_PATTERN.matcher(message);
+        message = authorizationMatcher.replaceAll("$1<redacted>");
+        Matcher assignmentMatcher = SECRET_ASSIGNMENT_PATTERN.matcher(message);
+        message = assignmentMatcher.replaceAll("$1<redacted>");
+        Matcher queryMatcher = SECRET_QUERY_PATTERN.matcher(message);
+        message = queryMatcher.replaceAll("$1<redacted>");
         return message;
     }
 
