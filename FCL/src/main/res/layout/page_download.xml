@@ -73,7 +73,26 @@
                     android:text="AI⌄"
                     android:contentDescription="DeepSeek AI 搜索"
                     app:ripple="true" />
+
+                <com.tungsten.fcllibrary.component.view.FCLButton
+                    android:id="@+id/toggle_search_header"
+                    android:layout_width="40dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="4dp"
+                    android:minWidth="40dp"
+                    android:singleLine="true"
+                    android:text="收起"
+                    android:textSize="11sp"
+                    android:contentDescription="折叠搜索工具区"
+                    app:auto_padding="false"
+                    app:ripple="true" />
             </androidx.appcompat.widget.LinearLayoutCompat>
+
+            <androidx.appcompat.widget.LinearLayoutCompat
+                android:id="@+id/search_extra_panel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
 
             <androidx.appcompat.widget.LinearLayoutCompat
                 android:layout_width="match_parent"
@@ -205,6 +224,7 @@
                 android:layout_height="1dp"
                 android:text="加载器"
                 android:visibility="gone" />
+            </androidx.appcompat.widget.LinearLayoutCompat>
         </androidx.appcompat.widget.LinearLayoutCompat>
     </ScrollView>
 
