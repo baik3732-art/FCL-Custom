@@ -258,7 +258,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         query.put("pageSize", Integer.toString(pageSize));
 
         final boolean worldSearch = section == SECTION_WORLD;
-        final long diagnosticId = WorldSearchDiagnostics.nextRequestId();
+        final long diagnosticId = WorldSearchDiagnostics.currentOrNewRequestId();
         final long diagnosticStartedNanos = System.nanoTime();
         if (worldSearch) {
             LOG.info("[WORLD_DIAG] search_begin requestId=" + diagnosticId
@@ -646,7 +646,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
     public Stream<RemoteMod.Version> getRemoteVersionsById(
             String id, @Nullable DownloadProvider downloadProvider) throws IOException {
         final boolean worldVersions = section == SECTION_WORLD;
-        final long diagnosticId = WorldSearchDiagnostics.nextRequestId();
+        final long diagnosticId = WorldSearchDiagnostics.currentOrNewRequestId();
         final long diagnosticStartedNanos = System.nanoTime();
         if (worldVersions) {
             LOG.info("[WORLD_DIAG] versions_begin requestId=" + diagnosticId
@@ -800,7 +800,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
      */
     public List<CurseAddon.Category> getCategoriesImpl(@Nullable DownloadProvider downloadProvider) throws IOException {
         final boolean worldCategories = section == SECTION_WORLD;
-        final long diagnosticId = WorldSearchDiagnostics.nextRequestId();
+        final long diagnosticId = WorldSearchDiagnostics.currentOrNewRequestId();
         final long diagnosticStartedNanos = System.nanoTime();
         if (worldCategories) {
             LOG.info("[WORLD_DIAG] categories_begin requestId=" + diagnosticId
