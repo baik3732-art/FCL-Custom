@@ -182,6 +182,7 @@ public final class McModSearchClient {
                 || pageOffset < 0 || pageSize <= 0) {
             return null;
         }
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
         List<Result> all = search(keyword);
         int candidatePageSize = Math.min(pageSize, 8);
         int start = Math.min(pageOffset * candidatePageSize, all.size());
@@ -201,8 +202,11 @@ public final class McModSearchClient {
         }
         CompletableFuture<Void> allCandidates = CompletableFuture.allOf(
                 candidates.toArray(new CompletableFuture<?>[0]));
+        long remaining = deadline - System.nanoTime();
         try {
-            allCandidates.get(8, TimeUnit.SECONDS);
+            if (remaining > 0) {
+                allCandidates.get(remaining, TimeUnit.NANOSECONDS);
+            }
         } catch (ExecutionException | TimeoutException ignored) {
             // Keep any completed matches; one slow source must not block the rest.
         } catch (InterruptedException e) {
