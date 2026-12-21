@@ -50,7 +50,6 @@ import com.mio.download.DownloadManager;
 import com.mio.data.ModsChanged;
 import com.mio.util.AndroidUtilKt;
 import com.tungsten.fclcore.download.DownloadProvider;
-
 import com.tungsten.fclcore.fakefx.beans.InvalidationListener;
 import com.tungsten.fclcore.fakefx.beans.property.BooleanProperty;
 import com.tungsten.fclcore.fakefx.beans.property.IntegerProperty;
@@ -93,9 +92,7 @@ import com.tungsten.fcllibrary.component.view.FCLProgressBar;
 import com.tungsten.fcllibrary.component.view.FCLSpinner;
 import com.tungsten.fcllibrary.component.view.FCLTextView;
 import com.tungsten.fcllibrary.util.LocaleUtils;
-
 import org.jetbrains.annotations.Nullable;
-
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -118,9 +115,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import kotlin.Unit;
-
 /**
  * 下载页：5 个下载模式（Mod/整合包/资源包/世界/光影）共享同一个页面实例，
  * 通过 {@link #switchType(int)} 切换 repository、下载回调与特有控件，
@@ -204,11 +199,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         this.downloadProvider = DownloadProviders.getDownloadProvider();
         create();
     }
-
     public int getPageId() {
         return pageId;
     }
-
     /** 当前在途搜索任务；新创建的实例恒为 null，供回归测试区分"等待在途"与"重新发起搜索" */
     public TaskExecutor getExecutor() {
         return executor;
@@ -1324,10 +1317,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         binding.modloader.setOnItemSelectedListener((index, item) -> applyModLoader(index));
     }
 
-    /**
-     * Gradually reclaim vertical space as the results list scrolls.
-     * The compact height deliberately keeps the search row and hot-search chips visible.
-     */
     private void applySearchHeaderHeight(int height) {
         if (height == searchHeaderLastAppliedHeight)
             return;
@@ -1337,10 +1326,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         searchHeaderLastAppliedHeight = height;
     }
 
-    /**
-     * Show or hide the secondary search tools. The query row remains visible in both states.
-     * The choice is persisted so a collapsed layout stays collapsed after returning to this page.
-     */
     private void setSearchHeaderExpanded(boolean expanded) {
         searchHeaderExpanded = expanded;
         searchExtraPanel.setVisibility(expanded ? View.VISIBLE : View.GONE);
@@ -1361,10 +1346,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         }
     }
 
-    /**
-     * Google 风格资源搜索首页的热门关键词快捷入口。
-     * 点击后复用当前资源类型、版本、加载器与原有搜索/下载流程。
-     */
     private void initHotSearches() {
         LinearLayoutCompat hotSearches = findViewById(R.id.hot_searches);
         if (hotSearches == null) return;
