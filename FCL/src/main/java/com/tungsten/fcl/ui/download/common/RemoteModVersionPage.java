@@ -14,7 +14,11 @@ import com.tungsten.fclcore.task.FileDownloadTask;
 import com.tungsten.fclcore.task.Task;
 import com.tungsten.fclcore.task.TaskExecutor;
 import com.tungsten.fclcore.util.io.NetworkUtils;
+import com.tungsten.fclcore.util.Logging;
+import com.tungsten.fclcore.mod.curse.WorldSearchDiagnostics;
 import com.tungsten.fcllibrary.component.ui.FCLPage;
+
+import static com.tungsten.fclcore.util.Logging.LOG;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -34,6 +38,12 @@ public class RemoteModVersionPage extends FCLPage {
     public RemoteModVersionPage(Context context, int id, List<RemoteMod.Version> list, @Nullable RemoteModVersionPage.DownloadCallback callback, DownloadPage downloadPage, int pinnedPageId) {
         super(context, id, R.layout.page_download_addon_version);
         this.callback = callback;
+        if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
+            LOG.info("[WORLD_DIAG] version_page_open projectId="
+                    + (list == null || list.isEmpty() ? "<unknown>" : list.get(0).modid())
+                    + " versionCount=" + (list == null ? -1 : list.size())
+                    + " downloadCallbackPresent=" + (callback != null));
+        }
 
         // 原 onStart 逻辑：页面构造即初始化列表
         ListView listView = findViewById(R.id.list);
@@ -50,6 +60,15 @@ public class RemoteModVersionPage extends FCLPage {
     }
 
     public void download(RemoteMod.Version file) {
+        if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
+            LOG.info("[WORLD_DIAG] version_download_selected projectId=" + file.modid()
+                    + " filenamePresent=" + (file.file() != null && file.file().filename() != null
+                    && !file.file().filename().isBlank())
+                    + " downloadUrlPresent=" + (file.file() != null && file.file().url() != null
+                    && !file.file().url().isBlank())
+                    + " integrityMetadataPresent=" + (file.file() != null && file.file().getIntegrityCheck() != null)
+                    + " action=" + (this.callback == null ? "save_as" : "install_callback"));
+        }
         if (this.callback == null) {
             saveAs(file);
         } else {
@@ -59,13 +78,27 @@ public class RemoteModVersionPage extends FCLPage {
 
     public void saveAs(RemoteMod.Version file) {
         MainActivity.getInstance().fileLauncher.launchSingleSelection(null, null, true, files -> {
-            if (files == null) return;
+            if (files == null) {
+                if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
+                    LOG.info("[WORLD_DIAG] save_as_cancelled projectId=" + file.modid());
+                }
+                return;
+            }
             String folder = files.get(0).getPath();
+            if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
+                LOG.info("[WORLD_DIAG] save_as_destination_selected projectId=" + file.modid()
+                        + " filename=" + file.file().filename());
+            }
             FileDownloadTask fileTask = new FileDownloadTask(NetworkUtils.toURL(file.file().url()), new File(folder, file.file().filename()), file.file().getIntegrityCheck());
             fileTask.setName(file.name());
             Task<Void> downloadTask = Task.composeAsync(() -> fileTask);
             TaskExecutor executor = downloadTask.executor();
             DownloadManager.submit(file.file().filename(), fileTask, executor);
+            if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
+                LOG.info("[WORLD_DIAG] save_as_task_submitted projectId=" + file.modid()
+                        + " filename=" + file.file().filename()
+                        + " integrityCheckPresent=" + (file.file().getIntegrityCheck() != null));
+            }
             executor.start();
         });
     }
