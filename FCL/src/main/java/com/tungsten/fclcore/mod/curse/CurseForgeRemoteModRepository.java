@@ -156,6 +156,9 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                                 + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
                                 + " httpStatus=" + responseCode);
                     }
+                    if (responseCode / 100 != 2) {
+                        throw new ResponseCodeException(requestUrl, responseCode);
+                    }
                 });
                 return request.getJson(new TypeToken<Response<List<CurseAddon.LatestFile>>>() {
                 }.getType());
@@ -315,6 +318,9 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                         LOG.info("[WORLD_DIAG] search_http_status requestId=" + diagnosticId
                                 + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
                                 + " httpStatus=" + responseCode);
+                    }
+                    if (responseCode / 100 != 2) {
+                        throw new ResponseCodeException(requestUrl, responseCode);
                     }
                 });
                 Response<List<CurseAddon>> candidateResponse = request
@@ -846,6 +852,9 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                                     LOG.info("[WORLD_DIAG] categories_http_status requestId=" + diagnosticId
                                             + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
                                             + " httpStatus=" + responseCode);
+                                }
+                                if (responseCode / 100 != 2) {
+                                    throw new ResponseCodeException(requestUrl, responseCode);
                                 }
                             });
                             Response<List<CurseAddon.Category>> response = categoryRequest
