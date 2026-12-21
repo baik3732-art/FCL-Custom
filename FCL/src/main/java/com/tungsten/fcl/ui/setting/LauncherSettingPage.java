@@ -287,7 +287,7 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
                 try (java.util.stream.Stream<Path> files = Files.list(logDirectory)) {
                     persistedLogs = files
                             .filter(Files::isRegularFile)
-                            .filter(path -> path.getFileName().toString().startsWith("fcl.log"))
+                            .filter(path -> path.getFileName().toString().matches("fcl\\.log(?:\\.\\d+)?"))
                             .sorted(Comparator.comparingLong(path -> {
                                 try {
                                     return Files.getLastModifiedTime(path).toMillis();
