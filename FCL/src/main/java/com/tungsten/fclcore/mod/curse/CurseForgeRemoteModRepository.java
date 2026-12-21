@@ -297,7 +297,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                 }
                 break;
             }
-            LOG.info("[CF_DIAG] search_request candidate=" + candidate
+            LOG.info("[CF_DIAG] search_request candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
                     + " remainingTimeoutMs=" + remainingTimeoutMillis);
             try {
                 HttpRequest request = withApiKey(HttpRequest.GET(candidate.toString()));
@@ -315,7 +315,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                             ? -1 : candidateResponse.pagination().totalCount()));
                 }
                 if (candidateResponse == null || candidateResponse.data() == null) {
-                    LOG.warning("[CF_DIAG] search_empty_body candidate=" + candidate + "; trying next candidate");
+                    LOG.warning("[CF_DIAG] search_empty_body candidate=" + WorldSearchDiagnostics.safeUrl(candidate) + "; trying next candidate");
                     receivedValidResponse = true;
                     continue;
                 }
@@ -352,7 +352,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                             + " rejectedNoUsableFile=" + rejectedNoUsableFile);
                 }
                 if (candidateAddons.isEmpty()) {
-                    LOG.warning("[CF_DIAG] search_no_downloadable_results candidate=" + candidate
+                    LOG.warning("[CF_DIAG] search_no_downloadable_results candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
                             + " rawCount=" + candidateResponse.data().size() + "; trying next candidate");
                     receivedValidResponse = true;
                     continue;
@@ -360,7 +360,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
 
                 selectedResponse = candidateResponse;
                 availableAddons = candidateAddons;
-                LOG.info("[CF_DIAG] search_candidate_selected candidate=" + candidate
+                LOG.info("[CF_DIAG] search_candidate_selected candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
                         + " downloadableCount=" + availableAddons.size());
                 break;
             } catch (IOException e) {
@@ -369,7 +369,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                 }
                 if (System.nanoTime() >= searchDeadlineNanos || e instanceof SocketTimeoutException) {
                     LOG.warning("[CF_DIAG] search_timeout elapsedMs=" + SEARCH_TIMEOUT_MILLIS
-                            + " candidate=" + candidate + " error=" + e);
+                            + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate) + " error=" + WorldSearchDiagnostics.errorSummary(e));
                 }
                 LOG.warning("[CF_DIAG] search_candidate_failed candidate="
                         + WorldSearchDiagnostics.safeUrl(candidate)
@@ -545,7 +545,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                     IOException failure = null;
                     for (URL candidate : getCandidates(endpoint, downloadProvider)) {
                         try {
-                            LOG.info("[CF_DIAG] fingerprint_request candidate=" + candidate);
+                            LOG.info("[CF_DIAG] fingerprint_request candidate=" + WorldSearchDiagnostics.safeUrl(candidate));
                             Response<FingerprintMatchesResult> response = withApiKey(HttpRequest.POST(candidate.toString()))
                                     .json(mapOf(pair("fingerprints", Collections.singletonList(hash))))
                                     .getJson(new TypeToken<Response<FingerprintMatchesResult>>() {
@@ -559,7 +559,8 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                             if (markOfficialApiKeyRejected(candidate, e)) {
                                 LOG.warning("[CF_DIAG] official_api_key_rejected during fingerprint lookup; official endpoint disabled for this app session");
                             }
-                            LOG.warning("[CF_DIAG] fingerprint_candidate_failed candidate=" + candidate + " error=" + e);
+                            LOG.warning("[CF_DIAG] fingerprint_candidate_failed candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
+                                    + " error=" + WorldSearchDiagnostics.errorSummary(e));
                             if (failure == null) {
                                 failure = new IOException("All CurseForge fingerprint candidates failed");
                             }
@@ -678,7 +679,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                             int index = 0;
                             int totalCount = Integer.MAX_VALUE;
                             try {
-                                LOG.info("[CF_DIAG] versions_request project=" + id + " candidate=" + candidate);
+                                LOG.info("[CF_DIAG] versions_request project=" + id + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate));
                                 while (index < totalCount && index < maxResults) {
                                     int currentPageSize = Math.min(pageSize, maxResults - index);
                                     String pageUrl = NetworkUtils.withQuery(candidate.toString(), mapOf(
@@ -710,11 +711,11 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
 
                                 if (allFiles.isEmpty() && !bestPartial.isEmpty()) {
                                     LOG.warning("[CF_DIAG] versions_candidate_empty project=" + id
-                                            + " candidate=" + candidate + "; retaining prior partial candidate");
+                                            + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate) + "; retaining prior partial candidate");
                                     continue;
                                 }
                                 LOG.info("[CF_DIAG] versions_candidate_success project=" + id
-                                        + " candidate=" + candidate + " count=" + allFiles.size() + " complete=true");
+                                        + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate) + " count=" + allFiles.size() + " complete=true");
                                 return allFiles;
                             } catch (IOException e) {
                                 if (markOfficialApiKeyRejected(candidate, e)) {
