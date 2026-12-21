@@ -14,8 +14,6 @@ import com.tungsten.fclcore.task.FileDownloadTask;
 import com.tungsten.fclcore.task.Task;
 import com.tungsten.fclcore.task.TaskExecutor;
 import com.tungsten.fclcore.util.io.NetworkUtils;
-import com.tungsten.fclcore.util.Logging;
-import com.tungsten.fclcore.mod.curse.WorldSearchDiagnostics;
 import com.tungsten.fcllibrary.component.ui.FCLPage;
 
 import static com.tungsten.fclcore.util.Logging.LOG;
