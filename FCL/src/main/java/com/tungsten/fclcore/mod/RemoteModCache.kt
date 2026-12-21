@@ -5,6 +5,7 @@ import com.tungsten.fcl.FCLApp
 import com.tungsten.fclauncher.utils.FCLPath
 import com.google.gson.JsonIOException
 import com.tungsten.fclcore.util.Logging.LOG
+import com.tungsten.fclcore.mod.curse.WorldSearchDiagnostics
 import com.tungsten.fclcore.util.gson.JsonUtils
 import java.io.File
 import java.io.IOException
@@ -69,12 +70,30 @@ object RemoteModCache {
     @JvmStatic
     @Throws(IOException::class)
     fun <T> getOrFetch(key: String, ttlMillis: Long, type: Type, fetcher: Callable<T>): T {
+        val diagnosticRequestId = WorldSearchDiagnostics.currentRequestIdOrNull()
+        val diagnosticKind = when {
+            key.startsWith("cf:cat:") -> "curseforge_categories"
+            key.startsWith("cf:ver:") -> "curseforge_versions"
+            else -> null
+        }
+        val traceWorldCache = diagnosticRequestId != null && diagnosticKind != null
+        if (traceWorldCache) {
+            LOG.info("[WORLD_DIAG] cache_lookup_begin requestId=${diagnosticRequestId} kind=${diagnosticKind}")
+        }
+
         val mine = CompletableFuture<Any?>()
         val running = inFlight.putIfAbsent(key, mine)
         if (running != null) {
+            if (traceWorldCache) {
+                LOG.info("[WORLD_DIAG] cache_inflight_wait requestId=${diagnosticRequestId} kind=${diagnosticKind}")
+            }
             try {
                 @Suppress("UNCHECKED_CAST")
-                return running.get() as T
+                val shared = running.get() as T
+                if (traceWorldCache) {
+                    LOG.info("[WORLD_DIAG] cache_inflight_result requestId=${diagnosticRequestId} kind=${diagnosticKind} valuePresent=${shared != null}")
+                }
+                return shared
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw IOException("Interrupted while waiting for mod cache request: $key", e)
@@ -97,12 +116,21 @@ object RemoteModCache {
                 null
             }
             if (hit != null) {
+                if (traceWorldCache) {
+                    LOG.info("[WORLD_DIAG] cache_hit requestId=${diagnosticRequestId} kind=${diagnosticKind} valuePresent=${hit.value != null}")
+                }
                 mine.complete(hit.value)
                 @Suppress("UNCHECKED_CAST")
                 return hit.value as T
             }
 
+            if (traceWorldCache) {
+                LOG.info("[WORLD_DIAG] cache_miss requestId=${diagnosticRequestId} kind=${diagnosticKind}")
+            }
             val result = fetcher.call()
+            if (traceWorldCache) {
+                LOG.info("[WORLD_DIAG] cache_fetch_complete requestId=${diagnosticRequestId} kind=${diagnosticKind} valuePresent=${result != null}")
+            }
             try {
                 store(key, ttlMillis, result, type)
             } catch (e: Exception) {
@@ -111,6 +139,9 @@ object RemoteModCache {
             mine.complete(result)
             return result
         } catch (e: Throwable) {
+            if (traceWorldCache) {
+                LOG.log(Level.WARNING, "[WORLD_DIAG] cache_fetch_failed requestId=${diagnosticRequestId} kind=${diagnosticKind} errorType=${e.javaClass.simpleName}", e)
+            }
             mine.completeExceptionally(e)
             throw e
         } finally {
