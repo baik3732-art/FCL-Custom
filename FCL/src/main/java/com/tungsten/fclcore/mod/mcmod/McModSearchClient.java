@@ -12,6 +12,7 @@ package com.tungsten.fclcore.mod.mcmod;
 import com.tungsten.fclcore.mod.RemoteMod;
 import com.tungsten.fclcore.mod.RemoteModRepository;
 import com.tungsten.fclcore.mod.ModLoaderType;
+import com.tungsten.fclcore.mod.curse.CurseAddon;
 import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository;
 import com.tungsten.fclcore.download.DownloadProvider;
 import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository;
