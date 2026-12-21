@@ -639,6 +639,16 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
      */
     public Stream<RemoteMod.Version> getRemoteVersionsById(
             String id, @Nullable DownloadProvider downloadProvider) throws IOException {
+        final boolean worldVersions = section == SECTION_WORLD;
+        final long diagnosticId = WorldSearchDiagnostics.nextRequestId();
+        final long diagnosticStartedNanos = System.nanoTime();
+        if (worldVersions) {
+            LOG.info("[WORLD_DIAG] versions_begin requestId=" + diagnosticId
+                    + " projectId=" + id
+                    + " provider=" + WorldSearchDiagnostics.providerName(downloadProvider)
+                    + " apiKeyConfigured=" + isAvailable()
+                    + " officialApiKeyRejected=" + officialApiKeyRejected);
+        }
         List<CurseAddon.LatestFile> files;
         try {
             files = RemoteModCache.getOrFetch("cf:ver:" + id, RemoteModCache.TTL_VERSIONS,
@@ -651,8 +661,13 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                         List<CurseAddon.LatestFile> bestPartial = Collections.emptyList();
                         String bestPartialCandidate = null;
                         int bestFailedIndex = 0;
+                        List<URL> versionCandidates = getCandidates(endpoint, downloadProvider);
+                        if (worldVersions) {
+                            LOG.info("[WORLD_DIAG] versions_candidates requestId=" + diagnosticId
+                                    + " candidates=" + WorldSearchDiagnostics.candidateList(versionCandidates));
+                        }
 
-                        for (URL candidate : getCandidates(endpoint, downloadProvider)) {
+                        for (URL candidate : versionCandidates) {
                             List<CurseAddon.LatestFile> allFiles = new ArrayList<>();
                             int index = 0;
                             int totalCount = Integer.MAX_VALUE;
@@ -664,6 +679,15 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                                             pair("index", Integer.toString(index)),
                                             pair("pageSize", Integer.toString(currentPageSize))));
                                     Response<List<CurseAddon.LatestFile>> response = fetchVersionPage(pageUrl, candidate);
+                                    if (worldVersions) {
+                                        LOG.info("[WORLD_DIAG] versions_page_success requestId=" + diagnosticId
+                                                + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
+                                                + " index=" + index + " requested=" + currentPageSize
+                                                + " responseCount=" + (response == null || response.data() == null
+                                                ? -1 : response.data().size())
+                                                + " totalCount=" + (response == null || response.pagination() == null
+                                                ? -1 : response.pagination().totalCount()));
+                                    }
                                     if (response == null || response.data() == null) {
                                         throw new IOException("CurseForge returned no file data for project " + id
                                                 + " at index " + index);
@@ -696,8 +720,17 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                                     bestFailedIndex = index;
                                 }
                                 LOG.warning("[CF_DIAG] versions_candidate_failed project=" + id
-                                        + " candidate=" + candidate + " completedFiles=" + allFiles.size()
-                                        + " failedIndex=" + index + " error=" + e);
+                                        + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
+                                        + " completedFiles=" + allFiles.size()
+                                        + " failedIndex=" + index + " error=" + WorldSearchDiagnostics.errorSummary(e));
+                                if (worldVersions) {
+                                    LOG.log(Level.WARNING, "[WORLD_DIAG] versions_candidate_failed requestId=" + diagnosticId
+                                            + " projectId=" + id
+                                            + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
+                                            + " completedFiles=" + allFiles.size()
+                                            + " failedIndex=" + index
+                                            + " error=" + WorldSearchDiagnostics.errorSummary(e), e);
+                                }
                                 if (failure == null) failure = new IOException("All CurseForge version-list candidates failed for " + id);
                                 failure.addSuppressed(e);
                             }
@@ -716,11 +749,39 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
             files = e.files;
         }
 
-        return files.stream()
-                .filter(file -> file != null && file.isAvailable() && file.id() > 0
-                        && file.fileName() != null && !file.fileName().isBlank()
-                        && StringUtils.isNotBlank(file.downloadUrl()))
-                .map(CurseAddon.LatestFile::toVersion);
+        List<RemoteMod.Version> usableVersions = new ArrayList<>();
+        int rejectedNullFile = 0;
+        int rejectedUnavailableFile = 0;
+        int rejectedInvalidId = 0;
+        int rejectedMissingFilename = 0;
+        int rejectedMissingDownloadUrl = 0;
+        for (CurseAddon.LatestFile file : files) {
+            if (file == null) {
+                rejectedNullFile++;
+            } else if (!file.isAvailable()) {
+                rejectedUnavailableFile++;
+            } else if (file.id() <= 0) {
+                rejectedInvalidId++;
+            } else if (file.fileName() == null || file.fileName().isBlank()) {
+                rejectedMissingFilename++;
+            } else if (StringUtils.isBlank(file.downloadUrl())) {
+                rejectedMissingDownloadUrl++;
+            } else {
+                usableVersions.add(file.toVersion());
+            }
+        }
+        if (worldVersions) {
+            LOG.info("[WORLD_DIAG] versions_finished requestId=" + diagnosticId
+                    + " projectId=" + id + " rawFiles=" + files.size()
+                    + " usableVersions=" + usableVersions.size()
+                    + " rejectedNull=" + rejectedNullFile
+                    + " rejectedUnavailable=" + rejectedUnavailableFile
+                    + " rejectedInvalidId=" + rejectedInvalidId
+                    + " rejectedMissingFilename=" + rejectedMissingFilename
+                    + " rejectedMissingDownloadUrl=" + rejectedMissingDownloadUrl
+                    + " duration=" + WorldSearchDiagnostics.elapsed(diagnosticStartedNanos));
+        }
+        return usableVersions.stream();
     }
 
     public List<CurseAddon.Category> getCategoriesImpl() throws IOException {
@@ -732,12 +793,26 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
      * The API key is attached only to the official CurseForge host by withApiKey().
      */
     public List<CurseAddon.Category> getCategoriesImpl(@Nullable DownloadProvider downloadProvider) throws IOException {
+        final boolean worldCategories = section == SECTION_WORLD;
+        final long diagnosticId = WorldSearchDiagnostics.nextRequestId();
+        final long diagnosticStartedNanos = System.nanoTime();
+        if (worldCategories) {
+            LOG.info("[WORLD_DIAG] categories_begin requestId=" + diagnosticId
+                    + " section=" + section
+                    + " provider=" + WorldSearchDiagnostics.providerName(downloadProvider)
+                    + " apiKeyConfigured=" + isAvailable()
+                    + " officialApiKeyRejected=" + officialApiKeyRejected);
+        }
         // 分类几乎不变，长 TTL 缓存；缓存原始扁平列表
-        return RemoteModCache.getOrFetch("cf:cat:" + section, RemoteModCache.TTL_CATEGORIES,
+        List<CurseAddon.Category> loadedCategories = RemoteModCache.getOrFetch("cf:cat:" + section, RemoteModCache.TTL_CATEGORIES,
                 JsonUtils.listTypeOf(CurseAddon.Category.class).getType(),
                 () -> {
                     String categoryUrl = NetworkUtils.withQuery(PREFIX + "/v1/categories", mapOf(pair("gameId", "432")));
                     List<URL> candidates = getCandidates(categoryUrl, downloadProvider);
+                    if (worldCategories) {
+                        LOG.info("[WORLD_DIAG] categories_candidates requestId=" + diagnosticId
+                                + " candidates=" + WorldSearchDiagnostics.candidateList(candidates));
+                    }
                     IOException failure = null;
                     for (URL candidate : candidates) {
                         try {
@@ -745,10 +820,22 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                             Response<List<CurseAddon.Category>> response = withApiKey(HttpRequest.GET(candidate.toString()))
                                     .getJson(new TypeToken<Response<List<CurseAddon.Category>>>() {
                                     }.getType());
+                            if (worldCategories) {
+                                LOG.info("[WORLD_DIAG] categories_http_success requestId=" + diagnosticId
+                                        + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
+                                        + " rawCategoryCount=" + (response == null || response.data() == null
+                                        ? -1 : response.data().size()));
+                            }
                             return response.data();
                         } catch (IOException e) {
                             LOG.warning("[WORLD_DIAG] category_candidate_failed section=" + section
-                                    + " url=" + candidate + " error=" + e);
+                                    + " url=" + WorldSearchDiagnostics.safeUrl(candidate)
+                                    + " error=" + WorldSearchDiagnostics.errorSummary(e));
+                            if (worldCategories) {
+                                LOG.log(Level.WARNING, "[WORLD_DIAG] category_candidate_failed requestId=" + diagnosticId
+                                        + " url=" + WorldSearchDiagnostics.safeUrl(candidate)
+                                        + " error=" + WorldSearchDiagnostics.errorSummary(e), e);
+                            }
                             if (failure == null) {
                                 failure = new IOException("All CurseForge category candidates failed for section " + section);
                             }
@@ -758,6 +845,12 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                     if (failure != null) throw failure;
                     throw new IOException("No CurseForge category URL candidates for section " + section);
                 });
+        if (worldCategories) {
+            LOG.info("[WORLD_DIAG] categories_finished requestId=" + diagnosticId
+                    + " rawCategoryCount=" + (loadedCategories == null ? -1 : loadedCategories.size())
+                    + " duration=" + WorldSearchDiagnostics.elapsed(diagnosticStartedNanos));
+        }
+        return loadedCategories;
     }
 
     @Override
@@ -780,6 +873,19 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         List<RemoteModRepository.Category> result = new ArrayList<>();
         for (CurseAddon.Category category : childrenMap.getOrDefault(rootId, Collections.emptyList())) {
             result.add(toCategoryTree(category, childrenMap));
+        }
+        if (rootId == SECTION_WORLD) {
+            int orphanParents = 0;
+            for (CurseAddon.Category category : categories) {
+                if (category.parentCategoryId() != rootId
+                        && !childrenMap.containsKey(category.parentCategoryId())) {
+                    orphanParents++;
+                }
+            }
+            LOG.info("[WORLD_DIAG] category_tree_build rawCount=" + categories.size()
+                    + " rootCount=" + result.size()
+                    + " orphanParentCount=" + orphanParents
+                    + " rootId=" + rootId);
         }
         return result;
     }
