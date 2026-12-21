@@ -13,6 +13,7 @@ import com.tungsten.fclcore.mod.RemoteMod;
 import com.tungsten.fclcore.task.FileDownloadTask;
 import com.tungsten.fclcore.task.Task;
 import com.tungsten.fclcore.task.TaskExecutor;
+import com.tungsten.fclcore.task.TaskListener;
 import com.tungsten.fclcore.util.io.NetworkUtils;
 import com.tungsten.fcllibrary.component.ui.FCLPage;
 
@@ -96,6 +97,24 @@ public class RemoteModVersionPage extends FCLPage {
                 LOG.info("[WORLD_DIAG] save_as_task_submitted projectId=" + file.modid()
                         + " filename=" + file.file().filename()
                         + " integrityCheckPresent=" + (file.file().getIntegrityCheck() != null));
+                executor.addTaskListener(new TaskListener() {
+                    @Override
+                    public void onStop(boolean success, TaskExecutor finishedExecutor) {
+                        File target = fileTask.getFile();
+                        Exception failure = finishedExecutor.getException();
+                        LOG.info("[WORLD_DIAG] save_as_task_finished projectId=" + file.modid()
+                                + " success=" + success
+                                + " targetExists=" + target.isFile()
+                                + " targetLength=" + (target.isFile() ? target.length() : -1L)
+                                + " errorType=" + (failure == null ? "none" : failure.getClass().getSimpleName()));
+                        if (!success && failure != null) {
+                            LOG.log(java.util.logging.Level.WARNING,
+                                    "[WORLD_DIAG] save_as_task_failed projectId=" + file.modid()
+                                            + " errorType=" + failure.getClass().getSimpleName(),
+                                    failure);
+                        }
+                    }
+                });
             }
             executor.start();
         });
