@@ -283,6 +283,9 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
             Logging.flush();
             try {
                 Path logDirectory = Paths.get(FCLPath.LOG_DIR);
+                if (getContext().getPackageName().endsWith(".debug")) {
+                    logDirectory = logDirectory.resolve("debug");
+                }
                 java.util.List<Path> persistedLogs;
                 try (java.util.stream.Stream<Path> files = Files.list(logDirectory)) {
                     persistedLogs = files
