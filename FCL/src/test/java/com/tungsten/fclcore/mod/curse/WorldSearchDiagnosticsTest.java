@@ -23,6 +23,19 @@ public class WorldSearchDiagnosticsTest {
     }
 
     @Test
+    public void propagatesRequestIdWithinTheCurrentWorkerThread() {
+        long requestId = Long.MAX_VALUE - 10L;
+        WorldSearchDiagnostics.bindRequestId(requestId);
+        try {
+            assertTrue(WorldSearchDiagnostics.currentRequestIdOrNull() == requestId);
+            assertTrue(WorldSearchDiagnostics.currentOrNewRequestId() == requestId);
+        } finally {
+            WorldSearchDiagnostics.clearRequestId();
+        }
+        assertTrue(WorldSearchDiagnostics.currentRequestIdOrNull() == null);
+    }
+
+    @Test
     public void safeUrlDoesNotExposeUnknownQueryParameters() throws Exception {
         URL url = new URL("https://mod.mcimirror.top/curseforge/v1/mods/17/files?api_key=hidden&pageSize=50&token=hidden-token");
 
