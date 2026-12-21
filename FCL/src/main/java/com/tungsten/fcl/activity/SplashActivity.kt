@@ -114,7 +114,13 @@ class SplashActivity : FCLActivity() {
         lifecycleScope.launch {
             async(Dispatchers.IO) {
                 FCLPath.loadPaths(this@SplashActivity)
-                Logging.start(Paths.get(FCLPath.LOG_DIR))
+                val baseLogDirectory = Paths.get(FCLPath.LOG_DIR)
+                val logDirectory = if (packageName.endsWith(".debug")) {
+                    baseLogDirectory.resolve("debug")
+                } else {
+                    baseLogDirectory
+                }
+                Logging.start(logDirectory)
                 val appVersion = runCatching {
                     packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown"
                 }.getOrDefault("unknown")
