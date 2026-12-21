@@ -115,6 +115,16 @@ class SplashActivity : FCLActivity() {
             async(Dispatchers.IO) {
                 FCLPath.loadPaths(this@SplashActivity)
                 Logging.start(Paths.get(FCLPath.LOG_DIR))
+                val appVersion = runCatching {
+                    packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown"
+                }.getOrDefault("unknown")
+                Logging.LOG.info(
+                    "[APP_DIAG] process_start package=$packageName version=$appVersion"
+                            + " manufacturer=${Build.MANUFACTURER} model=${Build.MODEL}"
+                            + " android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT}"
+                            + " abis=${Build.SUPPORTED_ABIS.joinToString(",")}"
+                            + " locale=${Locale.getDefault().toLanguageTag()}"
+                )
                 initState()
             }.await()
             if (lwjgl && cacio && cacio17 && java8 && java17 && java21 && java25 && jna) {
