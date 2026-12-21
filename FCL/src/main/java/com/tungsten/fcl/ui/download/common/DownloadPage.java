@@ -149,11 +149,13 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private Runnable retrySearch;
     private RemoteModListAdapter adapter;
     private ScrollView searchLayout;
+    private LinearLayoutCompat searchExtraPanel;
     private FCLButton filterToggle;
+    private FCLButton searchHeaderToggle;
     private int searchHeaderExpandedHeight;
     private int searchHeaderCollapsedHeight;
-    private int searchHeaderCollapseOffset;
     private int searchHeaderLastAppliedHeight;
+    private boolean searchHeaderExpanded = true;
     private FCLEditText nameEditText;
     private FCLTextView sourceText;
     private FCLSpinner<String> sourceSpinner;
@@ -599,7 +601,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     + " source=" + downloadSource.get() + " pageOffset=" + pageOffset);
             return;
         }
-        expandSearchHeader();
         retrySearch = null;
         setLoading(true);
         if (executor != null && !executor.isCancelled()) {
@@ -1188,6 +1189,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         binding = PageDownloadBinding.bind(getContentView());
         searchState = new ViewModelProvider(getActivity()).get(DownloadSearchViewModel.class).getState(getPageId());
         searchLayout = findViewById(R.id.search_layout);
+        searchExtraPanel = findViewById(R.id.search_extra_panel);
+        searchHeaderToggle = findViewById(R.id.toggle_search_header);
+        searchHeaderToggle.setOnClickListener(view -> setSearchHeaderExpanded(!searchHeaderExpanded));
         ThemeEngine.getInstance().registerEvent(searchLayout, () -> searchLayout.setBackgroundTintList(new ColorStateList(new int[][]{{}}, new int[]{ThemeEngine.getInstance().getTheme().getLtColor()})));
         search = findViewById(R.id.search);
         search.setOnClickListener(this);
@@ -1196,6 +1200,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         chatgptPanel.setVisibility(View.GONE);
         aiSearch.setText("AI⌄");
         aiSearch.setOnClickListener(view -> {
+            if (!searchHeaderExpanded) {
+                setSearchHeaderExpanded(true);
+            }
             boolean expand = chatgptPanel.getVisibility() != View.VISIBLE;
             chatgptPanel.setVisibility(expand ? View.VISIBLE : View.GONE);
             aiSearch.setText(expand ? "AI⌃" : "AI⌄");
@@ -1259,19 +1266,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         recyclerView = findViewById(R.id.list);
         float density = getContext().getResources().getDisplayMetrics().density;
         searchHeaderExpandedHeight = searchLayout.getLayoutParams().height;
-        searchHeaderCollapsedHeight = Math.min(searchHeaderExpandedHeight, Math.round(120 * density));
-        searchHeaderCollapseOffset = 0;
+        searchHeaderCollapsedHeight = Math.round(52 * density);
         searchHeaderLastAppliedHeight = searchHeaderExpandedHeight;
-        recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override
-            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                if (dy == 0 || searchHeaderExpandedHeight <= searchHeaderCollapsedHeight)
-                    return;
-                int range = searchHeaderExpandedHeight - searchHeaderCollapsedHeight;
-                searchHeaderCollapseOffset = Math.max(0, Math.min(range, searchHeaderCollapseOffset + dy));
-                applySearchHeaderHeight(searchHeaderExpandedHeight - searchHeaderCollapseOffset);
-            }
-        });
+        boolean headerExpanded = getContext().getSharedPreferences("syn_search_ui", Context.MODE_PRIVATE)
+                .getBoolean("search_header_expanded", true);
+        setSearchHeaderExpanded(headerExpanded);
         progressBar = findViewById(R.id.progress);
         retry = findViewById(R.id.retry);
         next.setOnClickListener(this);
@@ -1338,10 +1337,28 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         searchHeaderLastAppliedHeight = height;
     }
 
-    /** Restore the full header so the user can reach all filters or start a new query. */
+    /**
+     * Show or hide the secondary search tools. The query row remains visible in both states.
+     * The choice is persisted so a collapsed layout stays collapsed after returning to this page.
+     */
+    private void setSearchHeaderExpanded(boolean expanded) {
+        searchHeaderExpanded = expanded;
+        searchExtraPanel.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        if (!expanded) {
+            chatgptPanel.setVisibility(View.GONE);
+            aiSearch.setText("AI⌄");
+        }
+        searchHeaderToggle.setText(expanded ? "收起" : "展开");
+        searchHeaderToggle.setContentDescription(expanded ? "折叠搜索工具区" : "展开搜索工具区");
+        applySearchHeaderHeight(expanded ? searchHeaderExpandedHeight : searchHeaderCollapsedHeight);
+        getContext().getSharedPreferences("syn_search_ui", Context.MODE_PRIVATE)
+                .edit().putBoolean("search_header_expanded", expanded).apply();
+    }
+
     private void expandSearchHeader() {
-        searchHeaderCollapseOffset = 0;
-        applySearchHeaderHeight(searchHeaderExpandedHeight);
+        if (!searchHeaderExpanded) {
+            setSearchHeaderExpanded(true);
+        }
     }
 
     /**
