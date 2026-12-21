@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class WorldSearchDiagnostics {
     private static final AtomicLong REQUEST_SEQUENCE = new AtomicLong();
+    private static final ThreadLocal<Long> CURRENT_REQUEST_ID = new ThreadLocal<>();
     private static final Set<String> SAFE_QUERY_KEYS = Collections.unmodifiableSet(
             new java.util.HashSet<>(Arrays.asList(
                     "gameId", "classId", "categoryId", "gameVersion", "index", "pageSize"
@@ -33,6 +34,24 @@ public final class WorldSearchDiagnostics {
 
     public static long nextRequestId() {
         return REQUEST_SEQUENCE.incrementAndGet();
+    }
+
+    /** Bind one request ID to the current worker thread so page, repository and API logs correlate. */
+    public static void bindRequestId(long requestId) {
+        if (requestId > 0L) {
+            CURRENT_REQUEST_ID.set(requestId);
+        } else {
+            CURRENT_REQUEST_ID.remove();
+        }
+    }
+
+    public static void clearRequestId() {
+        CURRENT_REQUEST_ID.remove();
+    }
+
+    public static long currentOrNewRequestId() {
+        Long current = CURRENT_REQUEST_ID.get();
+        return current != null ? current : nextRequestId();
     }
 
     public static String providerName(DownloadProvider provider) {
