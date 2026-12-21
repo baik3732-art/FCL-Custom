@@ -11,6 +11,7 @@ package com.tungsten.fclcore.mod.mcmod;
 
 import com.tungsten.fclcore.mod.RemoteMod;
 import com.tungsten.fclcore.mod.RemoteModRepository;
+import com.tungsten.fclcore.mod.ModLoaderType;
 import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository;
 import com.tungsten.fclcore.download.DownloadProvider;
 import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository;
@@ -29,6 +30,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
 /**
@@ -55,18 +60,17 @@ public final class McModSearchClient {
         String html = HttpRequest.GET(SEARCH_URL + encoded)
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "text/html,application/xhtml+xml")
-                .timeout(6000)
-                .retry(1)
+                .timeout(5000)
+                .retry(0)
                 .getString();
         return parseResults(html);
     }
 
     /**
-     * Resolve an author-linked install source in priority order: Modrinth, then CurseForge.
-     * The MC百科 page is fetched once; only links explicitly published on that page are used.
+     * Resolve a downloadable author-linked project, trying Modrinth before CurseForge.
      */
     public static RemoteMod resolveLinkedProject(String pageUrl, DownloadProvider downloadProvider,
-                                                  String gameVersion) throws IOException {
+                                                  String gameVersion, ModLoaderType loader) throws IOException {
         String normalizedPageUrl = normalizeProjectUrl(pageUrl);
         if (normalizedPageUrl == null) {
             throw new IOException("Invalid MC百科 project URL");
@@ -74,7 +78,7 @@ public final class McModSearchClient {
         String html = HttpRequest.GET(normalizedPageUrl)
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "text/html,application/xhtml+xml")
-                .timeout(6000)
+                .timeout(4000)
                 .retry(0)
                 .getString();
         IOException sourceFailure = null;
@@ -82,7 +86,7 @@ public final class McModSearchClient {
         if (modrinthId != null) {
             try {
                 RemoteMod project = ModrinthRemoteModRepository.MODS.getModById(modrinthId);
-                if (project != null && project.getData() != null) {
+                if (hasInstallableVersion(project, downloadProvider, gameVersion, loader)) {
                     return project;
                 }
             } catch (IOException e) {
@@ -99,9 +103,7 @@ public final class McModSearchClient {
                         .filter(project -> project != null && project.getData() != null
                                 && curseForgeSlug.equalsIgnoreCase(project.getSlug()))
                         .findFirst().orElse(null);
-                if (matched != null) {
-                    // Keep the provider-aware search result. A second direct getModById call
-                    // would bypass the configured mirror candidate path.
+                if (hasInstallableVersion(matched, downloadProvider, gameVersion, loader)) {
                     return matched;
                 }
             } catch (IOException e) {
@@ -113,62 +115,6 @@ public final class McModSearchClient {
             throw sourceFailure;
         }
         return null;
-    }
-
-    /**
-     * Resolve a project through a Modrinth link explicitly listed on its MC百科 page.
-     * This is a source-discovery bridge, not a guessed title/slug match: only a validated
-     * modrinth.com/mod/<slug> link on the encyclopedia page is accepted.
-     */
-    public static RemoteMod resolveLinkedModrinthProject(String pageUrl) throws IOException {
-        String normalizedPageUrl = normalizeProjectUrl(pageUrl);
-        if (normalizedPageUrl == null) {
-            throw new IOException("Invalid MC百科 project URL");
-        }
-        String html = HttpRequest.GET(normalizedPageUrl)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "text/html,application/xhtml+xml")
-                .timeout(6000)
-                .retry(0)
-                .getString();
-        String projectId = findLinkedModrinthProjectId(html);
-        if (projectId == null) {
-            return null;
-        }
-        RemoteMod project = ModrinthRemoteModRepository.MODS.getModById(projectId);
-        return project == null || project.getData() == null ? null : project;
-    }
-
-    /**
-     * Resolve a CurseForge project only when the MC百科 page explicitly links to it.
-     * The existing configured download provider (including its mirror policy) is reused;
-     * this does not guess a CurseForge project from a translated title.
-     */
-    public static RemoteMod resolveLinkedCurseForgeProject(String pageUrl,
-                                                            DownloadProvider downloadProvider,
-                                                            String gameVersion) throws IOException {
-        String normalizedPageUrl = normalizeProjectUrl(pageUrl);
-        if (normalizedPageUrl == null) {
-            throw new IOException("Invalid MC百科 project URL");
-        }
-        String html = HttpRequest.GET(normalizedPageUrl)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "text/html,application/xhtml+xml")
-                .timeout(6000)
-                .retry(0)
-                .getString();
-        String projectSlug = findLinkedCurseForgeProjectSlug(html);
-        if (projectSlug == null) {
-            return null;
-        }
-        RemoteModRepository.SearchResult result = CurseForgeRemoteModRepository.MODS.search(
-                downloadProvider, gameVersion == null ? "" : gameVersion, null, 0, 20,
-                projectSlug, RemoteModRepository.SortType.POPULARITY, RemoteModRepository.SortOrder.DESC);
-        RemoteMod matched = result.getResults()
-                .filter(project -> project != null && project.getData() != null
-                        && projectSlug.equalsIgnoreCase(project.getSlug()))
-                .findFirst().orElse(null);
-        return matched == null ? null : CurseForgeRemoteModRepository.MODS.getModById(matched.getModID());
     }
 
     static String findLinkedCurseForgeProjectSlug(String html) {
@@ -222,6 +168,103 @@ public final class McModSearchClient {
             }
         }
         return null;
+    }
+
+    /**
+     * Experimental installable-only fallback. Resolve explicit author links in parallel,
+     * but return only projects whose source API exposes a real file URL for the selected game.
+     */
+    public static Page searchInstallableFallback(String keyword, int pageOffset, int pageSize,
+                                                   boolean enabled, boolean allCategories,
+                                                   DownloadProvider downloadProvider, String gameVersion,
+                                                   ModLoaderType loader) throws IOException {
+        if (!enabled || !allCategories || keyword == null || keyword.trim().isEmpty()
+                || pageOffset < 0 || pageSize <= 0) {
+            return null;
+        }
+        List<Result> all = search(keyword);
+        int candidatePageSize = Math.min(pageSize, 8);
+        int start = Math.min(pageOffset * candidatePageSize, all.size());
+        int end = Math.min(start + candidatePageSize, all.size());
+        if (start >= end) {
+            return null;
+        }
+        List<CompletableFuture<RemoteMod>> candidates = new ArrayList<>();
+        for (Result result : all.subList(start, end)) {
+            candidates.add(CompletableFuture.supplyAsync(() -> {
+                try {
+                    return resolveLinkedProject(result.pageUrl(), downloadProvider, gameVersion, loader);
+                } catch (IOException e) {
+                    return null;
+                }
+            }));
+        }
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+        List<RemoteMod> installable = new ArrayList<>();
+        for (CompletableFuture<RemoteMod> candidate : candidates) {
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) {
+                break;
+            }
+            try {
+                RemoteMod project = candidate.get(remaining, TimeUnit.NANOSECONDS);
+                if (project != null && !installable.contains(project)) {
+                    installable.add(project);
+                }
+            } catch (ExecutionException ignored) {
+                // One broken author link must not block other candidates.
+            } catch (TimeoutException e) {
+                break;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        for (CompletableFuture<RemoteMod> candidate : candidates) {
+            if (!candidate.isDone()) {
+                candidate.cancel(true);
+            }
+        }
+        if (installable.isEmpty()) {
+            return null;
+        }
+        return new Page(installable, (int) Math.ceil((double) all.size() / candidatePageSize));
+    }
+
+    static boolean hasInstallableVersion(RemoteMod project, DownloadProvider downloadProvider,
+                                         String gameVersion, ModLoaderType loader) throws IOException {
+        if (project == null || project.getData() == null) {
+            return false;
+        }
+        Stream<RemoteMod.Version> versions;
+        if (project.getData() instanceof CurseAddon) {
+            versions = CurseForgeRemoteModRepository.MODS.getRemoteVersionsById(
+                    project.getModID(), downloadProvider);
+        } else if (project.getData() instanceof ModrinthRemoteModRepository.Project
+                || project.getData() instanceof ModrinthRemoteModRepository.ProjectSearchResult) {
+            versions = ModrinthRemoteModRepository.MODS.getRemoteVersionsById(project.getModID());
+        } else {
+            return false;
+        }
+        try (Stream<RemoteMod.Version> stream = versions) {
+            return stream.anyMatch(version -> isInstallableVersion(version, gameVersion, loader));
+        }
+    }
+
+    static boolean isInstallableVersion(RemoteMod.Version version, String gameVersion, ModLoaderType loader) {
+        if (version == null || version.file() == null
+                || version.file().url() == null || version.file().url().trim().isEmpty()
+                || version.file().filename() == null || version.file().filename().trim().isEmpty()) {
+            return false;
+        }
+        List<String> gameVersions = version.gameVersions();
+        if (gameVersion != null && !gameVersion.trim().isEmpty()
+                && gameVersions != null && !gameVersions.isEmpty()
+                && !gameVersions.contains(gameVersion)) {
+            return false;
+        }
+        List<ModLoaderType> loaders = version.loaders();
+        return loader == null || loaders == null || loaders.isEmpty() || loaders.contains(loader);
     }
 
     public static Page searchFallback(String keyword, int pageOffset, int pageSize,
