@@ -323,7 +323,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                 List<CurseAddon> candidateAddons = new ArrayList<>();
                 int rejectedNullProject = 0;
                 int rejectedUnavailableProject = 0;
-                int rejectedDistributionDisabled = 0;
+                int rejectedDistributionFalseOrNull = 0;
                 int rejectedNoFileMetadata = 0;
                 int rejectedNoUsableFile = 0;
                 for (CurseAddon addon : candidateResponse.data()) {
@@ -332,7 +332,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                     } else if (!addon.isAvailable()) {
                         rejectedUnavailableProject++;
                     } else if (!addon.allowModDistribution()) {
-                        rejectedDistributionDisabled++;
+                        rejectedDistributionFalseOrNull++;
                     } else if (addon.latestFiles() == null || addon.latestFiles().isEmpty()) {
                         rejectedNoFileMetadata++;
                     } else if (!addon.hasAvailableFile()) {
@@ -347,7 +347,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                             + " kept=" + candidateAddons.size()
                             + " rejectedNull=" + rejectedNullProject
                             + " rejectedUnavailable=" + rejectedUnavailableProject
-                            + " rejectedDistributionDisabled=" + rejectedDistributionDisabled
+                            + " rejectedDistributionFalseOrNull=" + rejectedDistributionFalseOrNull
                             + " rejectedNoFileMetadata=" + rejectedNoFileMetadata
                             + " rejectedNoUsableFile=" + rejectedNoUsableFile);
                 }
