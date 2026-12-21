@@ -824,21 +824,20 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     + " curseForgeFallback=skipped");
             return new SearchOutcome(modrinthMods, modrinthResult.getTotalPages(), null);
         }
-        // MC百科 is the second-priority metadata source: query it after Modrinth
-        // has no usable results, before spending time on CurseForge.
-        // Its entries open the encyclopedia page; no download URL is synthesized.
+        // MC百科 remains a narrow second-priority source: only author-linked projects
+        // with a real, compatible file URL are returned. Empty results continue to CurseForge.
         try {
-            McModSearchClient.Page page = McModSearchClient.searchFallback(searchFilter,
-                    pageOffset, SEARCH_PAGE_SIZE, allowMcModFallback, category == null || category.isAll());
+            McModSearchClient.Page page = McModSearchClient.searchInstallableFallback(searchFilter,
+                    pageOffset, SEARCH_PAGE_SIZE, allowMcModFallback, category == null || category.isAll(),
+                    searchDownloadProvider, userGameVersion, loaderForSearch);
             if (page != null && !page.results().isEmpty()) {
-                Logging.LOG.info("[MOD_SEARCH_ROUTE] source=MC百科 fallbackReason=providers_empty"
-                        + " resultCount=" + page.results().size());
+                Logging.LOG.info("[MOD_SEARCH_ROUTE] source=MC百科_INSTALLABLE resultCount="
+                        + page.results().size());
                 return new SearchOutcome(new ArrayList<>(page.results()), page.totalPages(),
-                        "当前结果来自 MC 百科，仅提供资料页面，不代表存在可下载文件。");
+                        "MC百科备用：仅显示已核实存在可安装文件的作者关联项目。");
             }
         } catch (IOException mcModError) {
-            Logging.LOG.log(Level.WARNING, "MC百科 metadata fallback failed", mcModError);
-            // A metadata-source failure must not block the final CurseForge fallback.
+            Logging.LOG.log(Level.WARNING, "MC百科 installable fallback failed", mcModError);
         }
         if (!canSearchCurseForge) {
             if (modrinthError != null) {
@@ -1075,17 +1074,13 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             Object data = mod.getData();
             boolean modrinthSource = data instanceof ModrinthRemoteModRepository.Project
                     || data instanceof ModrinthRemoteModRepository.ProjectSearchResult;
-            boolean mcModSource = data instanceof McModSearchClient.Result;
             boolean supportedSource = isSupportedSearchResultData(data);
-            boolean hasDownloadableVersion = data instanceof McModSearchClient.Result
-                    || !(data instanceof ModrinthRemoteModRepository.ProjectSearchResult searchResult)
+            boolean hasDownloadableVersion = !(data instanceof ModrinthRemoteModRepository.ProjectSearchResult searchResult)
                     || searchResult.hasDownloadableVersion();
             if (data instanceof CurseAddon) {
                 curseForgeRecords++;
             } else if (modrinthSource) {
                 modrinthRecords++;
-            } else if (mcModSource) {
-                // Metadata-only MC百科 entries are valid and intentionally have no file.
             } else {
                 missingSource++;
             }
@@ -1112,22 +1107,13 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     static boolean isSupportedSearchResultData(Object data) {
         return data instanceof CurseAddon
                 || data instanceof ModrinthRemoteModRepository.Project
-                || data instanceof ModrinthRemoteModRepository.ProjectSearchResult
-                || data instanceof McModSearchClient.Result;
+                || data instanceof ModrinthRemoteModRepository.ProjectSearchResult;
     }
 
     private RemoteModListAdapter createAdapter(ArrayList<RemoteMod> list) {
         return new RemoteModListAdapter(getContext(), this, list, mod -> {
-            if (mod != null && mod.getData() instanceof McModSearchClient.Result mcMod) {
-                try {
-                    getContext().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(mcMod.pageUrl())));
-                } catch (Exception e) {
-                    Toast.makeText(getContext(), "无法打开 MC 百科页面", Toast.LENGTH_SHORT).show();
-                    Logging.LOG.log(Level.WARNING, "Failed to open MC百科 project page", e);
-                }
-                return;
-            }
-            RemoteModInfoPage page = new RemoteModInfoPage(getContext(), FCLPage.PAGE_ID_TEMP, this, mod, callback);
+            RemoteModInfoPage page = new RemoteModInfoPage(
+                    getContext(), FCLPage.PAGE_ID_TEMP, this, mod, callback);
             UIManager.getInstance().getDownloadUI().showTempPage(page);
         });
     }

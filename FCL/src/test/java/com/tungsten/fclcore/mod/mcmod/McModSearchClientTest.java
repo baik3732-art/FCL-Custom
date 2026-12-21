@@ -2,7 +2,13 @@ package com.tungsten.fclcore.mod.mcmod;
 
 import org.junit.Test;
 
+import com.tungsten.fclcore.mod.ModLoaderType;
+import com.tungsten.fclcore.mod.RemoteMod;
+
+import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
@@ -50,6 +56,73 @@ public class McModSearchClientTest {
 
         assertEquals("https://www.mcmod.cn/class/2.html", result.toRemoteMod().getPageUrl());
         assertEquals(0, result.loadVersions(null).count());
+    }
+
+    @Test
+    public void discoversOnlyExplicitModrinthModLinksFromMcModPage() {
+        String html = """
+                <html><body>
+                  <a href="https://modrinth.com/mod/sodium">Modrinth</a>
+                  <a href="https://github.com/CaffeineMC/sodium">GitHub</a>
+                  <a href="https://evil.example/mod/not-sodium">External</a>
+                  <a href="https://modrinth.com/shader/sodium-shader">Not a mod</a>
+                </body></html>
+                """;
+
+        assertEquals("sodium", McModSearchClient.findLinkedModrinthProjectId(html));
+        assertNull(McModSearchClient.findLinkedModrinthProjectId(
+                "<a href=\"https://evil.example/mod/fake-project\">fake</a>"));
+        assertNull(McModSearchClient.findLinkedModrinthProjectId(
+                "<a href=\"https://modrinth.com/shader/sodium-shader\">shader</a>"));
+    }
+
+    @Test
+    public void discoversOnlyExplicitCurseForgeModLinksFromMcModPage() {
+        String html = """
+                <html><body>
+                  <a href="https://www.curseforge.com/minecraft/mc-mods/creepereasybuilding">CurseForge</a>
+                  <a href="https://curseforge.com/minecraft/modpacks/example-pack">Not a mod</a>
+                  <a href="https://evil.example/minecraft/mc-mods/fake">External</a>
+                </body></html>
+                """;
+
+        assertEquals("creepereasybuilding", McModSearchClient.findLinkedCurseForgeProjectSlug(html));
+        assertNull(McModSearchClient.findLinkedCurseForgeProjectSlug(
+                "<a href=\"https://evil.example/minecraft/mc-mods/fake\">fake</a>"));
+        assertNull(McModSearchClient.findLinkedCurseForgeProjectSlug(
+                "<a href=\"https://curseforge.com/minecraft/modpacks/example-pack\">pack</a>"));
+    }
+
+    @Test
+    public void acceptsOnlyRealFilesMatchingSelectedGameAndLoader() {
+        RemoteMod.Version compatible = new RemoteMod.Version(null, "123", "test", "test.jar",
+                null, Instant.EPOCH, RemoteMod.VersionType.Release,
+                new RemoteMod.File(Map.of(), "https://cdn.example/test.jar", "test.jar"),
+                Collections.emptyList(), List.of("1.20.1"), List.of(ModLoaderType.FORGE));
+
+        org.junit.Assert.assertTrue(McModSearchClient.isInstallableVersion(
+                compatible, "1.20.1", ModLoaderType.FORGE));
+        org.junit.Assert.assertFalse(McModSearchClient.isInstallableVersion(
+                compatible, "1.19.4", ModLoaderType.FORGE));
+        org.junit.Assert.assertFalse(McModSearchClient.isInstallableVersion(
+                compatible, "1.20.1", ModLoaderType.FABRIC));
+    }
+
+    @Test
+    public void rejectsVersionsWithoutDownloadableFileUrls() {
+        RemoteMod.Version missingUrl = new RemoteMod.Version(null, "123", "test", "test.jar",
+                null, Instant.EPOCH, RemoteMod.VersionType.Release,
+                new RemoteMod.File(Map.of(), "", "test.jar"),
+                Collections.emptyList(), List.of("1.20.1"), List.of(ModLoaderType.FORGE));
+        RemoteMod.Version missingFilename = new RemoteMod.Version(null, "123", "test", "test.jar",
+                null, Instant.EPOCH, RemoteMod.VersionType.Release,
+                new RemoteMod.File(Map.of(), "https://cdn.example/test.jar", ""),
+                Collections.emptyList(), List.of("1.20.1"), List.of(ModLoaderType.FORGE));
+
+        org.junit.Assert.assertFalse(McModSearchClient.isInstallableVersion(
+                missingUrl, "1.20.1", ModLoaderType.FORGE));
+        org.junit.Assert.assertFalse(McModSearchClient.isInstallableVersion(
+                missingFilename, "1.20.1", ModLoaderType.FORGE));
     }
 
     @Test

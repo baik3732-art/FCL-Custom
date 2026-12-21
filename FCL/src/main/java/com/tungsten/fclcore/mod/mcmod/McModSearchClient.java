@@ -11,6 +11,11 @@ package com.tungsten.fclcore.mod.mcmod;
 
 import com.tungsten.fclcore.mod.RemoteMod;
 import com.tungsten.fclcore.mod.RemoteModRepository;
+import com.tungsten.fclcore.mod.ModLoaderType;
+import com.tungsten.fclcore.mod.curse.CurseAddon;
+import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository;
+import com.tungsten.fclcore.download.DownloadProvider;
+import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository;
 import com.tungsten.fclcore.util.io.HttpRequest;
 
 import org.jsoup.Jsoup;
@@ -26,6 +31,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
 /**
@@ -52,10 +61,210 @@ public final class McModSearchClient {
         String html = HttpRequest.GET(SEARCH_URL + encoded)
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "text/html,application/xhtml+xml")
-                .timeout(6000)
-                .retry(1)
+                .timeout(5000)
+                .retry(0)
                 .getString();
         return parseResults(html);
+    }
+
+    /**
+     * Resolve a downloadable author-linked project, trying Modrinth before CurseForge.
+     */
+    public static RemoteMod resolveLinkedProject(String pageUrl, DownloadProvider downloadProvider,
+                                                  String gameVersion, ModLoaderType loader) throws IOException {
+        String normalizedPageUrl = normalizeProjectUrl(pageUrl);
+        if (normalizedPageUrl == null) {
+            throw new IOException("Invalid MC百科 project URL");
+        }
+        String html = HttpRequest.GET(normalizedPageUrl)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml")
+                .timeout(4000)
+                .retry(0)
+                .getString();
+        IOException sourceFailure = null;
+        String modrinthId = findLinkedModrinthProjectId(html);
+        if (modrinthId != null) {
+            try {
+                RemoteMod project = ModrinthRemoteModRepository.MODS.getModById(modrinthId);
+                if (hasInstallableVersion(project, downloadProvider, gameVersion, loader)) {
+                    return project;
+                }
+            } catch (IOException e) {
+                sourceFailure = e;
+            }
+        }
+        String curseForgeSlug = findLinkedCurseForgeProjectSlug(html);
+        if (curseForgeSlug != null) {
+            try {
+                RemoteModRepository.SearchResult result = CurseForgeRemoteModRepository.MODS.search(
+                        downloadProvider, gameVersion == null ? "" : gameVersion, null, 0, 20,
+                        curseForgeSlug, RemoteModRepository.SortType.POPULARITY, RemoteModRepository.SortOrder.DESC);
+                RemoteMod matched = result.getResults()
+                        .filter(project -> project != null && project.getData() != null
+                                && curseForgeSlug.equalsIgnoreCase(project.getSlug()))
+                        .findFirst().orElse(null);
+                if (hasInstallableVersion(matched, downloadProvider, gameVersion, loader)) {
+                    return matched;
+                }
+            } catch (IOException e) {
+                if (sourceFailure == null) sourceFailure = e;
+                else sourceFailure.addSuppressed(e);
+            }
+        }
+        if (sourceFailure != null) {
+            throw sourceFailure;
+        }
+        return null;
+    }
+
+    static String findLinkedCurseForgeProjectSlug(String html) {
+        if (html == null || html.isEmpty()) {
+            return null;
+        }
+        Document document = Jsoup.parse(html);
+        for (Element link : document.select("a[href]")) {
+            String href = link.attr("href").trim();
+            try {
+                java.net.URI uri = java.net.URI.create(href.startsWith("//") ? "https:" + href : href);
+                String host = uri.getHost();
+                if (host == null || !(host.equalsIgnoreCase("curseforge.com")
+                        || host.equalsIgnoreCase("www.curseforge.com"))) {
+                    continue;
+                }
+                String[] segments = uri.getPath().split("/");
+                if (segments.length == 4 && "minecraft".equals(segments[1])
+                        && "mc-mods".equals(segments[2])
+                        && segments[3].matches("[A-Za-z0-9-]{2,128}")) {
+                    return segments[3];
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Ignore malformed or relative non-platform links.
+            }
+        }
+        return null;
+    }
+
+    static String findLinkedModrinthProjectId(String html) {
+        if (html == null || html.isEmpty()) {
+            return null;
+        }
+        Document document = Jsoup.parse(html);
+        for (Element link : document.select("a[href]")) {
+            String href = link.attr("href").trim();
+            try {
+                java.net.URI uri = java.net.URI.create(href.startsWith("//") ? "https:" + href : href);
+                String host = uri.getHost();
+                if (host == null || !(host.equalsIgnoreCase("modrinth.com")
+                        || host.equalsIgnoreCase("www.modrinth.com"))) {
+                    continue;
+                }
+                String[] segments = uri.getPath().split("/");
+                if (segments.length == 3 && "mod".equals(segments[1])
+                        && segments[2].matches("[A-Za-z0-9_-]{2,128}")) {
+                    return segments[2];
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Ignore malformed or relative non-platform links.
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Experimental installable-only fallback. Resolve explicit author links in parallel,
+     * but return only projects whose source API exposes a real file URL for the selected game.
+     */
+    public static Page searchInstallableFallback(String keyword, int pageOffset, int pageSize,
+                                                   boolean enabled, boolean allCategories,
+                                                   DownloadProvider downloadProvider, String gameVersion,
+                                                   ModLoaderType loader) throws IOException {
+        if (!enabled || !allCategories || keyword == null || keyword.trim().isEmpty()
+                || pageOffset < 0 || pageSize <= 0) {
+            return null;
+        }
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+        List<Result> all = search(keyword);
+        int candidatePageSize = Math.min(pageSize, 8);
+        int start = Math.min(pageOffset * candidatePageSize, all.size());
+        int end = Math.min(start + candidatePageSize, all.size());
+        if (start >= end) {
+            return null;
+        }
+        List<CompletableFuture<RemoteMod>> candidates = new ArrayList<>();
+        for (Result result : all.subList(start, end)) {
+            candidates.add(CompletableFuture.supplyAsync(() -> {
+                try {
+                    return resolveLinkedProject(result.pageUrl(), downloadProvider, gameVersion, loader);
+                } catch (IOException e) {
+                    return null;
+                }
+            }));
+        }
+        CompletableFuture<Void> allCandidates = CompletableFuture.allOf(
+                candidates.toArray(new CompletableFuture<?>[0]));
+        long remaining = deadline - System.nanoTime();
+        try {
+            if (remaining > 0) {
+                allCandidates.get(remaining, TimeUnit.NANOSECONDS);
+            }
+        } catch (ExecutionException | TimeoutException ignored) {
+            // Keep any completed matches; one slow source must not block the rest.
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        List<RemoteMod> installable = new ArrayList<>();
+        for (CompletableFuture<RemoteMod> candidate : candidates) {
+            if (candidate.isDone() && !candidate.isCompletedExceptionally() && !candidate.isCancelled()) {
+                RemoteMod project = candidate.getNow(null);
+                if (project != null && !installable.contains(project)) {
+                    installable.add(project);
+                }
+            } else {
+                candidate.cancel(true);
+            }
+        }
+        if (installable.isEmpty()) {
+            return null;
+        }
+        return new Page(installable, (int) Math.ceil((double) all.size() / candidatePageSize));
+    }
+
+    static boolean hasInstallableVersion(RemoteMod project, DownloadProvider downloadProvider,
+                                         String gameVersion, ModLoaderType loader) throws IOException {
+        if (project == null || project.getData() == null) {
+            return false;
+        }
+        Stream<RemoteMod.Version> versions;
+        if (project.getData() instanceof CurseAddon) {
+            versions = CurseForgeRemoteModRepository.MODS.getRemoteVersionsById(
+                    project.getModID(), downloadProvider);
+        } else if (project.getData() instanceof ModrinthRemoteModRepository.Project
+                || project.getData() instanceof ModrinthRemoteModRepository.ProjectSearchResult) {
+            versions = ModrinthRemoteModRepository.MODS.getRemoteVersionsById(project.getModID());
+        } else {
+            return false;
+        }
+        try (Stream<RemoteMod.Version> stream = versions) {
+            return stream.anyMatch(version -> isInstallableVersion(version, gameVersion, loader));
+        }
+    }
+
+    static boolean isInstallableVersion(RemoteMod.Version version, String gameVersion, ModLoaderType loader) {
+        if (version == null || version.file() == null
+                || version.file().url() == null || version.file().url().trim().isEmpty()
+                || version.file().filename() == null || version.file().filename().trim().isEmpty()) {
+            return false;
+        }
+        List<String> gameVersions = version.gameVersions();
+        if (gameVersion != null && !gameVersion.trim().isEmpty()
+                && gameVersions != null && !gameVersions.isEmpty()
+                && !gameVersions.contains(gameVersion)) {
+            return false;
+        }
+        List<ModLoaderType> loaders = version.loaders();
+        return loader == null || loaders == null || loaders.isEmpty()
+                || loaders.contains(loader) || loaders.contains(ModLoaderType.UNKNOWN);
     }
 
     public static Page searchFallback(String keyword, int pageOffset, int pageSize,
