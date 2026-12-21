@@ -325,6 +325,11 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
      * Modrinth ID 进行跨平台回退。没有可靠映射时保留原始错误，不根据 slug 猜测。
      */
     private List<RemoteMod.Version> loadVersionsWithFallback() throws IOException {
+        boolean worldMode = pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD;
+        if (worldMode) {
+            WorldSearchDiagnostics.bindRequestId(worldDiagnosticId);
+        }
+        try {
         try {
             List<RemoteMod.Version> primaryVersions = addon.getData().loadVersions(repository)
                     .collect(Collectors.toList());
@@ -369,10 +374,15 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                 throw fallbackFailure;
             }
         }
+        } finally {
+            if (worldMode) {
+                WorldSearchDiagnostics.clearRequestId();
+            }
+        }
     }
 
     /**
-     * 按当前选中的目录/版本重算推荐版本并刷新版本列表。
+     * 按当前选中的目录/版本重算推荐版本并刷新版本列表.
      * 由选中版本/Profile 状态流的 observe 驱动（attach 重放当前值，变化时自动重算），
      * 首次版本数据加载完成后也会调用一次。
      */
