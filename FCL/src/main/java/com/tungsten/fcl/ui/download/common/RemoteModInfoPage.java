@@ -274,7 +274,8 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
             Logging.LOG.info("[WORLD_DIAG] detail_versions_begin requestId=" + worldDiagnosticId
                     + " projectId=" + addon.getModID()
                     + " repository=" + (repository == null ? "null" : repository.getClass().getSimpleName())
-                    + " providerAwareRepository=" + (repository instanceof CurseForgeRemoteModRepository)
+                    + " directCurseForgeRepository=" + (repository instanceof CurseForgeRemoteModRepository)
+                    + " versionQueryProvider=none (base loadVersions(repository) overload)"
                     + " downloadCallbackPresent=" + (callback != null));
         }
 
