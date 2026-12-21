@@ -279,7 +279,8 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
     private void exportLog() {
         thread(() -> {
             Path logFile = new File(new File(FCLPath.SHARED_COMMON_DIR).getParent(), "fcl-exported-logs-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss")) + ".log").toPath().toAbsolutePath();
-            LOG.info("Exporting logs to " + logFile);
+            LOG.info("Exporting launcher logs");
+            Logging.flush();
             try {
                 Path logDirectory = Paths.get(FCLPath.LOG_DIR);
                 java.util.List<Path> persistedLogs;
