@@ -137,6 +137,17 @@ public final class Logging {
         LOG.addHandler(consoleHandler);
     }
 
+    /** Flush all configured handlers before the diagnostic exporter reads persisted log files. */
+    public static void flush() {
+        for (Handler handler : LOG.getHandlers()) {
+            try {
+                handler.flush();
+            } catch (RuntimeException ignored) {
+                // A failing optional handler must not prevent export from the remaining handlers.
+            }
+        }
+    }
+
     public static byte[] getRawLogs() {
         return storedLogs.toByteArray();
     }
@@ -172,7 +183,7 @@ public final class Logging {
 
         Throwable thrown = record.getThrown();
         if (thrown == null) {
-            return builder.toString();
+            return filterForbiddenToken(builder.toString());
         } else {
             StringWriter writer = new StringWriter(builder.length() + 2048);
             writer.getBuffer().append(builder);
@@ -180,7 +191,9 @@ public final class Logging {
                 thrown.printStackTrace(printWriter);
             }
 
-            return writer.toString();
+            // Exception messages can include request URLs or header fragments.
+            // Sanitize the complete stack trace, not only the one-line log message.
+            return filterForbiddenToken(writer.toString());
         }
     }
 
