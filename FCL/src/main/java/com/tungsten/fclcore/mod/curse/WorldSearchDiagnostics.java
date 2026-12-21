@@ -54,6 +54,10 @@ public final class WorldSearchDiagnostics {
         return current != null ? current : nextRequestId();
     }
 
+    public static Long currentRequestIdOrNull() {
+        return CURRENT_REQUEST_ID.get();
+    }
+
     public static String providerName(DownloadProvider provider) {
         while (provider instanceof DownloadProviderWrapper wrapper) {
             provider = wrapper.getProvider();
