@@ -1451,7 +1451,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 Toast.LENGTH_LONG).show();
     }
 
-
     private void openChatGPT() {
         if (!ChatGPTProxyManager.isConnected(getContext())) {
             Toast.makeText(getContext(), R.string.chatgpt_node_required, Toast.LENGTH_LONG).show();
@@ -1808,7 +1807,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             adapter.refreshInstalledState();
         }
     }
-
 
     @Override
     public void onClick(View v) {
