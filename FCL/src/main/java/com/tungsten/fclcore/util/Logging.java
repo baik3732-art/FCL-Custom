@@ -43,7 +43,7 @@ public final class Logging {
     private static final Pattern SECRET_ASSIGNMENT_PATTERN = Pattern.compile(
             "(?i)([\\\"']?(?:x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)[\\\"']?\\s*[:=]\\s*[\\\"']?)([^\\s,;&\\\"']+)");
     private static final Pattern SECRET_QUERY_PATTERN = Pattern.compile(
-            "(?i)([?&](?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|token)=)[^&\\s#]+");
+            "(?i)([?&](?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|token|signature|sig|x-amz-credential|x-amz-security-token|x-amz-signature)=)[^&\\s#]+");
     private static final Pattern SEARCH_QUERY_PATTERN = Pattern.compile(
             "(?i)([?&]searchFilter=)[^&\\s#]+");
 
