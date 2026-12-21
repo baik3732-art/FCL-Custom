@@ -73,6 +73,7 @@ import com.tungsten.fclcore.mod.RemoteModRepository;
 import com.tungsten.fclcore.mod.curse.CurseAddon;
 import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository;
 import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository;
+import com.tungsten.fclcore.mod.mcmod.McModSearchClient;
 import com.tungsten.fclcore.task.FileDownloadTask;
 import com.tungsten.fclcore.task.Schedulers;
 import com.tungsten.fclcore.task.Task;
@@ -259,7 +260,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 aggregateModrinthRepository = null;
                 break;
         }
-
         // 下载回调（按模式决定安装目录）：触发下载时动态取当前选中的游戏目录与版本，
         // 避免页面存活期间切换目录后仍下载到旧目录
         switch (pageId) {
@@ -279,7 +279,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 callback = null;
                 break;
         }
-
         // 下载源（世界模式固定 CurseForge，无 Modrinth）。
         // 恢复期间临时移除监听，避免 downloadSource 变化触发 refreshCategory 的重复搜索
         downloadSource.removeListener(sourceListener);
@@ -311,7 +310,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             binding.modloader.setSelection(searchState.modLoaderPosition);
             applyModLoader(searchState.modLoaderPosition);
         }
-
         // 恢复该模式的搜索条件（搜索框/游戏版本/排序；分类在分类列表就绪后恢复）
         nameEditText.setText(searchState.searchFilter);
         int versionIndex = Math.max(versionList.indexOf(searchState.userGameVersion), 0);
@@ -416,12 +414,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             this.type = type;
             this.pinnedSource = pinnedSource;
         }
-
         private boolean useModrinth() {
             String modrinth = getContext().getString(R.string.mods_modrinth);
             return modrinth.equals(pinnedSource != null ? pinnedSource : downloadSource.get());
         }
-
         @Override
         protected RemoteModRepository getBackedRemoteModRepository() {
             if (useModrinth()) {
@@ -430,7 +426,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 return curseRepository;
             }
         }
-
         @Override
         protected SortType getBackedRemoteModRepositorySortOrder() {
             if (useModrinth()) {
@@ -439,12 +434,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 return SortType.POPULARITY;
             }
         }
-
         @Override
         public Type getType() {
             return type;
         }
-
         @Override
         public Optional<RemoteMod.Version> getRemoteVersionByLocalFile(LocalModFile localModFile, Path file) throws IOException {
             RemoteModRepository backed = getBackedRemoteModRepository();
@@ -453,7 +446,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             }
             return backed.getRemoteVersionByLocalFile(localModFile, file);
         }
-
         @Override
         public Stream<RemoteMod.Version> getRemoteVersionsById(String id) throws IOException {
             RemoteModRepository backed = getBackedRemoteModRepository();
@@ -529,6 +521,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         if (isModrinthSearchResultClass(mod.getData().getClass())) {
             return getContext().getString(R.string.mods_modrinth);
         }
+        if (mod.getData() instanceof McModSearchClient.Result) return "MC百科";
         return "";
     }
 
@@ -653,7 +646,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     if (aggregateSearch) {
                         outcome = searchAggregated(curseSearchRepository, modrinthSearchRepository,
                                 searchDownloadProvider, userGameVersion, category instanceof DownloadCategory dc ? dc : null,
-                                pageOffset, searchFilter, sort, loaderForSearch);
+                                pageOffset, searchFilter, sort, loaderForSearch,
+                                searchPageId == PAGE_ID_DOWNLOAD_MOD);
                     } else {
                         RemoteModRepository.SearchResult result = selectedRepository.search(
                                 searchDownloadProvider, userGameVersion, selectedCategory, pageOffset,
@@ -798,7 +792,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                            String userGameVersion, @Nullable DownloadCategory category,
                                            int pageOffset, String searchFilter,
                                            RemoteModRepository.SortType sort,
-                                           @Nullable ModLoaderType loaderForSearch) throws IOException {
+                                           @Nullable ModLoaderType loaderForSearch,
+                                           boolean allowMcModFallback) throws IOException {
         boolean canSearchModrinth = category == null || category.isAll() || category.getMrId() != null;
         boolean canSearchCurseForge = category == null || category.isAll() || category.getCfId() != null;
         RemoteModRepository.SearchResult modrinthResult = null;
@@ -819,7 +814,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 Logging.LOG.log(Level.WARNING, "聚合搜索 Modrinth 主源失败，准备尝试 CurseForge 兜底", e);
             }
         }
-
         ArrayList<RemoteMod> modrinthMods = modrinthResult == null
                 ? new ArrayList<>()
                 : modrinthResult.getResults().collect(Collectors.toCollection(ArrayList::new));
@@ -830,7 +824,22 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     + " curseForgeFallback=skipped");
             return new SearchOutcome(modrinthMods, modrinthResult.getTotalPages(), null);
         }
-
+        // MC百科 is the second-priority metadata source: query it after Modrinth
+        // has no usable results, before spending time on CurseForge.
+        // Its entries open the encyclopedia page; no download URL is synthesized.
+        try {
+            McModSearchClient.Page page = McModSearchClient.searchFallback(searchFilter,
+                    pageOffset, SEARCH_PAGE_SIZE, allowMcModFallback, category == null || category.isAll());
+            if (page != null && !page.results().isEmpty()) {
+                Logging.LOG.info("[MOD_SEARCH_ROUTE] source=MC百科 fallbackReason=providers_empty"
+                        + " resultCount=" + page.results().size());
+                return new SearchOutcome(new ArrayList<>(page.results()), page.totalPages(),
+                        "当前结果来自 MC 百科，仅提供资料页面，不代表存在可下载文件。");
+            }
+        } catch (IOException mcModError) {
+            Logging.LOG.log(Level.WARNING, "MC百科 metadata fallback failed", mcModError);
+            // A metadata-source failure must not block the final CurseForge fallback.
+        }
         if (!canSearchCurseForge) {
             if (modrinthError != null) {
                 throw modrinthError;
@@ -838,7 +847,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             return new SearchOutcome(new ArrayList<>(),
                     modrinthResult == null ? 0 : modrinthResult.getTotalPages(), null);
         }
-
         // CurseForge is a last-resort source: query it only after Modrinth has failed
         // or returned no installable projects for the same search/filter.
         RemoteModRepository.SearchResult curseResult = null;
@@ -855,19 +863,17 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             curseError = e;
             Logging.LOG.log(Level.WARNING, "聚合搜索 CurseForge 兜底源失败", e);
         }
-
+        ArrayList<RemoteMod> curseMods = curseResult == null
+                ? new ArrayList<>()
+                : curseResult.getResults().collect(Collectors.toCollection(ArrayList::new));
+        curseMods = filterLoaderCompatibleResults(curseMods, loaderForSearch,
+                curseSearchRepository, modrinthSearchRepository);
         if (curseResult == null && modrinthError != null) {
             throw modrinthError;
         }
         if (curseResult == null && curseError != null && modrinthResult == null) {
             throw curseError;
         }
-
-        ArrayList<RemoteMod> curseMods = curseResult == null
-                ? new ArrayList<>()
-                : curseResult.getResults().collect(Collectors.toCollection(ArrayList::new));
-        curseMods = filterLoaderCompatibleResults(curseMods, loaderForSearch,
-                curseSearchRepository, modrinthSearchRepository);
         String warning = modrinthError != null
                 ? getContext().getString(R.string.search_aggregate_partial,
                         getContext().getString(R.string.mods_modrinth),
@@ -879,7 +885,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return new SearchOutcome(curseMods,
                 curseResult == null ? 0 : curseResult.getTotalPages(), warning);
     }
-
     /**
      * 在决定是否启动 CurseForge 兜底前，先应用当前加载器兼容性筛选。
      * 如果 Modrinth 只返回了其他加载器的项目，这些项目不应阻止 CurseForge 兜底。
@@ -1028,7 +1033,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         if (!(firstCurse && secondModrinth) && !(secondCurse && firstModrinth)) {
             return false;
         }
-
         RemoteMod curseMod = firstCurse ? first : second;
         String mappedModrinthSlug = curatedModrinthSlug(curseMod);
         return CrossSourceProjectDeduplicator.isSameCrossSourceProject(
@@ -1068,21 +1072,23 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 nullRecords++;
                 continue;
             }
-
             Object data = mod.getData();
             boolean modrinthSource = data instanceof ModrinthRemoteModRepository.Project
                     || data instanceof ModrinthRemoteModRepository.ProjectSearchResult;
+            boolean mcModSource = data instanceof McModSearchClient.Result;
             boolean supportedSource = isSupportedSearchResultData(data);
-            boolean hasDownloadableVersion = !(data instanceof ModrinthRemoteModRepository.ProjectSearchResult searchResult)
+            boolean hasDownloadableVersion = data instanceof McModSearchClient.Result
+                    || !(data instanceof ModrinthRemoteModRepository.ProjectSearchResult searchResult)
                     || searchResult.hasDownloadableVersion();
             if (data instanceof CurseAddon) {
                 curseForgeRecords++;
             } else if (modrinthSource) {
                 modrinthRecords++;
+            } else if (mcModSource) {
+                // Metadata-only MC百科 entries are valid and intentionally have no file.
             } else {
                 missingSource++;
             }
-
             boolean hasTitle = mod.getTitle() != null && !mod.getTitle().trim().isEmpty();
             boolean hasSlug = mod.getSlug() != null && !mod.getSlug().trim().isEmpty();
             if (!hasTitle) missingTitle++;
@@ -1092,7 +1098,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             }
             valid.add(mod);
         }
-
         int rejected = results.size() - valid.size();
         if (rejected > 0) {
             Logging.LOG.log(Level.WARNING, "[MOD_DIAG] search_result_filter input=" + results.size()
@@ -1107,11 +1112,21 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     static boolean isSupportedSearchResultData(Object data) {
         return data instanceof CurseAddon
                 || data instanceof ModrinthRemoteModRepository.Project
-                || data instanceof ModrinthRemoteModRepository.ProjectSearchResult;
+                || data instanceof ModrinthRemoteModRepository.ProjectSearchResult
+                || data instanceof McModSearchClient.Result;
     }
 
     private RemoteModListAdapter createAdapter(ArrayList<RemoteMod> list) {
         return new RemoteModListAdapter(getContext(), this, list, mod -> {
+            if (mod != null && mod.getData() instanceof McModSearchClient.Result mcMod) {
+                try {
+                    getContext().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(mcMod.pageUrl())));
+                } catch (Exception e) {
+                    Toast.makeText(getContext(), "无法打开 MC 百科页面", Toast.LENGTH_SHORT).show();
+                    Logging.LOG.log(Level.WARNING, "Failed to open MC百科 project page", e);
+                }
+                return;
+            }
             RemoteModInfoPage page = new RemoteModInfoPage(getContext(), FCLPage.PAGE_ID_TEMP, this, mod, callback);
             UIManager.getInstance().getDownloadUI().showTempPage(page);
         });
@@ -1174,7 +1189,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         searchState = new ViewModelProvider(getActivity()).get(DownloadSearchViewModel.class).getState(getPageId());
         searchLayout = findViewById(R.id.search_layout);
         ThemeEngine.getInstance().registerEvent(searchLayout, () -> searchLayout.setBackgroundTintList(new ColorStateList(new int[][]{{}}, new int[]{ThemeEngine.getInstance().getTheme().getLtColor()})));
-
         search = findViewById(R.id.search);
         search.setOnClickListener(this);
         aiSearch = findViewById(R.id.ai_search);
@@ -1218,7 +1232,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             public void onViewAttachedToWindow(View view) {
                 refreshChatGPTNodeStatus();
             }
-
             @Override
             public void onViewDetachedFromWindow(View view) {
                 // No action required when detached.
@@ -1231,14 +1244,12 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         installModpack.setOnClickListener(this);
         translate = findViewById(R.id.translate);
         translate.setOnClickListener(this);
-
         nameEditText = findViewById(R.id.name);
         sourceText = findViewById(R.id.download_source_text);
         sourceSpinner = findViewById(R.id.download_source);
         gameVersionSpinner = findViewById(R.id.game_version);
         categorySpinner = findViewById(R.id.category);
         sortSpinner = findViewById(R.id.sort);
-
         listLayout = findViewById(R.id.list_layout);
         page = findViewById(R.id.page);
         next = findViewById(R.id.next);
@@ -1269,7 +1280,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         last.setOnClickListener(this);
         retry.setOnClickListener(this);
         page.setOnClickListener(this);
-
         nameEditText.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 search();
@@ -1278,13 +1288,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             return false;
         });
         nameEditText.setHint(supportChinese.get() ? getContext().getString(R.string.search_hint_chinese) : getContext().getString(R.string.search_hint_english));
-
         versionList.addAll(Arrays.stream(RemoteModRepository.DEFAULT_GAME_VERSIONS).collect(Collectors.toList()));
         versionList.add(0, "");
         gameVersionSpinner.setItems(versionList);
         gameVersionSpinner.setSelection(0);
         gameVersionSpinner.setOnItemSelectedListener((index, item) -> gameVersion.set(item));
-
         // 占位分类（switchType 时按模式重建：本地化模式为统一静态表，世界模式为动态 CF 分类树）
         categoryData.add(DownloadCategory.ALL);
         ArrayList<String> categoryStringList = categoryData.stream().map(this::categoryLabel).collect(Collectors.toCollection(ArrayList::new));
@@ -1293,7 +1301,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         category.set(categoryData.get(0));
         categorySpinner.setOnItemSelectedListener((index, item) -> category.set(categoryData.get(index)));
         downloadSource.addListener(sourceListener);
-
         ArrayList<String> sorts = new ArrayList<>();
         sorts.add(getContext().getString(R.string.curse_sort_popularity));
         sorts.add(getContext().getString(R.string.curse_sort_name));
@@ -1307,7 +1314,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         sortSpinner.setOnItemSelectedListener((index, item) -> sortType.set(RemoteModRepository.SortType.values()[index]));
         pageOffset.addListener(observable -> getActivity().runOnUiThread(() -> page.setText(getContext().getString(R.string.search_page_n, pageOffset.get() + 1, pageCount.get() == -1 ? "-" : pageCount.getValue().toString()))));
         pageCount.addListener(observable -> getActivity().runOnUiThread(() -> page.setText(getContext().getString(R.string.search_page_n, pageOffset.get() + 1, pageCount.get() == -1 ? "-" : pageCount.getValue().toString()))));
-
         // Mod 模式特有的加载器筛选
         List<String> modLoaderList = new ArrayList<>();
         modLoaderList.add(getContext().getString(R.string.curse_category_0));
@@ -1416,7 +1422,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             Toast.makeText(getContext(), "请先输入资源名称", Toast.LENGTH_SHORT).show();
             return;
         }
-
         String resourceType;
         switch (pageId) {
             case PAGE_ID_DOWNLOAD_MODPACK:
@@ -1435,17 +1440,14 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 resourceType = "模组";
                 break;
         }
-
         String prompt = "请使用联网搜索，帮我查找 Minecraft Java 版的" + resourceType + "「" + keyword + "」。"
                 + "优先参考 Modrinth、CurseForge 和 GitHub 的官方项目页面；说明项目用途、支持的 Minecraft 版本和加载器，"
                 + "并提供官方项目页及可信下载来源。对无法确认的信息请明确标注，不要编造。";
-
         ClipboardManager clipboard = (ClipboardManager) getContext()
                 .getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null) {
             clipboard.setPrimaryClip(ClipData.newPlainText("DeepSeek 搜索问题", prompt));
         }
-
         Intent intent = new Intent(getActivity(), com.tungsten.fcl.activity.DeepSeekActivity.class);
         getActivity().startActivity(intent);
         Toast.makeText(getContext(),
@@ -1628,14 +1630,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private void download(Context context, RemoteMod.Version file, String subdirectoryName) {
         Profile profile = Profiles.getSelectedProfile();
         String version = profile.getSelectedVersion();
-
         Path runDirectory = version != null && profile.getRepository().hasVersion(version) ? profile.getRepository().getRunDirectory(version).toPath() : profile.getRepository().getBaseDirectory().toPath();
         Path modsDirectory = runDirectory.resolve(subdirectoryName);
         ModManager modManager = version == null ? null : profile.getRepository().getModManager(version);
-
         DownloadAddonDialog dialog = new DownloadAddonDialog(context, file.file().filename(), name -> {
             Path dest = modsDirectory.resolve(name);
-
             FileDownloadTask fileTask = new FileDownloadTask(NetworkUtils.toURL(file.file().url()), dest.toFile(), file.file().getIntegrityCheck());
             fileTask.setName(file.name());
             Task<Void> downloadTask = Task.composeAsync(() -> fileTask);
@@ -1675,9 +1674,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         Path runDirectory = profile.getRepository().hasVersion(version) ? profile.getRepository().getRunDirectory(version).toPath() : profile.getRepository().getBaseDirectory().toPath();
         Path modsDirectory = runDirectory.resolve(subdirectoryName);
         ModManager modManager = profile.getRepository().getModManager(version);
-
         Toast.makeText(context, context.getString(R.string.mods_dependency_resolving), Toast.LENGTH_SHORT).show();
-
         // 前置的兼容性以所选模组版本自身的 gameVersions / loaders 为准，解析完一起入队；
         // 本体已安装时跳过本体，前置仍会安装
         Task.supplyAsync(() -> ModDependenciesResolver.resolve(file, modsDirectory,
