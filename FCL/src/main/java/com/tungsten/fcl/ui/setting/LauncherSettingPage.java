@@ -302,10 +302,10 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
                 } else {
                     try (OutputStream output = Files.newOutputStream(logFile)) {
                         for (Path source : persistedLogs) {
-                            output.write(("\\n===== " + source.getFileName() + " =====\\n")
-                                    .getBytes(StandardCharsets.UTF_8));
+                            output.write((System.lineSeparator() + "===== " + source.getFileName() + " ====="
+                                    + System.lineSeparator()).getBytes(StandardCharsets.UTF_8));
                             Files.copy(source, output);
-                            output.write('\\n');
+                            output.write(System.lineSeparator().getBytes(StandardCharsets.UTF_8));
                         }
                     }
                 }
