@@ -144,13 +144,21 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         return true; // Transport I/O failures: resets, timeouts, DNS and TLS handshake errors.
     }
 
-    private static Response<List<CurseAddon.LatestFile>> fetchVersionPage(String pageUrl, URL candidate) throws IOException {
+    private static Response<List<CurseAddon.LatestFile>> fetchVersionPage(
+            String pageUrl, URL candidate, long diagnosticId, boolean worldVersions) throws IOException {
         IOException lastFailure = null;
         for (int attempt = 1; attempt <= 3; attempt++) {
             try {
-                return withApiKey(HttpRequest.GET(pageUrl))
-                        .getJson(new TypeToken<Response<List<CurseAddon.LatestFile>>>() {
-                        }.getType());
+                HttpRequest request = withApiKey(HttpRequest.GET(pageUrl));
+                request.filter((requestUrl, responseCode) -> {
+                    if (worldVersions) {
+                        LOG.info("[WORLD_DIAG] versions_http_status requestId=" + diagnosticId
+                                + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
+                                + " httpStatus=" + responseCode);
+                    }
+                });
+                return request.getJson(new TypeToken<Response<List<CurseAddon.LatestFile>>>() {
+                }.getType());
             } catch (IOException e) {
                 lastFailure = e;
                 if (markOfficialApiKeyRejected(candidate, e)) {
@@ -302,6 +310,13 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
             try {
                 HttpRequest request = withApiKey(HttpRequest.GET(candidate.toString()));
                 request.timeout(remainingTimeoutMillis);
+                request.filter((requestUrl, responseCode) -> {
+                    if (worldSearch) {
+                        LOG.info("[WORLD_DIAG] search_http_status requestId=" + diagnosticId
+                                + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
+                                + " httpStatus=" + responseCode);
+                    }
+                });
                 Response<List<CurseAddon>> candidateResponse = request
                         .getJson(new TypeToken<Response<List<CurseAddon>>>() {
                         }.getType());
@@ -685,7 +700,8 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                                     String pageUrl = NetworkUtils.withQuery(candidate.toString(), mapOf(
                                             pair("index", Integer.toString(index)),
                                             pair("pageSize", Integer.toString(currentPageSize))));
-                                    Response<List<CurseAddon.LatestFile>> response = fetchVersionPage(pageUrl, candidate);
+                                    Response<List<CurseAddon.LatestFile>> response = fetchVersionPage(
+                                            pageUrl, candidate, diagnosticId, worldVersions);
                                     if (worldVersions) {
                                         LOG.info("[WORLD_DIAG] versions_page_success requestId=" + diagnosticId
                                                 + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
@@ -824,7 +840,15 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                     for (URL candidate : candidates) {
                         try {
                             LOG.info("[WORLD_DIAG] fetching_categories section=" + section + " url=" + candidate);
-                            Response<List<CurseAddon.Category>> response = withApiKey(HttpRequest.GET(candidate.toString()))
+                            HttpRequest categoryRequest = withApiKey(HttpRequest.GET(candidate.toString()));
+                            categoryRequest.filter((requestUrl, responseCode) -> {
+                                if (worldCategories) {
+                                    LOG.info("[WORLD_DIAG] categories_http_status requestId=" + diagnosticId
+                                            + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
+                                            + " httpStatus=" + responseCode);
+                                }
+                            });
+                            Response<List<CurseAddon.Category>> response = categoryRequest
                                     .getJson(new TypeToken<Response<List<CurseAddon.Category>>>() {
                                     }.getType());
                             if (worldCategories) {
