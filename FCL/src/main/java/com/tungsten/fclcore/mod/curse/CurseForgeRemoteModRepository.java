@@ -70,6 +70,12 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
     private static final String PREFIX = "https://api.curseforge.com";
     private static final String apiKey = FCLApp.getAppContext().getString(R.string.curse_api_key);
 
+    static {
+        if (apiKey != null && !apiKey.isBlank() && !apiKey.equalsIgnoreCase("null")) {
+            com.tungsten.fclcore.util.Logging.registerAccessToken(apiKey);
+        }
+    }
+
     private static final int WORD_PERFECT_MATCH_WEIGHT = 5;
     private static final int SEARCH_TIMEOUT_MILLIS = 8_000;
     private static volatile boolean officialApiKeyRejected;
