@@ -4,7 +4,9 @@ import static android.content.Context.MODE_PRIVATE;
 import static com.tungsten.fclauncher.utils.Architecture.ARCH_X86;
 import static com.tungsten.fclauncher.utils.Architecture.is64BitsDevice;
 
+import android.app.ActivityManager;
 import android.content.Context;
+import android.content.pm.ConfigurationInfo;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -69,6 +71,17 @@ public class FCLauncher {
         log(bridge, "Architecture: " + Architecture.archAsString(Architecture.getDeviceArchitecture()));
         log(bridge, "CPU: " + getSocName());
         log(bridge, "Android SDK: " + Build.VERSION.SDK_INT);
+        ActivityManager activityManager = (ActivityManager) config.getContext().getSystemService(Context.ACTIVITY_SERVICE);
+        ConfigurationInfo deviceConfiguration = activityManager == null
+                ? null : activityManager.getDeviceConfigurationInfo();
+        int declaredGlesVersion = deviceConfiguration == null ? 0 : deviceConfiguration.reqGlEsVersion;
+        String declaredGlesText = declaredGlesVersion == 0
+                ? "unknown/not reported"
+                : String.format(Locale.ROOT, "%d.%d",
+                        (declaredGlesVersion >>> 16) & 0xffff,
+                        (declaredGlesVersion >>> 8) & 0xff);
+        log(bridge, "OpenGL ES (Android-reported): " + declaredGlesText
+                + " (declared device capability; not a live EGL probe)");
         log(bridge, "Language: " + Locale.getDefault());
 
         PackageManager pm = config.getContext().getPackageManager();
@@ -462,6 +475,22 @@ public class FCLauncher {
                 if (RendererPlugin.toggleEnabled(mgPrefs, "MG_COUNT_LAUNCH", true)) {
                     envMap.put("MG_COUNT_LAUNCH", "1");
                 }
+            } else if (renderer.isEqual(Renderer.ID_FCL_RENDERER_X)) {
+                // FCL Renderer X is a separately built MobileGlues-derived GLES backend.
+                // It uses its own app-private settings and adaptive shader-translation cache.
+                envMap.put("POJAV_RENDERER", "opengles3_mobileglues");
+                envMap.put("LIBGL_ES", "3");
+                envMap.put("LIBGL_EGL", "libfclrendererx.so");
+                envMap.put("POJAVEXEC_EGL", "libfclrendererx.so");
+                envMap.put("FCL_RENDERER_X_AUTO_CACHE", "1");
+                Map<String, String> rendererXPrefs = RendererPlugin.builtinEnvPrefs(Renderer.ID_FCL_RENDERER_X);
+                File rendererXDir = new File(config.getContext().getFilesDir(), "fclrendererx");
+                writeFclRendererXConfig(rendererXDir,
+                        RendererPlugin.builtinEnvConfigMap(config.getContext(), Renderer.ID_FCL_RENDERER_X));
+                envMap.put("MG_DIR_PATH", rendererXDir.getAbsolutePath());
+                if (RendererPlugin.toggleEnabled(rendererXPrefs, "MG_COUNT_LAUNCH", true)) {
+                    envMap.put("MG_COUNT_LAUNCH", "1");
+                }
             }
         }
     }
@@ -523,6 +552,48 @@ public class FCLauncher {
         if (newCfg.equals(oldCfg)) return;
         try {
             mgDir.mkdirs();
+            try (FileOutputStream out = new FileOutputStream(cfgFile)) {
+                out.write(newCfg.getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    /**
+     * Write FCL Renderer X defaults without overwriting user changes.
+     * A zero GLSL cache size enables the native RAM-aware cache profile.
+     */
+    private static void writeFclRendererXConfig(File rendererXDir, Map<String, String> prefs) {
+        File cfgFile = new File(rendererXDir, "config.json");
+        JSONObject json = new JSONObject();
+        String oldCfg = null;
+        if (cfgFile.isFile()) {
+            try {
+                oldCfg = new String(readFileBytes(cfgFile), StandardCharsets.UTF_8);
+                json = new JSONObject(oldCfg);
+            } catch (Throwable ignored) {
+                json = new JSONObject();
+            }
+        }
+        try {
+            if (!json.has("enableANGLE")) json.put("enableANGLE", 0);
+            if (!json.has("enableNoError")) json.put("enableNoError", 0);
+            if (!json.has("maxGlslCacheSize")) json.put("maxGlslCacheSize", 0);
+            if (!json.has("enableExtTimerQuery")) json.put("enableExtTimerQuery", 0);
+            if (!json.has("enableExtComputeShader")) json.put("enableExtComputeShader", 0);
+            if (!json.has("enableExtDirectStateAccess")) json.put("enableExtDirectStateAccess", 0);
+            if (!json.has("fsr1Setting")) json.put("fsr1Setting", 0);
+            if (!json.has("customGLVersion")) json.put("customGLVersion", 0);
+            // Reuse the MobileGlues config schema while keeping Renderer X's independent preferences/defaults.
+            // Unknown keys already written by the native backend remain untouched.
+            mergeMobileGluesConfig(json, prefs);
+        } catch (JSONException ignored) {
+            return;
+        }
+        String newCfg = json.toString();
+        if (newCfg.equals(oldCfg)) return;
+        try {
+            rendererXDir.mkdirs();
             try (FileOutputStream out = new FileOutputStream(cfgFile)) {
                 out.write(newCfg.getBytes(StandardCharsets.UTF_8));
             }

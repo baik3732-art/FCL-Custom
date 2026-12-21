@@ -69,17 +69,21 @@ public final class TerracottaNodeList {
         }
     }
 
+    private static final long CACHE_TTL_MS = 5 * 60 * 1000L;
     private static volatile List<URI> list;
+    private static volatile long lastFetchAtMs;
 
     public static List<URI> fetch() {
         List<URI> local = TerracottaNodeList.list;
-        if (local != null) {
+        long now = System.currentTimeMillis();
+        if (local != null && now - lastFetchAtMs < CACHE_TTL_MS) {
             return local;
         }
 
         synchronized (TerracottaNodeList.class) {
             local = TerracottaNodeList.list;
-            if (local != null) {
+            now = System.currentTimeMillis();
+            if (local != null && now - lastFetchAtMs < CACHE_TTL_MS) {
                 return local;
             }
 
@@ -113,13 +117,15 @@ public final class TerracottaNodeList {
                     local = List.copyOf(tmp);
                     LOG.log(Level.INFO, "Terracotta node list: " + local);
                 }
+                TerracottaNodeList.list = local;
+                TerracottaNodeList.lastFetchAtMs = System.currentTimeMillis();
+                return local;
             } catch (Exception e) {
-                LOG.log(Level.WARNING, "Failed to fetch terracotta node list", e);
-                local = List.of();
+                LOG.log(Level.WARNING, "Failed to fetch terracotta node list; a later request will retry", e);
+                // Keep a previous successful list as a temporary fallback, but never cache
+                // a failed empty result. The next host/join attempt can retry the request.
+                return local != null ? local : List.of();
             }
-
-            TerracottaNodeList.list = local;
-            return local;
         }
     }
 

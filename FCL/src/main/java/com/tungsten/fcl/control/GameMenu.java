@@ -70,6 +70,7 @@ import com.tungsten.fcl.setting.Controller;
 import com.tungsten.fcl.setting.Controllers;
 import com.tungsten.fcl.setting.GameOption;
 import com.tungsten.fcl.setting.MenuSetting;
+import com.tungsten.fcl.setting.PerformanceProfile;
 import com.tungsten.fclauncher.bridge.FCLBridge;
 import com.tungsten.fclauncher.bridge.FCLBridgeCallback;
 import com.tungsten.fclauncher.keycodes.AndroidKeycodeMap;
@@ -144,12 +145,11 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
     private FCLTextView rightMenuTitle;
     private FCLTabLayout menuTabs;
     private FCLButton addGroupButton;
+    private FCLButton createRoomButton;
     private LinearLayout editHistoryBar;
     private FCLButton editHistoryUndoButton;
     private FCLButton editHistoryRedoButton;
     private RecyclerView rightMenuList;
-
-    private MultiplayerDialog multiplayerDialog;
 
     private MenuView menuView;
 
@@ -510,6 +510,9 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
         });
         leftMenuList.setAdapter(leftMenuAdapter);
         leftMenuAdapter.rebuild();
+        createRoomButton = findViewById(R.id.create_room_button);
+        createRoomButton.setOnClickListener(v -> openMultiplayerHostDialog());
+        updateCreateRoomButtonVisibility();
         leftMenuList.addItemDecoration(new SpacingDecoration(
                 Math.round(6 * activity.getResources().getDisplayMetrics().density)));
 
@@ -537,6 +540,7 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
         });
         editModeProperty.addListener(i -> {
             leftMenuAdapter.rebuild();
+            updateCreateRoomButtonVisibility();
             if (!isEditMode()) {
                 // 退出编辑：恢复分类标签页面板（分类保持标签栏当前选中项）
                 if (rightMenuAdapter != null) {
@@ -584,6 +588,30 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
                 Toast.makeText(activity, R.string.tip_hide_menu_view, Toast.LENGTH_LONG).show();
             }
         });
+    }
+
+    private void updateCreateRoomButtonVisibility() {
+        if (createRoomButton != null) {
+            createRoomButton.setVisibility(!isSimulated() && !isEditMode() ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /**
+     * 在游戏内打开房主专用联机面板。当前 Minecraft 世界需先通过 ESC → 对局域网开放；
+     * FCL 负责创建 EasyTier 房间和邀请码，不假装替游戏自动开启 LAN。
+     */
+    private void openMultiplayerHostDialog() {
+        if (isSimulated() || activity == null) {
+            return;
+        }
+        int margin = ConvertUtils.dip2px(activity, 32);
+        int minWidth = ConvertUtils.dip2px(activity, 280);
+        int maxWidth = ConvertUtils.dip2px(activity, 560);
+        int minHeight = ConvertUtils.dip2px(activity, 260);
+        int maxHeight = ConvertUtils.dip2px(activity, 480);
+        int width = Math.max(minWidth, Math.min(AndroidUtilKt.getScreenWidth() - margin, maxWidth));
+        int height = Math.max(minHeight, Math.min(AndroidUtilKt.getScreenHeight() - margin, maxHeight));
+        new MultiplayerDialog(activity, activity, width, height, true).show();
     }
 
     private void initRightMenu() {
@@ -904,11 +932,12 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
 
         viewManager.setup();
 
-        // 初始化时应用开关副作用（FPS/内存线程、持续性能模式），
-        // 使重启后已开启的设置保持生效（开关行绑定不触发副作用回调）
+        // 初始化时应用 FPS/内存显示与性能档位；性能策略由 JVMActivity 统一管理。
         toggleFps(menuSetting.isShowFps());
         toggleMemory(menuSetting.isShowMemory());
-        activity.getWindow().setSustainedPerformanceMode(menuSetting.isPerformanceMode());
+        if (activity instanceof JVMActivity jvmActivity) {
+            jvmActivity.applyPerformanceProfile();
+        }
 
         if (new File(FCLPath.FILES_DIR, "cursor.gif").exists()) {
             Glide.with(getCursor()).asGif().skipMemoryCache(true).load(new File(FCLPath.FILES_DIR, "cursor.gif")).into(new CustomViewTarget<CursorView, GifDrawable>(getCursor()) {
@@ -1233,15 +1262,6 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
 
     private void handleRightButtonClick(RightMenuTag tag) {
         switch (tag) {
-            case OPEN_MULTIPLAYER: {
-                if (multiplayerDialog == null) {
-                    int width = (int) (AndroidUtilKt.getScreenWidth() * 0.7);
-                    int height = (int) (AndroidUtilKt.getScreenHeight() * 0.9);
-                    multiplayerDialog = new MultiplayerDialog(getActivity(), getActivity(), width, height);
-                }
-                multiplayerDialog.show();
-                break;
-            }
             case OPEN_QUICK_INPUT:
                 openQuickInput();
                 break;
@@ -1272,6 +1292,20 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
                 break;
             case FORCE_RESOLUTION_SIZE:
                 editForceResolutionSize();
+                break;
+            case PERFORMANCE_BALANCED:
+                menuSetting.setPerformanceProfile(PerformanceProfile.BALANCED);
+                if (activity instanceof JVMActivity jvmActivity) {
+                    jvmActivity.applyPerformanceProfile();
+                }
+                rightMenuAdapter.rebuild();
+                break;
+            case PERFORMANCE_AGGRESSIVE:
+                menuSetting.setPerformanceProfile(PerformanceProfile.AGGRESSIVE);
+                if (activity instanceof JVMActivity jvmActivity) {
+                    jvmActivity.applyPerformanceProfile();
+                }
+                rightMenuAdapter.rebuild();
                 break;
             case FORCE_EXIT: {
                 FCLAlertDialog.Builder builder = new FCLAlertDialog.Builder(activity);
@@ -1367,16 +1401,6 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
                 setGamepadControl(checked);
                 // 联动刷新：手柄关闭时输入模式选择器禁用
                 rightMenuAdapter.rebuild();
-                break;
-            case PERFORMANCE_MODE:
-                menuSetting.setPerformanceMode(checked);
-                activity.getWindow().setSustainedPerformanceMode(checked);
-                break;
-            case REQUEST_MAX_REFRESH_RATE:
-                menuSetting.setRequestMaxRefreshRate(checked);
-                if (getActivity() instanceof JVMActivity jvmActivity) {
-                    jvmActivity.applyMaxRefreshRatePolicy();
-                }
                 break;
             case FULLSCREEN:
                 // 与启动器设置页同一功能：更新主题持久化值并应用到当前窗口，
@@ -1659,11 +1683,12 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
         int screenHeight = AndroidUtilKt.getScreenHeight();
         if (fclBridge != null) {
             fclBridge.setScaleFactor(factor);
-            int width = (int) ((screenWidth + menuSetting.getCursorOffset()) * factor);
-            int height = (int) (screenHeight * factor);
+            float renderScale = FCLBridge.PERFORMANCE_RENDER_SCALE;
+            int width = Math.max(1, (int) ((screenWidth + menuSetting.getCursorOffset()) * factor * renderScale));
+            int height = Math.max(1, (int) (screenHeight * factor * renderScale));
             if (FCLBridge.FORCE_RESOLUTION) {
-                width = FCLBridge.FORCE_RESOLUTION_WIDTH;
-                height = FCLBridge.FORCE_RESOLUTION_HEIGHT;
+                width = Math.max(1, Math.round(FCLBridge.FORCE_RESOLUTION_WIDTH * renderScale));
+                height = Math.max(1, Math.round(FCLBridge.FORCE_RESOLUTION_HEIGHT * renderScale));
             }
             fclBridge.getSurfaceTexture().setDefaultBufferSize(width, height);
             fclBridge.pushEventWindow(width, height);

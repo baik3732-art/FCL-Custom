@@ -43,7 +43,8 @@ class RendererSelectItemAdapter(
             context.resources.displayMetrics.density
         )
         val renderer = renderers[position]
-        binding.title.text = renderer.des
+        // Renderer X has a distinct product name; other built-in renderers retain their descriptive labels.
+        binding.title.text = if (renderer.id == Renderer.ID_FCL_RENDERER_X) renderer.name else renderer.des
         val displayMax = renderer.displayMaxMCver.ifEmpty { renderer.maxMCver }
         val ver = when {
             renderer.minMCver.isNotEmpty() && displayMax.isNotEmpty() ->

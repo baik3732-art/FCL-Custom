@@ -1,4 +1,389 @@
+## [1.3.8.1] - 2026-12-15
+
+### 中文
+
+#### 🛠️ ChatGPT 节点生命周期修正
+1. sing-box 本地代理配置启动成功后，才将代理核心运行标志设为 true，修正状态检查无法确认连接的问题。
+2. 将 Activity 切换期间的后台断开宽限期从 500ms 延长至 1800ms，减少启动器内部打开其他功能时误触发断开的情况。
+3. 账号界面始终同时显示“连接 / 重连”和“强制断开”两个按钮；重连可用于恢复残留状态，强制断开不依赖当前状态判断。
+4. 保留真正离开启动器后自动断开的设计；VPN/TUN 授权不适用于当前普通本地代理模式。
+
+#### 🔍 验证状态
+- 本次为 Debug 修复候选，仍需 CI、APK 检查和 Android 实机回归。
+- 连接时闪退尚未获得 Android 系统崩溃堆栈，不能仅凭现有运行日志断言根因已解决。
+- 需重点实测：连接成功、切换启动器功能、打开 ChatGPT、手动强制断开、划掉后台后重新进入。
+
+### English
+
+#### ChatGPT proxy lifecycle fixes
+1. Mark the sing-box core as running only after the local proxy configuration call succeeds.
+2. Extend the activity-transition background grace period from 500ms to 1800ms to reduce accidental disconnects while opening other launcher features.
+3. Preserve automatic disconnect when the launcher genuinely goes to the background. VPN/TUN authorization is not applicable to this ordinary local-proxy mode.
+
+#### Validation
+- Debug candidate only; CI, APK inspection and Android device regression testing are still required.
+- The connection-time crash still lacks an Android system crash stack; existing launcher logs do not prove its root cause is fixed.
+- Verify connection, in-launcher navigation, opening ChatGPT, forced disconnect, and task swipe-away/re-entry.
+
+## [1.3.8.0] - 2026-12-15
+
+### 中文
+
+#### 🛠️ ChatGPT 节点连接状态恢复
+1. 不再仅凭本地持久化状态判断代理已连接；必须同时确认本进程中的 sing-box 代理核心处于运行状态。
+2. 断开操作不再因状态显示“未连接”而提前返回；始终请求停止服务、清理 WebView 代理覆盖并重置状态。
+3. 代理核心启动和停止时同步更新运行标志，避免应用异常退出后旧状态误报为已连接。
+
+#### 🔍 验证状态
+- 本版本为 Debug 修复候选；等待 CI、测试和 ARM64 Debug APK 构建。
+- 用户提供的运行日志未包含首次 VPN 启动闪退的 Android 崩溃堆栈；首次闪退根因仍需 logcat/FATAL EXCEPTION 证据确认。
+- 尚未完成 Android 实机回归；构建成功不代表 VPN 功能已通过实机验收。
+
+### English
+
+#### ChatGPT proxy state recovery
+1. Do not treat persisted preferences alone as proof of a live connection; require the in-process sing-box proxy core to be running as well.
+2. Always request service teardown, clear the WebView proxy override and reset persisted state, even when the UI already says disconnected.
+3. Track proxy-core startup and shutdown to prevent stale connected status after an abnormal app exit.
+
+#### Validation
+- Debug candidate; CI, tests and ARM64 Debug APK build are pending.
+- The supplied launcher log does not contain the Android crash stack for the first VPN startup crash. Its root cause still requires logcat/FATAL EXCEPTION evidence.
+- Android device regression testing is pending; a successful build alone does not establish VPN functionality.
+
+## [1.3.7.0] - 2026-12-13
+
+### 中文
+
+#### 🧪 模组详情页诊断日志
+1. 搜索开始/完成/失败时记录下载源、仓库实现类、游戏版本、页码和结果数量。
+2. 点击模组结果及详情页初始化时记录项目 slug、数据类型、仓库路由和页面模式。
+3. 记录版本列表、截图加载的开始、成功、失败及异常堆栈，帮助定位空白页面发生在哪个阶段。
+4. 不记录搜索关键词、Authorization 请求头、访问令牌或 API 密钥。
+5. 使用设置 → Debug → Export launcher logs 导出日志，无需发生崩溃。
+
+#### 🔧 构建范围
+- 仅构建 arm64-v8a Debug APK。
+- 不生成其他 ABI，不制作 Release，不发布正式版。
+- 需要 Android 实机复现并导出日志；构建成功不代表空白页问题已修复。
+
+### English
+
+#### Mod detail diagnostics
+1. Log search lifecycle, selected source, repository implementation, game version, page offset and result count.
+2. Log result taps, project slug, provider data type, repository routing and detail-page initialization.
+3. Log version and screenshot loading outcomes with exception stack traces.
+4. Do not log search terms, authorization headers, access tokens or API keys.
+5. Export logs from Settings → Debug → Export launcher logs without requiring a crash.
+
+#### Build scope
+- Build arm64-v8a Debug APK only.
+- No other ABIs, Release APKs or public release.
+- Device reproduction and exported logs are still required; a successful build does not prove the blank-page issue is fixed.
+
+## [1.3.6.9] - 2026-12-13
+
+### 中文
+
+#### 🔍 修复 Modrinth 请求身份与详情页空白
+1. 为所有 Modrinth API 请求明确设置唯一客户端 User-Agent：`baik3732-art/FCL-Custom/版本号`，版本号自动读取应用版本。
+2. 版本列表加载或接口失败时，不再隐藏整个模组详情页；保留名称、图标、描述和来源信息。
+3. 失败时在版本区域显示可点击的重试提示，避免只剩空白页面或无响应的中央按钮。
+
+#### 🔧 验证状态
+- Debug 修复候选；等待 CI、测试和 ARM64 Debug APK 构建。
+- 尚未经过 Android 实机验证；Modrinth 是否曾拒绝旧请求仍需结合真实响应日志确认。
+
+### English
+
+#### Fix Modrinth request identity and blank detail pages
+1. Send a uniquely identifying User-Agent with every Modrinth API request; the app version is read dynamically.
+2. Keep project metadata visible when version loading fails.
+3. Show a tappable retry message in the version area instead of hiding the whole detail page.
+
+#### Validation
+- Debug candidate; CI, tests and ARM64 Debug APK build are pending.
+- Real-device verification is still required. Whether Modrinth rejected earlier requests must be confirmed from actual response logs.
+
+## [1.3.6.8] - 2026-12-13
+
+### 中文
+
+#### 🔧 修复模组详情页空白
+1. 详情页初始化不再无条件读取空仓库的类型，避免仓库暂不可用时在页面创建阶段崩溃。
+2. 对空项目对象、空分类列表、空标题/描述和空分类项增加保护。
+3. 将基础信息展示与版本/截图网络加载分离；仓库或项目数据异常时仍保留页面结构，并显示失败/重试状态。
+4. 保留 1.3.6.7 的导航、搜索、DeepSeek、Bing 及联机功能。
+
+#### 验证状态
+- Debug 修复候选；必须等待 CI 和 ARM64 构建结果。
+- 尚未经过 Android 实机验证，不能宣称详情页问题已彻底解决。
+
+### English
+
+#### Fix blank mod details
+1. Guard repository type lookup during page construction.
+2. Handle null project objects, category lists/items, titles and descriptions.
+3. Separate basic detail rendering from remote version/screenshot loading so API/provider failures do not leave a blank page.
+4. Preserve navigation, search, DeepSeek, Bing and multiplayer features.
+
+#### Validation
+- Debug candidate; CI and ARM64 build are required.
+- Real-device verification is still pending.
+
+## [1.3.6.7] - 2026-12-13
+
+### 中文
+
+#### 🎨 左侧导航修复
+1. 合并真正透明背景修复：主题刷新不再重新套用半透明玻璃背景。
+2. 左侧导航图标透明度恢复为 64/255（约 25%），保留图标辨识度与点击反馈。
+
+#### 🔍 模组搜索核心回归 FCL
+1. 恢复 FCL 原版单源/聚合仓库路由原则，并增加无效仓库回退，避免详情请求被送到错误来源。
+2. 恢复 FCL 原版当前加载器兼容性筛选；版本接口偶发失败时保留结果，不让单源故障清空整页。
+3. 搜索结果过滤缺失标题、slug 或来源数据的损坏项目，避免列表出现空白条目。
+4. 详情页截图加载增加空数据保护；保留无版本提示与重试入口。
+5. 保留 DeepSeek、Bing、现有搜索布局、分页、联机功能及其他 FCL-Custom 改动。
+
+#### 🔧 验证状态
+- Debug 候选；等待 CI、单元测试和 ARM64 Debug APK 构建。
+- 仍需 Android 实机确认导航视觉效果，以及聚合/CurseForge/Modrinth 搜索的详情和版本页。
+- 构建成功不代表已经完成实机验收。
+
+### English
+
+#### 🎨 Navigation fix
+1. Keep the left navigation background fully transparent after theme refresh.
+2. Restore icon alpha to 64/255 while preserving tint and click feedback.
+
+#### 🔍 Restore FCL mod-search behavior
+1. Restore FCL-style single-source and aggregate repository routing with a safe fallback.
+2. Restore the original loader-compatibility filter; transient version API failures keep the result instead of clearing the page.
+3. Filter malformed results missing a title, slug, or known provider data, preventing blank rows and accidental routing of unknown providers to Modrinth.
+4. Guard screenshot loading against missing project data; retain the empty-version message and retry state.
+5. Preserve DeepSeek, Bing, search layout, pagination, multiplayer, and other FCL-Custom features.
+
+#### 🔧 Validation
+- Debug candidate; CI, unit tests, and ARM64 Debug APK build pending.
+- Android device checks are still required for navigation appearance and all search/detail/version flows.
+
+## [1.3.6.6] - 2026-12-13
+
+### 中文
+
+#### 🔧 恢复 FCL 原版模组搜索核心逻辑
+1. 恢复 FCL 官方的详情仓库路由规则：聚合搜索按条目来源选择仓库；单源搜索优先使用当前动态仓库；缓存中跨来源条目才切换到对应平台仓库。
+2. 移除 1.3.6.4 新增的搜索阶段版本健康探测，避免在结果合并时额外请求版本接口。
+3. 恢复 FCL 原版跨平台去重策略：按 slug/标题与更新时间窗口判断重复，不再因为一次版本探测失败而改变保留项。
+4. 保留 DeepSeek、Bing、搜索栏布局、分页和现有下载界面功能。
+
+#### 🔍 验证状态
+- 本次是 Debug 修复候选；需要 CI、单元测试和 ARM64 Debug APK 构建通过。
+- 仍需在 Android 实机分别测试聚合、CurseForge 单源、Modrinth 单源，以及两个结果的详情/版本页；构建通过不等于实机验收。
+
+### English
+
+#### 🔧 Restore the upstream FCL mod-search core
+1. Restore FCL's original detail-repository routing: aggregate results route by item provider, single-source searches use the current dynamic repository, and cached cross-provider items use their pinned provider repository.
+2. Remove the extra version-health probe added in 1.3.6.4 to avoid additional version API calls during result merging.
+3. Restore FCL's original cross-provider deduplication policy based on slug/title and the update-time window.
+4. Preserve DeepSeek, Bing, search-bar layout, pagination and existing download UI features.
+
+#### 🔍 Validation
+- Debug candidate only; CI, unit tests and ARM64 Debug APK build must pass.
+- Android device tests are still required for aggregate, CurseForge-only and Modrinth-only searches and both detail/version flows.
+
+## [1.3.6.4] - 2026-12-13
+
+### 中文
+
+#### 🌐 游戏内创建联机房间
+1. 将“创建房间”入口放入游戏内 FCL 左侧菜单；主界面联机页只保留邀请码加入。
+2. 游戏内入口使用房主专用对话框，不显示加入房间选项，并保留已经建立的 Terracotta 会话。
+3. 明确提示先在 Minecraft 当前世界通过 Esc →“对局域网开放”启用 LAN；FCL 不虚报已自动开启原生 LAN。
+
+#### 🔍 模组搜索空壳修复
+1. 聚合结果遇到高置信度跨平台重复项时，先检查当前保留条目的版本列表；若不可用，再探测另一平台，只有另一条有可用版本才替换。
+2. 未识别的模组数据类型不再被错误地默认路由到 Modrinth。
+3. 详情页对“没有版本”的情况显示明确提示，不再留下无内容的版本区域。
+4. 增加重复项目健康选择策略的单元测试。
+
+#### 🔧 验证状态
+- 本版本为 Debug 候选；需通过 CI、聚焦 JVM 测试及 ARM64 Debug APK 构建。
+- 实机联机仍需验证用户已在 Minecraft 中开放 LAN，并用另一台设备实际加入；不能仅凭构建成功宣称联机可用。
+
+### English
+
+#### 🌐 In-game room hosting
+1. Move the Create Room entry into the in-game FCL left menu; keep Join Room on the launcher multiplayer page.
+2. Use a host-only dialog and preserve an existing Terracotta session.
+3. Tell the host to open the current Minecraft world to LAN first; the launcher does not claim to enable Minecraft LAN automatically.
+
+#### 🔍 Search empty-shell fixes
+1. Health-check high-confidence cross-provider duplicates and switch to the alternate provider only when the first provider has no readable versions.
+2. Unknown project data types no longer silently route to Modrinth.
+3. Show an explicit empty-version message instead of an empty details panel.
+4. Add unit tests for duplicate-provider health selection.
+
+#### 🔧 Validation
+- Debug candidate only; CI, focused JVM tests and ARM64 Debug APK build must pass.
+- Real-device hosting and joining still require a LAN-host test with another device.
+
+## [1.3.6.3] - 2026-12-13
+
+### 中文
+
+#### 🎨 左侧导航栏修正
+1. 移除左侧导航栏整条白色半透明玻璃底板，容器背景改为完全透明。
+2. 左侧导航图标透明度调整为约 57%，让背景更自然透出；保留主题着色、选中态、点击与涟漪反馈。
+3. 保留 1.3.6.2 对控制布局列表选中背景的移除。
+
+#### 🔍 验证状态
+- 源码修正已提交；仍需等待 CI、ARM64 Debug APK 构建及 Android 实机视觉检查。
+- 不将构建成功等同于视觉修复验收完成。
+
+### English
+
+#### 🎨 Left Navigation Correction
+1. Remove the full-width translucent white glass panel; make the left navigation container fully transparent.
+2. Set navigation icon alpha to approximately 57% while preserving theme tint, selection state, clicks and ripple feedback.
+3. Keep the controller-layout selected-background removal from 1.3.6.2.
+
+#### 🔍 Validation
+- Source correction committed; CI, ARM64 Debug APK build and Android visual verification remain pending.
+- A successful build alone does not mean the visual fix is accepted.
+
+## [1.3.6.2] - 2026-12-13
+
+### 中文
+
+#### ⚡ 界面修复
+
+1. 左侧导航图标增加统一半透明显示，降低纯白图标对背景的压迫感；保留原有选中态颜色、点击与主题刷新逻辑。
+2. 移除控制布局列表选中项的大块半透明底色；保留列表选择、删除和右侧详情联动。
+
+### English
+
+#### ⚡ UI Fixes
+
+1. Apply consistent partial alpha to left navigation icons while preserving selection tint, click behavior and theme refresh.
+2. Remove the large translucent selected-card background from the controller layout list while preserving selection, deletion and details updates.
+
 # Changelog
+
+## [1.3.6.1] - 2026-12-13
+
+### 中文
+
+#### 🎨 界面
+1. **调整左侧导航栏为明显的半透明白色玻璃效果**：将导航栏容器背景改为约 40% 不透明度的白色，并增强细边框；保留原有布局、图标和交互，不增加动画。
+
+#### 🔍 验证状态
+- 本次仅完成源码修改；CI 构建及 Android 实机视觉验证待完成。
+
+### English
+
+#### 🎨 UI
+1. **Make the left navigation rail visibly translucent white**: Change the rail container to a roughly 40%-opaque white glass surface with a clearer subtle border. Preserve layout, icons, and interactions without adding animation.
+
+#### 🔍 Validation
+- Source change only; CI build and Android visual verification are pending.
+
+
+
+## [1.3.6.0] - 2026-12-13
+
+### 中文
+
+#### 🐛 修复
+1. **修复模组详情页跨来源仓库错配**：详情页仓库现在始终依据搜索结果自身的数据来源（CurseForge / Modrinth）选择，不再依赖当前下载源下拉框状态。避免缓存搜索结果、切换下载源或从收藏入口打开时，将项目交给错误的平台仓库，导致详情页空壳或版本加载失败。
+2. **保留单源与世界下载回退行为**：当对应平台仓库不可用时回退到当前页面仓库，避免世界模式等单源页面出现空引用。
+
+#### 🔍 验证状态
+- 本次为针对性源码修复；尚待 CI 构建、单元测试及 Android 实机验证。
+- 不代表所有空壳场景均已解决；若实机仍复现，需要结合日志继续排查。
+
+### English
+
+#### 🐛 Fixes
+1. **Fix source-mismatched mod detail repositories**: Detail pages now select the repository from each search result's own data source (CurseForge / Modrinth), rather than relying on the current source-spinner state. This prevents cached results, source switching, or favorite-entry navigation from routing a project to the wrong platform repository and producing an empty detail page or failed version loading.
+2. **Preserve single-source and world-page fallback behavior**: Fall back to the current page repository when a source-specific repository is unavailable.
+
+#### 🔍 Validation
+- Targeted source fix; CI build, unit tests, and Android device validation are still pending.
+- This does not claim every empty-detail scenario is resolved; further log-based diagnosis is required if reproduced.
+
+
+## [1.3.5.9] - 2026-12-13
+
+### 中文
+
+#### ✨ 新功能
+
+1. **启动器内置 DeepSeek 聊天**：资源页 AI 入口在 FCL-Custom 内打开 DeepSeek 官方聊天网页，并复制按当前资源类型生成的中文搜索提示词，方便粘贴提问。会话和登录由 DeepSeek 网页自身管理；启动器不读取或保存密码、认证令牌。嵌入式 WebView 对 Google OAuth 的支持仍需设备验证，不承诺所有第三方登录方式均可用。
+2. **保留低调的网页搜索补充入口**：资源搜索页提供小尺寸、低强调度的「网页」入口，使用 Bing 补充发现公开模组资料；它不是主要下载入口，实际下载仍由启动器内的 Modrinth / CurseForge 流程处理。
+
+#### ⚡ 优化
+
+1. **过滤缺少可用版本信息的搜索项目**：Modrinth 搜索结果必须包含有效项目 ID、标题和最新已发布版本 ID；CurseForge 项目必须可用且至少有一个可用文件（有效文件 ID 与文件名）。这一步检查的是可用版本元数据，不代表已经逐个验证远端下载文件。
+2. **降低跨平台搜索误去重**：仅在 Modrinth 与 CurseForge 的 slug 完全一致、更新时间均存在且相差不超过 7 天时才合并；不同标题、不同 slug、更新时间缺失或数据不同步的条目会保留，避免同名项目被静默隐藏。新增边界与误合并回归测试。
+3. **防止过期搜索结果覆盖新页面**：为每种资源搜索增加请求代次，并在后台任务开始前固定来源、仓库和分类；切换资源类型或快速重复搜索时，旧响应不再覆盖当前列表。
+4. **校验普通模组下载文件**：下载任务在来源提供受支持的 MD5、SHA-1、SHA-256 或 SHA-512 时执行完整性校验；来源没有可用哈希时沿用原下载流程。
+5. **改进渲染器诊断信息**：渲染器选择项明确显示 FCL Renderer X；启动日志会记录 Android 报告的 OpenGL ES 版本。这是系统声明的能力信息，不等同于运行时 EGL 探测，也不保证设备一定兼容。
+
+#### 🐛 构建与验证
+
+- 增加 JVM 单元测试步骤，并保留多 ABI 构建矩阵。
+- 正式标签构建必须使用受保护的 Release 签名密钥；缺少私密签名配置时构建会失败，不会把 Debug APK 发布成正式版。
+
+### English
+
+#### ✨ New Features
+
+1. **Embedded DeepSeek chat**: The resource page opens DeepSeek's official chat website inside FCL-Custom and copies a Chinese search prompt tailored to the selected resource type. DeepSeek manages its own sign-in and session; the launcher does not read or store passwords or authentication tokens. Google OAuth inside an embedded WebView still requires device validation, and third-party sign-in methods are not guaranteed.
+2. **Discreet web-discovery fallback**: The resource search page keeps a small, low-emphasis “Web” entry using Bing to discover public mod information. It is not the primary download path; downloads continue through the launcher's Modrinth / CurseForge flow.
+
+#### ⚡ Improvements
+
+1. **Filter search projects missing published-version metadata**: Modrinth results must have a valid project ID, title and latest published-version ID. CurseForge projects must be available and contain at least one available file with a valid file ID and filename. This checks published-version metadata; it does not claim to verify every remote download URL.
+2. **Reduce false cross-platform deduplication**: Results are merged only when Modrinth and CurseForge slugs match exactly, both update timestamps are present, and the timestamps are within seven days. Different slugs, missing timestamps and out-of-sync data remain visible. Regression tests cover boundary cases and false matches.
+3. **Prevent stale search responses from replacing newer results**: Each resource mode now tracks request generations, while repository, source and category choices are captured before background work starts. Older responses can no longer overwrite the current list after a mode switch or repeated search.
+4. **Verify ordinary mod downloads**: Download tasks verify supported MD5, SHA-1, SHA-256 or SHA-512 hashes when the provider supplies them; downloads without a supported hash retain the existing behavior.
+5. **Improve renderer diagnostics**: The renderer selector clearly identifies FCL Renderer X, and startup logs record the OpenGL ES version reported by Android. This is declared device capability, not a live EGL probe, and does not guarantee runtime compatibility.
+
+#### 🐛 Build and Validation
+
+- Add a JVM unit-test step while retaining the multi-ABI build matrix.
+- Release-tag builds require a protected Release signing key; missing private signing configuration fails the build rather than publishing a Debug APK as a formal release.
+
+## [1.3.5.7] - 2026-12-13
+
+### 中文
+
+#### ✨ 新功能
+
+1. **将下载页 Bing 入口替换为 DeepSeek AI 搜索**：原位置改为紧凑的「AI」按钮，点击通过系统 `ACTION_VIEW` 打开 DeepSeek 官方网页版，不再使用启动器内置 WebActivity。启动器按当前资源类型生成中文联网搜索提示并复制到剪贴板，用户进入 DeepSeek 后粘贴即可；不内置 AI 模型、不接入 API，也不改变 Modrinth / CurseForge 的站内搜索、下载和安装流程。
+
+### English
+
+#### ✨ New Features
+
+1. **Replace the download-page Bing entry with DeepSeek AI search**: The existing button becomes a compact “AI” entry and opens the official DeepSeek website through the system `ACTION_VIEW` intent instead of the launcher's embedded WebActivity. The launcher prepares a Chinese web-search prompt for the current resource type and copies it to the clipboard for pasting into DeepSeek. No model or API is bundled, and Modrinth / CurseForge in-app search and download flows remain unchanged.
+
+## [1.3.5.6] - 2026-12-13
+
+### 中文
+
+#### 🐛 修复
+
+1. **修复多行 JVM 参数被当作主类导致启动失败**：JVM 参数解析此前只把普通空格视为分隔符，换行符和制表符会留在参数内容中，导致多行参数整体成为一个错误参数。现改为在引号外按 Java 空白字符分隔；引号内的空格和换行仍保留，避免破坏带空格的属性值。新增 LF、CRLF、制表符及引号参数测试。
+
+### English
+
+#### 🐛 Bug Fixes
+
+1. **Fix multiline JVM arguments being interpreted as the main class**: The tokenizer previously split only on ordinary spaces, leaving line breaks and tabs inside a single argument. It now separates arguments on Java whitespace outside quoted values, while preserving whitespace inside quotes. Added tests for LF, CRLF, tabs, and quoted values.
 
 ## [1.3.5.1] - 2026-12-07
 

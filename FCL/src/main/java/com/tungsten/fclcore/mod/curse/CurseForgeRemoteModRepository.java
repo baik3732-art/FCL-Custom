@@ -25,6 +25,8 @@ import com.google.gson.reflect.TypeToken;
 import com.tungsten.fcl.FCLApp;
 import com.tungsten.fcl.R;
 import com.tungsten.fclcore.download.DownloadProvider;
+import com.tungsten.fclcore.download.DownloadProviderWrapper;
+import com.tungsten.fclcore.download.MirrorSearchDownloadProvider;
 import com.tungsten.fclcore.mod.LocalModFile;
 import com.tungsten.fclcore.mod.RemoteMod;
 import com.tungsten.fclcore.mod.RemoteModCache;
@@ -35,10 +37,13 @@ import com.tungsten.fclcore.util.StringUtils;
 import com.tungsten.fclcore.util.gson.JsonUtils;
 import com.tungsten.fclcore.util.io.HttpRequest;
 import com.tungsten.fclcore.util.io.NetworkUtils;
+import com.tungsten.fclcore.util.io.ResponseCodeException;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
@@ -55,7 +60,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.logging.Level;
 import java.util.zip.Checksum;
 
 public final class CurseForgeRemoteModRepository implements RemoteModRepository {
@@ -64,16 +71,106 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
     private static final String apiKey = FCLApp.getAppContext().getString(R.string.curse_api_key);
 
     private static final int WORD_PERFECT_MATCH_WEIGHT = 5;
+    private static final int SEARCH_TIMEOUT_MILLIS = 8_000;
+    private static volatile boolean officialApiKeyRejected;
 
     private static <R extends HttpRequest> R withApiKey(R request) {
-        if (request.getUrl().startsWith(PREFIX) && !apiKey.isEmpty()) {
+        // build.gradle.kts serializes a missing secret as the literal string "null".
+        // Never send that placeholder (or a blank value) as an API key.
+        if (request.getUrl().startsWith(PREFIX)
+                && apiKey != null && !apiKey.isBlank() && !apiKey.equalsIgnoreCase("null")) {
             request.header("X-API-KEY", apiKey);
         }
         return request;
     }
 
     public static boolean isAvailable() {
-        return !apiKey.equals("null");
+        return apiKey != null && !apiKey.isBlank() && !apiKey.equalsIgnoreCase("null");
+    }
+
+    /** Resolve official/mirror candidates and avoid a known-unusable official API key. */
+    private static boolean isMirrorSearchProvider(@Nullable DownloadProvider provider) {
+        // DownloadPage keeps a stable wrapper and swaps its delegate when the mode changes.
+        while (provider instanceof DownloadProviderWrapper wrapper) {
+            provider = wrapper.getProvider();
+        }
+        return provider instanceof MirrorSearchDownloadProvider;
+    }
+
+    private static List<URL> getCandidates(String baseUrl, @Nullable DownloadProvider downloadProvider) {
+        List<URL> candidates;
+        if (downloadProvider == null) {
+            candidates = new ArrayList<>(Collections.singletonList(NetworkUtils.toURL(baseUrl)));
+        } else {
+            List<URL> injected = downloadProvider.injectURLWithCandidates(baseUrl);
+            if (injected == null || injected.isEmpty()) {
+                // Strict isolation: mirror mode must never silently fall back to api.curseforge.com.
+                // An empty candidate list is surfaced to the caller as a clear request failure.
+                candidates = isMirrorSearchProvider(downloadProvider)
+                        ? new ArrayList<>()
+                        : new ArrayList<>(Collections.singletonList(NetworkUtils.toURL(baseUrl)));
+            } else {
+                candidates = new ArrayList<>(injected);
+            }
+        }
+        // CurseForge requires x-api-key. If absent or rejected, configured mirrors remain eligible.
+        if (!isAvailable() || officialApiKeyRejected) {
+            candidates.removeIf(candidate -> "api.curseforge.com".equalsIgnoreCase(candidate.getHost()));
+        }
+        return candidates;
+    }
+
+    private static boolean markOfficialApiKeyRejected(URL candidate, IOException error) {
+        if ("api.curseforge.com".equalsIgnoreCase(candidate.getHost())
+                && error instanceof ResponseCodeException response
+                && response.getResponseCode() == 401) {
+            officialApiKeyRejected = true;
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean shouldRetryVersionPage(IOException error) {
+        if (error instanceof ResponseCodeException response) {
+            int code = response.getResponseCode();
+            return code == 408 || code == 429 || code >= 500;
+        }
+        return true; // Transport I/O failures: resets, timeouts, DNS and TLS handshake errors.
+    }
+
+    private static Response<List<CurseAddon.LatestFile>> fetchVersionPage(String pageUrl, URL candidate) throws IOException {
+        IOException lastFailure = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                return withApiKey(HttpRequest.GET(pageUrl))
+                        .getJson(new TypeToken<Response<List<CurseAddon.LatestFile>>>() {
+                        }.getType());
+            } catch (IOException e) {
+                lastFailure = e;
+                if (markOfficialApiKeyRejected(candidate, e)) {
+                    LOG.warning("[CF_DIAG] official_api_key_rejected; official endpoint disabled for this app session");
+                }
+                if (!shouldRetryVersionPage(e) || attempt == 3) break;
+                try {
+                    Thread.sleep(250L * attempt);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted while retrying CurseForge version page", interrupted);
+                }
+            }
+        }
+        throw lastFailure != null ? lastFailure : new IOException("CurseForge version page request failed");
+    }
+
+    private static final class PartialVersionFetchException extends IOException {
+        private final List<CurseAddon.LatestFile> files;
+
+        private PartialVersionFetchException(String projectId, String candidate, int failedIndex,
+                                             List<CurseAddon.LatestFile> files, IOException cause) {
+            super("Partial CurseForge version list for " + projectId + ": " + files.size()
+                    + " files retained before index " + failedIndex + " failed on " + candidate, cause);
+            this.files = Collections.unmodifiableList(new ArrayList<>(files));
+        }
     }
 
     private final Type type;
@@ -120,6 +217,15 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         return "asc";
     }
 
+    private static int remainingSearchTimeoutMillis(long deadlineNanos) throws SocketTimeoutException {
+        long remainingNanos = deadlineNanos - System.nanoTime();
+        if (remainingNanos <= 0L) {
+            throw new SocketTimeoutException("CurseForge search exceeded the 8-second total deadline");
+        }
+        return (int) Math.max(1L, Math.min(Integer.MAX_VALUE,
+                (remainingNanos + 999_999L) / 1_000_000L));
+    }
+
     private int calculateTotalPages(Response<List<CurseAddon>> response, int pageSize) {
         return (int) Math.ceil((double) Math.min(response.pagination.totalCount, 10000) / pageSize);
     }
@@ -133,42 +239,95 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         query.put("classId", Integer.toString(section));
         if (categoryId != 0)
             query.put("categoryId", Integer.toString(categoryId));
-        query.put("gameVersion", gameVersion);
+        // An empty gameVersion is the "all versions" state used by the World page.
+        // Sending gameVersion= as an explicit empty query parameter can be interpreted
+        // differently by CurseForge and some mirrors, producing empty search results.
+        if (StringUtils.isNotBlank(gameVersion)) {
+            query.put("gameVersion", gameVersion);
+        }
         query.put("searchFilter", searchFilter);
         query.put("sortField", Integer.toString(toModsSearchSortField(sortType)));
         query.put("sortOrder", toSortOrder(sortOrder));
         query.put("index", Integer.toString(pageOffset * pageSize));
         query.put("pageSize", Integer.toString(pageSize));
 
-        Response<List<CurseAddon>> response = null;
-
+        Response<List<CurseAddon>> selectedResponse = null;
+        List<CurseAddon> availableAddons = Collections.emptyList();
         IOException exception = null;
-        List<URL> candidates = downloadProvider.injectURLWithCandidates(NetworkUtils.withQuery(PREFIX + "/v1/mods/search", query));
+        boolean receivedValidResponse = false;
+        long searchDeadlineNanos = System.nanoTime() + SEARCH_TIMEOUT_MILLIS * 1_000_000L;
+        List<URL> candidates = getCandidates(NetworkUtils.withQuery(PREFIX + "/v1/mods/search", query), downloadProvider);
         for (URL candidate : candidates) {
-            LOG.info("Fetching " + candidate);
+            int remainingTimeoutMillis;
             try {
-                response = withApiKey(HttpRequest.GET(candidate.toString()))
-                        .getJson(new TypeToken<Response<List<CurseAddon>>>() {
-                        }.getType());
-                if (searchFilter.isEmpty()) {
-                    return new SearchResult(response.data().stream().map(CurseAddon::toMod), calculateTotalPages(response, pageSize));
+                remainingTimeoutMillis = remainingSearchTimeoutMillis(searchDeadlineNanos);
+            } catch (SocketTimeoutException timeout) {
+                LOG.warning("[CF_DIAG] search_timeout elapsedMs=" + SEARCH_TIMEOUT_MILLIS
+                        + " candidatesRemaining=" + (candidates.size() - candidates.indexOf(candidate)));
+                if (exception == null) {
+                    exception = timeout;
+                } else {
+                    exception.addSuppressed(timeout);
                 }
                 break;
-            } catch (IOException e) {
-                LOG.warning("Failed to search addons: " + candidate + "\n" + e);
-                if (candidates.size() == 1) {
-                    exception = e;
-                } else {
-                    if (exception == null) {
-                        exception = new IOException("Failed to search addons");
-                    }
-                    exception.addSuppressed(e);
+            }
+            LOG.info("[CF_DIAG] search_request candidate=" + candidate
+                    + " remainingTimeoutMs=" + remainingTimeoutMillis);
+            try {
+                HttpRequest request = withApiKey(HttpRequest.GET(candidate.toString()));
+                request.timeout(remainingTimeoutMillis);
+                Response<List<CurseAddon>> candidateResponse = request
+                        .getJson(new TypeToken<Response<List<CurseAddon>>>() {
+                        }.getType());
+                if (candidateResponse == null || candidateResponse.data() == null) {
+                    LOG.warning("[CF_DIAG] search_empty_body candidate=" + candidate + "; trying next candidate");
+                    receivedValidResponse = true;
+                    continue;
                 }
+
+                List<CurseAddon> candidateAddons = candidateResponse.data().stream()
+                        .filter(addon -> addon != null)
+                        .filter(CurseAddon::hasAvailableFile)
+                        .collect(Collectors.toList());
+                if (candidateAddons.isEmpty()) {
+                    LOG.warning("[CF_DIAG] search_no_downloadable_results candidate=" + candidate
+                            + " rawCount=" + candidateResponse.data().size() + "; trying next candidate");
+                    receivedValidResponse = true;
+                    continue;
+                }
+
+                selectedResponse = candidateResponse;
+                availableAddons = candidateAddons;
+                LOG.info("[CF_DIAG] search_candidate_selected candidate=" + candidate
+                        + " downloadableCount=" + availableAddons.size());
+                break;
+            } catch (IOException e) {
+                if (markOfficialApiKeyRejected(candidate, e)) {
+                    LOG.warning("[CF_DIAG] official_api_key_rejected during search; official endpoint disabled for this app session");
+                }
+                if (System.nanoTime() >= searchDeadlineNanos || e instanceof SocketTimeoutException) {
+                    LOG.warning("[CF_DIAG] search_timeout elapsedMs=" + SEARCH_TIMEOUT_MILLIS
+                            + " candidate=" + candidate + " error=" + e);
+                }
+                LOG.warning("[CF_DIAG] search_candidate_failed candidate=" + candidate + " error=" + e);
+                if (exception == null) {
+                    exception = new IOException("All CurseForge search candidates failed");
+                }
+                exception.addSuppressed(e);
             }
         }
 
-        if (response == null) {
-            throw exception != null ? exception : new IOException("No candidates found");
+        if (selectedResponse == null) {
+            if (receivedValidResponse) {
+                LOG.warning("[CF_DIAG] search_all_candidates_empty; returning an empty result instead of a network error");
+                return new SearchResult(Collections.<RemoteMod>emptyList().stream(), 0);
+            }
+            throw exception != null ? exception : new IOException("No CurseForge search URL candidates");
+        }
+
+        if (searchFilter.isEmpty()) {
+            return new SearchResult(availableAddons.stream().map(CurseAddon::toMod),
+                    calculateTotalPages(selectedResponse, pageSize));
         }
 
         String lowerCaseSearchFilter = searchFilter.toLowerCase(Locale.ROOT);
@@ -180,19 +339,15 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         StringUtils.LevCalculator levCalculator = new StringUtils.LevCalculator();
         String normalizedSearchFilter = normalizeRelevanceKey(lowerCaseSearchFilter);
 
-        return new SearchResult(response.data().stream().map(CurseAddon::toMod).map(remoteMod -> {
+        return new SearchResult(availableAddons.stream().map(CurseAddon::toMod).map(remoteMod -> {
             String lowerCaseResult = remoteMod.getTitle().toLowerCase(Locale.ROOT);
             String normalizedResult = normalizeRelevanceKey(lowerCaseResult);
             int score;
             if (normalizedResult.equals(normalizedSearchFilter)) {
-                // 归一化后完全一致（忽略空格/标点/大小写，如 dragonminez ↔ DragonMine Z）
                 score = 3_000_000;
             } else if (normalizedResult.startsWith(normalizedSearchFilter)) {
-                // 归一化前缀命中：同档分相同，稳定排序保持 API 原序（默认热度序），正主通常热度最高
                 score = 2_000_000;
             } else {
-                // 其余按归一化 Levenshtein 距离（越小越相关）；
-                // 名称分词与查询词完全一致的进一步提前（词长越长、出现次数越多提前越多）
                 int diff = levCalculator.calc(normalizedSearchFilter, normalizedResult);
                 for (String s : StringUtils.tokenize(lowerCaseResult)) {
                     if (searchFilterWords.containsKey(s)) {
@@ -202,7 +357,8 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                 score = -diff;
             }
             return pair(remoteMod, score);
-        }).sorted(Comparator.comparingInt((Pair<RemoteMod, Integer> p) -> p.getValue()).reversed()).map(Pair::getKey), response.data().stream().map(CurseAddon::toMod), calculateTotalPages(response, pageSize));
+        }).sorted(Comparator.comparingInt((Pair<RemoteMod, Integer> p) -> p.getValue()).reversed()).map(Pair::getKey),
+                calculateTotalPages(selectedResponse, pageSize));
     }
 
     /** 归一化为仅含字母数字的小写串，用于忽略空格/标点/大小写差异的匹配比较 */
@@ -278,6 +434,15 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
 
     @Override
     public Optional<RemoteMod.Version> getRemoteVersionByLocalFile(LocalModFile localModFile, Path file) throws IOException {
+        return getRemoteVersionByLocalFile(localModFile, file, null);
+    }
+
+    /**
+     * Fingerprint lookup with the same URL candidates used by the search provider.
+     * The API key is attached only to the official CurseForge host by withApiKey().
+     */
+    public Optional<RemoteMod.Version> getRemoteVersionByLocalFile(
+            LocalModFile localModFile, Path file, @Nullable DownloadProvider downloadProvider) throws IOException {
         long hash = calculateFingerprint(file);
         // Workaround for https://github.com/HMCL-dev/HMCL/issues/4597
         // 1.20.1 Forge GeckoLib（id=388172）与wonderland.jar real one（id=1634457）
@@ -285,22 +450,42 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
             return Optional.empty();
         }
 
-        LOG.info("Matching file " + file.getFileName() + " (fingerprint: " + hash + ") via " + PREFIX + "/v1/fingerprints/432");
+        String endpoint = PREFIX + "/v1/fingerprints/432";
+        LOG.info("Matching file " + file.getFileName() + " (fingerprint: " + hash + ") via candidate endpoints");
         // 指纹按文件内容寻址，命中结果与负结果（未命中）均永久缓存
         CurseAddon.LatestFile match = RemoteModCache.getOrFetch("cf:fp:" + hash, RemoteModCache.TTL_PERMANENT,
                 CurseAddon.LatestFile.class, () -> {
-                    Response<FingerprintMatchesResult> response = withApiKey(HttpRequest.POST(PREFIX + "/v1/fingerprints/432"))
-                            .json(mapOf(pair("fingerprints", Collections.singletonList(hash))))
-                            .getJson(new TypeToken<Response<FingerprintMatchesResult>>() {
-                            }.getType());
+                    IOException failure = null;
+                    for (URL candidate : getCandidates(endpoint, downloadProvider)) {
+                        try {
+                            LOG.info("[CF_DIAG] fingerprint_request candidate=" + candidate);
+                            Response<FingerprintMatchesResult> response = withApiKey(HttpRequest.POST(candidate.toString()))
+                                    .json(mapOf(pair("fingerprints", Collections.singletonList(hash))))
+                                    .getJson(new TypeToken<Response<FingerprintMatchesResult>>() {
+                                    }.getType());
 
-                    if (response.data().exactMatches() == null || response.data().exactMatches().isEmpty()) {
-                        return null;
+                            if (response.data().exactMatches() == null || response.data().exactMatches().isEmpty()) {
+                                return null;
+                            }
+                            return response.data().exactMatches().get(0).file();
+                        } catch (IOException e) {
+                            if (markOfficialApiKeyRejected(candidate, e)) {
+                                LOG.warning("[CF_DIAG] official_api_key_rejected during fingerprint lookup; official endpoint disabled for this app session");
+                            }
+                            LOG.warning("[CF_DIAG] fingerprint_candidate_failed candidate=" + candidate + " error=" + e);
+                            if (failure == null) {
+                                failure = new IOException("All CurseForge fingerprint candidates failed");
+                            }
+                            failure.addSuppressed(e);
+                        }
                     }
-                    return response.data().exactMatches().get(0).file();
+                    if (failure != null) throw failure;
+                    return null;
                 });
 
-        return match == null ? Optional.empty() : Optional.of(match.toVersion());
+        return match == null || !match.isAvailable() || StringUtils.isBlank(match.downloadUrl())
+                ? Optional.empty()
+                : Optional.of(match.toVersion());
     }
 
     /**
@@ -355,38 +540,153 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                             }.getType());
                     return response.data();
                 });
+        if (file == null || !file.isAvailable() || StringUtils.isBlank(file.downloadUrl())) {
+            throw new FileNotFoundException("CurseForge file is unavailable for third-party distribution: "
+                    + modId + "/" + fileId);
+        }
         return file.toVersion().file();
     }
 
     @Override
     public Stream<RemoteMod.Version> getRemoteVersionsById(String id) throws IOException {
-        List<CurseAddon.LatestFile> files = RemoteModCache.getOrFetch("cf:ver:" + id, RemoteModCache.TTL_VERSIONS,
-                JsonUtils.listTypeOf(CurseAddon.LatestFile.class).getType(),
-                () -> {
-                    Response<List<CurseAddon.LatestFile>> response = withApiKey(HttpRequest.GET(PREFIX + "/v1/mods/" + id + "/files",
-                            pair("pageSize", "10000")))
-                            .getJson(new TypeToken<Response<List<CurseAddon.LatestFile>>>() {
-                            }.getType());
-                    return response.data();
-                });
-        return files.stream().map(CurseAddon.LatestFile::toVersion);
+        return getRemoteVersionsById(id, null);
+    }
+
+    /**
+     * Loads one candidate at a time. Transient page failures are retried.
+     * The best partial candidate is a last resort, but is not written to the normal cache.
+     */
+    public Stream<RemoteMod.Version> getRemoteVersionsById(
+            String id, @Nullable DownloadProvider downloadProvider) throws IOException {
+        List<CurseAddon.LatestFile> files;
+        try {
+            files = RemoteModCache.getOrFetch("cf:ver:" + id, RemoteModCache.TTL_VERSIONS,
+                    JsonUtils.listTypeOf(CurseAddon.LatestFile.class).getType(),
+                    () -> {
+                        final int pageSize = 50;
+                        final int maxResults = 10000;
+                        String endpoint = PREFIX + "/v1/mods/" + id + "/files";
+                        IOException failure = null;
+                        List<CurseAddon.LatestFile> bestPartial = Collections.emptyList();
+                        String bestPartialCandidate = null;
+                        int bestFailedIndex = 0;
+
+                        for (URL candidate : getCandidates(endpoint, downloadProvider)) {
+                            List<CurseAddon.LatestFile> allFiles = new ArrayList<>();
+                            int index = 0;
+                            int totalCount = Integer.MAX_VALUE;
+                            try {
+                                LOG.info("[CF_DIAG] versions_request project=" + id + " candidate=" + candidate);
+                                while (index < totalCount && index < maxResults) {
+                                    int currentPageSize = Math.min(pageSize, maxResults - index);
+                                    String pageUrl = NetworkUtils.withQuery(candidate.toString(), mapOf(
+                                            pair("index", Integer.toString(index)),
+                                            pair("pageSize", Integer.toString(currentPageSize))));
+                                    Response<List<CurseAddon.LatestFile>> response = fetchVersionPage(pageUrl, candidate);
+                                    if (response == null || response.data() == null) {
+                                        throw new IOException("CurseForge returned no file data for project " + id
+                                                + " at index " + index);
+                                    }
+                                    List<CurseAddon.LatestFile> page = response.data();
+                                    if (page.isEmpty()) break;
+                                    allFiles.addAll(page);
+                                    index += page.size();
+                                    if (response.pagination() != null) {
+                                        totalCount = Math.min(response.pagination().totalCount(), maxResults);
+                                    }
+                                    if (page.size() < currentPageSize) break;
+                                }
+
+                                if (allFiles.isEmpty() && !bestPartial.isEmpty()) {
+                                    LOG.warning("[CF_DIAG] versions_candidate_empty project=" + id
+                                            + " candidate=" + candidate + "; retaining prior partial candidate");
+                                    continue;
+                                }
+                                LOG.info("[CF_DIAG] versions_candidate_success project=" + id
+                                        + " candidate=" + candidate + " count=" + allFiles.size() + " complete=true");
+                                return allFiles;
+                            } catch (IOException e) {
+                                if (markOfficialApiKeyRejected(candidate, e)) {
+                                    LOG.warning("[CF_DIAG] official_api_key_rejected during versions request; official endpoint disabled for this app session");
+                                }
+                                if (allFiles.size() > bestPartial.size()) {
+                                    bestPartial = new ArrayList<>(allFiles);
+                                    bestPartialCandidate = candidate.toString();
+                                    bestFailedIndex = index;
+                                }
+                                LOG.warning("[CF_DIAG] versions_candidate_failed project=" + id
+                                        + " candidate=" + candidate + " completedFiles=" + allFiles.size()
+                                        + " failedIndex=" + index + " error=" + e);
+                                if (failure == null) failure = new IOException("All CurseForge version-list candidates failed for " + id);
+                                failure.addSuppressed(e);
+                            }
+                        }
+
+                        if (!bestPartial.isEmpty()) {
+                            throw new PartialVersionFetchException(id, bestPartialCandidate, bestFailedIndex,
+                                    bestPartial, failure);
+                        }
+                        if (failure != null) throw failure;
+                        throw new IOException("No CurseForge version-list URL candidates for " + id);
+                    });
+        } catch (PartialVersionFetchException e) {
+            LOG.log(Level.WARNING, "[CF_DIAG] versions_partial_usable project=" + id
+                    + " count=" + e.files.size() + "; partial data was not cached", e);
+            files = e.files;
+        }
+
+        return files.stream()
+                .filter(file -> file != null && file.isAvailable() && file.id() > 0
+                        && file.fileName() != null && !file.fileName().isBlank()
+                        && StringUtils.isNotBlank(file.downloadUrl()))
+                .map(CurseAddon.LatestFile::toVersion);
     }
 
     public List<CurseAddon.Category> getCategoriesImpl() throws IOException {
+        return getCategoriesImpl(null);
+    }
+
+    /**
+     * Load the category tree through the configured official/mirror URL candidates.
+     * The API key is attached only to the official CurseForge host by withApiKey().
+     */
+    public List<CurseAddon.Category> getCategoriesImpl(@Nullable DownloadProvider downloadProvider) throws IOException {
         // 分类几乎不变，长 TTL 缓存；缓存原始扁平列表
         return RemoteModCache.getOrFetch("cf:cat:" + section, RemoteModCache.TTL_CATEGORIES,
                 JsonUtils.listTypeOf(CurseAddon.Category.class).getType(),
                 () -> {
-                    Response<List<CurseAddon.Category>> response = withApiKey(HttpRequest.GET(PREFIX + "/v1/categories", pair("gameId", "432")))
-                            .getJson(new TypeToken<Response<List<CurseAddon.Category>>>() {
-                            }.getType());
-                    return response.data();
+                    String categoryUrl = NetworkUtils.withQuery(PREFIX + "/v1/categories", mapOf(pair("gameId", "432")));
+                    List<URL> candidates = getCandidates(categoryUrl, downloadProvider);
+                    IOException failure = null;
+                    for (URL candidate : candidates) {
+                        try {
+                            LOG.info("[WORLD_DIAG] fetching_categories section=" + section + " url=" + candidate);
+                            Response<List<CurseAddon.Category>> response = withApiKey(HttpRequest.GET(candidate.toString()))
+                                    .getJson(new TypeToken<Response<List<CurseAddon.Category>>>() {
+                                    }.getType());
+                            return response.data();
+                        } catch (IOException e) {
+                            LOG.warning("[WORLD_DIAG] category_candidate_failed section=" + section
+                                    + " url=" + candidate + " error=" + e);
+                            if (failure == null) {
+                                failure = new IOException("All CurseForge category candidates failed for section " + section);
+                            }
+                            failure.addSuppressed(e);
+                        }
+                    }
+                    if (failure != null) throw failure;
+                    throw new IOException("No CurseForge category URL candidates for section " + section);
                 });
     }
 
     @Override
     public Stream<RemoteModRepository.Category> getCategories() throws IOException {
         return reorganizeCategories(getCategoriesImpl(), section).stream();
+    }
+
+    /** Category loading variant for pages that have access to the configured download provider. */
+    public Stream<RemoteModRepository.Category> getCategories(DownloadProvider downloadProvider) throws IOException {
+        return reorganizeCategories(getCategoriesImpl(downloadProvider), section).stream();
     }
 
     // API 返回扁平列表，按 parentCategoryId 递归组装层级树；父项不存在的条目直接丢弃（与旧逻辑一致）

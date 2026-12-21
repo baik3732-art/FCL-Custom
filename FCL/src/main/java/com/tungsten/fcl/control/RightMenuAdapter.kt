@@ -19,6 +19,7 @@ import com.tungsten.fcl.databinding.ItemMenuSpinnerBinding
 import com.tungsten.fcl.databinding.ItemMenuSwitchBinding
 import com.tungsten.fcl.game.sdl.SdlSettings
 import com.tungsten.fcl.setting.MenuSetting
+import com.tungsten.fcl.setting.PerformanceProfile
 import com.tungsten.fclcore.fakefx.beans.InvalidationListener
 import com.tungsten.fcllibrary.component.theme.ThemeEngine
 import com.tungsten.fcllibrary.component.view.FCLSpinner
@@ -37,7 +38,7 @@ enum class RightMenuCategory(@param:StringRes val titleRes: Int) {
 /** 右菜单功能项标签，交互回调按此分发 */
 enum class RightMenuTag {
     // 功能
-    LOCK_VIEW, HIDE_VIEW, SHOW_FPS, OPEN_MULTIPLAYER, OPEN_QUICK_INPUT, OPEN_SEND_KEY, FULLSCREEN,
+    LOCK_VIEW, HIDE_VIEW, SHOW_FPS, OPEN_QUICK_INPUT, OPEN_SEND_KEY, FULLSCREEN,
     SOFT_KEYBOARD_ADJUST, IME_MAGNIFIER_AUTO_SHOW,
     ITEM_BAR_WIDTH, ITEM_BAR_HEIGHT, WINDOW_SCALE, CURSOR_OFFSET,
 
@@ -58,7 +59,7 @@ enum class RightMenuTag {
     GYRO, GYRO_INVERT_X, GYRO_INVERT_Y, GYRO_SENSITIVITY_X, GYRO_SENSITIVITY_Y,
 
     // 调试
-    SHOW_MEMORY, PERFORMANCE_MODE, REQUEST_MAX_REFRESH_RATE, FORCE_RESOLUTION, FORCE_RESOLUTION_SIZE,
+    SHOW_MEMORY, PERFORMANCE_BALANCED, PERFORMANCE_AGGRESSIVE, FORCE_RESOLUTION, FORCE_RESOLUTION_SIZE,
     SHOW_LAUNCH_PROGRESS, SHOW_LOG, AUTO_SHOW_LOG, FORCE_EXIT,
 
     // SDL
@@ -113,10 +114,6 @@ class RightMenuAdapter(
     private val screenWidth = getScreenWidth()
     private val screenHeight = getScreenHeight()
     private val density = context.resources.displayMetrics.density
-    private val multiplayerEnabled =
-        context.getSharedPreferences("third_party", Context.MODE_PRIVATE)
-            .getBoolean("terracotta", false)
-
     private val typeSwitch = 1
     private val typeButton = 2
     private val typeSpinner = 3
@@ -164,14 +161,6 @@ class RightMenuAdapter(
                 RightMenuTag.SHOW_FPS,
                 longClick = true
             ),
-            if (!gameMenu.isSimulated && multiplayerEnabled) {
-                Row.ButtonRow(
-                    R.string.terracotta_menu,
-                    listOf(R.string.terracotta_menu_open to RightMenuTag.OPEN_MULTIPLAYER)
-                )
-            } else {
-                null
-            },
             Row.ButtonRow(
                 R.string.menu_settings_quick_input,
                 listOf(R.string.menu_settings_quick_input_button to RightMenuTag.OPEN_QUICK_INPUT)
@@ -397,15 +386,17 @@ class RightMenuAdapter(
                 RightMenuTag.SHOW_MEMORY,
                 longClick = true
             ),
-            Row.SwitchRow(
-                R.string.menu_settings_performance_mode,
-                { menuSetting.isPerformanceMode },
-                RightMenuTag.PERFORMANCE_MODE
-            ),
-            Row.SwitchRow(
-                R.string.menu_settings_max_refresh_rate,
-                { menuSetting.isRequestMaxRefreshRate },
-                RightMenuTag.REQUEST_MAX_REFRESH_RATE
+            Row.ButtonRow(
+                R.string.menu_settings_performance_label,
+                listOf(
+                    R.string.menu_settings_performance_balanced to RightMenuTag.PERFORMANCE_BALANCED,
+                    R.string.menu_settings_performance_aggressive to RightMenuTag.PERFORMANCE_AGGRESSIVE
+                ),
+                selectedTag = if (menuSetting.performanceProfile == PerformanceProfile.AGGRESSIVE) {
+                    RightMenuTag.PERFORMANCE_AGGRESSIVE
+                } else {
+                    RightMenuTag.PERFORMANCE_BALANCED
+                }
             ),
             Row.SwitchRow(
                 R.string.settings_advanced_force_resolution,
@@ -458,7 +449,8 @@ class RightMenuAdapter(
 
         data class ButtonRow(
             val labelRes: Int,
-            val buttons: List<Pair<Int, RightMenuTag>>
+            val buttons: List<Pair<Int, RightMenuTag>>,
+            val selectedTag: RightMenuTag? = null
         ) : Row()
 
         data class SpinnerRow(
@@ -658,7 +650,9 @@ class RightMenuAdapter(
         ).forEach { (button, index, _) ->
             if (index < row.buttons.size) {
                 val (textRes, tag) = row.buttons[index]
-                button.text = context.getString(textRes)
+                val selected = row.selectedTag == tag
+                button.text = (if (selected) "✓ " else "") + context.getString(textRes)
+                button.isSelected = selected
                 button.visibility = View.VISIBLE
                 button.setOnClickListener { listener.onButtonClick(tag) }
             } else {

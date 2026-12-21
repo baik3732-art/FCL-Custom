@@ -5,27 +5,48 @@ on:
     paths:
       - '**.java'
       - '**.kt'
+      - '.github/workflows/**'
   pull_request:
     paths:
       - '**.java'
       - '**.kt'
+      - '.github/workflows/**'
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Setup JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: 'zulu'
           java-version: '17'
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v5
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
           cache-cleanup: never
       - name: Check Codes
         run: ./gradlew checkstyle --no-daemon --parallel --stacktrace
+      # Keep the complete suite visible, but do not let the two documented legacy
+      # ControlConverter golden-fixture failures mask the focused regression gate.
+      - name: Run full FCL JVM suite (known baseline failures are non-blocking)
+        id: full_jvm
+        continue-on-error: true
+        run: ./gradlew :FCL:testFordebugUnitTest --no-daemon --stacktrace
+      - name: Report full-suite baseline failures
+        if: steps.full_jvm.outcome == 'failure'
+        run: echo "::warning::The full JVM suite still has known baseline failures; the focused regression suite below must pass."
+      - name: Run focused JVM regression tests
+        run: |
+          ./gradlew :FCL:testFordebugUnitTest \
+            --tests com.tungsten.fcl.ui.download.common.CrossSourceProjectDeduplicatorTest \
+            --tests com.tungsten.fcl.ui.download.common.DownloadPageRepositoryRoutingTest \
+            --tests com.tungsten.fclcore.mod.mcmod.McModSearchClientTest \
+            --tests com.tungsten.fclcore.mod.RemoteModFileIntegrityTest \
+            --tests com.tungsten.fclcore.util.StringUtilsTest \
+            --tests com.tungsten.fcl.setting.MenuSettingPerformanceProfileTest \
+            --no-daemon --stacktrace
       - if: failure() && github.event_name == 'pull_request'
         name: Setup reviewdog
         uses: reviewdog/action-setup@d8edfce3dd5e1ec6978745e801f9c50b5ef80252 # v1.4.0
@@ -46,7 +67,7 @@ jobs:
           done
       - if: failure() && github.event_name == 'pull_request'
         name: Upload Artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: checkstyle-artifact
           path: |

@@ -121,7 +121,23 @@ public final class NetworkUtils {
         connection.setConnectTimeout(TIME_OUT);
         connection.setReadTimeout(TIME_OUT);
         connection.setRequestProperty("Accept-Language", Locale.getDefault().toLanguageTag());
+        injectCurseForgeCdnApiKey(url, connection);
         return connection;
+    }
+
+    private static boolean isCurseForgeCdnHost(URL url) {
+        return "edge.forgecdn.net".equalsIgnoreCase(url.getHost());
+    }
+
+    private static void injectCurseForgeCdnApiKey(URL url, URLConnection connection) {
+        if (!(connection instanceof HttpURLConnection) || !isCurseForgeCdnHost(url)) {
+            return;
+        }
+
+        String apiKey = FCLApp.getAppContext().getString(R.string.curse_api_key);
+        if (apiKey != null && !apiKey.isBlank() && !apiKey.equalsIgnoreCase("null")) {
+            connection.setRequestProperty("x-api-key", apiKey);
+        }
     }
 
     public static HttpURLConnection createHttpConnection(URL url) throws IOException {
@@ -182,15 +198,36 @@ public final class NetworkUtils {
      */
     public static HttpURLConnection resolveConnection(HttpURLConnection conn, List<String> redirects,
                                                       List<Map<String, List<String>>> redirectResponses) throws IOException {
+        return resolveConnection(conn, redirects, redirectResponses, 0);
+    }
+
+    /**
+     * Resolve redirects under one optional end-to-end deadline. A positive timeout
+     * is shared by connection establishment, response headers, and every redirect.
+     */
+    public static HttpURLConnection resolveConnection(HttpURLConnection conn, List<String> redirects,
+                                                      List<Map<String, List<String>>> redirectResponses,
+                                                      int timeoutMillis) throws IOException {
+        long deadlineNanos = timeoutMillis > 0
+                ? System.nanoTime() + timeoutMillis * 1_000_000L
+                : 0L;
         int redirect = 0;
         while (true) {
 
             conn.setUseCaches(false);
-            conn.setConnectTimeout(TIME_OUT);
-            conn.setReadTimeout(TIME_OUT);
             conn.setInstanceFollowRedirects(false);
             Map<String, List<String>> properties = conn.getRequestProperties();
             String method = conn.getRequestMethod();
+            if (deadlineNanos > 0L) {
+                int remaining = remainingTimeoutMillis(deadlineNanos);
+                conn.setConnectTimeout(remaining);
+                conn.setReadTimeout(remaining);
+                conn.connect();
+                conn.setReadTimeout(remainingTimeoutMillis(deadlineNanos));
+            } else {
+                conn.setConnectTimeout(TIME_OUT);
+                conn.setReadTimeout(TIME_OUT);
+            }
             int code = conn.getResponseCode();
             if (code >= 300 && code <= 307 && code != 306 && code != 304) {
                 String newURL = conn.getHeaderField("Location");
@@ -206,10 +243,14 @@ public final class NetworkUtils {
                     throw new IOException("Too much redirects");
                 }
 
-                HttpURLConnection redirected = (HttpURLConnection) new URL(conn.getURL(), encodeLocation(newURL))
-                        .openConnection();
-                properties
-                        .forEach((key, value) -> value.forEach(element -> redirected.addRequestProperty(key, element)));
+                URL redirectedUrl = new URL(conn.getURL(), encodeLocation(newURL));
+                HttpURLConnection redirected = (HttpURLConnection) redirectedUrl.openConnection();
+                properties.forEach((key, value) -> {
+                    if (!"x-api-key".equalsIgnoreCase(key) || isCurseForgeCdnHost(redirectedUrl)) {
+                        value.forEach(element -> redirected.addRequestProperty(key, element));
+                    }
+                });
+                injectCurseForgeCdnApiKey(redirectedUrl, redirected);
                 redirected.setRequestMethod(method);
                 conn = redirected;
                 ++redirect;
@@ -218,6 +259,15 @@ public final class NetworkUtils {
             }
         }
         return conn;
+    }
+
+    private static int remainingTimeoutMillis(long deadlineNanos) throws SocketTimeoutException {
+        long remainingNanos = deadlineNanos - System.nanoTime();
+        if (remainingNanos <= 0L) {
+            throw new SocketTimeoutException("Network request exceeded its total timeout");
+        }
+        return (int) Math.max(1L, Math.min(Integer.MAX_VALUE,
+                (remainingNanos + 999_999L) / 1_000_000L));
     }
 
     public static String doGet(URL url) throws IOException {

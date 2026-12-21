@@ -23,6 +23,8 @@ import static com.tungsten.fclcore.util.Pair.pair;
 
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
+import com.tungsten.fcl.FCLApp;
+import com.tungsten.fcl.R;
 import com.tungsten.fclcore.download.DownloadProvider;
 import com.tungsten.fclcore.mod.LocalModFile;
 import com.tungsten.fclcore.mod.ModLoaderType;
@@ -75,6 +77,13 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         return Type.MOD;
     }
 
+    /** Modrinth requires a stable, uniquely identifying application User-Agent. */
+    private static <T extends HttpRequest> T withModrinthUserAgent(T request) {
+        String version = FCLApp.getAppContext().getString(R.string.app_version);
+        request.header("User-Agent", "baik3732-art/FCL-Custom/" + version);
+        return request;
+    }
+
     private static String convertSortType(SortType sortType) {
         return switch (sortType) {
             case DATE_CREATED -> "newest";
@@ -107,10 +116,12 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         for (URL candidate : candidates) {
             try {
                 LOG.info("Fetching " + candidate);
-                Response<ProjectSearchResult> response = HttpRequest.GET(candidate.toString())
+                Response<ProjectSearchResult> response = withModrinthUserAgent(HttpRequest.GET(candidate.toString()))
                         .getJson(new TypeToken<Response<ProjectSearchResult>>() {
                         }.getType());
-                return new SearchResult(response.getHits().stream().map(ProjectSearchResult::toMod), (int) Math.ceil((double) response.totalHits / pageSize));
+                return new SearchResult(response.getHits().stream()
+                        .filter(ProjectSearchResult::hasDownloadableVersion)
+                        .map(ProjectSearchResult::toMod), (int) Math.ceil((double) response.totalHits / pageSize));
             } catch (IOException e) {
                 LOG.warning("Failed to search addons: " + candidate + "\n" + e);
                 if (candidates.size() == 1) {
@@ -136,8 +147,8 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         ProjectVersion mod = RemoteModCache.getOrFetch("mr:sha1:" + sha1, RemoteModCache.TTL_PERMANENT,
                 ProjectVersion.class, () -> {
                     try {
-                        return HttpRequest.GET(PREFIX + "/v2/version_file/" + sha1,
-                                        pair("algorithm", "sha1"))
+                        return withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/version_file/" + sha1,
+                                        pair("algorithm", "sha1")))
                                 .getJson(ProjectVersion.class);
                     } catch (ResponseCodeException e) {
                         if (e.getResponseCode() == 404) {
@@ -162,7 +173,7 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
             return Collections.emptyMap();
         }
 
-        Map<String, BulkFiles> response = HttpRequest.POST(PREFIX + "/v2/version_files")
+        Map<String, BulkFiles> response = withModrinthUserAgent(HttpRequest.POST(PREFIX + "/v2/version_files"))
                 .json(mapOf(pair("hashes", sha1s), pair("algorithm", "sha1")))
                 .getJson(new TypeToken<Map<String, BulkFiles>>() {
                 }.getType());
@@ -184,7 +195,7 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
     public RemoteMod getModById(String id) throws IOException {
         String modId = StringUtils.removePrefix(id, "local-");
         Project project = RemoteModCache.getOrFetch("mr:mod:" + modId, RemoteModCache.TTL_DETAIL,
-                Project.class, () -> HttpRequest.GET(PREFIX + "/v2/project/" + modId).getJson(Project.class));
+                Project.class, () -> withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/project/" + modId)).getJson(Project.class));
         return project.toMod();
     }
 
@@ -199,7 +210,7 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         List<ProjectVersion> versions = RemoteModCache.getOrFetch("mr:ver:" + modId, RemoteModCache.TTL_VERSIONS,
                 JsonUtils.listTypeOf(ProjectVersion.class).getType(),
                 () -> {
-                    List<ProjectVersion> list = HttpRequest.GET(PREFIX + "/v2/project/" + modId + "/version")
+                    List<ProjectVersion> list = withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/project/" + modId + "/version"))
                             .getJson(new TypeToken<List<ProjectVersion>>() {
                             }.getType());
                     return list;
@@ -211,7 +222,7 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         List<Category> categories = RemoteModCache.getOrFetch("mr:cat:" + projectType, RemoteModCache.TTL_CATEGORIES,
                 JsonUtils.listTypeOf(Category.class).getType(),
                 () -> {
-                    List<Category> list = HttpRequest.GET(PREFIX + "/v2/tag/category")
+                    List<Category> list = withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/tag/category"))
                             .getJson(new TypeToken<List<Category>>() {
                             }.getType());
                     return list;
@@ -402,9 +413,15 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                 type = RemoteMod.VersionType.Release;
             }
 
-            if (files.size() == 0) {
-                return Optional.empty();
-            }
+            List<ProjectVersionFile> safeFiles = files == null ? Collections.emptyList() : files;
+            ProjectVersionFile selectedFile = safeFiles.stream()
+                    .filter(file -> file != null && !StringUtils.isBlank(file.url()) && !StringUtils.isBlank(file.filename()))
+                    .findFirst().orElse(null);
+            if (selectedFile == null) return Optional.empty();
+
+            List<Dependency> safeDependencies = dependencies == null ? Collections.emptyList() : dependencies;
+            List<String> safeGameVersions = gameVersions == null ? Collections.emptyList() : gameVersions;
+            List<String> safeLoaders = loaders == null ? Collections.emptyList() : loaders;
 
             return Optional.of(new RemoteMod.Version(
                     this,
@@ -414,8 +431,8 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                     changelog,
                     datePublished,
                     type,
-                    files.get(0).toFile(),
-                    dependencies.stream().map(dependency -> {
+                    selectedFile.toFile(),
+                    safeDependencies.stream().filter(Objects::nonNull).map(dependency -> {
                         if (dependency.projectId == null) {
                             return RemoteMod.Dependency.ofBroken();
                         }
@@ -426,8 +443,8 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
 
                         return RemoteMod.Dependency.ofGeneral(DEPENDENCY_TYPE.get(dependency.dependencyType), MODS, dependency.projectId);
                     }).filter(Objects::nonNull).collect(Collectors.toList()),
-                    gameVersions,
-                    loaders.stream().flatMap(loader -> {
+                    safeGameVersions,
+                    safeLoaders.stream().filter(Objects::nonNull).flatMap(loader -> {
                         if ("fabric".equalsIgnoreCase(loader))
                             return Stream.of(ModLoaderType.FABRIC);
                         else if ("forge".equalsIgnoreCase(loader))
@@ -454,7 +471,7 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                                      boolean primary, int size) {
 
         public RemoteMod.File toFile() {
-            return new RemoteMod.File(hashes, url, filename);
+            return new RemoteMod.File(hashes == null ? Collections.emptyMap() : hashes, url, filename);
         }
     }
 
@@ -496,6 +513,19 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         @Override
         public String latestVersion() {
             return latestVersion;
+        }
+
+        /**
+         * Modrinth search hits expose both latest_version and versions. Some valid hits
+         * have a populated versions list while latest_version is absent (for example,
+         * when the API cannot select one canonical latest version for the query).
+         * Do not discard those projects: their version list can still be loaded by ID.
+         */
+        public boolean hasDownloadableVersion() {
+            return StringUtils.isNotBlank(projectId)
+                    && StringUtils.isNotBlank(title)
+                    && (StringUtils.isNotBlank(latestVersion)
+                    || (versions != null && !versions.isEmpty()));
         }
 
         @Override

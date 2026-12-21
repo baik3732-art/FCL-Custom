@@ -49,6 +49,25 @@ public record CurseAddon(int id, int gameId, String name, String slug, Links lin
             Pair.pair(6, RemoteMod.DependencyType.INCLUDE)
     );
 
+    /**
+     * Only expose CurseForge projects that are currently available and have at least
+     * one available file with a usable filename. Do not infer availability from
+     * fileStatus: CurseForge's isAvailable flag is the explicit distribution signal.
+     */
+    public boolean hasAvailableFile() {
+        // Respect the author's third-party distribution setting. A project that
+        // disables distribution must not be made downloadable by synthesizing a CDN URL.
+        return isAvailable
+                && allowModDistribution
+                && latestFiles != null
+                && latestFiles.stream().anyMatch(file -> file != null
+                && file.isAvailable()
+                && file.id() > 0
+                && file.fileName() != null
+                && !file.fileName().isBlank()
+                && !file.downloadUrl().isBlank());
+    }
+
     @Override
     public List<RemoteMod> loadDependencies(RemoteModRepository modRepository) throws IOException {
         Set<Integer> dependencies = latestFiles.stream()
@@ -130,9 +149,9 @@ public record CurseAddon(int id, int gameId, String name, String slug, Links lin
 
         @Override
         public String downloadUrl() {
-            // This addon is not allowed for distribution, and downloadUrl will be null.
-            // We try to find its download url.
-            return Objects.requireNonNullElseGet(downloadUrl, () -> String.format(Locale.getDefault(), "https://edge.forgecdn.net/files/%d/%d/%s", id / 1000, id % 1000, fileName));
+            // CurseForge may omit the URL when third-party distribution is not allowed.
+            // Never reconstruct a CDN URL: that would bypass the author's distribution setting.
+            return Objects.requireNonNullElse(downloadUrl, "");
         }
 
         @Override
@@ -141,6 +160,8 @@ public record CurseAddon(int id, int gameId, String name, String slug, Links lin
         }
 
         public RemoteMod.Version toVersion() {
+            List<Dependency> safeDependencies = dependencies == null ? Collections.emptyList() : dependencies;
+            List<String> safeGameVersions = gameVersions == null ? Collections.emptyList() : gameVersions;
             RemoteMod.VersionType versionType = switch (releaseType()) {
                 case 2 -> RemoteMod.VersionType.Beta;
                 case 3 -> RemoteMod.VersionType.Alpha;
@@ -156,14 +177,14 @@ public record CurseAddon(int id, int gameId, String name, String slug, Links lin
                     fileDate(),
                     versionType,
                     new RemoteMod.File(Collections.emptyMap(), downloadUrl(), fileName()),
-                    dependencies.stream().map(dependency -> {
+                    safeDependencies.stream().filter(Objects::nonNull).map(dependency -> {
                         if (!RELATION_TYPE.containsKey(dependency.relationType())) {
                             throw new IllegalStateException("Broken datas.");
                         }
                         return RemoteMod.Dependency.ofGeneral(RELATION_TYPE.get(dependency.relationType()), CurseForgeRemoteModRepository.MODS, Integer.toString(dependency.modId()));
                     }).distinct().filter(Objects::nonNull).collect(Collectors.toList()),
-                    gameVersions.stream().filter(GameVersionNumber::isKnown).collect(Collectors.toList()),
-                    gameVersions.stream().flatMap(version -> {
+                    safeGameVersions.stream().filter(Objects::nonNull).filter(GameVersionNumber::isKnown).collect(Collectors.toList()),
+                    safeGameVersions.stream().flatMap(version -> {
                         if ("fabric".equalsIgnoreCase(version))
                             return Stream.of(ModLoaderType.FABRIC);
                         else if ("forge".equalsIgnoreCase(version))

@@ -14,6 +14,12 @@ import com.tungsten.fcl.control.MouseMoveMode
 import com.tungsten.fclauncher.keycodes.FCLKeycodes
 import java.lang.reflect.Type
 
+/** 游戏运行期间的两档性能策略。旧版布尔配置在 Serializer 中迁移。 */
+enum class PerformanceProfile {
+    BALANCED,
+    AGGRESSIVE
+}
+
 /**
  * 游戏内菜单设置数据模型。
  *
@@ -100,15 +106,8 @@ class MenuSetting {
             changed()
         }
 
-    var isPerformanceMode: Boolean = false
-        set(value) {
-            if (field == value) return
-            field = value
-            changed()
-        }
-
-    /** 游戏运行时请求系统切到同分辨率最高刷新率档位（关闭则回落系统自适应刷新） */
-    var isRequestMaxRefreshRate: Boolean = true
+    /** 当前性能档位；默认为均衡性能。 */
+    var performanceProfile: PerformanceProfile = PerformanceProfile.BALANCED
         set(value) {
             if (field == value) return
             field = value
@@ -402,8 +401,11 @@ class MenuSetting {
                 addProperty("showLaunchProgress", src.isShowLaunchProgress)
                 addProperty("showLog", src.isShowLog)
                 addProperty("autoShowLog", src.isAutoShowLog)
-                addProperty("performanceMode", src.isPerformanceMode)
-                addProperty("requestMaxRefreshRate", src.isRequestMaxRefreshRate)
+                addProperty("performanceProfile", src.performanceProfile.name)
+                // 保留旧字段，便于降级安装旧版时继续得到合理的默认行为。
+                addProperty("performanceMode", src.performanceProfile == PerformanceProfile.BALANCED)
+                addProperty("requestMaxRefreshRate", src.performanceProfile == PerformanceProfile.AGGRESSIVE)
+                addProperty("requestMaxRefreshRateConfigured", true)
                 addProperty("menuPositionX", src.menuPositionX)
                 addProperty("menuPositionY", src.menuPositionY)
                 addProperty("disableGesture", src.isDisableGesture)
@@ -460,8 +462,24 @@ class MenuSetting {
                 ms.isShowLaunchProgress = json["showLaunchProgress"]?.asBoolean ?: true
                 ms.isShowLog = json["showLog"]?.asBoolean ?: false
                 ms.isAutoShowLog = json["autoShowLog"]?.asBoolean ?: false
-                ms.isPerformanceMode = json["performanceMode"]?.asBoolean ?: false
-                ms.isRequestMaxRefreshRate = json["requestMaxRefreshRate"]?.asBoolean ?: true
+                val profileName = json["performanceProfile"]
+                    ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                    ?.asString
+                val savedProfile = profileName?.let {
+                    runCatching { PerformanceProfile.valueOf(it) }.getOrNull()
+                }
+                // 兼容旧版：只有用户曾明确启用最高刷新率时才迁移为实验档；
+                // 旧版持续性能模式和未配置状态均安全回落到均衡档。
+                val legacyRefreshConfigured =
+                    json["requestMaxRefreshRateConfigured"]?.asBoolean ?: false
+                val legacyAggressive = legacyRefreshConfigured &&
+                    (json["requestMaxRefreshRate"]?.asBoolean ?: false)
+                ms.performanceProfile = when {
+                    savedProfile != null -> savedProfile
+                    json.has("performanceProfile") -> PerformanceProfile.BALANCED
+                    legacyAggressive -> PerformanceProfile.AGGRESSIVE
+                    else -> PerformanceProfile.BALANCED
+                }
                 ms.menuPositionX = json["menuPositionX"]?.asDouble ?: 0.5
                 ms.menuPositionY = json["menuPositionY"]?.asDouble ?: 0.5
                 ms.isDisableGesture = json["disableGesture"]?.asBoolean ?: false

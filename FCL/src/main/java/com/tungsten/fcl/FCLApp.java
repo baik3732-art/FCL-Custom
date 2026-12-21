@@ -4,8 +4,9 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.StrictMode;
-
+import com.tungsten.fcl.ai.ChatGPTProxyService;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -20,7 +21,7 @@ public class FCLApp extends Application implements Application.ActivityLifecycle
     @Override
     protected void attachBaseContext(Context base) {
         super.attachBaseContext(base);
-        // 在 attachBaseContext 赋值，早于任何 Activity/ContentProvider，保证全局可用
+        // Set the application instance before any Activity or ContentProvider starts.
         instance = this;
     }
 
@@ -29,6 +30,22 @@ public class FCLApp extends Application implements Application.ActivityLifecycle
         // enabledStrictMode();
         super.onCreate();
         this.registerActivityLifecycleCallbacks(this);
+        ChatGPTProxyService.recordDiagnostic(this, "process.start",
+                "device=" + Build.MANUFACTURER + " " + Build.MODEL
+                        + " android=" + Build.VERSION.RELEASE
+                        + " sdk=" + Build.VERSION.SDK_INT);
+        final Thread.UncaughtExceptionHandler previousHandler =
+                Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try {
+                ChatGPTProxyService.recordDiagnostic(this, "process.uncaughtException", error);
+            } catch (Throwable ignored) {
+                // Preserve the platform crash handler even if diagnostics fail.
+            }
+            if (previousHandler != null) {
+                previousHandler.uncaughtException(thread, error);
+            }
+        });
 //        PerfUtil.install();
     }
 
@@ -76,22 +93,21 @@ public class FCLApp extends Application implements Application.ActivityLifecycle
 
     @Override
     public void onActivityResumed(@NonNull Activity activity) {
-
     }
 
     @Override
     public void onActivityPaused(@NonNull Activity activity) {
-
     }
 
     @Override
     public void onActivityStopped(@NonNull Activity activity) {
-
+        // Do not stop the user-controlled global VPN when Android temporarily
+        // backgrounds FCL for the VPN permission confirmation or another system UI.
+        // The VPN must remain active until the user explicitly disconnects it.
     }
 
     @Override
     public void onActivitySaveInstanceState(@NonNull Activity activity, @NonNull Bundle bundle) {
-
     }
 
     @Override

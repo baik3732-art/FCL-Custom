@@ -96,12 +96,15 @@ public class RemoteModDownloadPage extends FCLPage implements View.OnClickListen
 
             return dependencies;
         }).whenComplete(Schedulers.androidUIThread(), (result, exception) -> {
-            setLoading(false, !result.isEmpty());
-            if (exception == null) {
+            // A failed task supplies a null result. Check the exception before dereferencing it,
+            // otherwise the callback itself throws and the retry UI is never shown.
+            if (exception == null && result != null) {
+                setLoading(false, !result.isEmpty());
                 if (!result.isEmpty()) {
                     loadDependencyList(result);
                 }
             } else {
+                setLoading(false, false);
                 setFailed();
                 Toast.makeText(getContext(), getContext().getString(R.string.download_failed_refresh), Toast.LENGTH_SHORT).show();
             }

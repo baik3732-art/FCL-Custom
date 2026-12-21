@@ -42,7 +42,7 @@ public class TerracottaVPNService extends VpnService {
 
     private ParcelFileDescriptor vpnInterface;
 
-    private static boolean running = false;
+    private static volatile boolean running = false;
 
     public static boolean isRunning() {
         return running;

@@ -8,6 +8,8 @@
         android:id="@+id/parent"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:minHeight="64dp"
+        android:padding="4dp"
         android:layout_marginStart="5dp"
         android:layout_marginTop="8dp"
         android:layout_marginEnd="5dp"
@@ -38,7 +40,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
-            android:layout_marginEnd="120dp"
+            android:layout_marginEnd="188dp"
             android:orientation="vertical"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
@@ -78,8 +80,8 @@
 
         <com.tungsten.fcllibrary.component.view.FCLImageButton
             android:id="@+id/skin"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:src="@drawable/ic_baseline_hanger_24"
             app:auto_tint="true"
             app:layout_constraintBottom_toBottomOf="parent"
@@ -98,8 +100,8 @@
 
         <com.tungsten.fcllibrary.component.view.FCLImageButton
             android:id="@+id/refresh"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:src="@drawable/ic_baseline_refresh_24"
             app:auto_tint="true"
             app:layout_constraintBottom_toBottomOf="parent"
@@ -118,8 +120,8 @@
 
         <com.tungsten.fcllibrary.component.view.FCLImageButton
             android:id="@+id/copy_uuid"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:src="@drawable/ic_baseline_content_copy_24"
             app:auto_tint="true"
             app:layout_constraintBottom_toBottomOf="parent"
@@ -128,8 +130,8 @@
 
         <com.tungsten.fcllibrary.component.view.FCLImageButton
             android:id="@+id/edit"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:src="@drawable/ic_baseline_edit_24"
             app:auto_tint="true"
             app:layout_constraintBottom_toBottomOf="parent"
@@ -138,8 +140,8 @@
 
         <com.tungsten.fcllibrary.component.view.FCLImageButton
             android:id="@+id/delete"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:src="@drawable/ic_baseline_delete_24"
             app:auto_tint="true"
             app:layout_constraintBottom_toBottomOf="parent"

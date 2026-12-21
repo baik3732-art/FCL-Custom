@@ -1,8 +1,18 @@
 pluginManagement {
     repositories {
-        gradlePluginPortal()
+        // Resolve Android Gradle Plugin artifacts directly from Google's Maven
+        // repository instead of depending on the plugin-marker lookup.
         google()
+        gradlePluginPortal()
         mavenCentral()
+    }
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "com.android.application" ||
+                requested.id.id == "com.android.library") {
+                useModule("com.android.tools.build:gradle:${requested.version}")
+            }
+        }
     }
 }
 plugins {
@@ -27,3 +37,4 @@ include(":LWJGL:lwjgl-3.3.3")
 project(":LWJGL:lwjgl-3.3.3").projectDir = file("LWJGL/3.3.3")
 include(":LWJGL:lwjgl-3.4.1")
 project(":LWJGL:lwjgl-3.4.1").projectDir = file("LWJGL/3.4.1")
+include(":FCLRendererX")

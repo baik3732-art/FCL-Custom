@@ -33,6 +33,7 @@ public class FCLMenuView extends AppCompatImageButton {
                     ThemeEngine.getInstance().getTheme().getLtColor()
             };
             setImageTintList(new ColorStateList(state, isSelected ? colorSelected() : colorNormal));
+            setImageAlpha(64);
             RippleDrawable drawable = new RippleDrawable(new ColorStateList(state, colorRipple), null, null);
             drawable.setRadius(ConvertUtils.dip2px(getContext(), 20));
             setBackgroundDrawable(drawable);
@@ -71,6 +72,7 @@ public class FCLMenuView extends AppCompatImageButton {
                 ThemeEngine.getInstance().getTheme().getAutoTint()
         };
         setImageTintList(new ColorStateList(state, isSelected ? colorSelected() : colorNormal));
+        setImageAlpha(64);
         if (!oldSelect && selected && onSelectListener != null) {
             onSelectListener.onSelect(this);
         }

@@ -118,7 +118,19 @@ class MenuView @JvmOverloads constructor(
                 })
         }
         if (!isGif && icon == null) {
-            icon = BitmapFactory.decodeResource(context.resources, R.drawable.img_app)
+            val crafter = context.getDrawable(R.drawable.ic_launcher_crafter)
+            if (crafter != null) {
+                val width = defaultWidth.coerceAtLeast(1)
+                val height = defaultHeight.coerceAtLeast(1)
+                icon = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                    val canvas = Canvas(bitmap)
+                    crafter.setBounds(0, 0, width, height)
+                    crafter.draw(canvas)
+                }
+            }
+            if (icon == null) {
+                icon = BitmapFactory.decodeResource(context.resources, R.drawable.img_app)
+            }
         }
     }
 

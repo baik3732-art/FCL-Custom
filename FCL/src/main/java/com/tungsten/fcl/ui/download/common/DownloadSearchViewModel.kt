@@ -31,6 +31,9 @@ class DownloadSearchViewModel : ViewModel() {
         /** 下载源名称（Modrinth/CurseForge，仅 Localized 模式） */
         @JvmField
         var source: String? = null
+        /** 是否启用实验镜像搜索；source 始终保留用户原先选择的平台/聚合来源。 */
+        @JvmField
+        var mirrorSearch: Boolean = false
         @JvmField
         var result: ArrayList<RemoteMod>? = null
         @JvmField
@@ -38,6 +41,12 @@ class DownloadSearchViewModel : ViewModel() {
         /** 搜索进行中（发起置位；落地/失败/过期丢弃复位，恢复时据此等待在途回调而不重搜） */
         @JvmField
         var loading: Boolean = false
+        /** 当前模式最新请求序号；旧响应必须丢弃，不能覆盖后发起的查询。 */
+        @JvmField
+        var requestGeneration: Long = 0L
+        /** 当前在途请求的参数签名；相同参数的重复触发直接合并，避免短时间重复打 API。 */
+        @JvmField
+        var activeSearchKey: String? = null
         /** 上次搜索失败（恢复时据此直接渲染失败态与重试入口而不重搜） */
         @JvmField
         var failed: Boolean = false
