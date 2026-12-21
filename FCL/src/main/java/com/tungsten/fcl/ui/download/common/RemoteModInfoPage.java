@@ -26,6 +26,8 @@ import com.tungsten.fclcore.mod.LocalModFile;
 import com.tungsten.fclcore.mod.ModLoaderType;
 import com.tungsten.fclcore.mod.RemoteMod;
 import com.tungsten.fclcore.mod.curse.CurseAddon;
+import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository;
+import com.tungsten.fclcore.mod.curse.WorldSearchDiagnostics;
 import com.tungsten.fclcore.mod.RemoteModRepository;
 import com.tungsten.fclcore.task.Schedulers;
 import com.tungsten.fclcore.task.Task;
@@ -120,7 +122,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         this.page = page;
         this.pinnedPageId = page != null ? page.getPageId() : FCLPage.PAGE_ID_TEMP;
         this.worldDiagnosticId = pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD
-                ? com.tungsten.fclcore.mod.curse.WorldSearchDiagnostics.nextRequestId() : -1L;
+                ? WorldSearchDiagnostics.nextRequestId() : -1L;
         this.worldDiagnosticStartedNanos = System.nanoTime();
         // 详情页必须能在仓库暂时不可用时先完成界面创建，不能在构造阶段因 repository.getType() 空指针而整页空白。
         this.addon = addon;
