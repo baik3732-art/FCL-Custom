@@ -70,6 +70,7 @@ import com.tungsten.fclcore.mod.RemoteMod;
 import com.tungsten.fclcore.mod.RemoteModRepository;
 import com.tungsten.fclcore.mod.curse.CurseAddon;
 import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository;
+import com.tungsten.fclcore.mod.curse.WorldSearchDiagnostics;
 import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository;
 import com.tungsten.fclcore.mod.mcmod.McModSearchClient;
 import com.tungsten.fclcore.task.FileDownloadTask;
@@ -624,13 +625,29 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         RemoteModRepository curseSearchRepository = aggregateCurseRepository;
         RemoteModRepository modrinthSearchRepository = aggregateModrinthRepository;
         RemoteModRepository.Category selectedCategory = toSingleSourceCategory(category, modrinthSourceSelected);
+        final boolean worldSearch = searchPageId == PAGE_ID_DOWNLOAD_WORLD;
+        final long worldDiagnosticId = worldSearch ? WorldSearchDiagnostics.nextRequestId() : -1L;
+        final long worldDiagnosticStartedNanos = System.nanoTime();
         LOG.info("[MOD_DIAG] search_start mode=" + searchPageId
                 + " source=" + selectedSource
                 + " automaticMirrorFallback=true"
                 + " aggregate=" + aggregateSearch
                 + " selectedRepository=" + (selectedRepository == null ? "<null>" : selectedRepository.getClass().getName())
                 + " gameVersion=" + userGameVersion
-                + " pageOffset=" + pageOffset);
+                + " pageOffset=" + pageOffset
+                + " searchFilterLength=" + (searchFilter == null ? 0 : searchFilter.length()));
+        if (worldSearch) {
+            LOG.info("[WORLD_DIAG] page_search_begin requestId=" + worldDiagnosticId
+                    + " pageId=" + searchPageId
+                    + " repository=" + (selectedRepository == null ? "null" : selectedRepository.getClass().getSimpleName())
+                    + " searchProvider=" + WorldSearchDiagnostics.providerName(searchDownloadProvider)
+                    + " configuredDownloadProvider=" + WorldSearchDiagnostics.providerName(downloadProvider)
+                    + " gameVersionSet=" + (userGameVersion != null && !userGameVersion.isBlank())
+                    + " categorySelectionIndex=" + categoryData.indexOf(category)
+                    + " categoryType=" + (category == null ? "null" : category.getClass().getSimpleName())
+                    + " pageOffset=" + pageOffset
+                    + " searchFilterLength=" + (searchFilter == null ? 0 : searchFilter.length()));
+        }
         // 与 FCL 原版保持一致：模组页按当前所选加载器排除确定不兼容的项目。
         // 在发起请求时快照加载器，避免页面切换后旧任务读取到新选择。
         ModLoaderType loaderForSearch = searchPageId == PAGE_ID_DOWNLOAD_MOD ? selectedModLoader : null;
@@ -677,12 +694,23 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         LOG.log(Level.WARNING, "[MOD_DIAG] search_failed mode=" + searchPageId
                                 + " source=" + selectedSource
                                 + " automaticMirrorFallback=true", exception);
+                        if (worldSearch) {
+                            LOG.log(Level.WARNING, "[WORLD_DIAG] page_search_failed requestId=" + worldDiagnosticId
+                                    + " error=" + WorldSearchDiagnostics.errorSummary(exception)
+                                    + " duration=" + WorldSearchDiagnostics.elapsed(worldDiagnosticStartedNanos), exception);
+                        }
                     } else {
                         LOG.info("[MOD_DIAG] search_success mode=" + searchPageId
                                 + " source=" + selectedSource
                                 + " automaticMirrorFallback=true"
                                 + " resultCount=" + (outcome == null ? -1 : outcome.mods().size())
                                 + " totalPages=" + (outcome == null ? -1 : outcome.totalPages()));
+                        if (worldSearch) {
+                            LOG.info("[WORLD_DIAG] page_search_finished requestId=" + worldDiagnosticId
+                                    + " resultCount=" + (outcome == null ? -1 : outcome.mods().size())
+                                    + " totalPages=" + (outcome == null ? -1 : outcome.totalPages())
+                                    + " duration=" + WorldSearchDiagnostics.elapsed(worldDiagnosticStartedNanos));
+                        }
                     }
                     // 同一模式内的新请求拥有更高序号；旧网络响应即使无法及时取消，也不得回写列表或 loading。
                     if (startState.requestGeneration != requestGeneration) {
@@ -1871,6 +1899,12 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      */
     private void refreshCategory(boolean search) {
         int refreshPageId = pageId;
+        final long categoryDiagnosticId = WorldSearchDiagnostics.nextRequestId();
+        final long categoryDiagnosticStartedNanos = System.nanoTime();
+        LOG.info("[WORLD_DIAG] page_category_load_begin requestId=" + categoryDiagnosticId
+                + " pageId=" + refreshPageId
+                + " repository=" + (repository == null ? "null" : repository.getClass().getSimpleName())
+                + " configuredDownloadProvider=" + WorldSearchDiagnostics.providerName(downloadProvider));
         Task.supplyAsync(() -> {
                     ArrayList<RemoteModRepository.Category> loaded = new ArrayList<>();
                     try {
@@ -1883,12 +1917,16 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         try (Stream<RemoteModRepository.Category> stream = categories) {
                             stream.forEach(loaded::add);
                         }
-                        LOG.info("[WORLD_DIAG] category_load_success mode=" + refreshPageId
-                                + " categoryCount=" + loaded.size());
+                        LOG.info("[WORLD_DIAG] category_load_success requestId=" + categoryDiagnosticId
+                                + " mode=" + refreshPageId
+                                + " categoryCount=" + loaded.size()
+                                + " duration=" + WorldSearchDiagnostics.elapsed(categoryDiagnosticStartedNanos));
                     } catch (IOException e) {
                         // Keep the "All" category available so a transient category API outage
                         // cannot leave the world page with an empty/uninitialized selector.
-                        LOG.log(Level.WARNING, "[WORLD_DIAG] category_load_failed mode=" + refreshPageId
+                        LOG.log(Level.WARNING, "[WORLD_DIAG] category_load_failed requestId=" + categoryDiagnosticId
+                                + " mode=" + refreshPageId
+                                + " error=" + WorldSearchDiagnostics.errorSummary(e)
                                 + "; continuing with the All category", e);
                     }
                     return loaded;
@@ -1903,6 +1941,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     for (RemoteModRepository.Category category : categories) {
                         resolveCategory(category, 0, result);
                     }
+                    LOG.info("[WORLD_DIAG] category_ui_populated requestId=" + categoryDiagnosticId
+                            + " apiTreeRoots=" + categories.size()
+                            + " flattenedUiItems=" + result.size()
+                            + " totalDuration=" + WorldSearchDiagnostics.elapsed(categoryDiagnosticStartedNanos));
             categoryData.clear();
             categoryData.addAll(result);
             ArrayList<String> resultStr = result.stream().map(this::getLocalizedCategoryIndent).collect(Collectors.toCollection(ArrayList::new));
