@@ -199,29 +199,23 @@ public final class McModSearchClient {
                 }
             }));
         }
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+        CompletableFuture<Void> allCandidates = CompletableFuture.allOf(
+                candidates.toArray(new CompletableFuture<?>[0]));
+        try {
+            allCandidates.get(8, TimeUnit.SECONDS);
+        } catch (ExecutionException | TimeoutException ignored) {
+            // Keep any completed matches; one slow source must not block the rest.
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
         List<RemoteMod> installable = new ArrayList<>();
         for (CompletableFuture<RemoteMod> candidate : candidates) {
-            long remaining = deadline - System.nanoTime();
-            if (remaining <= 0) {
-                break;
-            }
-            try {
-                RemoteMod project = candidate.get(remaining, TimeUnit.NANOSECONDS);
+            if (candidate.isDone() && !candidate.isCompletedExceptionally() && !candidate.isCancelled()) {
+                RemoteMod project = candidate.getNow(null);
                 if (project != null && !installable.contains(project)) {
                     installable.add(project);
                 }
-            } catch (ExecutionException ignored) {
-                // One broken author link must not block other candidates.
-            } catch (TimeoutException e) {
-                break;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            }
-        }
-        for (CompletableFuture<RemoteMod> candidate : candidates) {
-            if (!candidate.isDone()) {
+            } else {
                 candidate.cancel(true);
             }
         }
