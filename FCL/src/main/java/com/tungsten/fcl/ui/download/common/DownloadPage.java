@@ -1915,6 +1915,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 + " repository=" + (repository == null ? "null" : repository.getClass().getSimpleName())
                 + " configuredDownloadProvider=" + WorldSearchDiagnostics.providerName(downloadProvider));
         Task.supplyAsync(() -> {
+                    WorldSearchDiagnostics.bindRequestId(categoryDiagnosticId);
+                    try {
                     ArrayList<RemoteModRepository.Category> loaded = new ArrayList<>();
                     try {
                         Stream<RemoteModRepository.Category> categories;
@@ -1939,6 +1941,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                 + "; continuing with the All category", e);
                     }
                     return loaded;
+                    } finally {
+                        WorldSearchDiagnostics.clearRequestId();
+                    }
                 })
                 .thenAcceptAsync(Schedulers.androidUIThread(), categories -> {
                     // 模式已切换时跳过过期回调，避免旧模式分类覆盖当前页面
