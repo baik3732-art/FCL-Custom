@@ -652,6 +652,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         // 在发起请求时快照加载器，避免页面切换后旧任务读取到新选择。
         ModLoaderType loaderForSearch = searchPageId == PAGE_ID_DOWNLOAD_MOD ? selectedModLoader : null;
         executor = Task.supplyAsync(() -> {
+                    if (worldSearch) {
+                        WorldSearchDiagnostics.bindRequestId(worldDiagnosticId);
+                    }
+                    try {
                     SearchOutcome outcome;
                     if (aggregateSearch) {
                         outcome = searchAggregated(curseSearchRepository, modrinthSearchRepository,
@@ -688,6 +692,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         }).collect(Collectors.toCollection(ArrayList::new));
                     }
                     return outcome.withMods(displayable);
+                    } finally {
+                        if (worldSearch) {
+                            WorldSearchDiagnostics.clearRequestId();
+                        }
+                    }
                 })
                 .whenComplete(Schedulers.androidUIThread(), (outcome, exception) -> {
                     if (exception != null) {
