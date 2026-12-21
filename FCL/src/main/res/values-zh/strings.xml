@@ -1074,7 +1074,7 @@
     <string name="settings_launcher">启动器设置</string>
     <string name="settings_launcher_request">请求</string>
     <string name="settings_launcher_debug">调试</string>
-    <string name="settings_launcher_debug_desc">导出日志文件，便于反馈问题</string>
+    <string name="settings_launcher_debug_desc">先复现一次问题，再点“导出启动器日志”。日志包含启动环境、地图搜索/API 请求、镜像回退、结果过滤、详情版本和下载阶段；API Key 与访问令牌会自动脱敏。日志仍可能包含错误堆栈或本地路径，分享前请检查。</string>
     <string name="settings_launcher_request_recording_permission">请求麦克风权限（用于语音聊天模组）</string>
     <string name="settings_launcher_request_recording_permission_desc">请求录音权限（游戏内语音等场景需要）</string>
     <string name="settings_launcher_upgrade">启动器更新</string>
