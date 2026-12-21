@@ -50,6 +50,8 @@ import com.tungsten.fcllibrary.util.UiScale;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -60,6 +62,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.function.IntConsumer;
 import java.util.logging.Level;
+import java.util.stream.Collectors;
 
 /**
  * 启动器设置页。设置项由 {@link LauncherSettingAdapter} 以 RecyclerView 行级复用渲染，
@@ -278,7 +281,34 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
             Path logFile = new File(new File(FCLPath.SHARED_COMMON_DIR).getParent(), "fcl-exported-logs-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss")) + ".log").toPath().toAbsolutePath();
             LOG.info("Exporting logs to " + logFile);
             try {
-                Files.write(logFile, Logging.getRawLogs());
+                Path logDirectory = Paths.get(FCLPath.LOG_DIR);
+                java.util.List<Path> persistedLogs;
+                try (java.util.stream.Stream<Path> files = Files.list(logDirectory)) {
+                    persistedLogs = files
+                            .filter(Files::isRegularFile)
+                            .filter(path -> path.getFileName().toString().startsWith("fcl.log"))
+                            .sorted(Comparator.comparingLong(path -> {
+                                try {
+                                    return Files.getLastModifiedTime(path).toMillis();
+                                } catch (IOException ignored) {
+                                    return 0L;
+                                }
+                            }))
+                            .collect(Collectors.toList());
+                }
+                if (persistedLogs.isEmpty()) {
+                    // Fallback for environments where external file logging could not be initialized.
+                    Files.write(logFile, Logging.getRawLogs());
+                } else {
+                    try (OutputStream output = Files.newOutputStream(logFile)) {
+                        for (Path source : persistedLogs) {
+                            output.write(("\\n===== " + source.getFileName() + " =====\\n")
+                                    .getBytes(StandardCharsets.UTF_8));
+                            Files.copy(source, output);
+                            output.write('\\n');
+                        }
+                    }
+                }
             } catch (IOException e) {
                 Schedulers.androidUIThread().execute(() -> {
                     FCLAlertDialog.Builder builder = new FCLAlertDialog.Builder(getContext());
