@@ -89,7 +89,11 @@ public final class Logging {
                 Files.delete(logFolder);
 
             Files.createDirectories(logFolder);
-            FileHandler fileHandler = new FileHandler(logFolder.resolve("fcl.log").toAbsolutePath().toString());
+            // Keep recent logs across process restarts and rotate at a bounded size so a crash
+            // does not erase the previous session before the user can export diagnostics.
+            FileHandler fileHandler = new FileHandler(
+                    logFolder.resolve("fcl.log").toAbsolutePath().toString(),
+                    5 * 1024 * 1024, 3, true);
             fileHandler.setLevel(Level.FINEST);
             fileHandler.setFormatter(formatter);
             fileHandler.setEncoding("UTF-8");
