@@ -27,6 +27,14 @@ public class LoggingRedactionTest {
     }
 
     @Test
+    public void redactsFreeTextSearchFromExceptionUrls() {
+        String filtered = Logging.filterForbiddenToken(
+                "ResponseCodeException: https://api.curseforge.com/v1/mods/search?searchFilter=private+world&classId=17");
+        assertFalse(filtered.contains("private+world"));
+        assertTrue(filtered.contains("classId=17"));
+    }
+
+    @Test
     public void redactsRegisteredAccessTokens() {
         String token = "registered-private-token";
         Logging.registerAccessToken(token);
