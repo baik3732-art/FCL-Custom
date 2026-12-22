@@ -944,7 +944,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return new RemoteModRepository.Category(null, dc.getMrId(), List.of());
     }
 
-    /** 当前是否选中 Modrinth 单源 */
     private boolean isModrinthSourceSelected() {
         return pageId != PAGE_ID_DOWNLOAD_WORLD && getContext().getString(R.string.mods_modrinth).equals(downloadSource.get());
     }
@@ -1860,7 +1859,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return repository;
     }
 
-    /** Search provider used by CurseForge API requests (official first, then MCIM mirror). */
     DownloadProvider getSearchDownloadProviderForRemoteVersions() {
         return automaticSearchDownloadProvider;
     }
@@ -1970,7 +1968,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return localized.equals(key) ? category : localized;
     }
 
-    /** 条目分类的本地化名：按条目自身平台选键前缀（单源模式条目来源即所选下载源，行为不变） */
     protected String getLocalizedCategory(RemoteMod mod, String category) {
         boolean modrinth = !(mod.getData() instanceof CurseAddon);
         return getLocalizedCategory(category, modrinth);
