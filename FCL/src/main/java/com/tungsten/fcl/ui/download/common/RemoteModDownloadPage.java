@@ -152,6 +152,7 @@ public class RemoteModDownloadPage extends FCLPage implements View.OnClickListen
                 UIManager.getInstance().getDownloadUI().showTempPage(page);
             });
             listView.setAdapter(adapter);
+            com.tungsten.fclcore.util.Logging.LOG.info("[RESOURCE_FLOW_DIAG] dependency_group_rendered flowId=" + resourceFlowId + " type=" + type + " count=" + adapter.getCount());
             dependencyContainer.addView(listView, ViewGroup.LayoutParams.MATCH_PARENT, getListViewHeight(listView));
         }
     }
