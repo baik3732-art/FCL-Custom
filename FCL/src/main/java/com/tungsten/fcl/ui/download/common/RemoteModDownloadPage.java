@@ -103,7 +103,9 @@ public class RemoteModDownloadPage extends FCLPage implements View.OnClickListen
             }
 
             return dependencies;
-            } finally { ResourceFlowDiagnostics.clearFlowId(); }
+            } finally {
+                ResourceFlowDiagnostics.clearFlowId();
+            }
         }).whenComplete(Schedulers.androidUIThread(), (result, exception) -> {
             // A failed task supplies a null result. Check the exception before dereferencing it,
             // otherwise the callback itself throws and the retry UI is never shown.
