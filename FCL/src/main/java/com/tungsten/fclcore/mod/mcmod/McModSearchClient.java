@@ -220,7 +220,9 @@ public final class McModSearchClient {
                 } catch (IOException e) {
                     LOG.log(Level.WARNING, "[RESOURCE_API_DIAG] installable_candidate_failed flowId=" + flowId + " error=" + ResourceFlowDiagnostics.errorType(e));
                     return null;
-                } finally { ResourceFlowDiagnostics.clearFlowId(); }
+                } finally {
+                    ResourceFlowDiagnostics.clearFlowId();
+                }
             }));
         }
         CompletableFuture<Void> allCandidates = CompletableFuture.allOf(
