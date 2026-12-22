@@ -664,7 +664,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                             .flatMap(version -> version.loaders().stream())
                                             .collect(Collectors.toCollection(ArrayList::new))
                                             .contains(loaderForSearch);
-                                } finally { ResourceFlowDiagnostics.clearFlowId(); }
+                                } finally {
+                                    ResourceFlowDiagnostics.clearFlowId();
+                                }
                             } catch (Throwable ignore) {
                                 LOG.log(Level.WARNING, "[RESOURCE_FILTER_DIAG] compatibility_check_failed flowId=" + resourceFlowId + " project=" + mod.getSlug(), ignore);
                                 return true;
@@ -807,8 +809,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             try {
                 CompletableFuture<RemoteModRepository.SearchResult> future = CompletableFuture.supplyAsync(() -> {
                     ResourceFlowDiagnostics.bindFlowId(flowId);
-                    try { return searchUnchecked(modrinthSearchRepository, searchDownloadProvider, userGameVersion, toModrinthCategory(category), pageOffset, searchFilter, sort); }
-                    finally { ResourceFlowDiagnostics.clearFlowId(); }
+                    try {
+                        return searchUnchecked(modrinthSearchRepository, searchDownloadProvider, userGameVersion, toModrinthCategory(category), pageOffset, searchFilter, sort);
+                    } finally {
+                        ResourceFlowDiagnostics.clearFlowId();
+                    }
                 }, Schedulers.io());
                 modrinthResult = joinSearch(future);
                 LOG.info("[RESOURCE_FLOW_DIAG] source_request_success flowId=" + flowId + " source=Modrinth elapsed=" + ResourceFlowDiagnostics.elapsed(started));
@@ -866,8 +871,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         try {
             CompletableFuture<RemoteModRepository.SearchResult> future = CompletableFuture.supplyAsync(() -> {
                 ResourceFlowDiagnostics.bindFlowId(flowId);
-                try { return searchUnchecked(curseSearchRepository, searchDownloadProvider, userGameVersion, toCurseCategory(category), pageOffset, searchFilter, sort); }
-                finally { ResourceFlowDiagnostics.clearFlowId(); }
+                try {
+                    return searchUnchecked(curseSearchRepository, searchDownloadProvider, userGameVersion, toCurseCategory(category), pageOffset, searchFilter, sort);
+                } finally {
+                    ResourceFlowDiagnostics.clearFlowId();
+                }
             }, Schedulers.io());
             curseResult = joinSearch(future, 8_000L);
             LOG.info("[RESOURCE_FLOW_DIAG] source_request_success flowId=" + flowId + " source=CurseForge elapsed=" + ResourceFlowDiagnostics.elapsed(curseStarted));
@@ -1657,8 +1665,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         // 本体已安装时跳过本体，前置仍会安装
         Task.supplyAsync(() -> {
             ResourceFlowDiagnostics.bindFlowId(resourceFlowId);
-            try { return ModDependenciesResolver.resolve(file, modsDirectory, file.self().getType().getRemoteModRepository()); }
-            finally { ResourceFlowDiagnostics.clearFlowId(); }
+            try {
+                return ModDependenciesResolver.resolve(file, modsDirectory, file.self().getType().getRemoteModRepository());
+            } finally {
+                ResourceFlowDiagnostics.clearFlowId();
+            }
         }).whenComplete(Schedulers.androidUIThread(), (result, exception) -> {
                     if (exception != null || result == null) {
                         LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] dependency_resolution_failed flowId=" + resourceFlowId + " error=" + ResourceFlowDiagnostics.errorType(exception) + " elapsed=" + ResourceFlowDiagnostics.elapsed(dependencyStartedNanos), exception);
