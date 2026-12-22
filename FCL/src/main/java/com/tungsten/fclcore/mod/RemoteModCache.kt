@@ -125,6 +125,7 @@ object RemoteModCache {
             val hit = try {
                 lookup(key, type)
             } catch (e: Exception) {
+                if (traceResourceCache) LOG.log(Level.WARNING, "[RESOURCE_CACHE_DIAG] read_failed flowId=$diagnosticFlowId kind=${diagnosticKind ?: "other"}", e)
                 LOG.log(Level.WARNING, "Failed to read mod cache entry: $key", e)
                 null
             }
@@ -211,6 +212,8 @@ object RemoteModCache {
                 JsonUtils.GSON.toJson(result, type, writer)
             } catch (e: JsonIOException) {
                 if (e.cause !is EntryTooLargeException) throw e
+                val flowId = ResourceFlowDiagnostics.currentFlowIdOrNull()
+                if (flowId != null) LOG.warning("[RESOURCE_CACHE_DIAG] entry_too_large flowId=$flowId kind=${diagnosticKind(key) ?: "other"} maxBytes=$MAX_ENTRY_BYTES action=skip")
                 LOG.warning("Mod cache entry too large, skipped: $key")
                 return
             }
