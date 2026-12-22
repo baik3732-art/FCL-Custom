@@ -658,10 +658,13 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                         curseSearchRepository,
                                         modrinthSearchRepository,
                                         selectedRepository);
-                                return mod.getData().loadVersions(itemRepository)
-                                        .flatMap(version -> version.loaders().stream())
-                                        .collect(Collectors.toCollection(ArrayList::new))
-                                        .contains(loaderForSearch);
+                                ResourceFlowDiagnostics.bindFlowId(resourceFlowId);
+                                try {
+                                    return mod.getData().loadVersions(itemRepository)
+                                            .flatMap(version -> version.loaders().stream())
+                                            .collect(Collectors.toCollection(ArrayList::new))
+                                            .contains(loaderForSearch);
+                                } finally { ResourceFlowDiagnostics.clearFlowId(); }
                             } catch (Throwable ignore) {
                                 LOG.log(Level.WARNING, "[RESOURCE_FILTER_DIAG] compatibility_check_failed flowId=" + resourceFlowId + " project=" + mod.getSlug(), ignore);
                                 return true;
@@ -1646,14 +1649,23 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         Path runDirectory = profile.getRepository().hasVersion(version) ? profile.getRepository().getRunDirectory(version).toPath() : profile.getRepository().getBaseDirectory().toPath();
         Path modsDirectory = runDirectory.resolve(subdirectoryName);
         ModManager modManager = profile.getRepository().getModManager(version);
+        final long resourceFlowId = ResourceFlowDiagnostics.flowIdFor(file);
+        final long dependencyStartedNanos = System.nanoTime();
+        LOG.info("[RESOURCE_FLOW_DIAG] dependency_resolution_begin flowId=" + resourceFlowId + " projectId=" + file.modid());
         Toast.makeText(context, context.getString(R.string.mods_dependency_resolving), Toast.LENGTH_SHORT).show();
         // 前置的兼容性以所选模组版本自身的 gameVersions / loaders 为准，解析完一起入队；
         // 本体已安装时跳过本体，前置仍会安装
-        Task.supplyAsync(() -> ModDependenciesResolver.resolve(file, modsDirectory,
-                file.self().getType().getRemoteModRepository()))
-                .whenComplete(Schedulers.androidUIThread(), (result, exception) -> {
-                    if (exception != null || result == null)
+        Task.supplyAsync(() -> {
+            ResourceFlowDiagnostics.bindFlowId(resourceFlowId);
+            try { return ModDependenciesResolver.resolve(file, modsDirectory, file.self().getType().getRemoteModRepository()); }
+            finally { ResourceFlowDiagnostics.clearFlowId(); }
+        }).whenComplete(Schedulers.androidUIThread(), (result, exception) -> {
+                    if (exception != null || result == null) {
+                        LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] dependency_resolution_failed flowId=" + resourceFlowId + " error=" + ResourceFlowDiagnostics.errorType(exception) + " elapsed=" + ResourceFlowDiagnostics.elapsed(dependencyStartedNanos), exception);
                         return;
+                    }
+                    for (ModDependenciesResolver.ResolvedDependency dep : result.dependencies()) ResourceFlowDiagnostics.associate(dep.version(), resourceFlowId);
+                    LOG.info("[RESOURCE_FLOW_DIAG] dependency_resolution_complete flowId=" + resourceFlowId + " rootInstalled=" + result.rootInstalled() + " dependencies=" + result.dependencies().size() + " installedSkipped=" + result.installedSkipped() + " failed=" + result.failedTitles().size() + " elapsed=" + ResourceFlowDiagnostics.elapsed(dependencyStartedNanos));
                     if (!result.rootInstalled()) {
                         submitModDownload(context, file.file().filename(), file, modsDirectory, modManager);
                     } else {
@@ -1675,8 +1687,14 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         Path dest = modsDirectory.resolve(filename);
         FileDownloadTask fileTask = new FileDownloadTask(NetworkUtils.toURL(version.file().url()), dest.toFile(), version.file().getIntegrityCheck());
         fileTask.setName(filename);
+        long resourceFlowId = ResourceFlowDiagnostics.flowIdFor(version);
+        fileTask.setDiagnosticFlowId(resourceFlowId);
+        long downloadStartedNanos = System.nanoTime();
+        LOG.info("[RESOURCE_FLOW_DIAG] queue_download_submitted flowId=" + resourceFlowId + " projectId=" + version.modid() + " filename=" + filename);
         Task<Void> downloadTask = Task.composeAsync(() -> fileTask);
         TaskExecutor executor = downloadTask.whenComplete(Schedulers.androidUIThread(), exception -> {
+            if (exception != null) LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] queue_download_failed flowId=" + resourceFlowId + " projectId=" + version.modid() + " error=" + ResourceFlowDiagnostics.errorType(exception) + " elapsed=" + ResourceFlowDiagnostics.elapsed(downloadStartedNanos), exception);
+            else LOG.info("[RESOURCE_FLOW_DIAG] queue_download_success flowId=" + resourceFlowId + " projectId=" + version.modid() + " elapsed=" + ResourceFlowDiagnostics.elapsed(downloadStartedNanos));
             if (exception != null && !(exception instanceof CancellationException)) {
                 FCLAlertDialog.Builder builder = new FCLAlertDialog.Builder(context);
                 builder.setAlertLevel(FCLAlertDialog.AlertLevel.ALERT);
