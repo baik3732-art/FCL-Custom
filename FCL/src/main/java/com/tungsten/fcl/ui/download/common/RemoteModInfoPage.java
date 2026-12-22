@@ -236,6 +236,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
     }
 
     private void loadGameVersions() {
+        long uiStarted = System.nanoTime();
         String unknownVersion = getContext().getString(R.string.message_unknown);
         List<String> list = versions.keys().stream()
                 .sorted((left, right) -> {
@@ -255,7 +256,9 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                     + " visibleGroups=" + list.size()
                     + " recommendedVersionPresent=" + (recommendedVersion != null));
         }
+        Logging.LOG.info("[RESOURCE_FLOW_DIAG] version_groups flowId=" + resourceFlowId + " totalVersions=" + (allVersions == null ? -1 : allVersions.size()) + " totalGroups=" + versions.keys().size() + " visibleGroups=" + list.size() + " searchFilterLength=" + Optional.ofNullable(search.getStringValue()).orElse("").length() + " elapsed=" + ResourceFlowDiagnostics.elapsed(uiStarted));
         ModGameVersionAdapter adapter = new ModGameVersionAdapter(getContext(), list, v -> {
+            Logging.LOG.info("[RESOURCE_FLOW_DIAG] version_group_selected flowId=" + resourceFlowId + " gameVersion=" + v + " versionCount=" + versions.get(v).size());
             if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
                 Logging.LOG.info("[WORLD_DIAG] detail_version_selected requestId=" + worldDiagnosticId
                         + " gameVersion=" + v
@@ -266,6 +269,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
             UIManager.getInstance().getDownloadUI().showTempPage(page);
         });
         versionListView.setAdapter(adapter);
+        Logging.LOG.info("[RESOURCE_FLOW_DIAG] version_groups_rendered flowId=" + resourceFlowId + " adapterCount=" + adapter.getCount() + " viewVisibility=" + versionListView.getVisibility() + " emptyVisibility=" + versionEmpty.getVisibility() + " elapsed=" + ResourceFlowDiagnostics.elapsed(uiStarted));
     }
 
     private void loadModVersions() {
@@ -320,6 +324,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                         boolean empty = result.isEmpty();
                         versionListView.setVisibility(empty ? View.GONE : View.VISIBLE);
                         versionEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
+                        Logging.LOG.info("[RESOURCE_FLOW_DIAG] versions_visibility flowId=" + resourceFlowId + " empty=" + empty + " listVisibility=" + versionListView.getVisibility() + " emptyVisibility=" + versionEmpty.getVisibility());
                         checkInstalled();
                     } else {
                         Logging.LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] versions_failed flowId=" + resourceFlowId + " project=" + addon.getSlug() + " resultNull=" + (result == null) + " elapsed=" + ResourceFlowDiagnostics.elapsed(resourceFlowStartedNanos), exception);
