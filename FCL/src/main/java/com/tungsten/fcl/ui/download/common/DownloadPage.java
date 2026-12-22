@@ -67,6 +67,7 @@ import com.tungsten.fclcore.mod.ModDependenciesResolver;
 import com.tungsten.fclcore.mod.ModManager;
 import com.tungsten.fclcore.mod.LocalModFile;
 import com.tungsten.fclcore.mod.RemoteMod;
+import com.tungsten.fclcore.mod.ResourceFlowDiagnostics;
 import com.tungsten.fclcore.mod.RemoteModRepository;
 import com.tungsten.fclcore.mod.curse.CurseAddon;
 import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository;
@@ -627,6 +628,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         RemoteModRepository.Category selectedCategory = toSingleSourceCategory(category, modrinthSourceSelected);
         final boolean worldSearch = searchPageId == PAGE_ID_DOWNLOAD_WORLD;
         final long worldDiagnosticId = worldSearch ? WorldSearchDiagnostics.nextRequestId() : -1L;
+        final long resourceFlowId = ResourceFlowDiagnostics.nextFlowId();
+        final long resourceFlowStartedNanos = System.nanoTime();
+        LOG.info("[RESOURCE_FLOW_DIAG] search_begin flowId=" + resourceFlowId + " mode=" + searchPageId + " source=" + selectedSource + " aggregate=" + aggregateSearch + " provider=" + WorldSearchDiagnostics.providerName(searchDownloadProvider));
         LOG.info("[MOD_DIAG] search_start mode=" + searchPageId
                 + " source=" + selectedSource
                 + " automaticMirrorFallback=true"
@@ -639,9 +643,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         // 在发起请求时快照加载器，避免页面切换后旧任务读取到新选择。
         ModLoaderType loaderForSearch = searchPageId == PAGE_ID_DOWNLOAD_MOD ? selectedModLoader : null;
         executor = Task.supplyAsync(() -> {
-                    if (worldSearch) {
-                        WorldSearchDiagnostics.bindRequestId(worldDiagnosticId);
-                    }
+                    ResourceFlowDiagnostics.bindFlowId(resourceFlowId);
+                    if (worldSearch) WorldSearchDiagnostics.bindRequestId(worldDiagnosticId);
                     try {
                     SearchOutcome outcome;
                     if (aggregateSearch) {
@@ -650,13 +653,18 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                 pageOffset, searchFilter, sort, loaderForSearch,
                                 searchPageId == PAGE_ID_DOWNLOAD_MOD);
                     } else {
+                        long sourceStartedNanos = System.nanoTime();
+                        LOG.info("[RESOURCE_FLOW_DIAG] source_begin flowId=" + resourceFlowId + " source=" + (selectedRepository == null ? "none" : selectedRepository.getClass().getSimpleName()));
                         RemoteModRepository.SearchResult result = selectedRepository.search(
                                 searchDownloadProvider, userGameVersion, selectedCategory, pageOffset,
                                 SEARCH_PAGE_SIZE, searchFilter, sort, RemoteModRepository.SortOrder.DESC);
-                        outcome = new SearchOutcome((ArrayList<RemoteMod>) result.getResults().collect(Collectors.toList()), result.getTotalPages(), null);
+                        ArrayList<RemoteMod> items = (ArrayList<RemoteMod>) result.getResults().collect(Collectors.toList());
+                        LOG.info("[RESOURCE_FLOW_DIAG] source_success flowId=" + resourceFlowId + " source=" + selectedRepository.getClass().getSimpleName() + " count=" + items.size() + " pages=" + result.getTotalPages() + " elapsed=" + ResourceFlowDiagnostics.elapsed(sourceStartedNanos));
+                        outcome = new SearchOutcome(items, result.getTotalPages(), null);
                     }
-                    // 不显示缺少标题、slug 或来源数据的损坏条目，避免列表出现可点击的空白项目。
+                    int rawResultCount = outcome.mods().size();
                     ArrayList<RemoteMod> displayable = filterRenderableSearchResults(outcome.mods());
+                    int renderableCount = displayable.size();
                     // 恢复 FCL 原版加载器兼容性筛选。若某源版本接口暂时异常，沿用 FCL 行为保留条目，
                     // 避免单个平台瞬时故障把整页搜索结果清空。
                     if (loaderForSearch != null && !aggregateSearch) {
@@ -674,23 +682,27 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                         .collect(Collectors.toCollection(ArrayList::new))
                                         .contains(loaderForSearch);
                             } catch (Throwable ignore) {
+                                LOG.log(Level.WARNING, "[RESOURCE_FILTER_DIAG] compatibility_check_failed flowId=" + resourceFlowId + " project=" + mod.getSlug(), ignore);
                                 return true;
                             }
                         }).collect(Collectors.toCollection(ArrayList::new));
                     }
+                    ResourceFlowDiagnostics.associateAll(displayable, resourceFlowId);
+                    LOG.info("[RESOURCE_FLOW_DIAG] search_pipeline_complete flowId=" + resourceFlowId + " raw=" + rawResultCount + " renderable=" + renderableCount + " final=" + displayable.size() + " elapsed=" + ResourceFlowDiagnostics.elapsed(resourceFlowStartedNanos));
                     return outcome.withMods(displayable);
                     } finally {
-                        if (worldSearch) {
-                            WorldSearchDiagnostics.clearRequestId();
-                        }
+                        if (worldSearch) WorldSearchDiagnostics.clearRequestId();
+                        ResourceFlowDiagnostics.clearFlowId();
                     }
                 })
                 .whenComplete(Schedulers.androidUIThread(), (outcome, exception) -> {
                     if (exception != null) {
+                        LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] search_failed flowId=" + resourceFlowId + " error=" + ResourceFlowDiagnostics.errorType(exception) + " elapsed=" + ResourceFlowDiagnostics.elapsed(resourceFlowStartedNanos), exception);
                         LOG.log(Level.WARNING, "[MOD_DIAG] search_failed mode=" + searchPageId
                                 + " source=" + selectedSource
                                 + " automaticMirrorFallback=true", exception);
                     } else {
+                        LOG.info("[RESOURCE_FLOW_DIAG] search_complete flowId=" + resourceFlowId + " resultCount=" + (outcome == null ? -1 : outcome.mods().size()) + " elapsed=" + ResourceFlowDiagnostics.elapsed(resourceFlowStartedNanos));
                         LOG.info("[MOD_DIAG] search_success mode=" + searchPageId
                                 + " source=" + selectedSource
                                 + " automaticMirrorFallback=true"
@@ -699,10 +711,12 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     }
                     // 同一模式内的新请求拥有更高序号；旧网络响应即使无法及时取消，也不得回写列表或 loading。
                     if (startState.requestGeneration != requestGeneration) {
+                        LOG.warning("[RESOURCE_FLOW_DIAG] stale_search_response_dropped flowId=" + resourceFlowId + " generation=" + requestGeneration + " current=" + startState.requestGeneration);
                         return;
                     }
                     // 模式已切换时跳过过期回调。模式切换时已复位该状态的 loading。
                     if (searchPageId != pageId) {
+                        LOG.warning("[RESOURCE_FLOW_DIAG] mode_changed_response_dropped flowId=" + resourceFlowId + " requestMode=" + searchPageId + " currentMode=" + pageId);
                         startState.loading = false;
                         startState.activeSearchKey = null;
                         return;
@@ -726,6 +740,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     startState.activeSearchKey = null;
                     // 宿主 Activity 已销毁（切换缩放/语言重建后在途回调落地）：只保存纯数据，不再访问旧视图。
                     if (getActivity().isDestroyed() || getActivity().isFinishing()) {
+                        LOG.warning("[RESOURCE_FLOW_DIAG] response_after_activity_destroyed flowId=" + resourceFlowId + " success=" + (exception == null));
                         if (exception == null) {
                             startState.result = outcome.mods();
                             startState.pageCount = outcome.totalPages();
@@ -747,6 +762,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         startState.adapter = adapter;
                         recyclerView.setLayoutManager(new LinearLayoutManager(getContext()));
                         recyclerView.setAdapter(adapter);
+                        LOG.info("[RESOURCE_FLOW_DIAG] search_rendered flowId=" + resourceFlowId + " adapterCount=" + adapter.getItemCount() + " recyclerVisibility=" + recyclerView.getVisibility() + " elapsed=" + ResourceFlowDiagnostics.elapsed(resourceFlowStartedNanos));
                         if (outcome.partialWarning() != null) {
                             Toast.makeText(getContext(), outcome.partialWarning(), Toast.LENGTH_LONG).show();
                         }
