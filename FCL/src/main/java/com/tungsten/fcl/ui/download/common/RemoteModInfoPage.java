@@ -275,7 +275,8 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                     + " projectId=" + addon.getModID()
                     + " repository=" + (repository == null ? "null" : repository.getClass().getSimpleName())
                     + " directCurseForgeRepository=" + (repository instanceof CurseForgeRemoteModRepository)
-                    + " versionQueryProvider=none (base loadVersions(repository) overload)"
+                    + " versionQueryProvider="
+                    + WorldSearchDiagnostics.providerName(page.getDownloadProviderForRemoteVersions())
                     + " downloadCallbackPresent=" + (callback != null));
         }
 
@@ -331,8 +332,21 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         }
         try {
         try {
-            List<RemoteMod.Version> primaryVersions = addon.getData().loadVersions(repository)
-                    .collect(Collectors.toList());
+            List<RemoteMod.Version> primaryVersions;
+            if (worldMode && repository instanceof CurseForgeRemoteModRepository curseForgeRepository) {
+                // World results use the direct CurseForge repository (unlike the localized mod wrapper).
+                // Pass the same provider used by normal detail pages, otherwise a missing API key removes
+                // the official host and leaves no mirror candidate at all.
+                Logging.LOG.info("[WORLD_DIAG] detail_versions_provider_route requestId=" + worldDiagnosticId
+                        + " projectId=" + addon.getModID()
+                        + " provider=" + WorldSearchDiagnostics.providerName(page.getDownloadProviderForRemoteVersions()));
+                primaryVersions = curseForgeRepository
+                        .getRemoteVersionsById(addon.getModID(), page.getDownloadProviderForRemoteVersions())
+                        .collect(Collectors.toList());
+            } else {
+                primaryVersions = addon.getData().loadVersions(repository)
+                        .collect(Collectors.toList());
+            }
             if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
                 Logging.LOG.info("[WORLD_DIAG] detail_versions_repository_return requestId=" + worldDiagnosticId
                         + " projectId=" + addon.getModID()
