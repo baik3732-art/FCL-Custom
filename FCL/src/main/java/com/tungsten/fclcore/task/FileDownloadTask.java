@@ -172,6 +172,8 @@ public class FileDownloadTask extends FetchTask<Void> {
         super(urls, retry);
         this.file = file;
         this.integrityCheck = integrityCheck;
+        Long inheritedFlowId = ResourceFlowDiagnostics.currentFlowIdOrNull();
+        if (inheritedFlowId != null) setDiagnosticFlowId(inheritedFlowId);
 
         setName(file.getName());
     }
@@ -231,6 +233,11 @@ public class FileDownloadTask extends FetchTask<Void> {
 
     @Override
     protected Context getContext(URLConnection conn, boolean checkETag, @Nullable String bmclapiHash) throws IOException {
+        if (diagnosticFlowId > 0L) {
+            int responseStatus = -1;
+            try { if (conn instanceof HttpURLConnection http) responseStatus = http.getResponseCode(); } catch (IOException ignored) { }
+            Logging.LOG.info("[RESOURCE_DOWNLOAD_DIAG] response_ready flowId=" + diagnosticFlowId + " status=" + responseStatus + " expectedBytes=" + conn.getContentLength() + " contentType=" + conn.getContentType() + " elapsed=" + ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos));
+        }
         Path temp = Files.createTempFile(null, null);
         tempFile = temp;
         RandomAccessFile rFile = new RandomAccessFile(temp.toFile(), "rw");
@@ -260,6 +267,7 @@ public class FileDownloadTask extends FetchTask<Void> {
                 }
 
                 if (!isSuccess()) {
+                    if (diagnosticFlowId > 0L) Logging.LOG.warning("[RESOURCE_DOWNLOAD_DIAG] transfer_incomplete flowId=" + diagnosticFlowId + " file=" + file.getName() + " downloadedTempBytes=" + (Files.exists(temp) ? Files.size(temp) : -1L) + " elapsed=" + ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos));
                     try {
                         Files.delete(temp);
                     } catch (IOException e) {
