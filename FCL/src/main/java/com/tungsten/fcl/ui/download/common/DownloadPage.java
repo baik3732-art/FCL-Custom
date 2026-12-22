@@ -1869,7 +1869,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private void refreshCategory(boolean search) {
         int refreshPageId = pageId;
         final long categoryDiagnosticId = WorldSearchDiagnostics.nextRequestId();
+        final long categoryFlowId = ResourceFlowDiagnostics.nextFlowId();
+        final long categoryStartedNanos = System.nanoTime();
+        LOG.info("[RESOURCE_FLOW_DIAG] categories_begin flowId=" + categoryFlowId + " mode=" + refreshPageId);
         Task.supplyAsync(() -> {
+                    ResourceFlowDiagnostics.bindFlowId(categoryFlowId);
                     WorldSearchDiagnostics.bindRequestId(categoryDiagnosticId);
                     try {
                     ArrayList<RemoteModRepository.Category> loaded = new ArrayList<>();
@@ -1891,14 +1895,17 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                 + " error=" + WorldSearchDiagnostics.errorSummary(e)
                                 + "; continuing with the All category", e);
                     }
+                    LOG.info("[RESOURCE_FLOW_DIAG] categories_loaded flowId=" + categoryFlowId + " count=" + loaded.size() + " elapsed=" + ResourceFlowDiagnostics.elapsed(categoryStartedNanos));
                     return loaded;
                     } finally {
                         WorldSearchDiagnostics.clearRequestId();
+                        ResourceFlowDiagnostics.clearFlowId();
                     }
                 })
                 .thenAcceptAsync(Schedulers.androidUIThread(), categories -> {
                     // 模式已切换时跳过过期回调，避免旧模式分类覆盖当前页面
                     if (refreshPageId != pageId) {
+                        LOG.warning("[RESOURCE_FLOW_DIAG] categories_response_dropped flowId=" + categoryFlowId + " requestMode=" + refreshPageId + " currentMode=" + pageId);
                         return;
                     }
                     ArrayList<CategoryIndented> result = new ArrayList<>();
@@ -1912,6 +1919,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             categorySpinner.setItems(resultStr);
             LOG.info("[WORLD_DIAG] category_ui_ready requestId=" + categoryDiagnosticId
                     + " itemCount=" + result.size());
+            LOG.info("[RESOURCE_FLOW_DIAG] categories_rendered flowId=" + categoryFlowId + " itemCount=" + result.size() + " elapsed=" + ResourceFlowDiagnostics.elapsed(categoryStartedNanos));
             categorySpinner.setSelection(0);
             category.set(result.get(0));
             // 恢复该模式上次的分类筛选（分类列表就绪后）
