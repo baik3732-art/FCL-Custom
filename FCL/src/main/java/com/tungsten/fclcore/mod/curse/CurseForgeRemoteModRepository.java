@@ -150,11 +150,12 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         IOException lastFailure = null;
         Long flowId = ResourceFlowDiagnostics.currentFlowIdOrNull();
         for (int attempt = 1; attempt <= 3; attempt++) {
+            final int attemptNumber = attempt;
             long attemptStarted = System.nanoTime();
             try {
                 HttpRequest request = withApiKey(HttpRequest.GET(pageUrl));
                 request.filter((requestUrl, responseCode) -> {
-                    if (flowId != null) LOG.info("[RESOURCE_API_DIAG] http_status flowId=" + flowId + " source=CurseForge endpoint=versions status=" + responseCode + " attempt=" + attempt);
+                    if (flowId != null) LOG.info("[RESOURCE_API_DIAG] http_status flowId=" + flowId + " source=CurseForge endpoint=versions status=" + responseCode + " attempt=" + attemptNumber);
                     if (worldVersions) {
                         LOG.info("[WORLD_DIAG] versions_http_status requestId=" + diagnosticId
                                 + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
