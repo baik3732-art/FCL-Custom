@@ -276,7 +276,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                     + " repository=" + (repository == null ? "null" : repository.getClass().getSimpleName())
                     + " directCurseForgeRepository=" + (repository instanceof CurseForgeRemoteModRepository)
                     + " versionQueryProvider="
-                    + WorldSearchDiagnostics.providerName(page.getDownloadProviderForRemoteVersions())
+                    + WorldSearchDiagnostics.providerName(page.getSearchDownloadProviderForRemoteVersions())
                     + " downloadCallbackPresent=" + (callback != null));
         }
 
@@ -339,9 +339,9 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                 // the official host and leaves no mirror candidate at all.
                 Logging.LOG.info("[WORLD_DIAG] detail_versions_provider_route requestId=" + worldDiagnosticId
                         + " projectId=" + addon.getModID()
-                        + " provider=" + WorldSearchDiagnostics.providerName(page.getDownloadProviderForRemoteVersions()));
+                        + " provider=" + WorldSearchDiagnostics.providerName(page.getSearchDownloadProviderForRemoteVersions()));
                 primaryVersions = curseForgeRepository
-                        .getRemoteVersionsById(addon.getModID(), page.getDownloadProviderForRemoteVersions())
+                        .getRemoteVersionsById(addon.getModID(), page.getSearchDownloadProviderForRemoteVersions())
                         .collect(Collectors.toList());
             } else {
                 primaryVersions = addon.getData().loadVersions(repository)
