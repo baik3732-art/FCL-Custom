@@ -27,6 +27,7 @@ import java.util.List;
 public class RemoteModVersionPage extends FCLPage {
 
     private final RemoteModVersionPage.DownloadCallback callback;
+    private final int pinnedPageId;
 
     /**
      * @param pinnedPageId 本页内容所属的下载模式（上游详情页创建时固定）。
@@ -37,6 +38,7 @@ public class RemoteModVersionPage extends FCLPage {
     public RemoteModVersionPage(Context context, int id, List<RemoteMod.Version> list, @Nullable RemoteModVersionPage.DownloadCallback callback, DownloadPage downloadPage, int pinnedPageId) {
         super(context, id, R.layout.page_download_addon_version);
         this.callback = callback;
+        this.pinnedPageId = pinnedPageId;
         if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
             LOG.info("[WORLD_DIAG] version_page_open projectId="
                     + (list == null || list.isEmpty() ? "<unknown>" : list.get(0).modid())
