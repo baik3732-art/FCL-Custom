@@ -846,6 +846,8 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         final boolean worldCategories = section == SECTION_WORLD;
         final long diagnosticId = WorldSearchDiagnostics.currentOrNewRequestId();
         final long diagnosticStartedNanos = System.nanoTime();
+        final Long resourceFlowId = ResourceFlowDiagnostics.currentFlowIdOrNull();
+        if (resourceFlowId != null) LOG.info("[RESOURCE_API_DIAG] categories_begin flowId=" + resourceFlowId + " source=CurseForge section=" + section + " provider=" + WorldSearchDiagnostics.providerName(downloadProvider));
         if (worldCategories) {
             LOG.info("[WORLD_DIAG] categories_begin requestId=" + diagnosticId
                     + " section=" + section
@@ -859,6 +861,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                 () -> {
                     String categoryUrl = NetworkUtils.withQuery(PREFIX + "/v1/categories", mapOf(pair("gameId", "432")));
                     List<URL> candidates = getCandidates(categoryUrl, downloadProvider);
+                    if (resourceFlowId != null) LOG.info("[RESOURCE_API_DIAG] categories_candidates flowId=" + resourceFlowId + " source=CurseForge count=" + candidates.size());
                     if (worldCategories) {
                         LOG.info("[WORLD_DIAG] categories_candidates requestId=" + diagnosticId
                                 + " candidates=" + WorldSearchDiagnostics.candidateList(candidates));
@@ -866,9 +869,11 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                     IOException failure = null;
                     for (URL candidate : candidates) {
                         try {
-                            LOG.info("[WORLD_DIAG] fetching_categories section=" + section + " url=" + candidate);
+                            long candidateStarted = System.nanoTime();
+                            if (resourceFlowId != null) LOG.info("[RESOURCE_API_DIAG] categories_candidate flowId=" + resourceFlowId + " source=CurseForge url=" + WorldSearchDiagnostics.safeUrl(candidate));
                             HttpRequest categoryRequest = withApiKey(HttpRequest.GET(candidate.toString()));
                             categoryRequest.filter((requestUrl, responseCode) -> {
+                                if (resourceFlowId != null) LOG.info("[RESOURCE_API_DIAG] categories_http_status flowId=" + resourceFlowId + " source=CurseForge status=" + responseCode);
                                 if (worldCategories) {
                                     LOG.info("[WORLD_DIAG] categories_http_status requestId=" + diagnosticId
                                             + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
@@ -881,6 +886,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                             Response<List<CurseAddon.Category>> response = categoryRequest
                                     .getJson(new TypeToken<Response<List<CurseAddon.Category>>>() {
                                     }.getType());
+                            if (resourceFlowId != null) LOG.info("[RESOURCE_API_DIAG] categories_success flowId=" + resourceFlowId + " source=CurseForge count=" + (response == null || response.data() == null ? -1 : response.data().size()) + " elapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted));
                             if (worldCategories) {
                                 LOG.info("[WORLD_DIAG] categories_http_success requestId=" + diagnosticId
                                         + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
@@ -889,6 +895,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                             }
                             return response.data();
                         } catch (IOException e) {
+                            if (resourceFlowId != null) LOG.log(Level.WARNING, "[RESOURCE_API_DIAG] categories_candidate_failed flowId=" + resourceFlowId + " source=CurseForge error=" + ResourceFlowDiagnostics.errorType(e), e);
                             LOG.warning("[WORLD_DIAG] category_candidate_failed section=" + section
                                     + " url=" + WorldSearchDiagnostics.safeUrl(candidate)
                                     + " error=" + WorldSearchDiagnostics.errorSummary(e));
