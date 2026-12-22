@@ -29,6 +29,7 @@ import com.tungsten.fclcore.download.DownloadProvider;
 import com.tungsten.fclcore.mod.LocalModFile;
 import com.tungsten.fclcore.mod.ModLoaderType;
 import com.tungsten.fclcore.mod.RemoteMod;
+import com.tungsten.fclcore.mod.ResourceFlowDiagnostics;
 import com.tungsten.fclcore.mod.RemoteModCache;
 import com.tungsten.fclcore.mod.RemoteModRepository;
 import com.tungsten.fclcore.util.DigestUtils;
@@ -112,18 +113,29 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                 pair("index", convertSortType(sort))
         );
         List<URL> candidates = downloadProvider.injectURLWithCandidates(NetworkUtils.withQuery(PREFIX + "/v2/search", query));
+        long flowId = ResourceFlowDiagnostics.currentOrNewFlowId();
+        long searchStarted = System.nanoTime();
+        LOG.info("[RESOURCE_API_DIAG] request_begin flowId=" + flowId + " source=Modrinth candidates=" + (candidates == null ? -1 : candidates.size()) + " type=" + projectType + " page=" + pageOffset);
         IOException exception = null;
+        if (candidates == null || candidates.isEmpty()) throw new IOException("No Modrinth search URL candidates");
         for (URL candidate : candidates) {
+            long candidateStarted = System.nanoTime();
             try {
-                LOG.info("Fetching " + candidate);
-                Response<ProjectSearchResult> response = withModrinthUserAgent(HttpRequest.GET(candidate.toString()))
-                        .getJson(new TypeToken<Response<ProjectSearchResult>>() {
-                        }.getType());
-                return new SearchResult(response.getHits().stream()
-                        .filter(ProjectSearchResult::hasDownloadableVersion)
-                        .map(ProjectSearchResult::toMod), (int) Math.ceil((double) response.totalHits / pageSize));
+                LOG.info("[RESOURCE_API_DIAG] candidate_begin flowId=" + flowId + " source=Modrinth url=" + ResourceFlowDiagnostics.safeUrl(candidate));
+                HttpRequest request = withModrinthUserAgent(HttpRequest.GET(candidate.toString()));
+                request.filter((requestUrl, responseCode) -> {
+                    LOG.info("[RESOURCE_API_DIAG] http_status flowId=" + flowId + " source=Modrinth status=" + responseCode + " elapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted));
+                    if (responseCode / 100 != 2) throw new ResponseCodeException(requestUrl, responseCode);
+                });
+                Response<ProjectSearchResult> response = request.getJson(new TypeToken<Response<ProjectSearchResult>>() {
+                }.getType());
+                List<ProjectSearchResult> hits = response.getHits();
+                List<RemoteMod> mods = hits.stream().filter(ProjectSearchResult::hasDownloadableVersion)
+                        .map(ProjectSearchResult::toMod).collect(Collectors.toList());
+                LOG.info("[RESOURCE_API_DIAG] request_success flowId=" + flowId + " source=Modrinth raw=" + hits.size() + " downloadable=" + mods.size() + " totalHits=" + response.totalHits + " candidateElapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted) + " totalElapsed=" + ResourceFlowDiagnostics.elapsed(searchStarted));
+                return new SearchResult(mods.stream(), (int) Math.ceil((double) response.totalHits / pageSize));
             } catch (IOException e) {
-                LOG.warning("Failed to search addons: " + candidate + "\n" + e);
+                LOG.log(java.util.logging.Level.WARNING, "[RESOURCE_API_DIAG] candidate_failed flowId=" + flowId + " source=Modrinth url=" + ResourceFlowDiagnostics.safeUrl(candidate) + " error=" + ResourceFlowDiagnostics.errorType(e) + " elapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted), e);
                 if (candidates.size() == 1) {
                     exception = e;
                 } else {
@@ -135,6 +147,7 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
             }
         }
 
+        LOG.warning("[RESOURCE_API_DIAG] request_failed flowId=" + flowId + " source=Modrinth candidates=" + candidates.size() + " elapsed=" + ResourceFlowDiagnostics.elapsed(searchStarted));
         throw exception != null ? exception : new IOException("No candidates found");
     }
 
