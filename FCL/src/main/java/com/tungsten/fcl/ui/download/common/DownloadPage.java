@@ -1860,9 +1860,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return repository;
     }
 
-    /** Provider used by source-aware detail requests, including the CurseForge world page. */
-    DownloadProvider getDownloadProviderForRemoteVersions() {
-        return downloadProvider;
+    /** Search provider used by CurseForge API requests (official first, then MCIM mirror). */
+    DownloadProvider getSearchDownloadProviderForRemoteVersions() {
+        return automaticSearchDownloadProvider;
     }
 
     private record CategoryIndented(int indent, RemoteModRepository.Category category) {
@@ -1895,7 +1895,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     try {
                         Stream<RemoteModRepository.Category> categories;
                         if (repository instanceof CurseForgeRemoteModRepository curseForgeRepository) {
-                            categories = curseForgeRepository.getCategories(downloadProvider);
+                            categories = curseForgeRepository.getCategories(automaticSearchDownloadProvider);
                         } else {
                             categories = repository.getCategories();
                         }
