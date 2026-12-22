@@ -820,27 +820,31 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         boolean canSearchCurseForge = category == null || category.isAll() || category.getCfId() != null;
         RemoteModRepository.SearchResult modrinthResult = null;
         IOException modrinthError = null;
+        long flowId = ResourceFlowDiagnostics.currentOrNewFlowId();
         if (canSearchModrinth) {
+            long started = System.nanoTime();
+            LOG.info("[RESOURCE_FLOW_DIAG] source_begin flowId=" + flowId + " source=Modrinth");
             try {
-                // Strict priority: finish Modrinth first. Its repository already filters
-                // hits without a downloadable version before returning search results.
-                CompletableFuture<RemoteModRepository.SearchResult> future =
-                        CompletableFuture.supplyAsync(
-                                () -> searchUnchecked(modrinthSearchRepository, searchDownloadProvider,
-                                        userGameVersion, toModrinthCategory(category), pageOffset,
-                                        searchFilter, sort),
-                                Schedulers.io());
+                CompletableFuture<RemoteModRepository.SearchResult> future = CompletableFuture.supplyAsync(() -> {
+                    ResourceFlowDiagnostics.bindFlowId(flowId);
+                    try { return searchUnchecked(modrinthSearchRepository, searchDownloadProvider, userGameVersion, toModrinthCategory(category), pageOffset, searchFilter, sort); }
+                    finally { ResourceFlowDiagnostics.clearFlowId(); }
+                }, Schedulers.io());
                 modrinthResult = joinSearch(future);
+                LOG.info("[RESOURCE_FLOW_DIAG] source_request_success flowId=" + flowId + " source=Modrinth elapsed=" + ResourceFlowDiagnostics.elapsed(started));
             } catch (IOException e) {
                 modrinthError = e;
+                LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] source_failed flowId=" + flowId + " source=Modrinth elapsed=" + ResourceFlowDiagnostics.elapsed(started), e);
                 Logging.LOG.log(Level.WARNING, "聚合搜索 Modrinth 主源失败，准备尝试 CurseForge 兜底", e);
             }
         }
         ArrayList<RemoteMod> modrinthMods = modrinthResult == null
                 ? new ArrayList<>()
                 : modrinthResult.getResults().collect(Collectors.toCollection(ArrayList::new));
+        int modrinthRawCount = modrinthMods.size();
         modrinthMods = filterLoaderCompatibleResults(modrinthMods, loaderForSearch,
                 curseSearchRepository, modrinthSearchRepository);
+        LOG.info("[RESOURCE_FLOW_DIAG] source_filtered flowId=" + flowId + " source=Modrinth raw=" + modrinthRawCount + " compatible=" + modrinthMods.size());
         if (!modrinthMods.isEmpty()) {
             Logging.LOG.info("[MOD_SEARCH_ROUTE] source=Modrinth resultCount=" + modrinthMods.size()
                     + " curseForgeFallback=skipped");
@@ -848,17 +852,22 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         }
         // MC百科 remains a narrow second-priority source: only author-linked projects
         // with a real, compatible file URL are returned. Empty results continue to CurseForge.
+        long mcModStarted = System.nanoTime();
+        LOG.info("[RESOURCE_FLOW_DIAG] source_begin flowId=" + flowId + " source=MC百科");
         try {
             McModSearchClient.Page page = McModSearchClient.searchInstallableFallback(searchFilter,
                     pageOffset, SEARCH_PAGE_SIZE, allowMcModFallback, category == null || category.isAll(),
                     searchDownloadProvider, userGameVersion, loaderForSearch);
+            LOG.info("[RESOURCE_FLOW_DIAG] source_complete flowId=" + flowId + " source=MC百科 count=" + (page == null ? -1 : page.results().size()) + " elapsed=" + ResourceFlowDiagnostics.elapsed(mcModStarted));
             if (page != null && !page.results().isEmpty()) {
+                ResourceFlowDiagnostics.associateAll(page.results(), flowId);
                 Logging.LOG.info("[MOD_SEARCH_ROUTE] source=MC百科_INSTALLABLE resultCount="
                         + page.results().size());
                 return new SearchOutcome(new ArrayList<>(page.results()), page.totalPages(),
                         "MC百科备用：仅显示已核实存在可安装文件的作者关联项目。");
             }
         } catch (IOException mcModError) {
+            Logging.LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] source_failed flowId=" + flowId + " source=MC百科 elapsed=" + ResourceFlowDiagnostics.elapsed(mcModStarted), mcModError);
             Logging.LOG.log(Level.WARNING, "MC百科 installable fallback failed", mcModError);
         }
         if (!canSearchCurseForge) {
@@ -872,23 +881,28 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         // or returned no installable projects for the same search/filter.
         RemoteModRepository.SearchResult curseResult = null;
         IOException curseError = null;
+        long curseStarted = System.nanoTime();
+        LOG.info("[RESOURCE_FLOW_DIAG] source_begin flowId=" + flowId + " source=CurseForge timeoutMs=8000");
         try {
-            CompletableFuture<RemoteModRepository.SearchResult> future =
-                    CompletableFuture.supplyAsync(
-                            () -> searchUnchecked(curseSearchRepository, searchDownloadProvider,
-                                    userGameVersion, toCurseCategory(category), pageOffset,
-                                    searchFilter, sort),
-                            Schedulers.io());
+            CompletableFuture<RemoteModRepository.SearchResult> future = CompletableFuture.supplyAsync(() -> {
+                ResourceFlowDiagnostics.bindFlowId(flowId);
+                try { return searchUnchecked(curseSearchRepository, searchDownloadProvider, userGameVersion, toCurseCategory(category), pageOffset, searchFilter, sort); }
+                finally { ResourceFlowDiagnostics.clearFlowId(); }
+            }, Schedulers.io());
             curseResult = joinSearch(future, 8_000L);
+            LOG.info("[RESOURCE_FLOW_DIAG] source_request_success flowId=" + flowId + " source=CurseForge elapsed=" + ResourceFlowDiagnostics.elapsed(curseStarted));
         } catch (IOException e) {
             curseError = e;
+            LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] source_failed flowId=" + flowId + " source=CurseForge elapsed=" + ResourceFlowDiagnostics.elapsed(curseStarted), e);
             Logging.LOG.log(Level.WARNING, "聚合搜索 CurseForge 兜底源失败", e);
         }
         ArrayList<RemoteMod> curseMods = curseResult == null
                 ? new ArrayList<>()
                 : curseResult.getResults().collect(Collectors.toCollection(ArrayList::new));
+        int curseRawCount = curseMods.size();
         curseMods = filterLoaderCompatibleResults(curseMods, loaderForSearch,
                 curseSearchRepository, modrinthSearchRepository);
+        LOG.info("[RESOURCE_FLOW_DIAG] source_filtered flowId=" + flowId + " source=CurseForge raw=" + curseRawCount + " compatible=" + curseMods.size());
         if (curseResult == null && modrinthError != null) {
             throw modrinthError;
         }
@@ -1647,9 +1661,14 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             Path dest = modsDirectory.resolve(name);
             FileDownloadTask fileTask = new FileDownloadTask(NetworkUtils.toURL(file.file().url()), dest.toFile(), file.file().getIntegrityCheck());
             fileTask.setName(file.name());
+            long resourceFlowId = ResourceFlowDiagnostics.flowIdFor(file);
+            fileTask.setDiagnosticFlowId(resourceFlowId);
+            long downloadStartedNanos = System.nanoTime();
+            LOG.info("[RESOURCE_FLOW_DIAG] install_download_submitted flowId=" + resourceFlowId + " projectId=" + file.modid() + " filename=" + file.file().filename());
             Task<Void> downloadTask = Task.composeAsync(() -> fileTask);
             TaskExecutor executor = downloadTask.whenComplete(Schedulers.androidUIThread(), exception -> {
                     if (exception != null) {
+                        LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] install_download_failed flowId=" + resourceFlowId + " projectId=" + file.modid() + " error=" + ResourceFlowDiagnostics.errorType(exception) + " elapsed=" + ResourceFlowDiagnostics.elapsed(downloadStartedNanos), exception);
                         if (exception instanceof CancellationException) {
                             Toast.makeText(context, context.getString(R.string.message_cancelled), Toast.LENGTH_SHORT).show();
                         } else {
@@ -1662,6 +1681,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                             builder.create().show();
                         }
                     } else {
+                        LOG.info("[RESOURCE_FLOW_DIAG] install_download_success flowId=" + resourceFlowId + " projectId=" + file.modid() + " elapsed=" + ResourceFlowDiagnostics.elapsed(downloadStartedNanos));
                         Toast.makeText(context, context.getString(R.string.install_success), Toast.LENGTH_SHORT).show();
                         refreshInstalledState();
                         notifyModsChanged(modManager, modsDirectory, dest);
