@@ -29,6 +29,7 @@ import com.tungsten.fclcore.download.DownloadProviderWrapper;
 import com.tungsten.fclcore.download.MirrorSearchDownloadProvider;
 import com.tungsten.fclcore.mod.LocalModFile;
 import com.tungsten.fclcore.mod.RemoteMod;
+import com.tungsten.fclcore.mod.ResourceFlowDiagnostics;
 import com.tungsten.fclcore.mod.RemoteModCache;
 import com.tungsten.fclcore.mod.RemoteModRepository;
 import com.tungsten.fclcore.util.MurmurHash2;
@@ -147,10 +148,13 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
     private static Response<List<CurseAddon.LatestFile>> fetchVersionPage(
             String pageUrl, URL candidate, long diagnosticId, boolean worldVersions) throws IOException {
         IOException lastFailure = null;
+        Long flowId = ResourceFlowDiagnostics.currentFlowIdOrNull();
         for (int attempt = 1; attempt <= 3; attempt++) {
+            long attemptStarted = System.nanoTime();
             try {
                 HttpRequest request = withApiKey(HttpRequest.GET(pageUrl));
                 request.filter((requestUrl, responseCode) -> {
+                    if (flowId != null) LOG.info("[RESOURCE_API_DIAG] http_status flowId=" + flowId + " source=CurseForge endpoint=versions status=" + responseCode + " attempt=" + attempt);
                     if (worldVersions) {
                         LOG.info("[WORLD_DIAG] versions_http_status requestId=" + diagnosticId
                                 + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
@@ -160,10 +164,13 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                         throw new ResponseCodeException(requestUrl, responseCode);
                     }
                 });
-                return request.getJson(new TypeToken<Response<List<CurseAddon.LatestFile>>>() {
+                Response<List<CurseAddon.LatestFile>> response = request.getJson(new TypeToken<Response<List<CurseAddon.LatestFile>>>() {
                 }.getType());
+                if (flowId != null) LOG.info("[RESOURCE_API_DIAG] versions_page_success flowId=" + flowId + " source=CurseForge count=" + (response == null || response.data() == null ? -1 : response.data().size()) + " attempt=" + attempt + " elapsed=" + ResourceFlowDiagnostics.elapsed(attemptStarted));
+                return response;
             } catch (IOException e) {
                 lastFailure = e;
+                if (flowId != null) LOG.log(Level.WARNING, "[RESOURCE_API_DIAG] versions_page_failed flowId=" + flowId + " source=CurseForge attempt=" + attempt + " error=" + ResourceFlowDiagnostics.errorType(e) + " elapsed=" + ResourceFlowDiagnostics.elapsed(attemptStarted), e);
                 if (markOfficialApiKeyRejected(candidate, e)) {
                     LOG.warning("[CF_DIAG] official_api_key_rejected; official endpoint disabled for this app session");
                 }
@@ -271,6 +278,8 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         final boolean worldSearch = section == SECTION_WORLD;
         final long diagnosticId = WorldSearchDiagnostics.currentOrNewRequestId();
         final long diagnosticStartedNanos = System.nanoTime();
+        final Long resourceFlowId = ResourceFlowDiagnostics.currentFlowIdOrNull();
+        if (resourceFlowId != null) LOG.info("[RESOURCE_API_DIAG] request_begin flowId=" + resourceFlowId + " source=CurseForge endpoint=search section=" + section + " provider=" + WorldSearchDiagnostics.providerName(downloadProvider));
         if (worldSearch) {
             LOG.info("[WORLD_DIAG] search_begin requestId=" + diagnosticId
                     + " gameId=432 classId=" + section
@@ -290,6 +299,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         boolean receivedValidResponse = false;
         long searchDeadlineNanos = System.nanoTime() + SEARCH_TIMEOUT_MILLIS * 1_000_000L;
         List<URL> candidates = getCandidates(NetworkUtils.withQuery(PREFIX + "/v1/mods/search", query), downloadProvider);
+        if (resourceFlowId != null) LOG.info("[RESOURCE_API_DIAG] candidates flowId=" + resourceFlowId + " source=CurseForge count=" + candidates.size() + " urls=" + WorldSearchDiagnostics.candidateList(candidates));
         if (worldSearch) {
             LOG.info("[WORLD_DIAG] search_candidates requestId=" + diagnosticId
                     + " candidates=" + WorldSearchDiagnostics.candidateList(candidates));
@@ -308,12 +318,15 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                 }
                 break;
             }
+            long candidateStarted = System.nanoTime();
             LOG.info("[CF_DIAG] search_request candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
                     + " remainingTimeoutMs=" + remainingTimeoutMillis);
+            if (resourceFlowId != null) LOG.info("[RESOURCE_API_DIAG] candidate_begin flowId=" + resourceFlowId + " source=CurseForge url=" + WorldSearchDiagnostics.safeUrl(candidate) + " timeoutMs=" + remainingTimeoutMillis);
             try {
                 HttpRequest request = withApiKey(HttpRequest.GET(candidate.toString()));
                 request.timeout(remainingTimeoutMillis);
                 request.filter((requestUrl, responseCode) -> {
+                    if (resourceFlowId != null) LOG.info("[RESOURCE_API_DIAG] http_status flowId=" + resourceFlowId + " source=CurseForge endpoint=search status=" + responseCode + " elapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted));
                     if (worldSearch) {
                         LOG.info("[WORLD_DIAG] search_http_status requestId=" + diagnosticId
                                 + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
@@ -335,6 +348,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                             + " totalCount=" + (candidateResponse == null || candidateResponse.pagination() == null
                             ? -1 : candidateResponse.pagination().totalCount()));
                 }
+                if (resourceFlowId != null) LOG.info("[RESOURCE_API_DIAG] response_received flowId=" + resourceFlowId + " source=CurseForge raw=" + (candidateResponse == null || candidateResponse.data() == null ? -1 : candidateResponse.data().size()) + " elapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted));
                 if (candidateResponse == null || candidateResponse.data() == null) {
                     LOG.warning("[CF_DIAG] search_empty_body candidate=" + WorldSearchDiagnostics.safeUrl(candidate) + "; trying next candidate");
                     receivedValidResponse = true;
@@ -362,6 +376,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                         candidateAddons.add(addon);
                     }
                 }
+                if (resourceFlowId != null) LOG.info("[RESOURCE_API_DIAG] filtered flowId=" + resourceFlowId + " source=CurseForge raw=" + candidateResponse.data().size() + " kept=" + candidateAddons.size() + " rejectedNull=" + rejectedNullProject + " rejectedUnavailable=" + rejectedUnavailableProject + " rejectedDistribution=" + rejectedDistributionFalseOrNull + " rejectedNoFileMetadata=" + rejectedNoFileMetadata + " rejectedNoUsableFile=" + rejectedNoUsableFile);
                 if (worldSearch) {
                     LOG.info("[WORLD_DIAG] search_filter_summary requestId=" + diagnosticId
                             + " raw=" + candidateResponse.data().size()
@@ -383,6 +398,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                 availableAddons = candidateAddons;
                 LOG.info("[CF_DIAG] search_candidate_selected candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
                         + " downloadableCount=" + availableAddons.size());
+                if (resourceFlowId != null) LOG.info("[RESOURCE_API_DIAG] candidate_selected flowId=" + resourceFlowId + " source=CurseForge kept=" + availableAddons.size() + " elapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted));
                 break;
             } catch (IOException e) {
                 if (markOfficialApiKeyRejected(candidate, e)) {
@@ -395,6 +411,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                 LOG.warning("[CF_DIAG] search_candidate_failed candidate="
                         + WorldSearchDiagnostics.safeUrl(candidate)
                         + " error=" + WorldSearchDiagnostics.errorSummary(e));
+                if (resourceFlowId != null) LOG.log(Level.WARNING, "[RESOURCE_API_DIAG] candidate_failed flowId=" + resourceFlowId + " source=CurseForge error=" + ResourceFlowDiagnostics.errorType(e) + " elapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted), e);
                 if (worldSearch) {
                     LOG.log(Level.WARNING, "[WORLD_DIAG] search_candidate_failed requestId=" + diagnosticId
                             + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
@@ -408,6 +425,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         }
 
         if (selectedResponse == null) {
+            if (resourceFlowId != null) LOG.warning("[RESOURCE_API_DIAG] request_empty flowId=" + resourceFlowId + " source=CurseForge validResponse=" + receivedValidResponse + " elapsed=" + ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos));
             if (worldSearch) {
                 LOG.warning("[WORLD_DIAG] search_finished requestId=" + diagnosticId
                         + " result=empty receivedValidResponse=" + receivedValidResponse
@@ -422,6 +440,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
         }
 
         if (searchFilter.isEmpty()) {
+            if (resourceFlowId != null) LOG.info("[RESOURCE_API_DIAG] request_success flowId=" + resourceFlowId + " source=CurseForge count=" + availableAddons.size() + " elapsed=" + ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos));
             if (worldSearch) {
                 LOG.info("[WORLD_DIAG] search_finished requestId=" + diagnosticId
                         + " selectedCount=" + availableAddons.size()
@@ -447,6 +466,7 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                     + " totalPages=" + calculateTotalPages(selectedResponse, pageSize)
                     + " duration=" + WorldSearchDiagnostics.elapsed(diagnosticStartedNanos));
         }
+        if (resourceFlowId != null) LOG.info("[RESOURCE_API_DIAG] request_success flowId=" + resourceFlowId + " source=CurseForge count=" + availableAddons.size() + " filteredByRelevance=true elapsed=" + ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos));
         return new SearchResult(availableAddons.stream().map(CurseAddon::toMod).map(remoteMod -> {
             String lowerCaseResult = remoteMod.getTitle().toLowerCase(Locale.ROOT);
             String normalizedResult = normalizeRelevanceKey(lowerCaseResult);
