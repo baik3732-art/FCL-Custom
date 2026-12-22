@@ -1860,6 +1860,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         return repository;
     }
 
+    /** Provider used by source-aware detail requests, including the CurseForge world page. */
+    DownloadProvider getDownloadProviderForRemoteVersions() {
+        return downloadProvider;
+    }
+
     private record CategoryIndented(int indent, RemoteModRepository.Category category) {
     }
 
