@@ -208,7 +208,12 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
     public RemoteMod getModById(String id) throws IOException {
         String modId = StringUtils.removePrefix(id, "local-");
         Project project = RemoteModCache.getOrFetch("mr:mod:" + modId, RemoteModCache.TTL_DETAIL,
-                Project.class, () -> withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/project/" + modId)).getJson(Project.class));
+                Project.class, () -> {
+                    Long flowId = ResourceFlowDiagnostics.currentFlowIdOrNull();
+                    HttpRequest request = withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/project/" + modId));
+                    request.filter((requestUrl, status) -> { if (flowId != null) LOG.info("[RESOURCE_API_DIAG] http_status flowId=" + flowId + " source=Modrinth endpoint=project status=" + status); });
+                    return request.getJson(Project.class);
+                });
         return project.toMod();
     }
 
@@ -223,9 +228,13 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         List<ProjectVersion> versions = RemoteModCache.getOrFetch("mr:ver:" + modId, RemoteModCache.TTL_VERSIONS,
                 JsonUtils.listTypeOf(ProjectVersion.class).getType(),
                 () -> {
-                    List<ProjectVersion> list = withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/project/" + modId + "/version"))
-                            .getJson(new TypeToken<List<ProjectVersion>>() {
-                            }.getType());
+                    Long flowId = ResourceFlowDiagnostics.currentFlowIdOrNull();
+                    long started = System.nanoTime();
+                    HttpRequest request = withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/project/" + modId + "/version"));
+                    request.filter((requestUrl, status) -> { if (flowId != null) LOG.info("[RESOURCE_API_DIAG] http_status flowId=" + flowId + " source=Modrinth endpoint=versions status=" + status); });
+                    List<ProjectVersion> list = request.getJson(new TypeToken<List<ProjectVersion>>() {
+                    }.getType());
+                    if (flowId != null) LOG.info("[RESOURCE_API_DIAG] versions_response flowId=" + flowId + " source=Modrinth count=" + (list == null ? -1 : list.size()) + " elapsed=" + ResourceFlowDiagnostics.elapsed(started));
                     return list;
                 });
         return versions.stream().map(ProjectVersion::toVersion).flatMap(Lang::toStream);
@@ -235,9 +244,13 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         List<Category> categories = RemoteModCache.getOrFetch("mr:cat:" + projectType, RemoteModCache.TTL_CATEGORIES,
                 JsonUtils.listTypeOf(Category.class).getType(),
                 () -> {
-                    List<Category> list = withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/tag/category"))
-                            .getJson(new TypeToken<List<Category>>() {
-                            }.getType());
+                    Long flowId = ResourceFlowDiagnostics.currentFlowIdOrNull();
+                    long started = System.nanoTime();
+                    HttpRequest request = withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/tag/category"));
+                    request.filter((requestUrl, status) -> { if (flowId != null) LOG.info("[RESOURCE_API_DIAG] http_status flowId=" + flowId + " source=Modrinth endpoint=categories status=" + status); });
+                    List<Category> list = request.getJson(new TypeToken<List<Category>>() {
+                    }.getType());
+                    if (flowId != null) LOG.info("[RESOURCE_API_DIAG] categories_response flowId=" + flowId + " source=Modrinth count=" + (list == null ? -1 : list.size()) + " elapsed=" + ResourceFlowDiagnostics.elapsed(started));
                     return list;
                 });
         return categories.stream().filter(category -> category.projectType().equals(projectType)).collect(Collectors.toList());
