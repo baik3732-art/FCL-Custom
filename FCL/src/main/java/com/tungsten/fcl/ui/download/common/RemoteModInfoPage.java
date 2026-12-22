@@ -299,8 +299,11 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
 
         Task.supplyAsync(() -> {
             ResourceFlowDiagnostics.bindFlowId(resourceFlowId);
-            try { return loadVersionsWithFallback(); }
-            finally { ResourceFlowDiagnostics.clearFlowId(); }
+            try {
+                return loadVersionsWithFallback();
+            } finally {
+                ResourceFlowDiagnostics.clearFlowId();
+            }
         }).whenComplete(Schedulers.androidUIThread(), (result, exception) -> {
                     setLoading(false);
                     if (exception == null && result != null) {
@@ -438,8 +441,11 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         Logging.LOG.info("[MOD_DIAG] screenshots_load_begin project=" + addon.getSlug());
         Task.supplyAsync(() -> {
             ResourceFlowDiagnostics.bindFlowId(resourceFlowId);
-            try { return addon.getData().loadScreenshots(repository); }
-            finally { ResourceFlowDiagnostics.clearFlowId(); }
+            try {
+                return addon.getData().loadScreenshots(repository);
+            } finally {
+                ResourceFlowDiagnostics.clearFlowId();
+            }
         }).whenComplete(Schedulers.androidUIThread(), ((result, exception) -> {
             setScreenshotLoading(false);
             if (exception != null) {
