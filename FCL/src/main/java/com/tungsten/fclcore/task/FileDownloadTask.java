@@ -49,6 +49,7 @@ import static java.util.Objects.requireNonNull;
 
 import org.jetbrains.annotations.Nullable;
 
+import com.tungsten.fclcore.mod.ResourceFlowDiagnostics;
 import com.tungsten.fclcore.util.Hex;
 import com.tungsten.fclcore.util.Lang;
 import com.tungsten.fclcore.util.Logging;
@@ -101,6 +102,9 @@ public class FileDownloadTask extends FetchTask<Void> {
     private final File file;
     private final IntegrityCheck integrityCheck;
     private Path candidate;
+    private volatile long diagnosticFlowId = -1L;
+    private long diagnosticStartedNanos;
+    private int diagnosticAttempt;
     private final ArrayList<IntegrityCheckHandler> integrityCheckHandlers = new ArrayList<>();
     /** 当前尝试正在写入的临时文件，getContext 创建，供并行续传阶段按绝对偏移写入 */
     private Path tempFile;
@@ -176,6 +180,13 @@ public class FileDownloadTask extends FetchTask<Void> {
         return file;
     }
 
+    public FileDownloadTask setDiagnosticFlowId(long flowId) {
+        diagnosticFlowId = flowId;
+        diagnosticStartedNanos = System.nanoTime();
+        diagnosticAttempt = 0;
+        return this;
+    }
+
     public FileDownloadTask setCandidate(Path candidate) {
         this.candidate = candidate;
         return this;
@@ -193,12 +204,14 @@ public class FileDownloadTask extends FetchTask<Void> {
             if (cache.isPresent()) {
                 try {
                     FileUtils.copyFile(cache.get().toFile(), file);
+                    if (diagnosticFlowId > 0L) Logging.LOG.info("[RESOURCE_DOWNLOAD_DIAG] cache_hit flowId=" + diagnosticFlowId + " file=" + file.getName() + " bytes=" + file.length());
                     Logging.LOG.log(Level.FINER, "Successfully verified file " + file + " from " + urls.get(0));
                     return EnumCheckETag.CACHED;
                 } catch (IOException e) {
                     Logging.LOG.log(Level.WARNING, "Failed to copy cache files", e);
                 }
             }
+            if (diagnosticFlowId > 0L) Logging.LOG.info("[RESOURCE_DOWNLOAD_DIAG] cache_miss flowId=" + diagnosticFlowId + " file=" + file.getName());
             return EnumCheckETag.NOT_CHECK_E_TAG;
         } else {
             return EnumCheckETag.CHECK_E_TAG;
@@ -207,6 +220,7 @@ public class FileDownloadTask extends FetchTask<Void> {
 
     @Override
     protected void beforeDownload(URL url) {
+        if (diagnosticFlowId > 0L) Logging.LOG.info("[RESOURCE_DOWNLOAD_DIAG] attempt_begin flowId=" + diagnosticFlowId + " attempt=" + (++diagnosticAttempt) + " url=" + ResourceFlowDiagnostics.safeUrl(url) + " file=" + file.getName() + " elapsed=" + ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos));
         Logging.LOG.log(Level.FINER, "Downloading " + url + " to " + file);
     }
 
@@ -269,13 +283,17 @@ public class FileDownloadTask extends FetchTask<Void> {
                 }
 
                 // Integrity check
-                if (integrityCheck != null) {
-                    integrityCheck.performCheck(digest);
-                } else if (bmclapiHash != null) {
-                    // 没有显式校验值时以 BMCLAPI 哈希兜底，防止节点切换/重试后落下损坏的文件
-                    String actualHash = Hex.encodeHex(bmclapiDigest.digest());
-                    if (!bmclapiHash.equalsIgnoreCase(actualHash))
-                        throw new ChecksumMismatchException("SHA-1", bmclapiHash, actualHash);
+                try {
+                    if (integrityCheck != null) {
+                        integrityCheck.performCheck(digest);
+                    } else if (bmclapiHash != null) {
+                        String actualHash = Hex.encodeHex(bmclapiDigest.digest());
+                        if (!bmclapiHash.equalsIgnoreCase(actualHash)) throw new ChecksumMismatchException("SHA-1", bmclapiHash, actualHash);
+                    }
+                    if (diagnosticFlowId > 0L) Logging.LOG.info("[RESOURCE_DOWNLOAD_DIAG] integrity_ok flowId=" + diagnosticFlowId + " file=" + file.getName() + " checksum=" + (integrityCheck != null ? integrityCheck.getAlgorithm() : bmclapiHash != null ? "SHA-1-mirror" : "none"));
+                } catch (IOException integrityFailure) {
+                    if (diagnosticFlowId > 0L) Logging.LOG.log(Level.WARNING, "[RESOURCE_DOWNLOAD_DIAG] integrity_failed flowId=" + diagnosticFlowId + " file=" + file.getName() + " error=" + ResourceFlowDiagnostics.errorType(integrityFailure), integrityFailure);
+                    throw integrityFailure;
                 }
 
                 if (caching && integrityCheck != null) {
@@ -295,6 +313,7 @@ public class FileDownloadTask extends FetchTask<Void> {
                 if (checkETag) {
                     repository.cacheRemoteFile(file.toPath(), conn);
                 }
+                if (diagnosticFlowId > 0L) Logging.LOG.info("[RESOURCE_DOWNLOAD_DIAG] file_committed flowId=" + diagnosticFlowId + " file=" + file.getName() + " bytes=" + file.length() + " elapsed=" + ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos));
             }
         };
     }
