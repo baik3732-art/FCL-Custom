@@ -235,7 +235,13 @@ public class FileDownloadTask extends FetchTask<Void> {
     protected Context getContext(URLConnection conn, boolean checkETag, @Nullable String bmclapiHash) throws IOException {
         if (diagnosticFlowId > 0L) {
             int responseStatus = -1;
-            try { if (conn instanceof HttpURLConnection http) responseStatus = http.getResponseCode(); } catch (IOException ignored) { }
+            try {
+                if (conn instanceof HttpURLConnection http) {
+                    responseStatus = http.getResponseCode();
+                }
+            } catch (IOException ignored) {
+                // The response metadata is best-effort diagnostic information.
+            }
             Logging.LOG.info("[RESOURCE_DOWNLOAD_DIAG] response_ready flowId=" + diagnosticFlowId + " status=" + responseStatus + " expectedBytes=" + conn.getContentLength() + " contentType=" + conn.getContentType() + " elapsed=" + ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos));
         }
         Path temp = Files.createTempFile(null, null);
