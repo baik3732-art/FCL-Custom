@@ -20,6 +20,7 @@ final class SearchResultFilters {
      * by the FCL detail page, so discard only malformed entries instead of rendering blank rows.
      */
     // Modrinth search results normalize a nullable slug to the project ID before reaching this filter.
+    // The same checks run before source fallback and again before final rendering.
     static ArrayList<RemoteMod> filterRenderableSearchResults(List<RemoteMod> results) {
         ArrayList<RemoteMod> valid = new ArrayList<>(results.size());
         int nullRecords = 0;
