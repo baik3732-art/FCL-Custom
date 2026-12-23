@@ -2,10 +2,10 @@ package com.tungsten.fcl.ui.download.common;
 
 import com.tungsten.fclcore.mod.RemoteMod;
 import com.tungsten.fclcore.mod.RemoteModRepository;
-
-import java.util.Collections;
 import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository;
 import org.junit.Test;
+
+import java.util.Collections;
 
 import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_MOD;
 import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_MODPACK;
