@@ -72,9 +72,10 @@ final class SearchResultFilters {
         }
         return valid;
     }
+
     static boolean isSupportedSearchResultData(Object data) {
         return data instanceof CurseAddon
                 || data instanceof ModrinthRemoteModRepository.Project
                 || data instanceof ModrinthRemoteModRepository.ProjectSearchResult;
     }
- }
+}
