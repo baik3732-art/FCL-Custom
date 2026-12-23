@@ -132,7 +132,9 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                 List<ProjectSearchResult> hits = response.getHits();
                 // Search hits are project summaries, not authoritative version manifests.
                 // Keep projects with a stable identity; the detail page loads versions by project ID.
-                List<RemoteMod> mods = hits.stream().filter(ProjectSearchResult::hasSearchIdentity)
+                List<RemoteMod> mods = hits.stream()
+                        .filter(ProjectSearchResult::hasSearchIdentity)
+                        .filter(ProjectSearchResult::hasVersionMetadata)
                         .map(ProjectSearchResult::toMod).collect(Collectors.toList());
                 LOG.info("[RESOURCE_API_DIAG] request_success flowId=" + flowId + " source=Modrinth raw=" + hits.size() + " validProjects=" + mods.size() + " totalHits=" + response.totalHits + " candidateElapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted) + " totalElapsed=" + ResourceFlowDiagnostics.elapsed(searchStarted));
                 return new SearchResult(mods.stream(), (int) Math.ceil((double) response.totalHits / pageSize));
@@ -551,14 +553,22 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         }
 
         /**
-         * Search results are lightweight project summaries. Version metadata may be absent
-         * even when the project has versions available through /project/{id}/version.
-         * Validate only fields required to identify the project. Modrinth documents slug
-         * as nullable, so the project ID is used as the internal fallback slug when needed.
+         * Validate the required project identity. Modrinth documents slug as nullable,
+         * so the project ID is used as the internal fallback slug when needed.
          */
         public boolean hasSearchIdentity() {
             return StringUtils.isNotBlank(projectId)
                     && StringUtils.isNotBlank(title);
+        }
+
+        /**
+         * The search endpoint's versions field lists supported Minecraft versions, not files.
+         * It is only a lightweight hint that the project has version metadata; the detail page
+         * still loads the authoritative version/file records by project ID.
+         */
+        public boolean hasVersionMetadata() {
+            return StringUtils.isNotBlank(latestVersion)
+                    || (versions != null && !versions.isEmpty());
         }
 
         @Override
