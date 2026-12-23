@@ -39,7 +39,7 @@ public class DownloadPageRepositoryRoutingTest {
                 hit.hasVersionMetadata());
         RemoteMod mod = hit.toMod();
         assertEquals("iris-project-id", mod.getSlug());
-        assertEquals(1, DownloadPage.filterRenderableSearchResults(
+        assertEquals(1, SearchResultFilters.filterRenderableSearchResults(
                 Collections.singletonList(mod)).size());
     }
 
@@ -61,7 +61,7 @@ public class DownloadPageRepositoryRoutingTest {
                         "mod", 1000, null, "iris-project-id", "author",
                         Collections.emptyList(), null, null, null);
         assertFalse(hit.hasVersionMetadata());
-        assertEquals(0, DownloadPage.filterRenderableSearchResults(
+        assertEquals(0, SearchResultFilters.filterRenderableSearchResults(
                 Collections.singletonList(hit.toMod())).size());
     }
 
