@@ -1,0 +1,101 @@
+name: Build APK (reuse verified native libraries)
+
+on:
+  push:
+    branches:
+      - build/apk-reuse-native
+    paths:
+      - BUILD-TRIGGER.md
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    name: Build debug APK for arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout fixed SYN source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Download verified Terracotta native libraries
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          pattern: terracotta-native-*
+          path: terracotta-native
+          merge-multiple: false
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: 51354517282
+
+      - name: Install verified native libraries
+        run: |
+          set -euo pipefail
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            source="terracotta-native/terracotta-native-${abi}/libterracotta.so"
+            test -s "$source"
+            install -D -m 644 "$source" "Terracotta/src/main/jniLibs/${abi}/libterracotta.so"
+          done
+
+      - name: Checkout FCL Renderer X source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: FCL-Team/MobileGlues
+          ref: f0b7e9b7f95c66ab67b599ac0762a96e9aadb1eb
+          path: FCLRendererX/MobileGlues
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Apply FCL Renderer X native profile and licenses
+        run: |
+          python3 FCLRendererX/apply_fclrx_patch.py
+          mkdir -p FCLRendererX/src/main/assets/licenses
+          cp FCLRendererX/MobileGlues/LICENSE FCLRendererX/src/main/assets/licenses/MobileGlues-LGPL-2.1.txt
+          cp FCLRendererX/THIRD_PARTY_NOTICES.md FCLRendererX/src/main/assets/licenses/THIRD_PARTY_NOTICES.md
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Run focused search regression tests
+        run: |
+          chmod +x gradlew
+          ./gradlew :FCL:testFordebugUnitTest \
+            --tests com.tungsten.fcl.ui.download.common.DownloadPageRepositoryRoutingTest \
+            --tests com.tungsten.fcl.ui.download.common.CrossSourceProjectDeduplicatorTest \
+            -Darch=arm64 --no-daemon --stacktrace
+
+      - name: Build debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assemblefordebug -Darch=arm64 --no-daemon --stacktrace
+
+      - name: Verify APK and ARM64 native library
+        run: |
+          set -euo pipefail
+          APK="$(find FCL/build/outputs/apk -name '*.apk' -print -quit)"
+          test -n "$APK"
+          test -s "$APK"
+          unzip -l "$APK" > apk-contents.txt
+          grep -Fq "lib/arm64-v8a/libterracotta.so" apk-contents.txt
+          sha256sum "$APK"
+          ls -lh "$APK"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: app-arm64-search-fix
+          path: FCL/build/outputs/apk/*/*.apk
+          if-no-files-found: error
+          retention-days: 7
