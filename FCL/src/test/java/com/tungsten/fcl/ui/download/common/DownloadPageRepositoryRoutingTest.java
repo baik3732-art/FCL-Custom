@@ -31,10 +31,12 @@ public class DownloadPageRepositoryRoutingTest {
                 new ModrinthRemoteModRepository.ProjectSearchResult(
                         null, "Iris", "A shader loader", Collections.emptyList(),
                         "mod", 1000, null, "iris-project-id", "author",
-                        Collections.emptyList(), null, null, null);
+                        Collections.singletonList("1.21.1"), null, null, null);
 
-        assertTrue("Project identity must not depend on inline version fields or optional slug",
+        assertTrue("Project identity must not depend on optional slug",
                 hit.hasSearchIdentity());
+        assertTrue("Supported game-version metadata remains a valid search hint",
+                hit.hasVersionMetadata());
         RemoteMod mod = hit.toMod();
         assertEquals("iris-project-id", mod.getSlug());
         assertEquals(1, DownloadPage.filterRenderableSearchResults(
@@ -49,6 +51,16 @@ public class DownloadPageRepositoryRoutingTest {
                         "mod", 1000, null, null, "author",
                         Collections.emptyList(), null, null, null);
         assertFalse(hit.hasSearchIdentity());
+    }
+
+    @Test
+    public void modrinthProjectWithoutAnyVersionMetadataIsRejected() {
+        ModrinthRemoteModRepository.ProjectSearchResult hit =
+                new ModrinthRemoteModRepository.ProjectSearchResult(
+                        "iris", "Iris", "A shader loader", Collections.emptyList(),
+                        "mod", 1000, null, "iris-project-id", "author",
+                        Collections.emptyList(), null, null, null);
+        assertFalse(hit.hasVersionMetadata());
     }
 
     @Test
