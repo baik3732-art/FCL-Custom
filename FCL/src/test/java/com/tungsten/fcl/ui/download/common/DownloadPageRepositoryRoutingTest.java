@@ -26,7 +26,7 @@ public class DownloadPageRepositoryRoutingTest {
     }
 
     @Test
-    public void modrinthProjectWithoutInlineVersionMetadataRemainsRenderable() {
+    public void modrinthProjectWithNullableSlugAndNoLatestVersionRemainsRenderable() {
         ModrinthRemoteModRepository.ProjectSearchResult hit =
                 new ModrinthRemoteModRepository.ProjectSearchResult(
                         null, "Iris", "A shader loader", Collections.emptyList(),
@@ -61,6 +61,8 @@ public class DownloadPageRepositoryRoutingTest {
                         "mod", 1000, null, "iris-project-id", "author",
                         Collections.emptyList(), null, null, null);
         assertFalse(hit.hasVersionMetadata());
+        assertEquals(0, DownloadPage.filterRenderableSearchResults(
+                Collections.singletonList(hit.toMod())).size());
     }
 
     @Test
