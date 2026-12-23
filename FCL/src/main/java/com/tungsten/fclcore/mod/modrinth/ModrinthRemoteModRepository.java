@@ -596,9 +596,10 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
 
         public RemoteMod toMod() {
             String iconUrl = Optional.ofNullable(this.iconUrl).orElse("");
+            String projectSlug = StringUtils.isNotBlank(slug) ? slug : projectId;
 
             return new RemoteMod(
-                    slug,
+                    projectSlug,
                     author,
                     title,
                     description,
