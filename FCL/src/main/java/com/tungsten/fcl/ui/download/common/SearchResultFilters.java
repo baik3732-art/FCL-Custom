@@ -19,6 +19,7 @@ final class SearchResultFilters {
      * Search APIs occasionally return incomplete project records. They cannot be opened safely
      * by the FCL detail page, so discard only malformed entries instead of rendering blank rows.
      */
+    // Modrinth search results normalize a nullable slug to the project ID before reaching this filter.
     static ArrayList<RemoteMod> filterRenderableSearchResults(List<RemoteMod> results) {
         ArrayList<RemoteMod> valid = new ArrayList<>(results.size());
         int nullRecords = 0;
