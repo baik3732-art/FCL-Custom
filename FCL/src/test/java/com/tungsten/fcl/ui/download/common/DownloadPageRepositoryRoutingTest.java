@@ -1,6 +1,9 @@
 package com.tungsten.fcl.ui.download.common;
 
+import com.tungsten.fclcore.mod.RemoteMod;
 import com.tungsten.fclcore.mod.RemoteModRepository;
+
+import java.util.Collections;
 import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository;
 import org.junit.Test;
 
@@ -20,6 +23,31 @@ public class DownloadPageRepositoryRoutingTest {
                 ModrinthRemoteModRepository.ProjectSearchResult.class));
         assertFalse(DownloadPage.isModrinthSearchResultClass(String.class));
         assertFalse(DownloadPage.isModrinthSearchResultClass(null));
+    }
+
+    @Test
+    public void modrinthProjectWithoutInlineVersionMetadataRemainsRenderable() {
+        ModrinthRemoteModRepository.ProjectSearchResult hit =
+                new ModrinthRemoteModRepository.ProjectSearchResult(
+                        "iris", "Iris", "A shader loader", Collections.emptyList(),
+                        "mod", 1000, null, "iris-project-id", "author",
+                        Collections.emptyList(), null, null, null);
+
+        assertTrue("Project identity must not depend on inline version fields",
+                hit.hasSearchIdentity());
+        RemoteMod mod = hit.toMod();
+        assertEquals(1, DownloadPage.filterRenderableSearchResults(
+                Collections.singletonList(mod)).size());
+    }
+
+    @Test
+    public void modrinthProjectWithMissingIdentityIsRejected() {
+        ModrinthRemoteModRepository.ProjectSearchResult hit =
+                new ModrinthRemoteModRepository.ProjectSearchResult(
+                        "iris", "Iris", "A shader loader", Collections.emptyList(),
+                        "mod", 1000, null, null, "author",
+                        Collections.emptyList(), null, null, null);
+        assertFalse(hit.hasSearchIdentity());
     }
 
     @Test
