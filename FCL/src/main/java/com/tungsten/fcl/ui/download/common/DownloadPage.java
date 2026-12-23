@@ -1087,6 +1087,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         int missingTitle = 0;
         int missingSlug = 0;
         int missingProjectIdentity = 0;
+        int missingVersionMetadata = 0;
         int curseForgeRecords = 0;
         int modrinthRecords = 0;
         for (RemoteMod mod : results) {
@@ -1100,7 +1101,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             boolean supportedSource = isSupportedSearchResultData(data);
             boolean hasValidProjectIdentity = !(data instanceof ModrinthRemoteModRepository.ProjectSearchResult searchResult)
                     || searchResult.hasSearchIdentity();
+            boolean hasVersionMetadata = !(data instanceof ModrinthRemoteModRepository.ProjectSearchResult searchResult)
+                    || searchResult.hasVersionMetadata();
             if (!hasValidProjectIdentity) missingProjectIdentity++;
+            if (!hasVersionMetadata) missingVersionMetadata++;
             if (data instanceof CurseAddon) {
                 curseForgeRecords++;
             } else if (modrinthSource) {
@@ -1112,7 +1116,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             boolean hasSlug = mod.getSlug() != null && !mod.getSlug().trim().isEmpty();
             if (!hasTitle) missingTitle++;
             if (!hasSlug) missingSlug++;
-            if (!supportedSource || !hasValidProjectIdentity || !hasTitle || !hasSlug) {
+            if (!supportedSource || !hasValidProjectIdentity || !hasVersionMetadata || !hasTitle || !hasSlug) {
                 continue;
             }
             valid.add(mod);
@@ -1124,6 +1128,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     + " nullRecords=" + nullRecords + " unsupportedOrMissingSource=" + missingSource
                     + " missingTitle=" + missingTitle + " missingSlug=" + missingSlug
                     + " missingProjectIdentity=" + missingProjectIdentity
+                    + " missingVersionMetadata=" + missingVersionMetadata
                     + " curseForgeRecords=" + curseForgeRecords + " modrinthRecords=" + modrinthRecords);
         }
         return valid;
