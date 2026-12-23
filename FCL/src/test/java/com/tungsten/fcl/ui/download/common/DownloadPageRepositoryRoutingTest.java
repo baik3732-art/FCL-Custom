@@ -29,13 +29,14 @@ public class DownloadPageRepositoryRoutingTest {
     public void modrinthProjectWithoutInlineVersionMetadataRemainsRenderable() {
         ModrinthRemoteModRepository.ProjectSearchResult hit =
                 new ModrinthRemoteModRepository.ProjectSearchResult(
-                        "iris", "Iris", "A shader loader", Collections.emptyList(),
+                        null, "Iris", "A shader loader", Collections.emptyList(),
                         "mod", 1000, null, "iris-project-id", "author",
                         Collections.emptyList(), null, null, null);
 
-        assertTrue("Project identity must not depend on inline version fields",
+        assertTrue("Project identity must not depend on inline version fields or optional slug",
                 hit.hasSearchIdentity());
         RemoteMod mod = hit.toMod();
+        assertEquals("iris-project-id", mod.getSlug());
         assertEquals(1, DownloadPage.filterRenderableSearchResults(
                 Collections.singletonList(mod)).size());
     }
