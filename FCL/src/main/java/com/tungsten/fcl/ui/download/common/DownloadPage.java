@@ -829,7 +829,11 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         int modrinthRawCount = modrinthMods.size();
         modrinthMods = filterLoaderCompatibleResults(modrinthMods, loaderForSearch,
                 curseSearchRepository, modrinthSearchRepository);
-        LOG.info("[RESOURCE_FLOW_DIAG] source_filtered flowId=" + flowId + " source=Modrinth raw=" + modrinthRawCount + " compatible=" + modrinthMods.size());
+        int modrinthCompatibleCount = modrinthMods.size();
+        // Apply the same renderability checks before deciding whether to skip fallback sources.
+        modrinthMods = filterRenderableSearchResults(modrinthMods);
+        LOG.info("[RESOURCE_FLOW_DIAG] source_filtered flowId=" + flowId + " source=Modrinth raw=" + modrinthRawCount
+                + " compatible=" + modrinthCompatibleCount + " renderable=" + modrinthMods.size());
         if (!modrinthMods.isEmpty()) {
             Logging.LOG.info("[MOD_SEARCH_ROUTE] source=Modrinth resultCount=" + modrinthMods.size()
                     + " curseForgeFallback=skipped");
@@ -843,12 +847,17 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             McModSearchClient.Page page = McModSearchClient.searchInstallableFallback(searchFilter,
                     pageOffset, SEARCH_PAGE_SIZE, allowMcModFallback, category == null || category.isAll(),
                     searchDownloadProvider, userGameVersion, loaderForSearch);
-            LOG.info("[RESOURCE_FLOW_DIAG] source_complete flowId=" + flowId + " source=MC百科 count=" + (page == null ? -1 : page.results().size()) + " elapsed=" + ResourceFlowDiagnostics.elapsed(mcModStarted));
-            if (page != null && !page.results().isEmpty()) {
-                ResourceFlowDiagnostics.associateAll(page.results(), flowId);
+            ArrayList<RemoteMod> mcModResults = page == null
+                    ? new ArrayList<>()
+                    : filterRenderableSearchResults(page.results());
+            LOG.info("[RESOURCE_FLOW_DIAG] source_complete flowId=" + flowId + " source=MC百科 raw="
+                    + (page == null ? -1 : page.results().size()) + " renderable=" + mcModResults.size()
+                    + " elapsed=" + ResourceFlowDiagnostics.elapsed(mcModStarted));
+            if (!mcModResults.isEmpty()) {
+                ResourceFlowDiagnostics.associateAll(mcModResults, flowId);
                 Logging.LOG.info("[MOD_SEARCH_ROUTE] source=MC百科_INSTALLABLE resultCount="
-                        + page.results().size());
-                return new SearchOutcome(new ArrayList<>(page.results()), page.totalPages(),
+                        + mcModResults.size());
+                return new SearchOutcome(mcModResults, page.totalPages(),
                         "MC百科备用：仅显示已核实存在可安装文件的作者关联项目。");
             }
         } catch (IOException mcModError) {
@@ -890,7 +899,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         int curseRawCount = curseMods.size();
         curseMods = filterLoaderCompatibleResults(curseMods, loaderForSearch,
                 curseSearchRepository, modrinthSearchRepository);
-        LOG.info("[RESOURCE_FLOW_DIAG] source_filtered flowId=" + flowId + " source=CurseForge raw=" + curseRawCount + " compatible=" + curseMods.size());
+        int curseCompatibleCount = curseMods.size();
+        curseMods = filterRenderableSearchResults(curseMods);
+        LOG.info("[RESOURCE_FLOW_DIAG] source_filtered flowId=" + flowId + " source=CurseForge raw=" + curseRawCount
+                + " compatible=" + curseCompatibleCount + " renderable=" + curseMods.size());
         if (curseResult == null && modrinthError != null) {
             throw modrinthError;
         }
@@ -1068,12 +1080,13 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      * Search APIs occasionally return incomplete project records. They cannot be opened safely
      * by the FCL detail page, so discard only malformed entries instead of rendering blank rows.
      */
-    private static ArrayList<RemoteMod> filterRenderableSearchResults(List<RemoteMod> results) {
+    static ArrayList<RemoteMod> filterRenderableSearchResults(List<RemoteMod> results) {
         ArrayList<RemoteMod> valid = new ArrayList<>(results.size());
         int nullRecords = 0;
         int missingSource = 0;
         int missingTitle = 0;
         int missingSlug = 0;
+        int missingProjectIdentity = 0;
         int curseForgeRecords = 0;
         int modrinthRecords = 0;
         for (RemoteMod mod : results) {
@@ -1085,8 +1098,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             boolean modrinthSource = data instanceof ModrinthRemoteModRepository.Project
                     || data instanceof ModrinthRemoteModRepository.ProjectSearchResult;
             boolean supportedSource = isSupportedSearchResultData(data);
-            boolean hasDownloadableVersion = !(data instanceof ModrinthRemoteModRepository.ProjectSearchResult searchResult)
-                    || searchResult.hasDownloadableVersion();
+            boolean hasValidProjectIdentity = !(data instanceof ModrinthRemoteModRepository.ProjectSearchResult searchResult)
+                    || searchResult.hasSearchIdentity();
+            if (!hasValidProjectIdentity) missingProjectIdentity++;
             if (data instanceof CurseAddon) {
                 curseForgeRecords++;
             } else if (modrinthSource) {
@@ -1098,7 +1112,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             boolean hasSlug = mod.getSlug() != null && !mod.getSlug().trim().isEmpty();
             if (!hasTitle) missingTitle++;
             if (!hasSlug) missingSlug++;
-            if (!supportedSource || !hasDownloadableVersion || !hasTitle || !hasSlug) {
+            if (!supportedSource || !hasValidProjectIdentity || !hasTitle || !hasSlug) {
                 continue;
             }
             valid.add(mod);
@@ -1109,6 +1123,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     + " kept=" + valid.size() + " rejected=" + rejected
                     + " nullRecords=" + nullRecords + " unsupportedOrMissingSource=" + missingSource
                     + " missingTitle=" + missingTitle + " missingSlug=" + missingSlug
+                    + " missingProjectIdentity=" + missingProjectIdentity
                     + " curseForgeRecords=" + curseForgeRecords + " modrinthRecords=" + modrinthRecords);
         }
         return valid;
