@@ -1,0 +1,49 @@
+name: Publish temporary SYN search-fix APK
+
+on:
+  push:
+    branches:
+      - build/apk-reuse-native
+    paths:
+      - PUBLISH-APK.md
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download verified ARM64 APK artifact
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: app-arm64
+          path: apk-artifact
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: 51359560098
+
+      - name: Verify and publish raw APK asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          APK="$(find apk-artifact -name '*.apk' -print -quit)"
+          test -n "$APK"
+          test -s "$APK"
+          unzip -t "$APK" >/dev/null
+          unzip -l "$APK" | grep -Fq 'lib/arm64-v8a/libterracotta.so'
+          sha256sum "$APK"
+          TAG="syn-search-fix-debug-20261223"
+          gh release create "$TAG" "$APK#SYN Search Fix Debug APK (ARM64)" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target build/apk-reuse-native \
+            --title "SYN Search Fix — Temporary Diagnostic APK" \
+            --notes "Temporary ARM64 diagnostic build for the SYN search-filter repair. Package: com.tungsten.fcl.debug. Version: 1.3.8.1 (versionCode 1381). Full FCL JVM suite and focused search regression tests passed. APK archive integrity and lib/arm64-v8a/libterracotta.so were verified. This is a debug build, not a formal release." \
+            --prerelease
