@@ -644,7 +644,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         outcome = new SearchOutcome(items, result.getTotalPages(), null);
                     }
                     int rawResultCount = outcome.mods().size();
-                    ArrayList<RemoteMod> displayable = filterRenderableSearchResults(outcome.mods());
+                    ArrayList<RemoteMod> displayable = SearchResultFilters.filterRenderableSearchResults(outcome.mods());
                     int renderableCount = displayable.size();
                     // 恢复 FCL 原版加载器兼容性筛选。若某源版本接口暂时异常，沿用 FCL 行为保留条目，
                     // 避免单个平台瞬时故障把整页搜索结果清空。
@@ -831,7 +831,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 curseSearchRepository, modrinthSearchRepository);
         int modrinthCompatibleCount = modrinthMods.size();
         // Apply the same renderability checks before deciding whether to skip fallback sources.
-        modrinthMods = filterRenderableSearchResults(modrinthMods);
+        modrinthMods = SearchResultFilters.filterRenderableSearchResults(modrinthMods);
         LOG.info("[RESOURCE_FLOW_DIAG] source_filtered flowId=" + flowId + " source=Modrinth raw=" + modrinthRawCount
                 + " compatible=" + modrinthCompatibleCount + " renderable=" + modrinthMods.size());
         if (!modrinthMods.isEmpty()) {
@@ -849,7 +849,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     searchDownloadProvider, userGameVersion, loaderForSearch);
             ArrayList<RemoteMod> mcModResults = page == null
                     ? new ArrayList<>()
-                    : filterRenderableSearchResults(page.results());
+                    : SearchResultFilters.filterRenderableSearchResults(page.results());
             LOG.info("[RESOURCE_FLOW_DIAG] source_complete flowId=" + flowId + " source=MC百科 raw="
                     + (page == null ? -1 : page.results().size()) + " renderable=" + mcModResults.size()
                     + " elapsed=" + ResourceFlowDiagnostics.elapsed(mcModStarted));
@@ -900,7 +900,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         curseMods = filterLoaderCompatibleResults(curseMods, loaderForSearch,
                 curseSearchRepository, modrinthSearchRepository);
         int curseCompatibleCount = curseMods.size();
-        curseMods = filterRenderableSearchResults(curseMods);
+        curseMods = SearchResultFilters.filterRenderableSearchResults(curseMods);
         LOG.info("[RESOURCE_FLOW_DIAG] source_filtered flowId=" + flowId + " source=CurseForge raw=" + curseRawCount
                 + " compatible=" + curseCompatibleCount + " renderable=" + curseMods.size());
         if (curseResult == null && modrinthError != null) {
@@ -1075,68 +1075,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             }
         }
         merged.add(mod);
-    }
-    /**
-     * Search APIs occasionally return incomplete project records. They cannot be opened safely
-     * by the FCL detail page, so discard only malformed entries instead of rendering blank rows.
-     */
-    static ArrayList<RemoteMod> filterRenderableSearchResults(List<RemoteMod> results) {
-        ArrayList<RemoteMod> valid = new ArrayList<>(results.size());
-        int nullRecords = 0;
-        int missingSource = 0;
-        int missingTitle = 0;
-        int missingSlug = 0;
-        int missingProjectIdentity = 0;
-        int missingVersionMetadata = 0;
-        int curseForgeRecords = 0;
-        int modrinthRecords = 0;
-        for (RemoteMod mod : results) {
-            if (mod == null) {
-                nullRecords++;
-                continue;
-            }
-            Object data = mod.getData();
-            boolean modrinthSource = data instanceof ModrinthRemoteModRepository.Project
-                    || data instanceof ModrinthRemoteModRepository.ProjectSearchResult;
-            boolean supportedSource = isSupportedSearchResultData(data);
-            boolean hasValidProjectIdentity = !(data instanceof ModrinthRemoteModRepository.ProjectSearchResult searchResult)
-                    || searchResult.hasSearchIdentity();
-            boolean hasVersionMetadata = !(data instanceof ModrinthRemoteModRepository.ProjectSearchResult searchResult)
-                    || searchResult.hasVersionMetadata();
-            if (!hasValidProjectIdentity) missingProjectIdentity++;
-            if (!hasVersionMetadata) missingVersionMetadata++;
-            if (data instanceof CurseAddon) {
-                curseForgeRecords++;
-            } else if (modrinthSource) {
-                modrinthRecords++;
-            } else {
-                missingSource++;
-            }
-            boolean hasTitle = mod.getTitle() != null && !mod.getTitle().trim().isEmpty();
-            boolean hasSlug = mod.getSlug() != null && !mod.getSlug().trim().isEmpty();
-            if (!hasTitle) missingTitle++;
-            if (!hasSlug) missingSlug++;
-            if (!supportedSource || !hasValidProjectIdentity || !hasVersionMetadata || !hasTitle || !hasSlug) {
-                continue;
-            }
-            valid.add(mod);
-        }
-        int rejected = results.size() - valid.size();
-        if (rejected > 0) {
-            Logging.LOG.log(Level.WARNING, "[MOD_DIAG] search_result_filter input=" + results.size()
-                    + " kept=" + valid.size() + " rejected=" + rejected
-                    + " nullRecords=" + nullRecords + " unsupportedOrMissingSource=" + missingSource
-                    + " missingTitle=" + missingTitle + " missingSlug=" + missingSlug
-                    + " missingProjectIdentity=" + missingProjectIdentity
-                    + " missingVersionMetadata=" + missingVersionMetadata
-                    + " curseForgeRecords=" + curseForgeRecords + " modrinthRecords=" + modrinthRecords);
-        }
-        return valid;
-    }
-    static boolean isSupportedSearchResultData(Object data) {
-        return data instanceof CurseAddon
-                || data instanceof ModrinthRemoteModRepository.Project
-                || data instanceof ModrinthRemoteModRepository.ProjectSearchResult;
     }
     private RemoteModListAdapter createAdapter(ArrayList<RemoteMod> list) {
         return new RemoteModListAdapter(getContext(), this, list, mod -> {
