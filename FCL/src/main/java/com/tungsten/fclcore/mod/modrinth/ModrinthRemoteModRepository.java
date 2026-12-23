@@ -340,9 +340,10 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
 
         public RemoteMod toMod() {
             String iconUrl = Optional.ofNullable(this.iconUrl).orElse("");
+            String projectSlug = StringUtils.isNotBlank(slug) ? slug : projectId;
 
             return new RemoteMod(
-                    slug,
+                    projectSlug,
                     "",
                     title,
                     description,
@@ -552,12 +553,12 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         /**
          * Search results are lightweight project summaries. Version metadata may be absent
          * even when the project has versions available through /project/{id}/version.
-         * Validate only the identity and display fields required to open the project.
+         * Validate only fields required to identify the project. Modrinth documents slug
+         * as nullable, so the project ID is used as the internal fallback slug when needed.
          */
         public boolean hasSearchIdentity() {
             return StringUtils.isNotBlank(projectId)
-                    && StringUtils.isNotBlank(title)
-                    && StringUtils.isNotBlank(slug);
+                    && StringUtils.isNotBlank(title);
         }
 
         @Override
