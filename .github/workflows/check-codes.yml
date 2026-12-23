@@ -27,7 +27,7 @@ jobs:
         with:
           cache-cleanup: never
       - name: Check Codes
-        run: ./gradlew checkstyle --no-daemon --parallel --stacktrace
+        run: ./gradlew checkstyle --no-daemon --no-parallel -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" --stacktrace
       # Keep the complete suite visible, but do not let the two documented legacy
       # ControlConverter golden-fixture failures mask the focused regression gate.
       - name: Run full FCL JVM suite (known baseline failures are non-blocking)
