@@ -130,9 +130,11 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                 Response<ProjectSearchResult> response = request.getJson(new TypeToken<Response<ProjectSearchResult>>() {
                 }.getType());
                 List<ProjectSearchResult> hits = response.getHits();
-                List<RemoteMod> mods = hits.stream().filter(ProjectSearchResult::hasDownloadableVersion)
+                // Search hits are project summaries, not authoritative version manifests.
+                // Keep projects with a stable identity; the detail page loads versions by project ID.
+                List<RemoteMod> mods = hits.stream().filter(ProjectSearchResult::hasSearchIdentity)
                         .map(ProjectSearchResult::toMod).collect(Collectors.toList());
-                LOG.info("[RESOURCE_API_DIAG] request_success flowId=" + flowId + " source=Modrinth raw=" + hits.size() + " downloadable=" + mods.size() + " totalHits=" + response.totalHits + " candidateElapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted) + " totalElapsed=" + ResourceFlowDiagnostics.elapsed(searchStarted));
+                LOG.info("[RESOURCE_API_DIAG] request_success flowId=" + flowId + " source=Modrinth raw=" + hits.size() + " validProjects=" + mods.size() + " totalHits=" + response.totalHits + " candidateElapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted) + " totalElapsed=" + ResourceFlowDiagnostics.elapsed(searchStarted));
                 return new SearchResult(mods.stream(), (int) Math.ceil((double) response.totalHits / pageSize));
             } catch (IOException e) {
                 LOG.log(java.util.logging.Level.WARNING, "[RESOURCE_API_DIAG] candidate_failed flowId=" + flowId + " source=Modrinth url=" + ResourceFlowDiagnostics.safeUrl(candidate) + " error=" + ResourceFlowDiagnostics.errorType(e) + " elapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted), e);
@@ -548,16 +550,14 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         }
 
         /**
-         * Modrinth search hits expose both latest_version and versions. Some valid hits
-         * have a populated versions list while latest_version is absent (for example,
-         * when the API cannot select one canonical latest version for the query).
-         * Do not discard those projects: their version list can still be loaded by ID.
+         * Search results are lightweight project summaries. Version metadata may be absent
+         * even when the project has versions available through /project/{id}/version.
+         * Validate only the identity and display fields required to open the project.
          */
-        public boolean hasDownloadableVersion() {
+        public boolean hasSearchIdentity() {
             return StringUtils.isNotBlank(projectId)
                     && StringUtils.isNotBlank(title)
-                    && (StringUtils.isNotBlank(latestVersion)
-                    || (versions != null && !versions.isEmpty()));
+                    && StringUtils.isNotBlank(slug);
         }
 
         @Override
