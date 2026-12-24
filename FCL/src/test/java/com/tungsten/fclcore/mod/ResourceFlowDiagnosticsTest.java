@@ -45,6 +45,14 @@ public class ResourceFlowDiagnosticsTest {
     }
 
     @Test
+    public void brokenDependencySupportsHashingAndEqualityWithNullFields() {
+        RemoteMod.Dependency broken = RemoteMod.Dependency.ofBroken();
+
+        assertEquals(broken, RemoteMod.Dependency.ofBroken());
+        assertEquals(broken.hashCode(), RemoteMod.Dependency.ofBroken().hashCode());
+    }
+
+    @Test
     public void associateAllKeepsOriginalListAndHandlesNullEntries() {
         Object value = new Object();
         List<Object> values = Arrays.asList(value, null);
