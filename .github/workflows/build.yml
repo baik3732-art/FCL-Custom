@@ -290,6 +290,7 @@ jobs:
             --tests com.tungsten.fcl.ui.download.common.CrossSourceProjectDeduplicatorTest \
             --tests com.tungsten.fcl.ui.download.common.DownloadPageRepositoryRoutingTest \
             --tests com.tungsten.fclcore.mod.RemoteModFileIntegrityTest \
+            --tests com.tungsten.fclcore.mod.ResourceFlowDiagnosticsTest \
             --tests com.tungsten.fclcore.util.StringUtilsTest \
             --tests com.tungsten.fcl.setting.MenuSettingPerformanceProfileTest \
             -Darch=${{ matrix.arch }} --no-daemon --stacktrace
