@@ -99,7 +99,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"
                 android:orientation="vertical"
-                android:id="@+id/chatgpt_panel"
+                android:id="@+id/ai_panel"
                 android:visibility="gone">
 
                 <androidx.appcompat.widget.LinearLayoutCompat
@@ -115,36 +115,7 @@
                         android:layout_height="match_parent"
                         android:layout_weight="1"
                         android:text="ChatGPT"
-                        app:ripple="true" />
-
-                    <com.tungsten.fcllibrary.component.view.FCLButton
-                        android:id="@+id/chatgpt_node_connect"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_marginStart="5dp"
-                        android:layout_weight="1.25"
-                        android:text="连接 / 重连"
-                        app:ripple="true" />
-
-                    <com.tungsten.fcllibrary.component.view.FCLButton
-                        android:id="@+id/chatgpt_node_disconnect"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_marginStart="5dp"
-                        android:layout_weight="0.8"
-                        android:text="断开"
-                        app:ripple="true" />
-                </androidx.appcompat.widget.LinearLayoutCompat>
-
-                <com.tungsten.fcllibrary.component.view.FCLTextView
-                    android:id="@+id/chatgpt_node_status"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="@string/chatgpt_node_disconnected"
-                    android:textSize="10sp"
-                    app:auto_text_tint="true" />
-            </androidx.appcompat.widget.LinearLayoutCompat>
+                        app:ripple="true" />                </androidx.appcompat.widget.LinearLayoutCompat>            </androidx.appcompat.widget.LinearLayoutCompat>
 
             <com.tungsten.fcllibrary.component.view.FCLTextView
                 android:layout_width="wrap_content"
