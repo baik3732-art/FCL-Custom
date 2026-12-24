@@ -409,6 +409,23 @@
         app:layout_constraintEnd_toStartOf="@id/right_menu"
         app:layout_constraintStart_toEndOf="@+id/left_menu" />
 
+    <ImageButton
+        android:id="@+id/music_entry"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="8dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/settings_launcher_music_library"
+        android:elevation="120dp"
+        android:padding="10dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_music_note_24"
+        android:tint="#FFFFFFFF"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
     <com.tungsten.fcllibrary.component.view.FCLDynamicIsland
         android:id="@+id/title"
         android:layout_width="wrap_content"
