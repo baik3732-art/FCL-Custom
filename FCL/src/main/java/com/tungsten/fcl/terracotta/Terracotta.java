@@ -193,6 +193,10 @@ public class Terracotta {
         stateProperty().removeListener(notificationListener);
     }
 
+    /**
+     * Terracotta multiplayer transport only. This VPN is intentionally separate from
+     * the removed ChatGPT/global-AI VPN feature.
+     */
     private static void startTerracottaVpn(FCLActivity context) {
         Intent intent = VpnService.prepare(context);
         if (intent != null) {
