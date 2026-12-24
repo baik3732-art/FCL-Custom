@@ -1,3 +1,29 @@
+## [1.3.8.2] - 2026-12-24
+
+### 中文
+
+#### 🧹 诊断清理与网络功能收尾
+1. 移除导致资源详情页回调异常的临时资源流诊断追踪及其专用回归测试；保留正常的搜索、版本加载、依赖解析与下载流程。
+2. 移除启动器内置的 ChatGPT 全局 VPN 节点、连接/断开入口和诊断服务。
+3. ChatGPT 页面不再检测或强制要求启动器 VPN；点击后直接打开内置网页，实际可用性由当前网络决定。
+4. 保留 Terracotta 多人联机所需的 VPN 传输服务，避免破坏联机功能。
+5. 更新版本号至 1.3.8.2，构建 APK 文件名统一使用 SYN 前缀。
+
+#### 验证状态
+- 需要 CI 完整检查、APK 构建与 Android 实机回归；未通过验证前不发布为正式稳定版。
+
+### English
+
+#### Cleanup and networking
+1. Remove temporary resource-flow diagnostic tracking and its dedicated regression test, while retaining normal search, version loading, dependency resolution and download behavior.
+2. Remove the launcher's ChatGPT global VPN node, connect/disconnect controls and proxy service.
+3. ChatGPT opens directly in the embedded web page without a launcher VPN prerequisite; availability depends on the current network.
+4. Keep the Terracotta VPN transport required by multiplayer.
+5. Bump the app to 1.3.8.2 and use the SYN prefix for APK artifacts.
+
+#### Validation
+- Full CI checks, APK build and Android device regression are required before calling this a stable release.
+
 ## [1.3.8.1] - 2026-12-15
 
 ### 中文
