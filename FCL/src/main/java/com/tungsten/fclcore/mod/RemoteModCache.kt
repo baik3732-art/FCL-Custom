@@ -5,7 +5,6 @@ import com.tungsten.fcl.FCLApp
 import com.tungsten.fclauncher.utils.FCLPath
 import com.google.gson.JsonIOException
 import com.tungsten.fclcore.util.Logging.LOG
-import com.tungsten.fclcore.mod.ResourceFlowDiagnostics
 import com.tungsten.fclcore.mod.curse.WorldSearchDiagnostics
 import com.tungsten.fclcore.util.gson.JsonUtils
 import java.io.File
@@ -82,27 +81,21 @@ object RemoteModCache {
     @Throws(IOException::class)
     fun <T> getOrFetch(key: String, ttlMillis: Long, type: Type, fetcher: Callable<T>): T {
         val diagnosticRequestId = WorldSearchDiagnostics.currentRequestIdOrNull()
-        val diagnosticFlowId = ResourceFlowDiagnostics.currentFlowIdOrNull()
         val diagnosticKind = diagnosticKind(key)
-        val diagnosticStartedNanos = System.nanoTime()
         val traceWorldCache = diagnosticRequestId != null && diagnosticKind != null
-        val traceResourceCache = diagnosticFlowId != null
         if (traceWorldCache) {
             LOG.info("[WORLD_DIAG] cache_lookup_begin requestId=${diagnosticRequestId} kind=${diagnosticKind}")
         }
 
-        if (traceResourceCache) LOG.info("[RESOURCE_CACHE_DIAG] lookup_begin flowId=$diagnosticFlowId kind=${diagnosticKind ?: "other"}")
         val mine = CompletableFuture<Any?>()
         val running = inFlight.putIfAbsent(key, mine)
         if (running != null) {
-            if (traceResourceCache) LOG.info("[RESOURCE_CACHE_DIAG] inflight_wait flowId=$diagnosticFlowId kind=${diagnosticKind ?: "other"}")
             if (traceWorldCache) {
                 LOG.info("[WORLD_DIAG] cache_inflight_wait requestId=${diagnosticRequestId} kind=${diagnosticKind}")
             }
             try {
                 @Suppress("UNCHECKED_CAST")
                 val shared = running.get() as T
-                if (traceResourceCache) LOG.info("[RESOURCE_CACHE_DIAG] inflight_result flowId=$diagnosticFlowId kind=${diagnosticKind ?: "other"} valuePresent=${shared != null} elapsed=${ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos)}")
                 if (traceWorldCache) {
                     LOG.info("[WORLD_DIAG] cache_inflight_result requestId=${diagnosticRequestId} kind=${diagnosticKind} valuePresent=${shared != null}")
                 }
@@ -125,12 +118,10 @@ object RemoteModCache {
             val hit = try {
                 lookup(key, type)
             } catch (e: Exception) {
-                if (traceResourceCache) LOG.log(Level.WARNING, "[RESOURCE_CACHE_DIAG] read_failed flowId=$diagnosticFlowId kind=${diagnosticKind ?: "other"}", e)
                 LOG.log(Level.WARNING, "Failed to read mod cache entry: $key", e)
                 null
             }
             if (hit != null) {
-                if (traceResourceCache) LOG.info("[RESOURCE_CACHE_DIAG] hit flowId=$diagnosticFlowId kind=${diagnosticKind ?: "other"} positive=${hit.value != null} elapsed=${ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos)}")
                 if (traceWorldCache) {
                     LOG.info("[WORLD_DIAG] cache_hit requestId=${diagnosticRequestId} kind=${diagnosticKind} valuePresent=${hit.value != null}")
                 }
@@ -139,28 +130,21 @@ object RemoteModCache {
                 return hit.value as T
             }
 
-            if (traceResourceCache) LOG.info("[RESOURCE_CACHE_DIAG] miss flowId=$diagnosticFlowId kind=${diagnosticKind ?: "other"} elapsed=${ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos)}")
             if (traceWorldCache) {
                 LOG.info("[WORLD_DIAG] cache_miss requestId=${diagnosticRequestId} kind=${diagnosticKind}")
             }
-            val fetchStartedNanos = System.nanoTime()
             val result = fetcher.call()
-            if (traceResourceCache) LOG.info("[RESOURCE_CACHE_DIAG] fetch_complete flowId=$diagnosticFlowId kind=${diagnosticKind ?: "other"} positive=${result != null} fetchElapsed=${ResourceFlowDiagnostics.elapsed(fetchStartedNanos)}")
             if (traceWorldCache) {
                 LOG.info("[WORLD_DIAG] cache_fetch_complete requestId=${diagnosticRequestId} kind=${diagnosticKind} valuePresent=${result != null}")
             }
             try {
-                val storeStartedNanos = System.nanoTime()
                 store(key, ttlMillis, result, type)
-                if (traceResourceCache) LOG.info("[RESOURCE_CACHE_DIAG] store_complete flowId=$diagnosticFlowId kind=${diagnosticKind ?: "other"} elapsed=${ResourceFlowDiagnostics.elapsed(storeStartedNanos)}")
             } catch (e: Exception) {
-                if (traceResourceCache) LOG.log(Level.WARNING, "[RESOURCE_CACHE_DIAG] store_failed flowId=$diagnosticFlowId kind=${diagnosticKind ?: "other"}", e)
                 LOG.log(Level.WARNING, "Failed to write mod cache entry: $key", e)
             }
             mine.complete(result)
             return result
         } catch (e: Throwable) {
-            if (traceResourceCache) LOG.log(Level.WARNING, "[RESOURCE_CACHE_DIAG] fetch_failed flowId=$diagnosticFlowId kind=${diagnosticKind ?: "other"} error=${ResourceFlowDiagnostics.errorType(e)} elapsed=${ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos)}", e)
             if (traceWorldCache) {
                 LOG.log(Level.WARNING, "[WORLD_DIAG] cache_fetch_failed requestId=${diagnosticRequestId} kind=${diagnosticKind} errorType=${e.javaClass.simpleName}", e)
             }
@@ -183,13 +167,9 @@ object RemoteModCache {
     private fun lookup(key: String, type: Type): Hit? {
         val dao = db().modCacheDao()
         val entry = dao.lookup(key) ?: run {
-            val flowId = ResourceFlowDiagnostics.currentFlowIdOrNull()
-            if (flowId != null) LOG.info("[RESOURCE_CACHE_DIAG] entry_absent flowId=$flowId kind=${diagnosticKind(key) ?: "other"}")
             return null
         }
         if (entry.ttl != TTL_PERMANENT && System.currentTimeMillis() - entry.time >= entry.ttl) {
-            val flowId = ResourceFlowDiagnostics.currentFlowIdOrNull()
-            if (flowId != null) LOG.info("[RESOURCE_CACHE_DIAG] entry_expired flowId=$flowId kind=${diagnosticKind(key) ?: "other"} ageMs=${System.currentTimeMillis() - entry.time} ttlMs=${entry.ttl}")
             return null
         }
         dao.touch(key, System.currentTimeMillis())
@@ -212,8 +192,6 @@ object RemoteModCache {
                 JsonUtils.GSON.toJson(result, type, writer)
             } catch (e: JsonIOException) {
                 if (e.cause !is EntryTooLargeException) throw e
-                val flowId = ResourceFlowDiagnostics.currentFlowIdOrNull()
-                if (flowId != null) LOG.warning("[RESOURCE_CACHE_DIAG] entry_too_large flowId=$flowId kind=${diagnosticKind(key) ?: "other"} maxBytes=$MAX_ENTRY_BYTES action=skip")
                 LOG.warning("Mod cache entry too large, skipped: $key")
                 return
             }
