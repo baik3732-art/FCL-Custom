@@ -29,6 +29,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 public class RemoteMod {
@@ -191,17 +192,14 @@ public class RemoteMod {
 
             Dependency that = (Dependency) o;
 
-            if (type != that.type) return false;
-            if (!remoteModRepository.equals(that.remoteModRepository)) return false;
-            return id.equals(that.id);
+            return type == that.type
+                    && Objects.equals(remoteModRepository, that.remoteModRepository)
+                    && Objects.equals(id, that.id);
         }
 
         @Override
         public int hashCode() {
-            int result = type.hashCode();
-            result = 31 * result + remoteModRepository.hashCode();
-            result = 31 * result + id.hashCode();
-            return result;
+            return Objects.hash(type, remoteModRepository, id);
         }
     }
 
