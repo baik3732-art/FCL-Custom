@@ -19,8 +19,6 @@ import android.provider.Settings;
 import android.view.WindowManager;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AlertDialog;
-
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -58,7 +56,6 @@ import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.function.IntConsumer;
 import java.util.logging.Level;
@@ -132,9 +129,6 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
                 break;
             case EXPORT_LOG:
                 exportLog();
-                break;
-            case MUSIC_LIBRARY:
-                showMusicLibrary();
                 break;
             case CLEAR_MOD_CACHE:
                 Task.runAsync(RemoteModCache::clear).whenComplete(Schedulers.androidUIThread(), e -> {
@@ -236,44 +230,6 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
             default:
                 break;
         }
-    }
-
-    private void showMusicLibrary() {
-        if (FCLPath.MUSIC_DIR == null) {
-            Toast.makeText(getContext(), "请先授予启动器文件访问权限", Toast.LENGTH_LONG).show();
-            return;
-        }
-        File musicDir = new File(FCLPath.MUSIC_DIR);
-        if (!musicDir.exists() && !musicDir.mkdirs()) {
-            Toast.makeText(getContext(), "无法创建音乐文件夹", Toast.LENGTH_LONG).show();
-            return;
-        }
-        File[] tracks = musicDir.listFiles(file -> {
-            if (!file.isFile()) return false;
-            String name = file.getName().toLowerCase(java.util.Locale.ROOT);
-            return name.endsWith(".mp3") || name.endsWith(".m4a") || name.endsWith(".aac")
-                    || name.endsWith(".ogg") || name.endsWith(".wav") || name.endsWith(".flac");
-        });
-        if (tracks == null || tracks.length == 0) {
-            Toast.makeText(getContext(), "音乐文件夹暂时为空：Music/SYN 2IR", Toast.LENGTH_LONG).show();
-            return;
-        }
-        Arrays.sort(tracks, Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
-        String[] names = Arrays.stream(tracks).map(File::getName).toArray(String[]::new);
-        AlertDialog dialog = new AlertDialog.Builder(getContext())
-                .setTitle(R.string.settings_launcher_music_library)
-                .setItems(names, (d, which) -> {
-                    try {
-                        LauncherMusicPlayer.play(getContext(), tracks[which]);
-                        Toast.makeText(getContext(), "正在播放：" + tracks[which].getName(), Toast.LENGTH_SHORT).show();
-                    } catch (Exception e) {
-                        Toast.makeText(getContext(), "无法播放该音频：" + e.getMessage(), Toast.LENGTH_LONG).show();
-                    }
-                })
-                .setPositiveButton("停止播放", (d, which) -> LauncherMusicPlayer.stop(getContext()))
-                .setNegativeButton(R.string.dialog_negative, null)
-                .create();
-        dialog.show();
     }
 
     private void exportLog() {
@@ -509,6 +465,10 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
                 break;
             case SWITCH_ALLOW_SCREENSHOTS:
                 sharedPreferences.edit().putBoolean("allowScreenshots", checked).apply();
+                break;
+            case SWITCH_SHOW_MUSIC_ENTRY:
+                sharedPreferences.edit().putBoolean("showMusicEntry", checked).apply();
+                MainActivity.getInstance().setMusicEntryVisible(checked);
                 break;
             default:
                 break;
