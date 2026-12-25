@@ -216,17 +216,55 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
 
     @Override
     public Stream<RemoteMod.Version> getRemoteVersionsById(String id) throws IOException {
+        return getRemoteVersionsById(id, null);
+    }
+
+    /**
+     * Load project versions through the same official/mirror candidate chain used by search.
+     * The cache key intentionally remains source/project based so search filtering, list
+     * prefetch and the detail page share one result regardless of which candidate won.
+     */
+    public Stream<RemoteMod.Version> getRemoteVersionsById(
+            String id, @Nullable DownloadProvider downloadProvider) throws IOException {
         String modId = StringUtils.removePrefix(id, "local-");
         List<ProjectVersion> versions = RemoteModCache.getOrFetch("mr:ver:" + modId, RemoteModCache.TTL_VERSIONS,
                 JsonUtils.listTypeOf(ProjectVersion.class).getType(),
                 () -> {
-                    long started = System.nanoTime();
-                    HttpRequest request = withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/project/" + modId + "/version"));
-                    request.filter((requestUrl, status) -> {
-                    });
-                    List<ProjectVersion> list = request.getJson(new TypeToken<List<ProjectVersion>>() {
-                    }.getType());
-                    return list;
+                    String endpoint = PREFIX + "/v2/project/" + modId + "/version";
+                    List<URL> candidates;
+                    if (downloadProvider == null) {
+                        candidates = Collections.singletonList(NetworkUtils.toURL(endpoint));
+                    } else {
+                        List<URL> injected = downloadProvider.injectURLWithCandidates(endpoint);
+                        candidates = injected == null ? Collections.emptyList() : injected;
+                    }
+                    if (candidates.isEmpty()) {
+                        throw new IOException("No Modrinth version URL candidates for " + modId);
+                    }
+
+                    IOException failure = null;
+                    for (URL candidate : candidates) {
+                        try {
+                            HttpRequest request = withModrinthUserAgent(HttpRequest.GET(candidate.toString()));
+                            request.filter((requestUrl, status) -> {
+                                if (status / 100 != 2) {
+                                    throw new ResponseCodeException(requestUrl, status);
+                                }
+                            });
+                            List<ProjectVersion> list = request.getJson(new TypeToken<List<ProjectVersion>>() {
+                            }.getType());
+                            if (list == null) {
+                                throw new IOException("Modrinth returned a null version list for " + modId);
+                            }
+                            return list;
+                        } catch (IOException e) {
+                            if (failure == null) {
+                                failure = new IOException("Failed to fetch Modrinth versions for " + modId);
+                            }
+                            failure.addSuppressed(e);
+                        }
+                    }
+                    throw failure != null ? failure : new IOException("No Modrinth version candidate succeeded");
                 });
         return versions.stream().map(ProjectVersion::toVersion).flatMap(Lang::toStream);
     }

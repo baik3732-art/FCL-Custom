@@ -43,8 +43,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.logging.Level
+import java.util.concurrent.ConcurrentHashMap
 import java.util.stream.Collectors
 
 class RemoteModListAdapter(
@@ -64,6 +67,10 @@ class RemoteModListAdapter(
 
     /** 上次收集到的收藏 id 集合，用于差量计算受影响的条目位置 */
     private var boundFavoriteIds: Set<String> = emptySet()
+
+    /** Version metadata warm-up: only the first visible entries, with bounded network concurrency. */
+    private val versionPrefetchStarted = ConcurrentHashMap.newKeySet<String>()
+    private val versionPrefetchSemaphore = Semaphore(2)
 
     init {
         MainActivity.getInstance().lifecycleScope.launch {
@@ -132,6 +139,7 @@ class RemoteModListAdapter(
 
         /** 缓存占位位图（内容只读，多视图共享安全），避免每次 bind 重新分配与绘制 */
         private var placeholderBitmap: Bitmap? = null
+        private const val VERSION_PREFETCH_LIMIT = 4
     }
 
     /** 固定 90×90 内在尺寸的占位图（与 override 后图片尺寸一致，避免加载完成时
@@ -196,12 +204,51 @@ class RemoteModListAdapter(
         favoriteJob = null
     }
 
+    /**
+     * Warm version metadata for the first visible provider-backed results. The repository cache
+     * coalesces this request with a tap on the same item, so opening a detail page during warm-up
+     * waits on the same fetch instead of starting a second request.
+     */
+    private fun prefetchVersions(remoteMod: RemoteMod, position: Int) {
+        if (position >= VERSION_PREFETCH_LIMIT) return
+        val data = remoteMod.data ?: return
+        val source = when {
+            data is CurseAddon -> "cf"
+            DownloadPage.isModrinthSearchResultClass(data.javaClass) -> "mr"
+            else -> return // MC百科 fallback entries use a different resolution path.
+        }
+        val projectId = remoteMod.modID
+        if (projectId.isNullOrBlank()) return
+        val key = "$source:$projectId"
+        if (!versionPrefetchStarted.add(key)) return
+
+        MainActivity.getInstance().lifecycleScope.launch {
+            try {
+                versionPrefetchSemaphore.withPermit {
+                    withContext(Dispatchers.IO) {
+                        val projectRepository = downloadPage.repositoryFor(remoteMod)
+                        data.loadVersions(projectRepository).use { stream ->
+                            stream.collect(Collectors.toList())
+                        }
+                    }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                versionPrefetchStarted.remove(key)
+                throw cancelled
+            } catch (e: Exception) {
+                versionPrefetchStarted.remove(key)
+                Logging.LOG.log(Level.FINE, "[VERSION_PREFETCH] skipped source=$source project=$projectId", e)
+            }
+        }
+    }
+
     override fun onBindViewHolder(
         holder: ViewHolder,
         position: Int
     ) {
         val binding = ItemRemoteModBinding.bind(holder.itemView)
         val remoteMod = list[position]
+        prefetchVersions(remoteMod, position)
         binding.root.onMenuStateChangeListener = object : SwipeMenuLayout.OnMenuStateChangeListener {
             override fun onMenuOpened() {
                 openMenuLayout?.let { if (it !== binding.root) it.closeMenu() }

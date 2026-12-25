@@ -426,7 +426,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         public Stream<RemoteMod.Version> getRemoteVersionsById(String id) throws IOException {
             RemoteModRepository backed = getBackedRemoteModRepository();
             if (backed instanceof CurseForgeRemoteModRepository curseForge) {
-                return curseForge.getRemoteVersionsById(id, downloadProvider);
+                return curseForge.getRemoteVersionsById(id, automaticSearchDownloadProvider);
+            }
+            if (backed instanceof ModrinthRemoteModRepository modrinth) {
+                return modrinth.getRemoteVersionsById(id, automaticSearchDownloadProvider);
             }
             return backed.getRemoteVersionsById(id);
         }

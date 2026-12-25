@@ -52,6 +52,7 @@ public final class MirrorSearchDownloadProvider implements DownloadProvider {
                     break;
                 case "cdn.modrinth.com":
                 case "edge.forgecdn.net":
+                case "mediafilez.forgecdn.net":
                     prefix = "";
                     break;
                 default:
