@@ -3,13 +3,65 @@ package com.tungsten.fcl.ui.setting
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import com.tungsten.fcl.R
+import com.tungsten.fclauncher.utils.FCLPath
 import java.io.File
+import java.util.Locale
 
 /**
  * Lightweight foreground-only player for the user-managed SYN 2IR music folder.
  * It deliberately does not create a foreground service or keep audio playing in-game.
  */
 object LauncherMusicPlayer {
+    /**
+     * Show the local music library. This is opened from the single home-screen music-note
+     * shortcut; the settings page only controls whether that shortcut is visible.
+     */
+    @JvmStatic
+    fun showLibrary(context: Context) {
+        val musicPath = FCLPath.MUSIC_DIR
+        if (musicPath == null) {
+            Toast.makeText(context, "请先授予启动器文件访问权限", Toast.LENGTH_LONG).show()
+            return
+        }
+        val musicDir = File(musicPath)
+        if (!musicDir.exists() && !musicDir.mkdirs()) {
+            Toast.makeText(context, "无法创建音乐文件夹", Toast.LENGTH_LONG).show()
+            return
+        }
+        val tracks = musicDir.listFiles { file ->
+            if (!file.isFile) {
+                false
+            } else {
+                when (file.extension.lowercase(Locale.ROOT)) {
+                    "mp3", "m4a", "aac", "ogg", "wav", "flac" -> true
+                    else -> false
+                }
+            }
+        }?.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }).orEmpty()
+
+        if (tracks.isEmpty()) {
+            Toast.makeText(context, "音乐文件夹暂时为空：Music/SYN 2IR", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        AlertDialog.Builder(context)
+            .setTitle(R.string.settings_launcher_music_library)
+            .setItems(tracks.map { it.name }.toTypedArray()) { _, which ->
+                try {
+                    play(context, tracks[which])
+                    Toast.makeText(context, "正在播放：${tracks[which].name}", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(context, "无法播放该音频：${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setPositiveButton("停止播放") { _, _ -> stop(context) }
+            .setNegativeButton(R.string.dialog_negative, null)
+            .show()
+    }
+
     private var player: MediaPlayer? = null
     private var currentPath: String? = null
     private var prepared = false
