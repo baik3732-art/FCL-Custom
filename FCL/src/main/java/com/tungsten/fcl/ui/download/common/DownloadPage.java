@@ -6,17 +6,9 @@ import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_SHADER_PA
 import static com.tungsten.fcl.ui.download.DownloadUI.PAGE_ID_DOWNLOAD_WORLD;
 import static com.tungsten.fclcore.util.Logging.LOG;
 import android.app.Activity;
-import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
-import android.net.VpnService;
 import android.widget.TextView;
 import androidx.appcompat.app.AlertDialog;
-import com.tungsten.fcl.ai.ChatGPTProxyManager;
-import com.tungsten.fcl.ai.ChatGPTProxyService;
 import com.tungsten.fcl.activity.ChatGPTActivity;
-import com.tungsten.fcl.terracotta.Terracotta;
-import com.tungsten.fcl.terracotta.TerracottaVPNService;
 import com.tungsten.fcllibrary.component.FCLActivity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -67,7 +59,6 @@ import com.tungsten.fclcore.mod.ModDependenciesResolver;
 import com.tungsten.fclcore.mod.ModManager;
 import com.tungsten.fclcore.mod.LocalModFile;
 import com.tungsten.fclcore.mod.RemoteMod;
-import com.tungsten.fclcore.mod.ResourceFlowDiagnostics;
 import com.tungsten.fclcore.mod.RemoteModRepository;
 import com.tungsten.fclcore.mod.curse.CurseAddon;
 import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository;
@@ -163,11 +154,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private final ArrayList<String> versionList = new ArrayList<>();
     private FCLButton search;
     private FCLButton aiSearch;
-    private View chatgptPanel;
+    private View aiPanel;
     private FCLButton chatgptEntry;
-    private FCLButton chatgptConnect;
-    private FCLButton chatgptDisconnect;
-    private TextView chatgptNodeStatus;
     private FCLButton installModpack;
     private FCLButton translate;
     private LinearLayoutCompat listLayout;
@@ -609,9 +597,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         RemoteModRepository.Category selectedCategory = toSingleSourceCategory(category, modrinthSourceSelected);
         final boolean worldSearch = searchPageId == PAGE_ID_DOWNLOAD_WORLD;
         final long worldDiagnosticId = worldSearch ? WorldSearchDiagnostics.nextRequestId() : -1L;
-        final long resourceFlowId = ResourceFlowDiagnostics.nextFlowId();
-        final long resourceFlowStartedNanos = System.nanoTime();
-        LOG.info("[RESOURCE_FLOW_DIAG] search_begin flowId=" + resourceFlowId + " mode=" + searchPageId + " source=" + selectedSource + " aggregate=" + aggregateSearch + " provider=" + WorldSearchDiagnostics.providerName(searchDownloadProvider));
         LOG.info("[MOD_DIAG] search_start mode=" + searchPageId
                 + " source=" + selectedSource
                 + " automaticMirrorFallback=true"
@@ -624,7 +609,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         // 在发起请求时快照加载器，避免页面切换后旧任务读取到新选择。
         ModLoaderType loaderForSearch = searchPageId == PAGE_ID_DOWNLOAD_MOD ? selectedModLoader : null;
         executor = Task.supplyAsync(() -> {
-                    ResourceFlowDiagnostics.bindFlowId(resourceFlowId);
                     if (worldSearch) WorldSearchDiagnostics.bindRequestId(worldDiagnosticId);
                     try {
                     SearchOutcome outcome;
@@ -634,18 +618,13 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                 pageOffset, searchFilter, sort, loaderForSearch,
                                 searchPageId == PAGE_ID_DOWNLOAD_MOD);
                     } else {
-                        long sourceStartedNanos = System.nanoTime();
-                        LOG.info("[RESOURCE_FLOW_DIAG] source_begin flowId=" + resourceFlowId + " source=" + (selectedRepository == null ? "none" : selectedRepository.getClass().getSimpleName()));
                         RemoteModRepository.SearchResult result = selectedRepository.search(
                                 searchDownloadProvider, userGameVersion, selectedCategory, pageOffset,
                                 SEARCH_PAGE_SIZE, searchFilter, sort, RemoteModRepository.SortOrder.DESC);
                         ArrayList<RemoteMod> items = (ArrayList<RemoteMod>) result.getResults().collect(Collectors.toList());
-                        LOG.info("[RESOURCE_FLOW_DIAG] source_success flowId=" + resourceFlowId + " source=" + selectedRepository.getClass().getSimpleName() + " count=" + items.size() + " pages=" + result.getTotalPages() + " elapsed=" + ResourceFlowDiagnostics.elapsed(sourceStartedNanos));
                         outcome = new SearchOutcome(items, result.getTotalPages(), null);
                     }
-                    int rawResultCount = outcome.mods().size();
                     ArrayList<RemoteMod> displayable = filterRenderableSearchResults(outcome.mods());
-                    int renderableCount = displayable.size();
                     // 恢复 FCL 原版加载器兼容性筛选。若某源版本接口暂时异常，沿用 FCL 行为保留条目，
                     // 避免单个平台瞬时故障把整页搜索结果清空。
                     if (loaderForSearch != null && !aggregateSearch) {
@@ -658,37 +637,29 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                         curseSearchRepository,
                                         modrinthSearchRepository,
                                         selectedRepository);
-                                ResourceFlowDiagnostics.bindFlowId(resourceFlowId);
                                 try {
                                     return mod.getData().loadVersions(itemRepository)
                                             .flatMap(version -> version.loaders().stream())
                                             .collect(Collectors.toCollection(ArrayList::new))
                                             .contains(loaderForSearch);
                                 } finally {
-                                    ResourceFlowDiagnostics.clearFlowId();
                                 }
                             } catch (Throwable ignore) {
-                                LOG.log(Level.WARNING, "[RESOURCE_FILTER_DIAG] compatibility_check_failed flowId=" + resourceFlowId + " project=" + mod.getSlug(), ignore);
                                 return true;
                             }
                         }).collect(Collectors.toCollection(ArrayList::new));
                     }
-                    ResourceFlowDiagnostics.associateAll(displayable, resourceFlowId);
-                    LOG.info("[RESOURCE_FLOW_DIAG] search_pipeline_complete flowId=" + resourceFlowId + " raw=" + rawResultCount + " renderable=" + renderableCount + " final=" + displayable.size() + " elapsed=" + ResourceFlowDiagnostics.elapsed(resourceFlowStartedNanos));
                     return outcome.withMods(displayable);
                     } finally {
                         if (worldSearch) WorldSearchDiagnostics.clearRequestId();
-                        ResourceFlowDiagnostics.clearFlowId();
                     }
                 })
                 .whenComplete(Schedulers.androidUIThread(), (outcome, exception) -> {
                     if (exception != null) {
-                        LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] search_failed flowId=" + resourceFlowId + " error=" + ResourceFlowDiagnostics.errorType(exception) + " elapsed=" + ResourceFlowDiagnostics.elapsed(resourceFlowStartedNanos), exception);
                         LOG.log(Level.WARNING, "[MOD_DIAG] search_failed mode=" + searchPageId
                                 + " source=" + selectedSource
                                 + " automaticMirrorFallback=true", exception);
                     } else {
-                        LOG.info("[RESOURCE_FLOW_DIAG] search_complete flowId=" + resourceFlowId + " resultCount=" + (outcome == null ? -1 : outcome.mods().size()) + " elapsed=" + ResourceFlowDiagnostics.elapsed(resourceFlowStartedNanos));
                         LOG.info("[MOD_DIAG] search_success mode=" + searchPageId
                                 + " source=" + selectedSource
                                 + " automaticMirrorFallback=true"
@@ -697,12 +668,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     }
                     // 同一模式内的新请求拥有更高序号；旧网络响应即使无法及时取消，也不得回写列表或 loading。
                     if (startState.requestGeneration != requestGeneration) {
-                        LOG.warning("[RESOURCE_FLOW_DIAG] stale_search_response_dropped flowId=" + resourceFlowId + " generation=" + requestGeneration + " current=" + startState.requestGeneration);
                         return;
                     }
                     // 模式已切换时跳过过期回调。模式切换时已复位该状态的 loading。
                     if (searchPageId != pageId) {
-                        LOG.warning("[RESOURCE_FLOW_DIAG] mode_changed_response_dropped flowId=" + resourceFlowId + " requestMode=" + searchPageId + " currentMode=" + pageId);
                         startState.loading = false;
                         startState.activeSearchKey = null;
                         return;
@@ -726,7 +695,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                     startState.activeSearchKey = null;
                     // 宿主 Activity 已销毁（切换缩放/语言重建后在途回调落地）：只保存纯数据，不再访问旧视图。
                     if (getActivity().isDestroyed() || getActivity().isFinishing()) {
-                        LOG.warning("[RESOURCE_FLOW_DIAG] response_after_activity_destroyed flowId=" + resourceFlowId + " success=" + (exception == null));
                         if (exception == null) {
                             startState.result = outcome.mods();
                             startState.pageCount = outcome.totalPages();
@@ -748,7 +716,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                         startState.adapter = adapter;
                         recyclerView.setLayoutManager(new LinearLayoutManager(getContext()));
                         recyclerView.setAdapter(adapter);
-                        LOG.info("[RESOURCE_FLOW_DIAG] search_rendered flowId=" + resourceFlowId + " adapterCount=" + adapter.getItemCount() + " recyclerVisibility=" + recyclerView.getVisibility() + " elapsed=" + ResourceFlowDiagnostics.elapsed(resourceFlowStartedNanos));
                         if (outcome.partialWarning() != null) {
                             Toast.makeText(getContext(), outcome.partialWarning(), Toast.LENGTH_LONG).show();
                         }
@@ -802,34 +769,25 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         boolean canSearchCurseForge = category == null || category.isAll() || category.getCfId() != null;
         RemoteModRepository.SearchResult modrinthResult = null;
         IOException modrinthError = null;
-        long flowId = ResourceFlowDiagnostics.currentOrNewFlowId();
         if (canSearchModrinth) {
-            long started = System.nanoTime();
-            LOG.info("[RESOURCE_FLOW_DIAG] source_begin flowId=" + flowId + " source=Modrinth");
             try {
                 CompletableFuture<RemoteModRepository.SearchResult> future = CompletableFuture.supplyAsync(() -> {
-                    ResourceFlowDiagnostics.bindFlowId(flowId);
                     try {
                         return searchUnchecked(modrinthSearchRepository, searchDownloadProvider, userGameVersion, toModrinthCategory(category), pageOffset, searchFilter, sort);
                     } finally {
-                        ResourceFlowDiagnostics.clearFlowId();
                     }
                 }, Schedulers.io());
                 modrinthResult = joinSearch(future);
-                LOG.info("[RESOURCE_FLOW_DIAG] source_request_success flowId=" + flowId + " source=Modrinth elapsed=" + ResourceFlowDiagnostics.elapsed(started));
             } catch (IOException e) {
                 modrinthError = e;
-                LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] source_failed flowId=" + flowId + " source=Modrinth elapsed=" + ResourceFlowDiagnostics.elapsed(started), e);
                 Logging.LOG.log(Level.WARNING, "聚合搜索 Modrinth 主源失败，准备尝试 CurseForge 兜底", e);
             }
         }
         ArrayList<RemoteMod> modrinthMods = modrinthResult == null
                 ? new ArrayList<>()
                 : modrinthResult.getResults().collect(Collectors.toCollection(ArrayList::new));
-        int modrinthRawCount = modrinthMods.size();
         modrinthMods = filterLoaderCompatibleResults(modrinthMods, loaderForSearch,
                 curseSearchRepository, modrinthSearchRepository);
-        LOG.info("[RESOURCE_FLOW_DIAG] source_filtered flowId=" + flowId + " source=Modrinth raw=" + modrinthRawCount + " compatible=" + modrinthMods.size());
         if (!modrinthMods.isEmpty()) {
             Logging.LOG.info("[MOD_SEARCH_ROUTE] source=Modrinth resultCount=" + modrinthMods.size()
                     + " curseForgeFallback=skipped");
@@ -837,22 +795,17 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         }
         // MC百科 remains a narrow second-priority source: only author-linked projects
         // with a real, compatible file URL are returned. Empty results continue to CurseForge.
-        long mcModStarted = System.nanoTime();
-        LOG.info("[RESOURCE_FLOW_DIAG] source_begin flowId=" + flowId + " source=MC百科");
         try {
             McModSearchClient.Page page = McModSearchClient.searchInstallableFallback(searchFilter,
                     pageOffset, SEARCH_PAGE_SIZE, allowMcModFallback, category == null || category.isAll(),
                     searchDownloadProvider, userGameVersion, loaderForSearch);
-            LOG.info("[RESOURCE_FLOW_DIAG] source_complete flowId=" + flowId + " source=MC百科 count=" + (page == null ? -1 : page.results().size()) + " elapsed=" + ResourceFlowDiagnostics.elapsed(mcModStarted));
             if (page != null && !page.results().isEmpty()) {
-                ResourceFlowDiagnostics.associateAll(page.results(), flowId);
                 Logging.LOG.info("[MOD_SEARCH_ROUTE] source=MC百科_INSTALLABLE resultCount="
                         + page.results().size());
                 return new SearchOutcome(new ArrayList<>(page.results()), page.totalPages(),
                         "MC百科备用：仅显示已核实存在可安装文件的作者关联项目。");
             }
         } catch (IOException mcModError) {
-            Logging.LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] source_failed flowId=" + flowId + " source=MC百科 elapsed=" + ResourceFlowDiagnostics.elapsed(mcModStarted), mcModError);
             Logging.LOG.log(Level.WARNING, "MC百科 installable fallback failed", mcModError);
         }
         if (!canSearchCurseForge) {
@@ -866,31 +819,23 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         // or returned no installable projects for the same search/filter.
         RemoteModRepository.SearchResult curseResult = null;
         IOException curseError = null;
-        long curseStarted = System.nanoTime();
-        LOG.info("[RESOURCE_FLOW_DIAG] source_begin flowId=" + flowId + " source=CurseForge timeoutMs=8000");
         try {
             CompletableFuture<RemoteModRepository.SearchResult> future = CompletableFuture.supplyAsync(() -> {
-                ResourceFlowDiagnostics.bindFlowId(flowId);
                 try {
                     return searchUnchecked(curseSearchRepository, searchDownloadProvider, userGameVersion, toCurseCategory(category), pageOffset, searchFilter, sort);
                 } finally {
-                    ResourceFlowDiagnostics.clearFlowId();
                 }
             }, Schedulers.io());
             curseResult = joinSearch(future, 8_000L);
-            LOG.info("[RESOURCE_FLOW_DIAG] source_request_success flowId=" + flowId + " source=CurseForge elapsed=" + ResourceFlowDiagnostics.elapsed(curseStarted));
         } catch (IOException e) {
             curseError = e;
-            LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] source_failed flowId=" + flowId + " source=CurseForge elapsed=" + ResourceFlowDiagnostics.elapsed(curseStarted), e);
             Logging.LOG.log(Level.WARNING, "聚合搜索 CurseForge 兜底源失败", e);
         }
         ArrayList<RemoteMod> curseMods = curseResult == null
                 ? new ArrayList<>()
                 : curseResult.getResults().collect(Collectors.toCollection(ArrayList::new));
-        int curseRawCount = curseMods.size();
         curseMods = filterLoaderCompatibleResults(curseMods, loaderForSearch,
                 curseSearchRepository, modrinthSearchRepository);
-        LOG.info("[RESOURCE_FLOW_DIAG] source_filtered flowId=" + flowId + " source=CurseForge raw=" + curseRawCount + " compatible=" + curseMods.size());
         if (curseResult == null && modrinthError != null) {
             throw modrinthError;
         }
@@ -1186,55 +1131,21 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         search = findViewById(R.id.search);
         search.setOnClickListener(this);
         aiSearch = findViewById(R.id.ai_search);
-        chatgptPanel = findViewById(R.id.chatgpt_panel);
-        chatgptPanel.setVisibility(View.GONE);
+        aiPanel = findViewById(R.id.ai_panel);
+        aiPanel.setVisibility(View.GONE);
         aiSearch.setText("AI⌄");
         aiSearch.setOnClickListener(view -> {
             if (!searchHeaderExpanded) {
                 setSearchHeaderExpanded(true);
             }
-            boolean expand = chatgptPanel.getVisibility() != View.VISIBLE;
-            chatgptPanel.setVisibility(expand ? View.VISIBLE : View.GONE);
+            boolean expand = aiPanel.getVisibility() != View.VISIBLE;
+            aiPanel.setVisibility(expand ? View.VISIBLE : View.GONE);
             aiSearch.setText(expand ? "AI⌃" : "AI⌄");
         });
         FCLButton deepseekSearch = findViewById(R.id.deepseek_search);
         deepseekSearch.setOnClickListener(view -> openDeepSeekSearch());
         chatgptEntry = findViewById(R.id.chatgpt_entry);
-        chatgptConnect = findViewById(R.id.chatgpt_node_connect);
-        chatgptDisconnect = findViewById(R.id.chatgpt_node_disconnect);
-        chatgptNodeStatus = findViewById(R.id.chatgpt_node_status);
         chatgptEntry.setOnClickListener(view -> openChatGPT());
-        chatgptConnect.setOnClickListener(view -> new AlertDialog.Builder(getContext())
-                .setTitle(R.string.chatgpt_node_warning_title)
-                .setMessage(R.string.chatgpt_node_warning_message)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(android.R.string.ok, (dialog, which) -> beginChatGPTVpnConnection())
-                .show());
-        chatgptDisconnect.setOnClickListener(view -> {
-            ChatGPTProxyManager.stop(getContext(), released -> {
-                refreshChatGPTNodeStatus();
-                String message = released ? getContext().getString(R.string.chatgpt_node_disconnected)
-                        : "VPN 服务尚未完全释放，请再次尝试断开后再重连。";
-                Toast.makeText(getContext(), message, Toast.LENGTH_LONG).show();
-            });
-            refreshChatGPTNodeStatus();
-        });
-        chatgptNodeStatus.setOnClickListener(view -> showVpnDiagnostics());
-        chatgptNodeStatus.setOnLongClickListener(view -> {
-            copyVpnDiagnostics();
-            return true;
-        });
-        getContentView().addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override
-            public void onViewAttachedToWindow(View view) {
-                refreshChatGPTNodeStatus();
-            }
-            @Override
-            public void onViewDetachedFromWindow(View view) {
-                // No action required when detached.
-            }
-        });
-        refreshChatGPTNodeStatus();
         filterToggle = findViewById(R.id.toggle_filters);
         filterToggle.setOnClickListener(view -> expandSearchHeader());
         installModpack = findViewById(R.id.install_modpack);
@@ -1325,7 +1236,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         searchHeaderExpanded = expanded;
         searchExtraPanel.setVisibility(expanded ? View.VISIBLE : View.GONE);
         if (!expanded) {
-            chatgptPanel.setVisibility(View.GONE);
+            aiPanel.setVisibility(View.GONE);
             aiSearch.setText("AI⌄");
         }
         searchHeaderToggle.setText(expanded ? "收起" : "展开");
@@ -1444,140 +1355,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 Toast.LENGTH_LONG).show();
     }
     private void openChatGPT() {
-        if (!ChatGPTProxyManager.isConnected(getContext())) {
-            Toast.makeText(getContext(), R.string.chatgpt_node_required, Toast.LENGTH_LONG).show();
-            return;
-        }
         getContext().startActivity(new Intent(getContext(), ChatGPTActivity.class));
-    }
-    private void beginChatGPTVpnConnection() {
-        if (ChatGPTProxyManager.isStopping(getContext())) {
-            Toast.makeText(getContext(), "VPN 隧道仍在释放，请稍后再连接。", Toast.LENGTH_LONG).show();
-            return;
-        }
-        if (TerracottaVPNService.isRunning()) {
-            new AlertDialog.Builder(getContext())
-                    .setTitle("VPN 正在被 EasyTier 使用")
-                    .setMessage("Android 同一时间只能运行一个 VPN。继续后会先安全暂停 EasyTier；断开全局 VPN 后，需要你手动重新启动 EasyTier。是否继续？")
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton("暂停 EasyTier 并继续", (dialog, which) -> {
-                        chatgptNodeStatus.setText(R.string.chatgpt_node_connecting);
-                        chatgptConnect.setEnabled(false);
-                        Terracotta.stopAndWaitForVpnHandoff(getContext(), stopped -> {
-                            if (!stopped) {
-                                chatgptConnect.setEnabled(true);
-                                refreshChatGPTNodeStatus();
-                                Toast.makeText(getContext(), "EasyTier 未能安全停止，已取消 VPN 切换。", Toast.LENGTH_LONG).show();
-                                return;
-                            }
-                            requestChatGPTVpnPermission();
-                        });
-                    }).show();
-        } else {
-            requestChatGPTVpnPermission();
-        }
-    }
-    private void requestChatGPTVpnPermission() {
-        if (hasForeignVpnActive()) {
-            chatgptConnect.setEnabled(true);
-            refreshChatGPTNodeStatus();
-            new AlertDialog.Builder(getContext())
-                    .setTitle("检测到其他 VPN")
-                    .setMessage("Android 同一时间只能运行一个 VPN。请先手动断开当前 VPN，再回来连接 FCL 全局 VPN。")
-                    .setPositiveButton(android.R.string.ok, null)
-                    .show();
-            return;
-        }
-        if (!(getContext() instanceof FCLActivity)) {
-            chatgptConnect.setEnabled(true);
-            Toast.makeText(getContext(), "无法启动 Android VPN 授权界面。", Toast.LENGTH_LONG).show();
-            return;
-        }
-        Intent permissionIntent = VpnService.prepare(getContext());
-        if (permissionIntent == null) {
-            startChatGPTNodeConnection();
-            return;
-        }
-        ((FCLActivity) getContext()).startActivityForResult(permissionIntent, result -> {
-            if (result.getResultCode() == Activity.RESULT_OK) {
-                startChatGPTNodeConnection();
-            } else {
-                chatgptConnect.setEnabled(true);
-                refreshChatGPTNodeStatus();
-                Toast.makeText(getContext(), "VPN 授权被拒绝，未启动全局 VPN。", Toast.LENGTH_LONG).show();
-            }
-        });
-    }
-    private boolean hasForeignVpnActive() {
-        if (ChatGPTProxyService.isServiceActive() || ChatGPTProxyService.isProxyCoreRunning()
-                || TerracottaVPNService.isRunning() || ChatGPTProxyManager.isConnected(getContext())) return false;
-        ConnectivityManager connectivity = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
-        if (connectivity == null) return false;
-        Network active = connectivity.getActiveNetwork();
-        NetworkCapabilities capabilities = active == null ? null : connectivity.getNetworkCapabilities(active);
-        return capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
-    }
-    private void startChatGPTNodeConnection() {
-        chatgptNodeStatus.setText(R.string.chatgpt_node_connecting);
-        chatgptConnect.setEnabled(false);
-        ChatGPTProxyManager.connect(getContext(), message -> {
-            chatgptConnect.setEnabled(true);
-            refreshChatGPTNodeStatus();
-            Toast.makeText(getContext(), message, Toast.LENGTH_LONG).show();
-        });
-    }
-    private void refreshChatGPTNodeStatus() {
-        if (chatgptNodeStatus == null) return;
-        if (ChatGPTProxyManager.isStopping(getContext())) {
-            chatgptNodeStatus.setText("正在释放全局 VPN 隧道…");
-            chatgptConnect.setEnabled(false);
-            chatgptDisconnect.setEnabled(true);
-            return;
-        }
-        if (ChatGPTProxyManager.isConnecting(getContext())) {
-            chatgptNodeStatus.setText("全局 VPN 正在连接或检测节点…");
-            chatgptConnect.setEnabled(false);
-            chatgptDisconnect.setEnabled(true);
-            return;
-        }
-        boolean connected = ChatGPTProxyManager.isConnected(getContext());
-        if (connected) {
-            String report = ChatGPTProxyManager.getConnectionReport(getContext());
-            String connectedText = report.isEmpty()
-                    ? getContext().getString(R.string.chatgpt_node_connected)
-                    : getContext().getString(R.string.chatgpt_node_connected) + " · " + report;
-            chatgptNodeStatus.setText(connectedText + " · 点击查看 VPN 诊断");
-        } else {
-            chatgptNodeStatus.setText(getContext().getString(R.string.chatgpt_node_disconnected)
-                    + " · 点击查看 VPN 诊断");
-        }
-        chatgptConnect.setEnabled(true);
-        chatgptDisconnect.setEnabled(true);
-    }
-    private void copyVpnDiagnostics() {
-        String diagnostics = ChatGPTProxyService.readDiagnostics(getContext());
-        ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
-        if (clipboard != null) {
-            clipboard.setPrimaryClip(ClipData.newPlainText("FCL VPN diagnostics", diagnostics));
-            Toast.makeText(getContext(), R.string.message_copy, Toast.LENGTH_SHORT).show();
-        }
-    }
-    private void showVpnDiagnostics() {
-        String diagnostics = ChatGPTProxyService.readDiagnostics(getContext());
-        ChatGPTProxyService.recordDiagnostic(getContext(), "diagnostics.center.open", "");
-        new AlertDialog.Builder(getContext())
-                .setTitle("VPN 诊断中心")
-                .setMessage(diagnostics.length() > 9000 ? diagnostics.substring(diagnostics.length() - 9000) : diagnostics)
-                .setPositiveButton("分享日志", (dialog, which) -> {
-                    Intent share = new Intent(Intent.ACTION_SEND);
-                    share.setType("text/plain");
-                    share.putExtra(Intent.EXTRA_SUBJECT, "FCL VPN diagnostics");
-                    share.putExtra(Intent.EXTRA_TEXT, ChatGPTProxyService.readDiagnostics(getContext()));
-                    getContext().startActivity(Intent.createChooser(share, "分享 VPN 诊断日志"));
-                })
-                .setNegativeButton("复制日志", (dialog, which) -> copyVpnDiagnostics())
-                .setNeutralButton("关闭", null)
-                .show();
     }
     /**
      * 应用加载器筛选（记录搜索状态并映射枚举；模式恢复时也会调用以同步选中值）
@@ -1615,14 +1393,10 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             Path dest = modsDirectory.resolve(name);
             FileDownloadTask fileTask = new FileDownloadTask(NetworkUtils.toURL(file.file().url()), dest.toFile(), file.file().getIntegrityCheck());
             fileTask.setName(file.name());
-            long resourceFlowId = ResourceFlowDiagnostics.flowIdFor(file);
-            fileTask.setDiagnosticFlowId(resourceFlowId);
             long downloadStartedNanos = System.nanoTime();
-            LOG.info("[RESOURCE_FLOW_DIAG] install_download_submitted flowId=" + resourceFlowId + " projectId=" + file.modid() + " filename=" + file.file().filename());
             Task<Void> downloadTask = Task.composeAsync(() -> fileTask);
             TaskExecutor executor = downloadTask.whenComplete(Schedulers.androidUIThread(), exception -> {
                     if (exception != null) {
-                        LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] install_download_failed flowId=" + resourceFlowId + " projectId=" + file.modid() + " error=" + ResourceFlowDiagnostics.errorType(exception) + " elapsed=" + ResourceFlowDiagnostics.elapsed(downloadStartedNanos), exception);
                         if (exception instanceof CancellationException) {
                             Toast.makeText(context, context.getString(R.string.message_cancelled), Toast.LENGTH_SHORT).show();
                         } else {
@@ -1635,7 +1409,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                             builder.create().show();
                         }
                     } else {
-                        LOG.info("[RESOURCE_FLOW_DIAG] install_download_success flowId=" + resourceFlowId + " projectId=" + file.modid() + " elapsed=" + ResourceFlowDiagnostics.elapsed(downloadStartedNanos));
                         Toast.makeText(context, context.getString(R.string.install_success), Toast.LENGTH_SHORT).show();
                         refreshInstalledState();
                         notifyModsChanged(modManager, modsDirectory, dest);
@@ -1657,26 +1430,19 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         Path runDirectory = profile.getRepository().hasVersion(version) ? profile.getRepository().getRunDirectory(version).toPath() : profile.getRepository().getBaseDirectory().toPath();
         Path modsDirectory = runDirectory.resolve(subdirectoryName);
         ModManager modManager = profile.getRepository().getModManager(version);
-        final long resourceFlowId = ResourceFlowDiagnostics.flowIdFor(file);
         final long dependencyStartedNanos = System.nanoTime();
-        LOG.info("[RESOURCE_FLOW_DIAG] dependency_resolution_begin flowId=" + resourceFlowId + " projectId=" + file.modid());
         Toast.makeText(context, context.getString(R.string.mods_dependency_resolving), Toast.LENGTH_SHORT).show();
         // 前置的兼容性以所选模组版本自身的 gameVersions / loaders 为准，解析完一起入队；
         // 本体已安装时跳过本体，前置仍会安装
         Task.supplyAsync(() -> {
-            ResourceFlowDiagnostics.bindFlowId(resourceFlowId);
             try {
                 return ModDependenciesResolver.resolve(file, modsDirectory, file.self().getType().getRemoteModRepository());
             } finally {
-                ResourceFlowDiagnostics.clearFlowId();
             }
         }).whenComplete(Schedulers.androidUIThread(), (result, exception) -> {
                     if (exception != null || result == null) {
-                        LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] dependency_resolution_failed flowId=" + resourceFlowId + " error=" + ResourceFlowDiagnostics.errorType(exception) + " elapsed=" + ResourceFlowDiagnostics.elapsed(dependencyStartedNanos), exception);
                         return;
                     }
-                    for (ModDependenciesResolver.ResolvedDependency dep : result.dependencies()) ResourceFlowDiagnostics.associate(dep.version(), resourceFlowId);
-                    LOG.info("[RESOURCE_FLOW_DIAG] dependency_resolution_complete flowId=" + resourceFlowId + " rootInstalled=" + result.rootInstalled() + " dependencies=" + result.dependencies().size() + " installedSkipped=" + result.installedSkipped() + " failed=" + result.failedTitles().size() + " elapsed=" + ResourceFlowDiagnostics.elapsed(dependencyStartedNanos));
                     if (!result.rootInstalled()) {
                         submitModDownload(context, file.file().filename(), file, modsDirectory, modManager);
                     } else {
@@ -1698,14 +1464,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         Path dest = modsDirectory.resolve(filename);
         FileDownloadTask fileTask = new FileDownloadTask(NetworkUtils.toURL(version.file().url()), dest.toFile(), version.file().getIntegrityCheck());
         fileTask.setName(filename);
-        long resourceFlowId = ResourceFlowDiagnostics.flowIdFor(version);
-        fileTask.setDiagnosticFlowId(resourceFlowId);
         long downloadStartedNanos = System.nanoTime();
-        LOG.info("[RESOURCE_FLOW_DIAG] queue_download_submitted flowId=" + resourceFlowId + " projectId=" + version.modid() + " filename=" + filename);
         Task<Void> downloadTask = Task.composeAsync(() -> fileTask);
         TaskExecutor executor = downloadTask.whenComplete(Schedulers.androidUIThread(), exception -> {
-            if (exception != null) LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] queue_download_failed flowId=" + resourceFlowId + " projectId=" + version.modid() + " error=" + ResourceFlowDiagnostics.errorType(exception) + " elapsed=" + ResourceFlowDiagnostics.elapsed(downloadStartedNanos), exception);
-            else LOG.info("[RESOURCE_FLOW_DIAG] queue_download_success flowId=" + resourceFlowId + " projectId=" + version.modid() + " elapsed=" + ResourceFlowDiagnostics.elapsed(downloadStartedNanos));
             if (exception != null && !(exception instanceof CancellationException)) {
                 FCLAlertDialog.Builder builder = new FCLAlertDialog.Builder(context);
                 builder.setAlertLevel(FCLAlertDialog.AlertLevel.ALERT);
@@ -1880,11 +1641,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     private void refreshCategory(boolean search) {
         int refreshPageId = pageId;
         final long categoryDiagnosticId = WorldSearchDiagnostics.nextRequestId();
-        final long categoryFlowId = ResourceFlowDiagnostics.nextFlowId();
         final long categoryStartedNanos = System.nanoTime();
-        LOG.info("[RESOURCE_FLOW_DIAG] categories_begin flowId=" + categoryFlowId + " mode=" + refreshPageId);
         Task.supplyAsync(() -> {
-                    ResourceFlowDiagnostics.bindFlowId(categoryFlowId);
                     WorldSearchDiagnostics.bindRequestId(categoryDiagnosticId);
                     try {
                     ArrayList<RemoteModRepository.Category> loaded = new ArrayList<>();
@@ -1906,17 +1664,14 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                 + " error=" + WorldSearchDiagnostics.errorSummary(e)
                                 + "; continuing with the All category", e);
                     }
-                    LOG.info("[RESOURCE_FLOW_DIAG] categories_loaded flowId=" + categoryFlowId + " count=" + loaded.size() + " elapsed=" + ResourceFlowDiagnostics.elapsed(categoryStartedNanos));
                     return loaded;
                     } finally {
                         WorldSearchDiagnostics.clearRequestId();
-                        ResourceFlowDiagnostics.clearFlowId();
                     }
                 })
                 .thenAcceptAsync(Schedulers.androidUIThread(), categories -> {
                     // 模式已切换时跳过过期回调，避免旧模式分类覆盖当前页面
                     if (refreshPageId != pageId) {
-                        LOG.warning("[RESOURCE_FLOW_DIAG] categories_response_dropped flowId=" + categoryFlowId + " requestMode=" + refreshPageId + " currentMode=" + pageId);
                         return;
                     }
                     ArrayList<CategoryIndented> result = new ArrayList<>();
@@ -1930,7 +1685,6 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             categorySpinner.setItems(resultStr);
             LOG.info("[WORLD_DIAG] category_ui_ready requestId=" + categoryDiagnosticId
                     + " itemCount=" + result.size());
-            LOG.info("[RESOURCE_FLOW_DIAG] categories_rendered flowId=" + categoryFlowId + " itemCount=" + result.size() + " elapsed=" + ResourceFlowDiagnostics.elapsed(categoryStartedNanos));
             categorySpinner.setSelection(0);
             category.set(result.get(0));
             // 恢复该模式上次的分类筛选（分类列表就绪后）

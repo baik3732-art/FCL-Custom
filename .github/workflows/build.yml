@@ -1,5 +1,9 @@
 name: Build
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   pull_request:
   push:
@@ -14,6 +18,7 @@ on:
 
 jobs:
   build-terracotta-native:
+    if: false # One-off APK build reuses verified native artifacts from run 51354517282.
     name: Build Terracotta native for ${{ matrix.abi }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -217,7 +222,6 @@ jobs:
           retention-days: 7
 
   build:
-    needs: build-terracotta-native
     name: Build for ${{matrix.arch}}
     strategy:
       matrix:
@@ -236,12 +240,14 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
-      - name: Download rebuilt Terracotta native libraries
+      - name: Download verified Terracotta native libraries
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           pattern: terracotta-native-*
           path: terracotta-native
           merge-multiple: false
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: 51354517282
 
       - name: Install rebuilt Terracotta native libraries
         run: |

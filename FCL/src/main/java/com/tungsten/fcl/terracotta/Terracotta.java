@@ -3,11 +3,6 @@ package com.tungsten.fcl.terracotta;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
-import android.os.Handler;
-import android.os.Looper;
 import android.net.VpnService;
 import android.widget.Toast;
 
@@ -37,10 +32,9 @@ import java.io.Reader;
 import java.io.StringWriter;
 import java.util.List;
 import java.util.Locale;
+import java.util.logging.Level;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
-import java.util.logging.Level;
-import java.util.function.Consumer;
 
 public class Terracotta {
 
@@ -106,49 +100,6 @@ public class Terracotta {
         }, "Terracotta Background Daemon", true);
 
         initialized = true;
-    }
-
-    /**
-     * Stop EasyTier's native session workers before handing Android's single VPN slot
-     * to another VpnService. The existing Terracotta VPN is released only after the
-     * native stop barrier succeeds; callers must obtain explicit user consent first.
-     */
-    public static void stopAndWaitForVpnHandoff(Context context, Consumer<Boolean> callback) {
-        Context app = context.getApplicationContext();
-        new Thread(() -> {
-            boolean stopped = false;
-            try {
-                stopped = initialized && TerracottaAndroidAPI.stopAndWait(15_000L);
-                if (!initialized) stopped = !TerracottaVPNService.isRunning();
-                if (stopped && TerracottaVPNService.isRunning()) {
-                    Intent intent = new Intent(app, TerracottaVPNService.class)
-                            .setAction(TerracottaVPNService.ACTION_STOP);
-                    // The service is already running; send a stop command without requesting a new FGS start.
-                    app.startService(intent);
-                    long deadline = System.currentTimeMillis() + 5_000L;
-                    while ((TerracottaVPNService.isRunning() || hasActiveVpnTransport(app))
-                            && System.currentTimeMillis() < deadline) {
-                        Thread.sleep(50L);
-                    }
-                    stopped = !TerracottaVPNService.isRunning() && !hasActiveVpnTransport(app);
-                }
-            } catch (Throwable error) {
-                Logging.LOG.log(Level.WARNING, "Unable to hand off VPN ownership safely", error);
-                stopped = false;
-            }
-            boolean result = stopped;
-            new Handler(Looper.getMainLooper()).post(() -> {
-                if (callback != null) callback.accept(result);
-            });
-        }, "Terracotta VPN handoff").start();
-    }
-
-    private static boolean hasActiveVpnTransport(Context context) {
-        ConnectivityManager connectivity = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
-        if (connectivity == null) return false;
-        Network active = connectivity.getActiveNetwork();
-        NetworkCapabilities capabilities = active == null ? null : connectivity.getNetworkCapabilities(active);
-        return capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
     }
 
     public static void setWaiting(Context context, boolean manual) {
@@ -242,6 +193,10 @@ public class Terracotta {
         stateProperty().removeListener(notificationListener);
     }
 
+    /**
+     * Terracotta multiplayer transport only. This VPN is intentionally separate from
+     * the removed ChatGPT/global-AI VPN feature.
+     */
     private static void startTerracottaVpn(FCLActivity context) {
         Intent intent = VpnService.prepare(context);
         if (intent != null) {

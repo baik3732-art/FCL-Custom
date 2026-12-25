@@ -164,18 +164,6 @@
                 android:value="Keep game process alive while a Minecraft session is running" />
         </service>
         <service
-            android:name=".ai.ChatGPTProxyService"
-            android:exported="true"
-            android:foregroundServiceType="specialUse"
-            android:permission="android.permission.BIND_VPN_SERVICE">
-            <intent-filter>
-                <action android:name="android.net.VpnService" />
-            </intent-filter>
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-started global VPN tunnel for the embedded ChatGPT web page" />
-        </service>
-        <service
             android:name=".terracotta.TerracottaVPNService"
             android:exported="true"
             android:foregroundServiceType="connectedDevice|dataSync"

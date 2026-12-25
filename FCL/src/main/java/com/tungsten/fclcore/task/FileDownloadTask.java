@@ -49,7 +49,6 @@ import static java.util.Objects.requireNonNull;
 
 import org.jetbrains.annotations.Nullable;
 
-import com.tungsten.fclcore.mod.ResourceFlowDiagnostics;
 import com.tungsten.fclcore.util.Hex;
 import com.tungsten.fclcore.util.Lang;
 import com.tungsten.fclcore.util.Logging;
@@ -102,9 +101,6 @@ public class FileDownloadTask extends FetchTask<Void> {
     private final File file;
     private final IntegrityCheck integrityCheck;
     private Path candidate;
-    private volatile long diagnosticFlowId = -1L;
-    private long diagnosticStartedNanos;
-    private int diagnosticAttempt;
     private final ArrayList<IntegrityCheckHandler> integrityCheckHandlers = new ArrayList<>();
     /** 当前尝试正在写入的临时文件，getContext 创建，供并行续传阶段按绝对偏移写入 */
     private Path tempFile;
@@ -172,21 +168,12 @@ public class FileDownloadTask extends FetchTask<Void> {
         super(urls, retry);
         this.file = file;
         this.integrityCheck = integrityCheck;
-        Long inheritedFlowId = ResourceFlowDiagnostics.currentFlowIdOrNull();
-        if (inheritedFlowId != null) setDiagnosticFlowId(inheritedFlowId);
 
         setName(file.getName());
     }
 
     public File getFile() {
         return file;
-    }
-
-    public FileDownloadTask setDiagnosticFlowId(long flowId) {
-        diagnosticFlowId = flowId;
-        diagnosticStartedNanos = System.nanoTime();
-        diagnosticAttempt = 0;
-        return this;
     }
 
     public FileDownloadTask setCandidate(Path candidate) {
@@ -206,14 +193,12 @@ public class FileDownloadTask extends FetchTask<Void> {
             if (cache.isPresent()) {
                 try {
                     FileUtils.copyFile(cache.get().toFile(), file);
-                    if (diagnosticFlowId > 0L) Logging.LOG.info("[RESOURCE_DOWNLOAD_DIAG] cache_hit flowId=" + diagnosticFlowId + " file=" + file.getName() + " bytes=" + file.length());
                     Logging.LOG.log(Level.FINER, "Successfully verified file " + file + " from " + urls.get(0));
                     return EnumCheckETag.CACHED;
                 } catch (IOException e) {
                     Logging.LOG.log(Level.WARNING, "Failed to copy cache files", e);
                 }
             }
-            if (diagnosticFlowId > 0L) Logging.LOG.info("[RESOURCE_DOWNLOAD_DIAG] cache_miss flowId=" + diagnosticFlowId + " file=" + file.getName());
             return EnumCheckETag.NOT_CHECK_E_TAG;
         } else {
             return EnumCheckETag.CHECK_E_TAG;
@@ -222,7 +207,6 @@ public class FileDownloadTask extends FetchTask<Void> {
 
     @Override
     protected void beforeDownload(URL url) {
-        if (diagnosticFlowId > 0L) Logging.LOG.info("[RESOURCE_DOWNLOAD_DIAG] attempt_begin flowId=" + diagnosticFlowId + " attempt=" + (++diagnosticAttempt) + " url=" + ResourceFlowDiagnostics.safeUrl(url) + " file=" + file.getName() + " elapsed=" + ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos));
         Logging.LOG.log(Level.FINER, "Downloading " + url + " to " + file);
     }
 
@@ -233,17 +217,6 @@ public class FileDownloadTask extends FetchTask<Void> {
 
     @Override
     protected Context getContext(URLConnection conn, boolean checkETag, @Nullable String bmclapiHash) throws IOException {
-        if (diagnosticFlowId > 0L) {
-            int responseStatus = -1;
-            try {
-                if (conn instanceof HttpURLConnection http) {
-                    responseStatus = http.getResponseCode();
-                }
-            } catch (IOException ignored) {
-                // The response metadata is best-effort diagnostic information.
-            }
-            Logging.LOG.info("[RESOURCE_DOWNLOAD_DIAG] response_ready flowId=" + diagnosticFlowId + " status=" + responseStatus + " expectedBytes=" + conn.getContentLength() + " contentType=" + conn.getContentType() + " elapsed=" + ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos));
-        }
         Path temp = Files.createTempFile(null, null);
         tempFile = temp;
         RandomAccessFile rFile = new RandomAccessFile(temp.toFile(), "rw");
@@ -273,7 +246,6 @@ public class FileDownloadTask extends FetchTask<Void> {
                 }
 
                 if (!isSuccess()) {
-                    if (diagnosticFlowId > 0L) Logging.LOG.warning("[RESOURCE_DOWNLOAD_DIAG] transfer_incomplete flowId=" + diagnosticFlowId + " file=" + file.getName() + " downloadedTempBytes=" + (Files.exists(temp) ? Files.size(temp) : -1L) + " elapsed=" + ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos));
                     try {
                         Files.delete(temp);
                     } catch (IOException e) {
@@ -304,9 +276,7 @@ public class FileDownloadTask extends FetchTask<Void> {
                         String actualHash = Hex.encodeHex(bmclapiDigest.digest());
                         if (!bmclapiHash.equalsIgnoreCase(actualHash)) throw new ChecksumMismatchException("SHA-1", bmclapiHash, actualHash);
                     }
-                    if (diagnosticFlowId > 0L) Logging.LOG.info("[RESOURCE_DOWNLOAD_DIAG] integrity_ok flowId=" + diagnosticFlowId + " file=" + file.getName() + " checksum=" + (integrityCheck != null ? integrityCheck.getAlgorithm() : bmclapiHash != null ? "SHA-1-mirror" : "none"));
                 } catch (IOException integrityFailure) {
-                    if (diagnosticFlowId > 0L) Logging.LOG.log(Level.WARNING, "[RESOURCE_DOWNLOAD_DIAG] integrity_failed flowId=" + diagnosticFlowId + " file=" + file.getName() + " error=" + ResourceFlowDiagnostics.errorType(integrityFailure), integrityFailure);
                     throw integrityFailure;
                 }
 
@@ -327,7 +297,6 @@ public class FileDownloadTask extends FetchTask<Void> {
                 if (checkETag) {
                     repository.cacheRemoteFile(file.toPath(), conn);
                 }
-                if (diagnosticFlowId > 0L) Logging.LOG.info("[RESOURCE_DOWNLOAD_DIAG] file_committed flowId=" + diagnosticFlowId + " file=" + file.getName() + " bytes=" + file.length() + " elapsed=" + ResourceFlowDiagnostics.elapsed(diagnosticStartedNanos));
             }
         };
     }

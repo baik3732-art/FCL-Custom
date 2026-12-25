@@ -14,7 +14,6 @@ import com.tungsten.fcl.setting.Profiles;
 import com.tungsten.fcl.ui.UIManager;
 import com.mio.util.AndroidUtilKt;
 import com.tungsten.fclcore.mod.RemoteMod;
-import com.tungsten.fclcore.mod.ResourceFlowDiagnostics;
 import com.tungsten.fclcore.task.Schedulers;
 import com.tungsten.fclcore.task.Task;
 import com.tungsten.fclcore.util.Lang;
@@ -49,7 +48,6 @@ public class RemoteModDownloadPage extends FCLPage implements View.OnClickListen
     private final RemoteModVersionPage.DownloadCallback callback;
     private final RemoteModVersionPage lastPage;
     private final DownloadPage downloadPage;
-    private final long resourceFlowId;
 
     private FCLTextView name;
     private FCLTextView tag;
@@ -69,8 +67,6 @@ public class RemoteModDownloadPage extends FCLPage implements View.OnClickListen
         this.callback = callback;
         this.lastPage = lastPage;
         this.downloadPage = downloadPage;
-        this.resourceFlowId = ResourceFlowDiagnostics.flowIdFor(modVersion);
-        com.tungsten.fclcore.util.Logging.LOG.info("[RESOURCE_FLOW_DIAG] dependency_page_open flowId=" + resourceFlowId + " projectId=" + modVersion.modid() + " version=" + modVersion.name() + " declaredDependencies=" + (modVersion.dependencies() == null ? -1 : modVersion.dependencies().size()));
 
         create();
 
@@ -84,10 +80,7 @@ public class RemoteModDownloadPage extends FCLPage implements View.OnClickListen
 
     private void loadDependencies(RemoteMod.Version version) {
         setLoading(true, false);
-        final long startedNanos = System.nanoTime();
-        com.tungsten.fclcore.util.Logging.LOG.info("[RESOURCE_FLOW_DIAG] dependencies_begin flowId=" + resourceFlowId + " projectId=" + version.modid());
         Task.supplyAsync(() -> {
-            ResourceFlowDiagnostics.bindFlowId(resourceFlowId);
             try {
             EnumMap<RemoteMod.DependencyType, List<RemoteMod>> dependencies = new EnumMap<>(RemoteMod.DependencyType.class);
             for (RemoteMod.Dependency dependency : version.dependencies()) {
@@ -104,21 +97,17 @@ public class RemoteModDownloadPage extends FCLPage implements View.OnClickListen
 
             return dependencies;
             } finally {
-                ResourceFlowDiagnostics.clearFlowId();
             }
         }).whenComplete(Schedulers.androidUIThread(), (result, exception) -> {
             // A failed task supplies a null result. Check the exception before dereferencing it,
             // otherwise the callback itself throws and the retry UI is never shown.
             if (exception == null && result != null) {
                 int dependencyCount = result.values().stream().mapToInt(List::size).sum();
-                result.values().forEach(values -> ResourceFlowDiagnostics.associateAll(values, resourceFlowId));
-                com.tungsten.fclcore.util.Logging.LOG.info("[RESOURCE_FLOW_DIAG] dependencies_success flowId=" + resourceFlowId + " groups=" + result.size() + " count=" + dependencyCount + " elapsed=" + ResourceFlowDiagnostics.elapsed(startedNanos));
                 setLoading(false, !result.isEmpty());
                 if (!result.isEmpty()) {
                     loadDependencyList(result);
                 }
             } else {
-                com.tungsten.fclcore.util.Logging.LOG.log(java.util.logging.Level.WARNING, "[RESOURCE_FLOW_DIAG] dependencies_failed flowId=" + resourceFlowId + " error=" + ResourceFlowDiagnostics.errorType(exception) + " elapsed=" + ResourceFlowDiagnostics.elapsed(startedNanos), exception);
                 setLoading(false, false);
                 setFailed();
                 Toast.makeText(getContext(), getContext().getString(R.string.download_failed_refresh), Toast.LENGTH_SHORT).show();
@@ -154,7 +143,6 @@ public class RemoteModDownloadPage extends FCLPage implements View.OnClickListen
                 UIManager.getInstance().getDownloadUI().showTempPage(page);
             });
             listView.setAdapter(adapter);
-            com.tungsten.fclcore.util.Logging.LOG.info("[RESOURCE_FLOW_DIAG] dependency_group_rendered flowId=" + resourceFlowId + " type=" + type + " count=" + adapter.getCount());
             dependencyContainer.addView(listView, ViewGroup.LayoutParams.MATCH_PARENT, getListViewHeight(listView));
         }
     }
@@ -209,19 +197,15 @@ public class RemoteModDownloadPage extends FCLPage implements View.OnClickListen
     @Override
     public void onClick(View view) {
         if (view == retry) {
-            com.tungsten.fclcore.util.Logging.LOG.info("[RESOURCE_FLOW_DIAG] dependencies_retry flowId=" + resourceFlowId);
             loadDependencies(modVersion);
         }
         if (view == download) {
-            com.tungsten.fclcore.util.Logging.LOG.info("[RESOURCE_FLOW_DIAG] dependency_action flowId=" + resourceFlowId + " action=install");
             lastPage.download(modVersion);
         }
         if (view == saveAs) {
-            com.tungsten.fclcore.util.Logging.LOG.info("[RESOURCE_FLOW_DIAG] dependency_action flowId=" + resourceFlowId + " action=save_as");
             lastPage.saveAs(modVersion);
         }
         if (view == downloadAll) {
-            com.tungsten.fclcore.util.Logging.LOG.info("[RESOURCE_FLOW_DIAG] dependency_action flowId=" + resourceFlowId + " action=download_all");
             // 一键下载：主模组 + 全部必需前置一起入队
             downloadPage.downloadWithDependencies(downloadPage.getContext(), Profiles.getSelectedProfile(), null, modVersion, "mods");
         }

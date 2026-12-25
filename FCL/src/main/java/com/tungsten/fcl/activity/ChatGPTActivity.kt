@@ -10,12 +10,10 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ProgressBar
-import android.widget.Toast
 import com.tungsten.fcl.R
-import com.tungsten.fcl.ai.ChatGPTProxyManager
 import com.tungsten.fcllibrary.component.FCLActivity
 
-/** Embedded ChatGPT page routed through the user-started Android global VPN. */
+/** Embedded ChatGPT page; no launcher-managed VPN is required. */
 class ChatGPTActivity : FCLActivity() {
     private var webView: WebView? = null
     private var progressBar: ProgressBar? = null
@@ -27,11 +25,6 @@ class ChatGPTActivity : FCLActivity() {
         progressBar = findViewById(R.id.progress)
         webView = findViewById(R.id.web_view)
 
-        if (!ChatGPTProxyManager.isConnected(this)) {
-            Toast.makeText(this, R.string.chatgpt_node_required, Toast.LENGTH_LONG).show()
-            finish()
-            return
-        }
         val view = webView ?: return
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
@@ -70,9 +63,6 @@ class ChatGPTActivity : FCLActivity() {
     override fun onResume() {
         super.onResume()
         webView?.onResume()
-        if (!ChatGPTProxyManager.isConnected(this)) {
-            Toast.makeText(this, R.string.chatgpt_node_disconnected, Toast.LENGTH_LONG).show()
-        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {

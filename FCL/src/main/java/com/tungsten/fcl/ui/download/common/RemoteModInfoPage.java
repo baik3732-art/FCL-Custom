@@ -25,7 +25,6 @@ import com.tungsten.fclcore.download.LibraryAnalyzer;
 import com.tungsten.fclcore.mod.LocalModFile;
 import com.tungsten.fclcore.mod.ModLoaderType;
 import com.tungsten.fclcore.mod.RemoteMod;
-import com.tungsten.fclcore.mod.ResourceFlowDiagnostics;
 import com.tungsten.fclcore.mod.curse.CurseAddon;
 import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository;
 import com.tungsten.fclcore.mod.curse.WorldSearchDiagnostics;
@@ -86,8 +85,6 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
     private final int pinnedPageId;
     private final long worldDiagnosticId;
     private final long worldDiagnosticStartedNanos;
-    private final long resourceFlowId;
-    private final long resourceFlowStartedNanos;
 
     private SimpleMultimap<String, RemoteMod.Version, List<RemoteMod.Version>> versions;
 
@@ -127,15 +124,12 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         this.worldDiagnosticId = pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD
                 ? WorldSearchDiagnostics.nextRequestId() : -1L;
         this.worldDiagnosticStartedNanos = System.nanoTime();
-        this.resourceFlowId = ResourceFlowDiagnostics.flowIdFor(addon);
-        this.resourceFlowStartedNanos = System.nanoTime();
         // 详情页必须能在仓库暂时不可用时先完成界面创建，不能在构造阶段因 repository.getType() 空指针而整页空白。
         this.addon = addon;
         this.repository = page != null && addon != null ? page.repositoryFor(addon) : null;
         this.fallbackRepository = page != null && addon != null ? page.fallbackRepositoryFor(addon) : null;
         this.versionSourceAddon = addon;
         this.versionSourceRepository = this.repository;
-        Logging.LOG.info("[RESOURCE_FLOW_DIAG] detail_open flowId=" + resourceFlowId + " project=" + (addon == null ? "<null>" : addon.getSlug()) + " pageMode=" + pinnedPageId + " repository=" + (repository == null ? "<null>" : repository.getClass().getSimpleName()));
         Logging.LOG.info("[MOD_DIAG] detail_route project=" + (addon == null ? "<null>" : addon.getSlug())
                 + " repository=" + (repository == null ? "<null>" : repository.getClass().getName())
                 + " pageMode=" + pinnedPageId);
@@ -256,9 +250,7 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                     + " visibleGroups=" + list.size()
                     + " recommendedVersionPresent=" + (recommendedVersion != null));
         }
-        Logging.LOG.info("[RESOURCE_FLOW_DIAG] version_groups flowId=" + resourceFlowId + " totalVersions=" + (allVersions == null ? -1 : allVersions.size()) + " totalGroups=" + versions.keys().size() + " visibleGroups=" + list.size() + " searchFilterLength=" + Optional.ofNullable(search.getStringValue()).orElse("").length() + " elapsed=" + ResourceFlowDiagnostics.elapsed(uiStarted));
         ModGameVersionAdapter adapter = new ModGameVersionAdapter(getContext(), list, v -> {
-            Logging.LOG.info("[RESOURCE_FLOW_DIAG] version_group_selected flowId=" + resourceFlowId + " gameVersion=" + v + " versionCount=" + versions.get(v).size());
             if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
                 Logging.LOG.info("[WORLD_DIAG] detail_version_selected requestId=" + worldDiagnosticId
                         + " gameVersion=" + v
@@ -269,7 +261,6 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
             UIManager.getInstance().getDownloadUI().showTempPage(page);
         });
         versionListView.setAdapter(adapter);
-        Logging.LOG.info("[RESOURCE_FLOW_DIAG] version_groups_rendered flowId=" + resourceFlowId + " adapterCount=" + adapter.getCount() + " viewVisibility=" + versionListView.getVisibility() + " emptyVisibility=" + versionEmpty.getVisibility() + " elapsed=" + ResourceFlowDiagnostics.elapsed(uiStarted));
     }
 
     private void loadModVersions() {
@@ -277,7 +268,6 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         versionEmpty.setVisibility(View.GONE);
         versionListView.setVisibility(View.VISIBLE);
         setLoading(true);
-        Logging.LOG.info("[RESOURCE_FLOW_DIAG] versions_begin flowId=" + resourceFlowId + " project=" + (addon == null ? "<null>" : addon.getSlug()) + " elapsedSinceDetail=" + ResourceFlowDiagnostics.elapsed(resourceFlowStartedNanos));
         Logging.LOG.info("[MOD_DIAG] versions_load_begin project=" + (addon == null ? "<null>" : addon.getSlug())
                 + " dataType=" + (addon == null || addon.getData() == null ? "<null>" : addon.getData().getClass().getName())
                 + " repository=" + (repository == null ? "<null>" : repository.getClass().getName()));
@@ -298,22 +288,17 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         }
 
         Task.supplyAsync(() -> {
-            ResourceFlowDiagnostics.bindFlowId(resourceFlowId);
             try {
                 return loadVersionsWithFallback();
             } finally {
-                ResourceFlowDiagnostics.clearFlowId();
             }
         }).whenComplete(Schedulers.androidUIThread(), (result, exception) -> {
                     setLoading(false);
                     if (exception == null && result != null) {
-                        ResourceFlowDiagnostics.associateAll(result, resourceFlowId);
-                        Logging.LOG.info("[RESOURCE_FLOW_DIAG] versions_success flowId=" + resourceFlowId + " project=" + addon.getSlug() + " count=" + result.size() + " elapsed=" + ResourceFlowDiagnostics.elapsed(resourceFlowStartedNanos));
                         Logging.LOG.info("[MOD_DIAG] versions_load_success project=" + addon.getSlug()
                                 + " count=" + result.size());
                         this.allVersions = result;
                         reloadVersions();
-                        Logging.LOG.info("[RESOURCE_FLOW_DIAG] versions_rendered flowId=" + resourceFlowId + " versionGroups=" + (versions == null ? -1 : versions.keys().size()) + " elapsed=" + ResourceFlowDiagnostics.elapsed(resourceFlowStartedNanos));
                         if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
                             long versionsWithoutGameTags = result.stream()
                                     .filter(version -> version.gameVersions() == null || version.gameVersions().isEmpty())
@@ -327,10 +312,8 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
                         boolean empty = result.isEmpty();
                         versionListView.setVisibility(empty ? View.GONE : View.VISIBLE);
                         versionEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
-                        Logging.LOG.info("[RESOURCE_FLOW_DIAG] versions_visibility flowId=" + resourceFlowId + " empty=" + empty + " listVisibility=" + versionListView.getVisibility() + " emptyVisibility=" + versionEmpty.getVisibility());
                         checkInstalled();
                     } else {
-                        Logging.LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] versions_failed flowId=" + resourceFlowId + " project=" + addon.getSlug() + " resultNull=" + (result == null) + " elapsed=" + ResourceFlowDiagnostics.elapsed(resourceFlowStartedNanos), exception);
                         Logging.LOG.log(Level.WARNING, "[MOD_DIAG] versions_load_failed project="
                                 + addon.getSlug() + " resultNull=" + (result == null), exception);
                         if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
@@ -437,22 +420,17 @@ public class RemoteModInfoPage extends FCLPage implements View.OnClickListener {
         }
 
         final long screenshotStartedNanos = System.nanoTime();
-        Logging.LOG.info("[RESOURCE_FLOW_DIAG] screenshots_begin flowId=" + resourceFlowId + " project=" + addon.getSlug());
         Logging.LOG.info("[MOD_DIAG] screenshots_load_begin project=" + addon.getSlug());
         Task.supplyAsync(() -> {
-            ResourceFlowDiagnostics.bindFlowId(resourceFlowId);
             try {
                 return addon.getData().loadScreenshots(repository);
             } finally {
-                ResourceFlowDiagnostics.clearFlowId();
             }
         }).whenComplete(Schedulers.androidUIThread(), ((result, exception) -> {
             setScreenshotLoading(false);
             if (exception != null) {
-                Logging.LOG.log(Level.WARNING, "[RESOURCE_FLOW_DIAG] screenshots_failed flowId=" + resourceFlowId + " elapsed=" + ResourceFlowDiagnostics.elapsed(screenshotStartedNanos), exception);
                 Logging.LOG.log(Level.WARNING, "[MOD_DIAG] screenshots_load_failed project=" + addon.getSlug(), exception);
             } else {
-                Logging.LOG.info("[RESOURCE_FLOW_DIAG] screenshots_success flowId=" + resourceFlowId + " count=" + (result == null ? -1 : result.size()) + " elapsed=" + ResourceFlowDiagnostics.elapsed(screenshotStartedNanos));
                 Logging.LOG.info("[MOD_DIAG] screenshots_load_success project=" + addon.getSlug()
                         + " count=" + (result == null ? -1 : result.size()));
             }

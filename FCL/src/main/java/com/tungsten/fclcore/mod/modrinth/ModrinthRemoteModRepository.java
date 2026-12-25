@@ -29,7 +29,6 @@ import com.tungsten.fclcore.download.DownloadProvider;
 import com.tungsten.fclcore.mod.LocalModFile;
 import com.tungsten.fclcore.mod.ModLoaderType;
 import com.tungsten.fclcore.mod.RemoteMod;
-import com.tungsten.fclcore.mod.ResourceFlowDiagnostics;
 import com.tungsten.fclcore.mod.RemoteModCache;
 import com.tungsten.fclcore.mod.RemoteModRepository;
 import com.tungsten.fclcore.util.DigestUtils;
@@ -113,18 +112,14 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                 pair("index", convertSortType(sort))
         );
         List<URL> candidates = downloadProvider.injectURLWithCandidates(NetworkUtils.withQuery(PREFIX + "/v2/search", query));
-        long flowId = ResourceFlowDiagnostics.currentOrNewFlowId();
         long searchStarted = System.nanoTime();
-        LOG.info("[RESOURCE_API_DIAG] request_begin flowId=" + flowId + " source=Modrinth candidates=" + (candidates == null ? -1 : candidates.size()) + " type=" + projectType + " page=" + pageOffset);
         IOException exception = null;
         if (candidates == null || candidates.isEmpty()) throw new IOException("No Modrinth search URL candidates");
         for (URL candidate : candidates) {
             long candidateStarted = System.nanoTime();
             try {
-                LOG.info("[RESOURCE_API_DIAG] candidate_begin flowId=" + flowId + " source=Modrinth url=" + ResourceFlowDiagnostics.safeUrl(candidate));
                 HttpRequest request = withModrinthUserAgent(HttpRequest.GET(candidate.toString()));
                 request.filter((requestUrl, responseCode) -> {
-                    LOG.info("[RESOURCE_API_DIAG] http_status flowId=" + flowId + " source=Modrinth status=" + responseCode + " elapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted));
                     if (responseCode / 100 != 2) throw new ResponseCodeException(requestUrl, responseCode);
                 });
                 Response<ProjectSearchResult> response = request.getJson(new TypeToken<Response<ProjectSearchResult>>() {
@@ -132,10 +127,8 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                 List<ProjectSearchResult> hits = response.getHits();
                 List<RemoteMod> mods = hits.stream().filter(ProjectSearchResult::hasDownloadableVersion)
                         .map(ProjectSearchResult::toMod).collect(Collectors.toList());
-                LOG.info("[RESOURCE_API_DIAG] request_success flowId=" + flowId + " source=Modrinth raw=" + hits.size() + " downloadable=" + mods.size() + " totalHits=" + response.totalHits + " candidateElapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted) + " totalElapsed=" + ResourceFlowDiagnostics.elapsed(searchStarted));
                 return new SearchResult(mods.stream(), (int) Math.ceil((double) response.totalHits / pageSize));
             } catch (IOException e) {
-                LOG.log(java.util.logging.Level.WARNING, "[RESOURCE_API_DIAG] candidate_failed flowId=" + flowId + " source=Modrinth url=" + ResourceFlowDiagnostics.safeUrl(candidate) + " error=" + ResourceFlowDiagnostics.errorType(e) + " elapsed=" + ResourceFlowDiagnostics.elapsed(candidateStarted), e);
                 if (candidates.size() == 1) {
                     exception = e;
                 } else {
@@ -147,7 +140,6 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
             }
         }
 
-        LOG.warning("[RESOURCE_API_DIAG] request_failed flowId=" + flowId + " source=Modrinth candidates=" + candidates.size() + " elapsed=" + ResourceFlowDiagnostics.elapsed(searchStarted));
         throw exception != null ? exception : new IOException("No candidates found");
     }
 
@@ -209,10 +201,8 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         String modId = StringUtils.removePrefix(id, "local-");
         Project project = RemoteModCache.getOrFetch("mr:mod:" + modId, RemoteModCache.TTL_DETAIL,
                 Project.class, () -> {
-                    Long flowId = ResourceFlowDiagnostics.currentFlowIdOrNull();
                     HttpRequest request = withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/project/" + modId));
                     request.filter((requestUrl, status) -> {
-                        if (flowId != null) LOG.info("[RESOURCE_API_DIAG] http_status flowId=" + flowId + " source=Modrinth endpoint=project status=" + status);
                     });
                     return request.getJson(Project.class);
                 });
@@ -230,15 +220,12 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         List<ProjectVersion> versions = RemoteModCache.getOrFetch("mr:ver:" + modId, RemoteModCache.TTL_VERSIONS,
                 JsonUtils.listTypeOf(ProjectVersion.class).getType(),
                 () -> {
-                    Long flowId = ResourceFlowDiagnostics.currentFlowIdOrNull();
                     long started = System.nanoTime();
                     HttpRequest request = withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/project/" + modId + "/version"));
                     request.filter((requestUrl, status) -> {
-                        if (flowId != null) LOG.info("[RESOURCE_API_DIAG] http_status flowId=" + flowId + " source=Modrinth endpoint=versions status=" + status);
                     });
                     List<ProjectVersion> list = request.getJson(new TypeToken<List<ProjectVersion>>() {
                     }.getType());
-                    if (flowId != null) LOG.info("[RESOURCE_API_DIAG] versions_response flowId=" + flowId + " source=Modrinth count=" + (list == null ? -1 : list.size()) + " elapsed=" + ResourceFlowDiagnostics.elapsed(started));
                     return list;
                 });
         return versions.stream().map(ProjectVersion::toVersion).flatMap(Lang::toStream);
@@ -248,15 +235,12 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         List<Category> categories = RemoteModCache.getOrFetch("mr:cat:" + projectType, RemoteModCache.TTL_CATEGORIES,
                 JsonUtils.listTypeOf(Category.class).getType(),
                 () -> {
-                    Long flowId = ResourceFlowDiagnostics.currentFlowIdOrNull();
                     long started = System.nanoTime();
                     HttpRequest request = withModrinthUserAgent(HttpRequest.GET(PREFIX + "/v2/tag/category"));
                     request.filter((requestUrl, status) -> {
-                        if (flowId != null) LOG.info("[RESOURCE_API_DIAG] http_status flowId=" + flowId + " source=Modrinth endpoint=categories status=" + status);
                     });
                     List<Category> list = request.getJson(new TypeToken<List<Category>>() {
                     }.getType());
-                    if (flowId != null) LOG.info("[RESOURCE_API_DIAG] categories_response flowId=" + flowId + " source=Modrinth count=" + (list == null ? -1 : list.size()) + " elapsed=" + ResourceFlowDiagnostics.elapsed(started));
                     return list;
                 });
         return categories.stream().filter(category -> category.projectType().equals(projectType)).collect(Collectors.toList());

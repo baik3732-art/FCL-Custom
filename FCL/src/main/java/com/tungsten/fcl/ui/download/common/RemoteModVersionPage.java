@@ -12,7 +12,6 @@ import com.tungsten.fcl.activity.MainActivity;
 import com.tungsten.fcl.ui.UIManager;
 import com.tungsten.fcl.ui.download.DownloadUI;
 import com.tungsten.fclcore.mod.RemoteMod;
-import com.tungsten.fclcore.mod.ResourceFlowDiagnostics;
 import com.tungsten.fclcore.task.FileDownloadTask;
 import com.tungsten.fclcore.task.Task;
 import com.tungsten.fclcore.task.TaskExecutor;
@@ -29,7 +28,6 @@ public class RemoteModVersionPage extends FCLPage {
 
     private final RemoteModVersionPage.DownloadCallback callback;
     private final int pinnedPageId;
-    private final long resourceFlowId;
 
     /**
      * @param pinnedPageId 本页内容所属的下载模式（上游详情页创建时固定）。
@@ -41,8 +39,6 @@ public class RemoteModVersionPage extends FCLPage {
         super(context, id, R.layout.page_download_addon_version);
         this.callback = callback;
         this.pinnedPageId = pinnedPageId;
-        this.resourceFlowId = list == null || list.isEmpty() ? ResourceFlowDiagnostics.currentOrNewFlowId() : ResourceFlowDiagnostics.flowIdFor(list.get(0));
-        LOG.info("[RESOURCE_FLOW_DIAG] version_page_open flowId=" + resourceFlowId + " pageMode=" + pinnedPageId + " projectId=" + (list == null || list.isEmpty() ? "<empty>" : list.get(0).modid()) + " versionCount=" + (list == null ? -1 : list.size()));
         if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
             LOG.info("[WORLD_DIAG] version_page_open projectId="
                     + (list == null || list.isEmpty() ? "<unknown>" : list.get(0).modid())
@@ -54,7 +50,6 @@ public class RemoteModVersionPage extends FCLPage {
         ListView listView = findViewById(R.id.list);
         ModVersionAdapter adapter = new ModVersionAdapter(getContext(), list, modVersion -> {
             // 模组模式先出下载选项页（可加前置），其余模式直接下载；判定与回调同源
-            LOG.info("[RESOURCE_FLOW_DIAG] version_selected flowId=" + resourceFlowId + " projectId=" + modVersion.modid() + " version=" + modVersion.name() + " filePresent=" + (modVersion.file() != null) + " urlPresent=" + (modVersion.file() != null && modVersion.file().url() != null && !modVersion.file().url().isBlank()));
             if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_MOD) {
                 RemoteModDownloadPage page = new RemoteModDownloadPage(getContext(), FCLPage.PAGE_ID_TEMP, modVersion, callback, this, downloadPage);
                 UIManager.getInstance().getDownloadUI().showTempPage(page);
@@ -66,7 +61,6 @@ public class RemoteModVersionPage extends FCLPage {
     }
 
     public void download(RemoteMod.Version file) {
-        LOG.info("[RESOURCE_FLOW_DIAG] download_selected flowId=" + resourceFlowId + " projectId=" + file.modid() + " filenamePresent=" + (file.file() != null && file.file().filename() != null && !file.file().filename().isBlank()) + " urlPresent=" + (file.file() != null && file.file().url() != null && !file.file().url().isBlank()) + " saveAs=" + (callback == null));
         if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
             LOG.info("[WORLD_DIAG] version_download_selected projectId=" + file.modid()
                     + " filenamePresent=" + (file.file() != null && file.file().filename() != null
@@ -98,8 +92,6 @@ public class RemoteModVersionPage extends FCLPage {
             }
             FileDownloadTask fileTask = new FileDownloadTask(NetworkUtils.toURL(file.file().url()), new File(folder, file.file().filename()), file.file().getIntegrityCheck());
             fileTask.setName(file.name());
-            fileTask.setDiagnosticFlowId(resourceFlowId);
-            LOG.info("[RESOURCE_FLOW_DIAG] save_as_submitted flowId=" + resourceFlowId + " projectId=" + file.modid() + " filename=" + file.file().filename() + " checksumPresent=" + (file.file().getIntegrityCheck() != null));
             Task<Void> downloadTask = Task.composeAsync(() -> fileTask);
             TaskExecutor executor = downloadTask.executor();
             DownloadManager.submit(file.file().filename(), fileTask, executor);
@@ -108,13 +100,7 @@ public class RemoteModVersionPage extends FCLPage {
                 public void onStop(boolean success, TaskExecutor finishedExecutor) {
                     File target = fileTask.getFile();
                     Exception failure = finishedExecutor.getException();
-                    LOG.info("[RESOURCE_FLOW_DIAG] save_as_finished flowId=" + resourceFlowId
-                            + " success=" + success + " exists=" + target.isFile()
-                            + " bytes=" + (target.isFile() ? target.length() : -1L)
-                            + " error=" + ResourceFlowDiagnostics.errorType(failure));
                     if (!success && failure != null) {
-                        LOG.log(java.util.logging.Level.WARNING, "[RESOURCE_FLOW_DIAG] save_as_failed flowId="
-                                + resourceFlowId + " projectId=" + file.modid(), failure);
                     }
                     if (pinnedPageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
                         LOG.info("[WORLD_DIAG] save_as_task_finished projectId=" + file.modid()
