@@ -84,6 +84,10 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
         return request;
     }
 
+    private static boolean isMcimCandidate(URL candidate) {
+        return candidate != null && "mod.mcimirror.top".equalsIgnoreCase(candidate.getHost());
+    }
+
     private static String convertSortType(SortType sortType) {
         return switch (sortType) {
             case DATE_CREATED -> "newest";
@@ -125,8 +129,18 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                 Response<ProjectSearchResult> response = request.getJson(new TypeToken<Response<ProjectSearchResult>>() {
                 }.getType());
                 List<ProjectSearchResult> hits = response.getHits();
+                if (hits == null) {
+                    throw new IOException("Modrinth returned no search hit list");
+                }
                 List<RemoteMod> mods = hits.stream().filter(ProjectSearchResult::hasDownloadableVersion)
                         .map(ProjectSearchResult::toMod).collect(Collectors.toList());
+                if (mods.isEmpty() && candidates.size() > 1 && isMcimCandidate(candidate)) {
+                    if (exception == null) {
+                        exception = new IOException("MCIM returned no downloadable Modrinth search results");
+                    }
+                    exception.addSuppressed(new IOException("Mirror cache miss for query: " + searchFilter));
+                    continue;
+                }
                 return new SearchResult(mods.stream(), (int) Math.ceil((double) response.totalHits / pageSize));
             } catch (IOException e) {
                 if (candidates.size() == 1) {
@@ -255,6 +269,13 @@ public final class ModrinthRemoteModRepository implements RemoteModRepository {
                             }.getType());
                             if (list == null) {
                                 throw new IOException("Modrinth returned a null version list for " + modId);
+                            }
+                            if (list.isEmpty() && candidates.size() > 1 && isMcimCandidate(candidate)) {
+                                if (failure == null) {
+                                    failure = new IOException("MCIM returned an empty Modrinth version list for " + modId);
+                                }
+                                failure.addSuppressed(new IOException("Mirror cache miss for project " + modId));
+                                continue;
                             }
                             return list;
                         } catch (IOException e) {
