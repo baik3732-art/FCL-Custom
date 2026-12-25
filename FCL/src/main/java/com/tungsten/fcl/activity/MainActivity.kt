@@ -157,6 +157,9 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
         binding = ActivityMainBinding.inflate(layoutInflater)
         sharedPreferences = getSharedPreferences("launcher", MODE_PRIVATE)
         setContentView(binding.root)
+        // The XML starts this shortcut as GONE; explicitly reveal it on the initial home page.
+        // Alpha zero keeps the same tap target when the user hides the icon in settings.
+        binding.musicEntry.visibility = View.VISIBLE
         binding.musicEntry.alpha = if (sharedPreferences.getBoolean("showMusicEntry", true)) 1f else 0f
         loadBackground()
         ThemeEngine.getInstance().addRefreshListener(themeRefreshListener)
