@@ -12,7 +12,6 @@ package com.tungsten.fclcore.mod.mcmod;
 import static com.tungsten.fclcore.util.Logging.LOG;
 
 import com.tungsten.fclcore.mod.RemoteMod;
-import com.tungsten.fclcore.mod.ResourceFlowDiagnostics;
 import com.tungsten.fclcore.mod.RemoteModRepository;
 import com.tungsten.fclcore.mod.ModLoaderType;
 import com.tungsten.fclcore.mod.curse.CurseAddon;
@@ -62,7 +61,6 @@ public final class McModSearchClient {
         if (keyword == null || keyword.trim().isEmpty()) {
             return Collections.emptyList();
         }
-        long flowId = ResourceFlowDiagnostics.currentOrNewFlowId();
         long started = System.nanoTime();
         String encoded = URLEncoder.encode(keyword.trim(), StandardCharsets.UTF_8.name());
         HttpRequest request = HttpRequest.GET(SEARCH_URL + encoded)
@@ -70,12 +68,10 @@ public final class McModSearchClient {
                 .header("Accept", "text/html,application/xhtml+xml")
                 .timeout(5000).retry(0);
         request.filter((requestUrl, responseCode) -> {
-            LOG.info("[RESOURCE_API_DIAG] http_status flowId=" + flowId + " source=MC百科 status=" + responseCode);
             if (responseCode / 100 != 2) throw new ResponseCodeException(requestUrl, responseCode);
         });
         String html = request.getString();
         List<Result> results = parseResults(html);
-        LOG.info("[RESOURCE_API_DIAG] search_complete flowId=" + flowId + " source=MC百科 parsed=" + results.size() + " htmlBytes=" + html.length() + " elapsed=" + ResourceFlowDiagnostics.elapsed(started));
         return results;
     }
 
@@ -88,7 +84,6 @@ public final class McModSearchClient {
         if (normalizedPageUrl == null) {
             throw new IOException("Invalid MC百科 project URL");
         }
-        long flowId = ResourceFlowDiagnostics.currentOrNewFlowId();
         long started = System.nanoTime();
         String html = HttpRequest.GET(normalizedPageUrl)
                 .header("User-Agent", USER_AGENT)
@@ -97,7 +92,6 @@ public final class McModSearchClient {
         IOException sourceFailure = null;
         String modrinthId = findLinkedModrinthProjectId(html);
         String curseForgeSlug = findLinkedCurseForgeProjectSlug(html);
-        LOG.info("[RESOURCE_API_DIAG] mcmod_links flowId=" + flowId + " modrinthLinked=" + (modrinthId != null) + " curseForgeLinked=" + (curseForgeSlug != null));
         if (modrinthId != null) {
             try {
                 RemoteMod project = ModrinthRemoteModRepository.MODS.getModById(modrinthId);
@@ -126,10 +120,8 @@ public final class McModSearchClient {
             }
         }
         if (sourceFailure != null) {
-            LOG.log(Level.WARNING, "[RESOURCE_API_DIAG] mcmod_project_resolution_failed flowId=" + flowId + " error=" + ResourceFlowDiagnostics.errorType(sourceFailure) + " elapsed=" + ResourceFlowDiagnostics.elapsed(started));
             throw sourceFailure;
         }
-        LOG.info("[RESOURCE_API_DIAG] mcmod_project_resolution_empty flowId=" + flowId + " elapsed=" + ResourceFlowDiagnostics.elapsed(started));
         return null;
     }
 
@@ -198,11 +190,9 @@ public final class McModSearchClient {
                 || pageOffset < 0 || pageSize <= 0) {
             return null;
         }
-        long flowId = ResourceFlowDiagnostics.currentOrNewFlowId();
         long started = System.nanoTime();
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
         List<Result> all = search(keyword);
-        LOG.info("[RESOURCE_API_DIAG] installable_fallback_candidates flowId=" + flowId + " searchResults=" + all.size());
         int candidatePageSize = Math.min(pageSize, 8);
         int start = Math.min(pageOffset * candidatePageSize, all.size());
         int end = Math.min(start + candidatePageSize, all.size());
@@ -212,16 +202,12 @@ public final class McModSearchClient {
         List<CompletableFuture<RemoteMod>> candidates = new ArrayList<>();
         for (Result result : all.subList(start, end)) {
             candidates.add(CompletableFuture.supplyAsync(() -> {
-                ResourceFlowDiagnostics.bindFlowId(flowId);
                 try {
                     RemoteMod project = resolveLinkedProject(result.pageUrl(), downloadProvider, gameVersion, loader);
-                    LOG.info("[RESOURCE_API_DIAG] installable_candidate flowId=" + flowId + " resolved=" + (project != null));
                     return project;
                 } catch (IOException e) {
-                    LOG.log(Level.WARNING, "[RESOURCE_API_DIAG] installable_candidate_failed flowId=" + flowId + " error=" + ResourceFlowDiagnostics.errorType(e));
                     return null;
                 } finally {
-                    ResourceFlowDiagnostics.clearFlowId();
                 }
             }));
         }
@@ -233,7 +219,6 @@ public final class McModSearchClient {
                 allCandidates.get(remaining, TimeUnit.NANOSECONDS);
             }
         } catch (ExecutionException | TimeoutException ignored) {
-            LOG.log(Level.WARNING, "[RESOURCE_API_DIAG] installable_fallback_timeout flowId=" + flowId + " elapsed=" + ResourceFlowDiagnostics.elapsed(started));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -248,7 +233,6 @@ public final class McModSearchClient {
                 candidate.cancel(true);
             }
         }
-        LOG.info("[RESOURCE_API_DIAG] installable_fallback_complete flowId=" + flowId + " candidates=" + candidates.size() + " installable=" + installable.size() + " elapsed=" + ResourceFlowDiagnostics.elapsed(started));
         if (installable.isEmpty()) {
             return null;
         }
