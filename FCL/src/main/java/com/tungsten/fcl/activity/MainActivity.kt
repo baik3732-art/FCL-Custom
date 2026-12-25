@@ -157,6 +157,10 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
         binding = ActivityMainBinding.inflate(layoutInflater)
         sharedPreferences = getSharedPreferences("launcher", MODE_PRIVATE)
         setContentView(binding.root)
+        // The XML starts this shortcut as GONE; explicitly reveal it on the initial home page.
+        // Alpha zero keeps the same tap target when the user hides the icon in settings.
+        binding.musicEntry.visibility = View.VISIBLE
+        binding.musicEntry.alpha = if (sharedPreferences.getBoolean("showMusicEntry", true)) 1f else 0f
         loadBackground()
         ThemeEngine.getInstance().addRefreshListener(themeRefreshListener)
 
@@ -207,6 +211,9 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 }
 
                 account.setOnClickListener(this@MainActivity)
+                musicEntry.setOnClickListener {
+                    LauncherMusicPlayer.showLibrary(this@MainActivity)
+                }
                 versionCard.setOnClickListener(this@MainActivity)
                 // 长按版本卡片：就地弹出版本快速切换列表（点击条目切换版本，条目右侧按钮切换并启动）
                 versionCard.setOnLongClickListener {
@@ -274,6 +281,8 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 uiManager.init()
                 // 滑动切换页面时同步左侧菜单高亮与标题（复用 setSelected 触发 onSelect 的机制）
                 uiManager.pageSelectedListener = { position ->
+                    // The music shortcut belongs to the home page only.
+                    musicEntry.visibility = if (position == 0) View.VISIBLE else View.GONE
                     // 首页保持纯背景构图；其他功能页仍显示原有动态标题。
                     title.visibility = if (position == 0) View.GONE else View.VISIBLE
                     when (position) {
@@ -1268,6 +1277,13 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
         mediaPlayer?.let {
             val volume = sharedPreferences.getInt("videoBackgroundVolume", 100) / 100f
             it.setVolume(volume, volume)
+        }
+    }
+
+    /** Update only the shortcut's visual state; alpha zero deliberately keeps its tap target. */
+    fun setMusicEntryVisible(visible: Boolean) {
+        if (::binding.isInitialized) {
+            binding.musicEntry.alpha = if (visible) 1f else 0f
         }
     }
 

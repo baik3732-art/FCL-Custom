@@ -58,7 +58,6 @@ enum class LauncherSettingTag {
     CURSOR_SET,
     MENU_ICON_RESET,
     MENU_ICON_SET,
-    MUSIC_LIBRARY,
 
     // 开关行
     SWITCH_AUTO_EXIT,
@@ -66,6 +65,7 @@ enum class LauncherSettingTag {
     SWITCH_CLOSE_SKIN_MODEL,
     SWITCH_DISABLE_FULLSCREEN_INPUT,
     SWITCH_ALLOW_SCREENSHOTS,
+    SWITCH_SHOW_MUSIC_ENTRY,
 
     // Spinner 行
     SPINNER_LANGUAGE,
@@ -266,10 +266,11 @@ class LauncherSettingAdapter(
                 R.string.settings_launcher_background_video_volume_desc,
                 group = SettingGroup.Background
             ),
-            Row.ButtonRow(
-                R.string.settings_launcher_music_library,
-                listOf(Triple(0, R.string.settings_launcher_music_open, LauncherSettingTag.MUSIC_LIBRARY)),
-                R.string.settings_launcher_music_library_desc,
+            Row.SwitchRow(
+                R.string.settings_launcher_music_entry,
+                { prefs.getBoolean("showMusicEntry", true) },
+                LauncherSettingTag.SWITCH_SHOW_MUSIC_ENTRY,
+                R.string.settings_launcher_music_entry_desc,
                 group = SettingGroup.Background
             ),
             Row.ButtonRow(

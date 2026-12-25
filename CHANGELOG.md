@@ -1,3 +1,31 @@
+## [1.3.8.3] - 2026-12-25
+
+### 中文
+
+#### 🎵 主页音乐快捷入口
+1. 将本地音乐库入口移至主页右上角的小音符按钮，作为唯一播放入口。
+2. 设置中可隐藏音符图标；隐藏时保留原点击区域，仍可打开音乐库。
+3. 音乐入口仅在主页显示，不调整导航、背景、搜索、账户或启动流程。
+4. 保留现有本地音乐播放器、格式支持、前后台暂停/恢复和已选曲目记忆行为。
+5. 版本号更新为 1.3.8.3（versionCode 1383）。
+
+#### 🔍 验证状态
+- 已修正首次进入主页时音乐按钮被 XML 初始 GONE 状态隐藏的问题。
+- 需等待 CI、APK 构建和 Android 实机验证；CI 通过不代表已完成实机验收。
+
+### English
+
+#### Home-screen music shortcut
+1. Move the local music library entry to a small note button in the upper-right corner of the home screen as the single playback entry point.
+2. Add a setting to visually hide the note while preserving its original clickable area.
+3. Show the shortcut only on the home page; leave navigation, background, search, accounts and game launch behavior unchanged.
+4. Keep the existing local player, supported formats, foreground/background pause/resume and remembered track selection.
+5. Bump the app to 1.3.8.3 (versionCode 1383).
+
+#### Validation
+- Fix the initial visibility state so the shortcut is revealed when the launcher first opens on the home page.
+- CI, APK build and Android device validation are required; CI success alone is not device acceptance.
+
 ## [1.3.8.2] - 2026-12-24
 
 ### 中文

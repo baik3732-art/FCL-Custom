@@ -1613,4 +1613,6 @@
     <string name="settings_launcher_music_library">音乐库</string>
     <string name="settings_launcher_music_open">选择并播放</string>
     <string name="settings_launcher_music_library_desc">将音乐文件放入手机 Music/SYN 2IR 文件夹，然后在这里选择播放。启动器退到后台时自动暂停。</string>
+    <string name="settings_launcher_music_entry">显示主页音乐入口</string>
+    <string name="settings_launcher_music_entry_desc">控制主页右上角的小音符是否显示。隐藏后，原位置仍然可以点击打开音乐库。</string>
 </resources>
