@@ -1,4 +1,4 @@
-/* SYN 2IR official-first, MCIM mirror fallback provider. */
+/* SYN 2IR region-aware official/MCIM fallback provider. */
 package com.tungsten.fclcore.download;
 
 import com.tungsten.fcl.util.RegionUtils;
@@ -12,7 +12,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Try official endpoints first, then matching MCIM mirror endpoints. Unsupported hosts remain official-only.
+ * Prefer MCIM on detected mainland devices and official endpoints elsewhere.
+ * Unsupported hosts remain official-only.
  */
 public final class MirrorSearchDownloadProvider implements DownloadProvider {
     private final BMCLAPIDownloadProvider delegate =
