@@ -1,6 +1,7 @@
-/* SYN 2IR official-first, MCIM mirror fallback provider. */
+/* SYN 2IR region-aware official/MCIM fallback provider. */
 package com.tungsten.fclcore.download;
 
+import com.tungsten.fcl.util.RegionUtils;
 import com.tungsten.fclcore.game.GameComponentType;
 import com.tungsten.fclcore.util.io.NetworkUtils;
 
@@ -11,11 +12,21 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Try official endpoints first, then matching MCIM mirror endpoints. Unsupported hosts remain official-only.
+ * Prefer MCIM on detected mainland devices and official endpoints elsewhere.
+ * Unsupported hosts remain official-only.
  */
 public final class MirrorSearchDownloadProvider implements DownloadProvider {
     private final BMCLAPIDownloadProvider delegate =
             new BMCLAPIDownloadProvider("https://bmclapi2.bangbang93.com");
+    private final boolean preferMirror;
+
+    public MirrorSearchDownloadProvider() {
+        this(RegionUtils.isChinaMainlandMachine());
+    }
+
+    MirrorSearchDownloadProvider(boolean preferMirror) {
+        this.preferMirror = preferMirror;
+    }
 
     @Override
     public List<URL> getVersionListURLs() {
@@ -52,6 +63,7 @@ public final class MirrorSearchDownloadProvider implements DownloadProvider {
                     break;
                 case "cdn.modrinth.com":
                 case "edge.forgecdn.net":
+                case "mediafilez.forgecdn.net":
                     prefix = "";
                     break;
                 default:
@@ -66,7 +78,11 @@ public final class MirrorSearchDownloadProvider implements DownloadProvider {
             if (uri.getRawFragment() != null) {
                 mirror.append('#').append(uri.getRawFragment());
             }
-            return java.util.Arrays.asList(NetworkUtils.toURL(baseURL), NetworkUtils.toURL(mirror.toString()));
+            URL officialUrl = NetworkUtils.toURL(baseURL);
+            URL mirrorUrl = NetworkUtils.toURL(mirror.toString());
+            return preferMirror
+                    ? java.util.Arrays.asList(mirrorUrl, officialUrl)
+                    : java.util.Arrays.asList(officialUrl, mirrorUrl);
         } catch (IllegalArgumentException e) {
             return Collections.singletonList(NetworkUtils.toURL(baseURL));
         }

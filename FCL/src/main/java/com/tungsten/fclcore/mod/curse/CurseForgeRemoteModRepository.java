@@ -735,6 +735,13 @@ public final class CurseForgeRemoteModRepository implements RemoteModRepository 
                                     if (page.size() < currentPageSize) break;
                                 }
 
+                                if (allFiles.isEmpty() && versionCandidates.size() > 1
+                                        && "mod.mcimirror.top".equalsIgnoreCase(candidate.getHost())) {
+                                    LOG.warning("[CF_DIAG] versions_mirror_cache_miss project=" + id
+                                            + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate)
+                                            + "; trying the next official/mirror candidate");
+                                    continue;
+                                }
                                 if (allFiles.isEmpty() && !bestPartial.isEmpty()) {
                                     LOG.warning("[CF_DIAG] versions_candidate_empty project=" + id
                                             + " candidate=" + WorldSearchDiagnostics.safeUrl(candidate) + "; retaining prior partial candidate");

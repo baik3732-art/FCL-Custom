@@ -1,3 +1,33 @@
+## [1.3.8.4] - 2026-12-25
+
+### 中文
+
+#### 🔎 搜索速度与详情版本加载
+1. 搜索列表优先为前四个项目后台预取版本，最多两个并发，并复用统一缓存与在途请求。
+2. Modrinth 与 CurseForge 的详情版本请求接入统一镜像候选链。
+3. 根据设备地区调整请求顺序：中国大陆设备优先 MCIM，其他地区优先官方接口。
+4. 镜像缓存缺少项目或返回空版本时继续尝试备用来源，避免将缓存缺项误判为真正无结果。
+5. 补充 mediafilez.forgecdn.net 镜像路由，并增加镜像 URL 回归测试。
+6. 版本号更新为 1.3.8.4（versionCode 1384）。
+
+#### 验证状态
+- 需要完成 CI 检查、Debug APK 构建和 Android 实机验证。
+- 重点验证搜索后立即打开详情、Modrinth/CurseForge 版本加载、镜像缓存缺项回退和失败重试。
+
+### English
+
+#### Search performance and detail-version loading
+1. Prefetch versions for the first four search results in the background, bounded to two concurrent requests and shared through the existing cache/in-flight request coalescing.
+2. Route Modrinth and CurseForge detail-version requests through the shared mirror candidate provider.
+3. Select endpoint order by device region: MCIM first on detected mainland devices, official endpoints first elsewhere.
+4. Fall back when the mirror cache has no project or returns an empty version list, avoiding false empty results.
+5. Add the mediafilez.forgecdn.net mirror mapping and URL-routing regression tests.
+6. Bump the app to 1.3.8.4 (versionCode 1384).
+
+#### Validation
+- CI checks, Debug APK build and Android device validation are required.
+- Verify immediate detail-page taps after search, Modrinth/CurseForge version loading, mirror cache-miss fallback and retry behavior.
+
 ## [1.3.8.3] - 2026-12-25
 
 ### 中文
