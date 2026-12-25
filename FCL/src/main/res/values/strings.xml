@@ -1756,4 +1756,6 @@
     <string name="settings_launcher_music_library">Music library</string>
     <string name="settings_launcher_music_open">Choose and play</string>
     <string name="settings_launcher_music_library_desc">Put audio files in Music/SYN 2IR on your device, then choose a track here. Playback pauses when the launcher leaves the foreground.</string>
+    <string name="settings_launcher_music_entry">Home music shortcut</string>
+    <string name="settings_launcher_music_entry_desc">Show the small music note in the upper-right corner of the home page. When hidden, its original tap area remains active.</string>
 </resources>
