@@ -10,7 +10,7 @@ import static org.junit.Assert.assertEquals;
 /** URL-routing regression tests for the official-first MCIM mirror provider. */
 public class MirrorSearchDownloadProviderTest {
 
-    private final MirrorSearchDownloadProvider provider = new MirrorSearchDownloadProvider();
+    private final MirrorSearchDownloadProvider provider = new MirrorSearchDownloadProvider(false);
 
     @Test
     public void mapsModrinthApiToMirrorNamespace() {
@@ -20,6 +20,17 @@ public class MirrorSearchDownloadProviderTest {
         assertEquals("https://api.modrinth.com/v2/project/example/version?limit=10",
                 candidates.get(0).toString());
         assertEquals("https://mod.mcimirror.top/modrinth/v2/project/example/version?limit=10",
+                candidates.get(1).toString());
+    }
+
+    @Test
+    public void usesMirrorFirstWhenConfiguredForMainland() {
+        List<URL> candidates = new MirrorSearchDownloadProvider(true)
+                .injectURLWithCandidates("https://api.modrinth.com/v2/project/example/version");
+        assertEquals(2, candidates.size());
+        assertEquals("https://mod.mcimirror.top/modrinth/v2/project/example/version",
+                candidates.get(0).toString());
+        assertEquals("https://api.modrinth.com/v2/project/example/version",
                 candidates.get(1).toString());
     }
 
