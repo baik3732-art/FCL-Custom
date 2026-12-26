@@ -415,10 +415,10 @@ class ChatGPTActivity : FCLActivity() {
         for (profile in profilesSnapshot) {
             val profileRootMods = File(profile.gameDir, "mods")
             val profileVersionsDir = File(profile.gameDir, "versions")
-            val versionDirectories = profileVersionsDir.listFiles()
+            val profileVersionDirectories = profileVersionsDir.listFiles()
                 ?.filter { it.isDirectory }
                 .orEmpty()
-            val versionModsDirectories = versionDirectories.count {
+            val versionModsDirectories = profileVersionDirectories.count {
                 File(it, "mods").isDirectory
             }
             profileDiagnostics.put(
