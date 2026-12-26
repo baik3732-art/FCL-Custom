@@ -49,13 +49,15 @@ public final class ApiSettingsDialog {
                 : context.getString(R.string.account_api_not_configured));
         content.addView(status);
 
-        AlertDialog dialog = new AlertDialog.Builder(context)
+        AlertDialog.Builder builder = new AlertDialog.Builder(context)
                 .setTitle(R.string.account_api_title)
                 .setView(content)
                 .setPositiveButton(R.string.account_api_save_connect, null)
-                .setNegativeButton(R.string.account_api_cancel, null)
-                .setNeutralButton(configured ? R.string.account_api_delete : 0, null)
-                .create();
+                .setNegativeButton(R.string.account_api_cancel, null);
+        if (configured) {
+            builder.setNeutralButton(R.string.account_api_delete, null);
+        }
+        AlertDialog dialog = builder.create();
 
         dialog.setOnShowListener(ignored -> {
             Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -116,8 +118,6 @@ public final class ApiSettingsDialog {
                     Toast.makeText(context, R.string.account_api_deleted, Toast.LENGTH_SHORT).show();
                     dialog.dismiss();
                 });
-            } else {
-                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setVisibility(View.GONE);
             }
         });
         dialog.show();
