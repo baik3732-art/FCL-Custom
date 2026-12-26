@@ -312,7 +312,7 @@ class ChatGPTActivity : FCLActivity() {
      */
     private fun shouldScanLocalMods(text: String): Boolean {
         val value = text.lowercase()
-        val localTerms = listOf("本地模组", "本地的模组", "已安装模组", "安装的模组", "我装的模组", "装了哪些模组", "mods 文件夹", "mods文件夹", "模组文件夹")
+        val localTerms = listOf("本地模组", "本地的模组", "已安装模组", "安装的模组", "我装的模组", "装了哪些模组", "手机里的模组", "手机上的模组", "手机里的mod", "手机上的mod", "模组体检", "mods 文件夹", "mods文件夹", "模组文件夹")
         val actionTerms = listOf("扫描", "检查", "体检", "诊断", "兼容", "冲突", "分析")
         return localTerms.any { value.contains(it) } ||
             (actionTerms.any { value.contains(it) } &&
@@ -459,6 +459,14 @@ class ChatGPTActivity : FCLActivity() {
             .put("mods_directories_found", directories.size)
             .put("inaccessible_mod_directories", inaccessibleDirectories)
             .put("all_files_access_granted", Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager())
+            .put(
+                "scan_status",
+                when {
+                    directories.isEmpty() -> "no_mods_directory_found"
+                    inaccessibleDirectories > 0 -> "partial_access"
+                    else -> "completed"
+                }
+            )
             .put("jar_files_found", totalFiles)
             .put("jar_files_included", records.size)
             .put("unreadable_or_unrecognized", unreadable)
