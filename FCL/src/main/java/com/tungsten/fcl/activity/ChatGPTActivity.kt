@@ -12,7 +12,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import com.tungsten.fcl.setting.DownloadProviders
 import com.tungsten.fcl.ui.account.ApiKeyStore
@@ -202,12 +201,11 @@ class ChatGPTActivity : FCLActivity() {
     private fun runAgentTurn(): String {
         val apiKey = ApiKeyStore.getApiKey(applicationContext)
             ?: throw IllegalStateException("请先点击 API 设置，保存熙数 API Key。")
-        var model = ApiKeyStore.getDefaultModel(applicationContext)
-        if (model.isNullOrBlank()) {
-            val models = ApiKeyStore.fetchModels(apiKey).modelIds
-            model = models.firstOrNull()
+        val model = ApiKeyStore.getDefaultModel(applicationContext)?.takeIf { it.isNotBlank() } ?: run {
+            val discovered = ApiKeyStore.fetchModels(apiKey).modelIds.firstOrNull()
                 ?: throw IllegalStateException("API 没有返回可用模型，请检查账号额度和模型权限。")
-            ApiKeyStore.saveDefaultModel(applicationContext, model)
+            ApiKeyStore.saveDefaultModel(applicationContext, discovered)
+            discovered
         }
 
         repeat(MAX_TOOL_ROUNDS) {
