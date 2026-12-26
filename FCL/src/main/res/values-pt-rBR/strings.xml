@@ -423,7 +423,7 @@
     <string name="install_failed_malformed">Os arquivos baixados estão corrompidos. Você pode tentar mudar para outra fonte de download.</string>
     <string name="install_failed_optifine_conflict">Não é possível instalar ambos Fabric, Optifine, e Forge no Minecraft 1.13 ou superior.</string>
     <string name="install_failed_optifine_forge_1.17">Para Minecraft 1.17.1 ou inferior, Forge apenas suporta OptiFine H1 Pre2 ou superior. Você pode instalar-los na parte de snapshot.</string>
-    <string name="install_failed_version_mismatch">Esta biblioteca requer a versão %s do jogo, mas a que está instalada é %s.</string>
+    <string name="install_failed_version_mismatch">Esta biblioteca requer a versão %1$s do jogo, mas a que está instalada é %2$s.</string>
     <string name="install_installer_change_version">A versão %s não é compatível com a versão atual.do jogo. Clique aqui para mudar para outra versão ou excluir.</string>
     <string name="install_installer_choose">Escolha sua versão de %s</string>
     <string name="install_installer_depend">Requer %s</string>
