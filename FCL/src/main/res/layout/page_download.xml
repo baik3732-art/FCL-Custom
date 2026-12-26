@@ -108,6 +108,13 @@
                     android:orientation="horizontal">
 
                     <com.tungsten.fcllibrary.component.view.FCLButton
+                        android:id="@+id/xishu_ai_search"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:text="熙数 AI 搜索"
+                        app:ripple="true" />
+                    <com.tungsten.fcllibrary.component.view.FCLButton
                         android:id="@+id/deepseek_search" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="0.8" android:text="DeepSeek" app:ripple="true" />
                     <com.tungsten.fcllibrary.component.view.FCLButton
                         android:id="@+id/chatgpt_entry"
