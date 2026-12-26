@@ -1807,6 +1807,27 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     }
 
     /**
+     * Submit an AI-selected version through the existing native download callback.
+     * The caller must first show an explicit confirmation dialog and invoke this on the UI thread.
+     */
+    public void downloadAiVersion(RemoteMod.Version version, int targetPageId) {
+        if (version == null || version.file() == null || version.file().url() == null
+                || version.file().url().isBlank()) {
+            throw new IllegalArgumentException("AI download version has no valid file URL");
+        }
+        if (targetPageId == PAGE_ID_DOWNLOAD_WORLD) {
+            throw new IllegalArgumentException("World downloads require the native save-as flow");
+        }
+        if (!isTypeReady(targetPageId)) {
+            switchType(targetPageId);
+        }
+        if (callback == null) {
+            throw new IllegalStateException("Native download callback is not ready for page " + targetPageId);
+        }
+        callback.download(version);
+    }
+
+    /**
      * Opens an AI-selected result through the same native detail page and download callback
      * used by ordinary search results. The caller must stay on the UI thread.
      */
