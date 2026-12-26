@@ -12,7 +12,7 @@
 7. 版本号更新为 1.3.8.8（versionCode 1388）。
 
 #### 验证边界
-- 需要 CI 编译、代码检查与 ARM64 APK 产物验证。
+- 已通过 CI 编译、代码检查、完整 JVM 套件、重点回归测试和 ARM64 Debug APK 内容校验；仍需真机与实际模型验证。
 - 熙数 API 的 Tool Calling 行为依赖实际账号和所选模型；必须用用户账户实测，/models 返回成功不代表支持工具调用。
 - AI 可在对话中查询版本并请求下载；实际提交前仍必须由用户点击 SYN 原生确认框。不提供静默下载或无确认自动安装。
 - 需要在 HONOR Android 15 设备检查键盘、对话布局、搜索来源返回和原生详情页交接。
@@ -29,7 +29,7 @@
 7. Bump the app to 1.3.8.8 (versionCode 1388).
 
 #### Validation boundaries
-- CI compilation, code checks and the ARM64 APK artifact must pass.
+- CI compilation, code checks, the full JVM suite, focused regression tests and ARM64 Debug APK content verification passed; real-device and actual model verification remain.
 - Tool Calling depends on the user's Xishu account and selected model. A successful /models request does not prove tool support.
 - The agent can inspect versions and request a download from chat, but the user must click the native SYN confirmation dialog before submission. Silent downloads or unattended installation are not provided.
 - Verify keyboard behavior, chat layout, source results and native-detail handoff on the HONOR Android 15 device.
