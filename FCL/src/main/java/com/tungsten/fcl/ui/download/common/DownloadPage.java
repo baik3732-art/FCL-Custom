@@ -1149,6 +1149,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         deepseekSearch.setOnClickListener(view -> openDeepSeekSearch());
         chatgptEntry = findViewById(R.id.chatgpt_entry);
         chatgptEntry.setOnClickListener(view -> openChatGPT());
+        FCLButton xishuAiSearch = findViewById(R.id.xishu_ai_search);
+        xishuAiSearch.setOnClickListener(view -> runXishuAiSearch(xishuAiSearch));
         filterToggle = findViewById(R.id.toggle_filters);
         filterToggle.setOnClickListener(view -> expandSearchHeader());
         installModpack = findViewById(R.id.install_modpack);
@@ -1285,6 +1287,69 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             });
         }
     }
+    /**
+     * Uses Xishu only to interpret the user's natural-language search request.
+     * The existing FCL repositories, filters, result list and download pipeline remain authoritative.
+     */
+    private void runXishuAiSearch(FCLButton button) {
+        String request = Objects.requireNonNull(nameEditText.getText()).toString().trim();
+        if (request.isEmpty()) {
+            Toast.makeText(getContext(), "请先描述你要找的 Minecraft 资源", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final int mode = pageId;
+        final String resourceType;
+        switch (mode) {
+            case PAGE_ID_DOWNLOAD_MODPACK: resourceType = "modpack"; break;
+            case PAGE_ID_DOWNLOAD_RESOURCE_PACK: resourceType = "resource pack"; break;
+            case PAGE_ID_DOWNLOAD_SHADER_PACK: resourceType = "shader"; break;
+            case PAGE_ID_DOWNLOAD_WORLD: resourceType = "world"; break;
+            default: resourceType = "mod"; break;
+        }
+        button.setEnabled(false);
+        button.setText("理解需求中…");
+        Task.supplyAsync(() -> com.tungsten.fcl.ui.account.ApiSearchAssistant.interpret(
+                getContext(), request, resourceType))
+                .whenComplete(Schedulers.androidUIThread(), (intent, exception) -> {
+                    button.setEnabled(true);
+                    button.setText("熙数 AI 搜索");
+                    if (mode != pageId) return;
+                    if (exception != null || intent == null) {
+                        Throwable cause = exception;
+                        while (cause != null && cause.getCause() != null) cause = cause.getCause();
+                        String message = cause == null || cause.getMessage() == null
+                                ? "AI 搜索条件解析失败" : cause.getMessage();
+                        Toast.makeText(getContext(), message, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    nameEditText.setText(intent.getQuery());
+                    String requestedVersion = intent.getGameVersion();
+                    if (!requestedVersion.isEmpty()) {
+                        int versionIndex = versionList.indexOf(requestedVersion);
+                        if (versionIndex >= 0) {
+                            gameVersionSpinner.setSelection(versionIndex);
+                            gameVersion.set(requestedVersion);
+                        } else {
+                            Toast.makeText(getContext(), "模型识别到版本 " + requestedVersion
+                                    + "，但当前版本列表没有该版本；保留现有版本筛选。", Toast.LENGTH_LONG).show();
+                        }
+                    }
+                    if (mode == PAGE_ID_DOWNLOAD_MOD) {
+                        int loaderIndex = switch (intent.getLoader()) {
+                            case "forge" -> 1;
+                            case "neoforge" -> 2;
+                            case "fabric" -> 3;
+                            case "quilt" -> 4;
+                            default -> 0;
+                        };
+                        binding.modloader.setSelection(loaderIndex);
+                        applyModLoader(loaderIndex);
+                    }
+                    pageOffset.set(0);
+                    search();
+                }).start();
+    }
+
     private void openBingSearch() {
         String keyword = Objects.requireNonNull(nameEditText.getText()).toString().trim();
         if (keyword.isEmpty()) {
