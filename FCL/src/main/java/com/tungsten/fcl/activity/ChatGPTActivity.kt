@@ -120,7 +120,7 @@ class ChatGPTActivity : FCLActivity() {
             transcript,
             ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT)
         )
-        root.addView(scrollView, LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        root.addView(scrollView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val composerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
