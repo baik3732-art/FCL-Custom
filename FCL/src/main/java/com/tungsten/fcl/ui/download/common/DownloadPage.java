@@ -1334,13 +1334,13 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                                     + "，但当前版本列表没有该版本；保留现有版本筛选。", Toast.LENGTH_LONG).show();
                         }
                     }
-                    if (mode == PAGE_ID_DOWNLOAD_MOD) {
+                    if (mode == PAGE_ID_DOWNLOAD_MOD && !"any".equals(intent.getLoader())) {
                         int loaderIndex = switch (intent.getLoader()) {
                             case "forge" -> 1;
                             case "neoforge" -> 2;
                             case "fabric" -> 3;
                             case "quilt" -> 4;
-                            default -> 0;
+                            default -> searchState.modLoaderPosition;
                         };
                         binding.modloader.setSelection(loaderIndex);
                         applyModLoader(loaderIndex);
