@@ -1308,9 +1308,15 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         }
         button.setEnabled(false);
         button.setText("理解需求中…");
-        Task.supplyAsync(() -> com.tungsten.fcl.ui.account.ApiSearchAssistant.interpret(
-                getContext(), request, resourceType))
-                .whenComplete(Schedulers.androidUIThread(), (intent, exception) -> {
+        Context searchContext = getContext();
+        Task.supplyAsync(() -> {
+            try {
+                return com.tungsten.fcl.ui.account.ApiSearchAssistant.interpret(
+                        searchContext, request, resourceType);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        }).whenComplete(Schedulers.androidUIThread(), (intent, exception) -> {
                     button.setEnabled(true);
                     button.setText("熙数 AI 搜索");
                     if (mode != pageId) return;
