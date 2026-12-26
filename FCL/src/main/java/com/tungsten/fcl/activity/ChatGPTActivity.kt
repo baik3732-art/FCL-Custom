@@ -18,6 +18,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
+import com.tungsten.fcl.setting.ConfigHolder
 import com.tungsten.fcl.setting.DownloadProviders
 import com.tungsten.fcl.setting.Profiles
 import com.tungsten.fcl.ui.account.ApiKeyStore
@@ -81,7 +82,8 @@ class ChatGPTActivity : FCLActivity() {
                 "搜索后要根据真实结果比较名称、作者、平台和版本；需要核对文件时调用 list_mod_versions，并优先匹配用户的 Minecraft 版本与加载器。" +
                 "用户只是想查看项目时调用 open_resource_in_syn。用户明确要求下载时，先调用 list_mod_versions；版本不明确时先询问用户，不要擅自挑选；确认目标版本后调用 download_resource_file。" +
                 "download_resource_file 只会弹出 SYN 原生下载确认框；只有用户点击确认才会进入启动器下载队列。不得声称已下载或安装，除非启动器实际报告成功。" +
-                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。缺少 Minecraft 版本或加载器时可以先问；也可以在版本未指定时搜索所有版本。用中文回答，简洁准确。"
+                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。缺少 Minecraft 版本或加载器时可以先问；也可以在版本未指定时搜索所有版本。用中文回答，简洁准确。" +
+                "特别注意：SYN 启动器本身可以在发送本轮请求前执行受限的本地模组清单扫描；这不是模型直接访问文件，也不需要 Tool Calling。若当前请求附带了标记为【SYN_LOCAL_MOD_SCAN】的系统上下文，其中 JSON 就是启动器刚刚实际扫描得到的结果。你必须读取 scan_status、profiles_found、mods_directories_found、jar_files_found、jar_files_included、unreadable_or_unrecognized、profile_diagnostics 和 mods 字段，并基于它们回答。绝不能声称 SYN 没有本地模组扫描能力，也不能让用户手动复制清单。若目录数或文件数为 0，应明确说这是扫描结果/路径发现问题，不能推断手机没有安装模组。若 scan_error 存在，说明扫描失败及其错误，不得伪造扫描结果。"
         )
 
     private fun restoreConversation() {
@@ -257,12 +259,24 @@ class ChatGPTActivity : FCLActivity() {
         addMessage("你", text)
         busy = true
         sendButton.isEnabled = false
-        statusView.text = if (shouldScanLocalMods(text)) "正在扫描全部 FCL 游戏实例…" else "SYN AI 正在思考…"
+        val scanLocalMods = shouldScanLocalMods(text)
+        statusView.text = if (scanLocalMods) "正在扫描全部 FCL 游戏实例…" else "SYN AI 正在思考…"
         lifecycleScope.launch {
             try {
+                // Run the native scan as a separate local step so its outcome remains visible
+                // even when the subsequent API request fails.
+                val scanContext = if (scanLocalMods) {
+                    withContext(Dispatchers.IO) {
+                        runCatching { scanAllLocalModsForAi() }.getOrElse { error ->
+                            JSONObject().put("scan_error", error.message ?: error.javaClass.simpleName).toString()
+                        }
+                    }
+                } else null
+                if (scanContext != null) {
+                    addMessage("SYN 本地扫描", describeLocalScanResult(scanContext))
+                    statusView.text = "本地扫描已完成 · 正在提交一次性 AI 分析…"
+                }
                 val answer = withContext(Dispatchers.IO) {
-                    val scanContext = if (shouldScanLocalMods(text)) runCatching { scanAllLocalModsForAi() }.getOrElse { error -> JSONObject().put("scan_error", error.message ?: error.javaClass.simpleName).toString() } else null
-                    if (scanContext != null) statusView.post { statusView.text = "本地扫描完成 · 正在提交一次性 AI 分析…" }
                     runAgentTurn(scanContext, text)
                 }
                 if (answer.isNotBlank()) addMessage("SYN AI", answer)
@@ -310,14 +324,55 @@ class ChatGPTActivity : FCLActivity() {
      * 本地模组体检意图：只在用户明确提到本地/已安装模组、扫描或体检时触发，
      * 避免普通在线模组搜索意外读取本地目录。
      */
-    private fun shouldScanLocalMods(text: String): Boolean {
-        val value = text.lowercase()
-        val localTerms = listOf("本地模组", "本地的模组", "已安装模组", "安装的模组", "我装的模组", "装了哪些模组", "手机里的模组", "手机上的模组", "手机里的mod", "手机上的mod", "模组体检", "mods 文件夹", "mods文件夹", "模组文件夹")
-        val actionTerms = listOf("扫描", "检查", "体检", "诊断", "兼容", "冲突", "分析")
-        return localTerms.any { value.contains(it) } ||
-            (actionTerms.any { value.contains(it) } &&
-                listOf("模组", "mod", "mods", "整合包").any { value.contains(it) } &&
-                listOf("本地", "手机", "所有实例", "所有版本", "已安装").any { value.contains(it) })
+    private fun shouldScanLocalMods(text: String): Boolean =
+        SynLocalModScanIntent.shouldScan(text)
+
+    private fun describeLocalScanResult(raw: String): String {
+        val result = runCatching { JSONObject(raw) }.getOrElse {
+            return "扫描结果无法解析：" + (it.message ?: it.javaClass.simpleName)
+        }
+        if (!result.isNull("scan_error")) {
+            return "本地扫描未能完成：" + result.optString("scan_error", "未知错误")
+        }
+        val status = result.optString("scan_status", "unknown")
+        val profiles = result.optInt("profiles_found")
+        val directories = result.optInt("mods_directories_found")
+        val jars = result.optInt("jar_files_found")
+        val included = result.optInt("jar_files_included")
+        val unreadable = result.optInt("unreadable_or_unrecognized")
+        val access = result.optBoolean("all_files_access_granted", false)
+        return buildString {
+            append("状态：").append(
+                when (status) {
+                    "completed" -> "扫描完成"
+                    "partial_access" -> "部分目录无法读取"
+                    "no_mods_directory_found" -> "没有发现 mods 目录（不代表没有安装模组）"
+                    else -> status
+                }
+            )
+            append("\n实例配置：").append(profiles)
+            append("\n发现 mods 目录：").append(directories)
+            append("\nJAR 文件：").append(jars)
+            append("（已纳入分析 ").append(included).append("）")
+            append("\n无法识别/读取：").append(unreadable)
+            append("\nAndroid 全文件访问权限：").append(if (access) "已授予" else "未确认")
+            if (result.optBoolean("truncated", false)) {
+                append("\n注意：清单达到扫描上限，另有 ")
+                    .append(result.optInt("omitted_files")).append(" 个文件未纳入。")
+            }
+            val profilesInfo = result.optJSONArray("profile_diagnostics")
+            if (profilesInfo != null && profilesInfo.length() > 0) {
+                append("\n实例目录检查：")
+                for (i in 0 until profilesInfo.length()) {
+                    val item = profilesInfo.optJSONObject(i) ?: continue
+                    append("\n- ").append(item.optString("profile", "未命名"))
+                        .append("：共享目录 ")
+                        .append(if (item.optBoolean("shared_mods_directory_found")) "有" else "无")
+                        .append("，独立版本目录 ")
+                        .append(item.optInt("version_mod_directories_found")).append(" 个")
+                }
+            }
+        }
     }
 
     /**
@@ -325,6 +380,11 @@ class ChatGPTActivity : FCLActivity() {
      * Paths are kept local; only profile/version labels and file metadata are sent to the model.
      */
     private fun scanAllLocalModsForAi(): String {
+        // ConfigHolder/Profiles are normally initialized by SplashActivity. Keep the scanner
+        // self-contained as well, so a future alternate entry point cannot silently scan zero profiles.
+        if (!ConfigHolder.isInit()) ConfigHolder.init()
+        if (Profiles.profiles.isEmpty()) Profiles.init()
+
         data class ModFile(
             val instance: String,
             val file: File,
@@ -351,7 +411,25 @@ class ChatGPTActivity : FCLActivity() {
         }
 
         val profilesSnapshot = Profiles.profiles.toList()
+        val profileDiagnostics = JSONArray()
         for (profile in profilesSnapshot) {
+            val profileRootMods = File(profile.gameDir, "mods")
+            val profileVersionsDir = File(profile.gameDir, "versions")
+            val versionDirectories = profileVersionsDir.listFiles()
+                ?.filter { it.isDirectory }
+                .orEmpty()
+            val versionModsDirectories = versionDirectories.count {
+                File(it, "mods").isDirectory
+            }
+            profileDiagnostics.put(
+                JSONObject()
+                    .put("profile", profile.name.ifBlank { "未命名实例" })
+                    .put("game_directory_exists", profile.gameDir.isDirectory)
+                    .put("shared_mods_directory_found", profileRootMods.isDirectory)
+                    .put("versions_directory_exists", profileVersionsDir.isDirectory)
+                    .put("version_directories_found", versionDirectories.size)
+                    .put("version_mod_directories_found", versionModsDirectories)
+            )
             val profileName = profile.name.ifBlank { "未命名实例" }
             registerModsDirectory(File(profile.gameDir, "mods"), "$profileName / 共享目录")
 
@@ -456,6 +534,7 @@ class ChatGPTActivity : FCLActivity() {
             .values.filter { it.size > 1 }
         val output = JSONObject()
             .put("profiles_found", profilesSnapshot.size)
+            .put("profile_diagnostics", profileDiagnostics)
             .put("mods_directories_found", directories.size)
             .put("inaccessible_mod_directories", inaccessibleDirectories)
             .put("all_files_access_granted", Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager())
@@ -549,12 +628,21 @@ class ChatGPTActivity : FCLActivity() {
             // Local inventory is collected before the API call and attached to this one request.
             // No model tool round-trip is needed, reducing API cost to a single completion.
             val requestMessages = history.map { JSONObject(it.toString()) }.toMutableList()
-            val lastUser = requestMessages.lastOrNull { it.optString("role") == "user" }
-                ?: throw IllegalStateException("缺少当前用户消息。")
-            lastUser.put(
-                "content",
-                originalUserText + "\n\n[以下是 SYN 本地扫描得到的模组清单。请基于这些事实分析；不要假设未列出的文件存在。]\n" +
-                    localScanContext
+            val currentUserIndex = requestMessages.indexOfLast { it.optString("role") == "user" }
+            if (currentUserIndex < 0) throw IllegalStateException("缺少当前用户消息。")
+            // Put the app-generated inventory in a dedicated system message immediately before
+            // the current user turn. This makes the native scan explicit to the model and prevents
+            // stale assistant replies in persisted history from claiming the capability is absent.
+            requestMessages.add(
+                currentUserIndex,
+                JSONObject()
+                    .put("role", "system")
+                    .put(
+                        "content",
+                        "【SYN_LOCAL_MOD_SCAN】以下 JSON 是 SYN 启动器在本机刚刚完成的只读模组扫描结果。" +
+                            "它不是模型直接访问文件所得；请按数据字段分析，并且不要声称没有本地扫描能力。" +
+                            "0 个目录/文件表示扫描路径未发现内容，不等于设备没有模组。\n" + localScanContext
+                    )
             )
             val response = requestChatCompletion(apiKey, model, requestMessages, includeTools = false)
             val choice = response.optJSONArray("choices")?.optJSONObject(0)
