@@ -17,6 +17,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
 import com.tungsten.fcl.setting.DownloadProviders
+import com.tungsten.fcl.setting.Profiles
 import com.tungsten.fcl.ui.account.ApiKeyStore
 import com.tungsten.fcl.ui.account.ApiSettingsDialog
 import com.tungsten.fcl.ui.download.DownloadUI
@@ -31,12 +32,16 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.ZipFile
 
 /**
  * Native SYN AI agent chat.
@@ -244,7 +249,8 @@ class ChatGPTActivity : FCLActivity() {
         val text = composer.text?.toString()?.trim().orEmpty()
         if (text.isEmpty()) return
         composer.setText("")
-        history += JSONObject().put("role", "user").put("content", text)
+        val userMessage = JSONObject().put("role", "user").put("content", text)
+        history += userMessage
         persistHistory()
         addMessage("你", text)
         busy = true
@@ -252,7 +258,11 @@ class ChatGPTActivity : FCLActivity() {
         statusView.text = "SYN AI 正在思考…"
         lifecycleScope.launch {
             try {
-                val answer = withContext(Dispatchers.IO) { runAgentTurn() }
+                val answer = withContext(Dispatchers.IO) {
+                    val scanContext = if (shouldScanLocalMods(text)) scanAllLocalModsForAi() else null
+                    if (scanContext != null) statusView.post { statusView.text = "本地扫描完成 · 正在提交一次性 AI 分析…" }
+                    runAgentTurn(scanContext, text)
+                }
                 if (answer.isNotBlank()) addMessage("SYN AI", answer)
                 updateApiStatus()
                 val downloadRequest = pendingDownload
@@ -293,11 +303,248 @@ class ChatGPTActivity : FCLActivity() {
         }
     }
 
-    private fun runAgentTurn(): String {
+
+    /**
+     * 本地模组体检意图：只在用户明确提到本地/已安装模组、扫描或体检时触发，
+     * 避免普通在线模组搜索意外读取本地目录。
+     */
+    private fun shouldScanLocalMods(text: String): Boolean {
+        val value = text.lowercase()
+        val localTerms = listOf("本地模组", "本地的模组", "已安装模组", "安装的模组", "mods 文件夹", "mods文件夹", "模组文件夹")
+        val actionTerms = listOf("扫描", "检查", "体检", "诊断", "兼容", "冲突", "分析")
+        return localTerms.any { value.contains(it) } ||
+            (actionTerms.any { value.contains(it) } &&
+                listOf("模组", "mod", "mods", "整合包").any { value.contains(it) } &&
+                listOf("本地", "手机", "所有实例", "所有版本", "已安装").any { value.contains(it) })
+    }
+
+    /**
+     * Scan every configured FCL profile and every known version run directory.
+     * Paths are kept local; only profile/version labels and file metadata are sent to the model.
+     */
+    private fun scanAllLocalModsForAi(): String {
+        data class ModFile(
+            val instance: String,
+            val file: File,
+            val fileName: String,
+            val size: Long,
+            var id: String = "",
+            var version: String = "",
+            var displayName: String = "",
+            var loader: String = "unknown",
+            var dependencies: List<String> = emptyList(),
+            var sha256: String = ""
+        )
+
+        val directories = LinkedHashMap<String, String>()
+        val profilesSnapshot = Profiles.profiles.toList()
+        for (profile in profilesSnapshot) {
+            val profileName = profile.name.ifBlank { "未命名实例" }
+            val rootMods = File(profile.gameDir, "mods")
+            if (rootMods.isDirectory) {
+                directories.putIfAbsent(rootMods.canonicalPath, "$profileName / 共享目录")
+            }
+            if (!profile.repository.isLoaded) continue
+            try {
+                profile.repository.getVersions().forEach { version ->
+                    val runDir = profile.repository.getRunDirectory(version.id)
+                    val modsDir = File(runDir, "mods")
+                    if (modsDir.isDirectory) {
+                        directories.putIfAbsent(
+                            modsDir.canonicalPath,
+                            "$profileName / ${version.id}"
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                // Keep other profiles available even if one profile's version list is damaged.
+            }
+        }
+
+        val records = ArrayList<ModFile>()
+        var unreadable = 0
+        var totalFiles = 0
+        for ((directoryPath, instanceLabel) in directories) {
+            val dir = File(directoryPath)
+            val files = dir.listFiles()?.filter { it.isFile && it.extension.equals("jar", true) }.orEmpty()
+            for (file in files) {
+                totalFiles++
+                if (records.size >= MAX_LOCAL_MODS_TO_ANALYZE) continue
+                val record = ModFile(instanceLabel, file, file.name, file.length())
+                try {
+                    ZipFile(file).use { zip ->
+                        val fabricText = readZipEntry(zip, "fabric.mod.json")
+                        val quiltText = readZipEntry(zip, "quilt.mod.json")
+                        val forgeText = readZipEntry(zip, "META-INF/mods.toml")
+                            ?: readZipEntry(zip, "META-INF/neoforge.mods.toml")
+                        val legacyText = readZipEntry(zip, "mcmod.info")
+                        when {
+                            fabricText != null -> {
+                                val json = JSONObject(fabricText)
+                                record.id = json.optString("id")
+                                record.version = json.optString("version")
+                                record.displayName = json.optString("name")
+                                record.loader = "fabric"
+                                val depends = json.optJSONObject("depends")
+                                record.dependencies = depends?.keys()?.asSequence()?.toList().orEmpty()
+                            }
+                            quiltText != null -> {
+                                val json = JSONObject(quiltText)
+                                val loader = json.optJSONObject("quilt_loader")
+                                record.id = loader?.optString("id").orEmpty()
+                                record.version = loader?.optString("version").orEmpty()
+                                record.displayName = loader?.optJSONObject("metadata")?.optString("name").orEmpty()
+                                record.loader = "quilt"
+                                val depends = loader?.optJSONArray("depends")
+                                if (depends != null) {
+                                    record.dependencies = (0 until depends.length()).mapNotNull {
+                                        depends.optJSONObject(it)?.optString("id")?.takeIf { id -> id.isNotBlank() }
+                                    }
+                                }
+                            }
+                            forgeText != null -> {
+                                record.id = Regex("(?m)^\\s*modId\\s*=\\s*[\"']([^\"']+)[\"']")
+                                    .find(forgeText)?.groupValues?.getOrNull(1).orEmpty()
+                                record.version = Regex("(?m)^\\s*version\\s*=\\s*[\"']([^\"']+)[\"']")
+                                    .find(forgeText)?.groupValues?.getOrNull(1).orEmpty()
+                                record.displayName = Regex("(?m)^\\s*displayName\\s*=\\s*[\"']([^\"']+)[\"']")
+                                    .find(forgeText)?.groupValues?.getOrNull(1).orEmpty()
+                                record.loader = if (zip.getEntry("META-INF/neoforge.mods.toml") != null) "neoforge" else "forge"
+                            }
+                            legacyText != null -> {
+                                val json = legacyText.trim()
+                                val first = if (json.startsWith("[")) JSONArray(json).optJSONObject(0) else JSONObject(json)
+                                record.id = first?.optString("modid").orEmpty()
+                                record.version = first?.optString("version").orEmpty()
+                                record.displayName = first?.optString("name").orEmpty()
+                                record.loader = "legacy/forge"
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    unreadable++
+                }
+                records += record
+            }
+        }
+
+        // Hash only same-size candidates: this confirms exact duplicate JARs without hashing every large file.
+        records.filter { it.size > 0 }.groupBy { it.size }.values
+            .filter { it.size > 1 }
+            .flatten()
+            .forEach { record ->
+                if (record.file.length() <= MAX_DUPLICATE_HASH_BYTES) {
+                    record.sha256 = runCatching { sha256(record.file) }.getOrDefault("")
+                }
+            }
+
+        val duplicateGroups = records.filter { it.sha256.isNotBlank() }
+            .groupBy { it.sha256 }
+            .values.filter { it.size > 1 }
+        val output = JSONObject()
+            .put("profiles_found", profilesSnapshot.size)
+            .put("mods_directories_found", directories.size)
+            .put("jar_files_found", totalFiles)
+            .put("jar_files_included", records.size)
+            .put("unreadable_or_unrecognized", unreadable)
+            .put("exact_duplicate_groups", duplicateGroups.size)
+        val instanceCounts = JSONObject()
+        records.groupBy { it.instance }.forEach { (name, list) -> instanceCounts.put(name, list.size) }
+        output.put("instance_counts", instanceCounts)
+
+        val mods = JSONArray()
+        records.forEach { record ->
+            val item = JSONObject()
+                .put("instance", record.instance)
+                .put("file", record.fileName)
+                .put("size_bytes", record.size)
+                .put("mod_id", record.id)
+                .put("name", record.displayName)
+                .put("version", record.version)
+                .put("loader_metadata", record.loader)
+            if (record.dependencies.isNotEmpty()) item.put("declared_dependencies", JSONArray(record.dependencies.take(30)))
+            if (record.sha256.isNotBlank()) item.put("sha256", record.sha256)
+            mods.put(item)
+        }
+        output.put("mods", mods)
+        if (totalFiles > records.size) {
+            output.put("truncated", true)
+            output.put("omitted_files", totalFiles - records.size)
+        }
+        if (duplicateGroups.isNotEmpty()) {
+            val duplicates = JSONArray()
+            duplicateGroups.forEach { group ->
+                duplicates.put(
+                    JSONObject()
+                        .put("sha256", group.first().sha256)
+                        .put("files", JSONArray(group.map { it.instance + " / " + it.fileName }))
+                )
+            }
+            output.put("exact_duplicates", duplicates)
+        }
+        return output.toString()
+    }
+
+    private fun readZipEntry(zip: ZipFile, name: String): String? {
+        val entry = zip.getEntry(name) ?: return null
+        if (entry.size > MAX_MOD_METADATA_BYTES) return null
+        return zip.getInputStream(entry).use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(4096)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count <= 0) break
+                total += count
+                if (total > MAX_MOD_METADATA_BYTES) return@use null
+                output.write(buffer, 0, count)
+            }
+            String(output.toByteArray(), StandardCharsets.UTF_8)
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count <= 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun runAgentTurn(localScanContext: String? = null, originalUserText: String = ""): String {
         val apiKey = ApiKeyStore.getApiKey(applicationContext)
             ?: throw IllegalStateException("请先点击 API 设置，保存熙数 API Key。")
         val model = ApiKeyStore.getDefaultModel(applicationContext)?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("请先打开右上角 API 设置，连接密钥并选择一个支持 Tool Calling 的模型。")
+
+        if (localScanContext != null) {
+            // Local inventory is collected before the API call and attached to this one request.
+            // No model tool round-trip is needed, reducing API cost to a single completion.
+            val requestMessages = history.map { JSONObject(it.toString()) }.toMutableList()
+            val lastUser = requestMessages.lastOrNull { it.optString("role") == "user" }
+                ?: throw IllegalStateException("缺少当前用户消息。")
+            lastUser.put(
+                "content",
+                originalUserText + "\n\n[以下是 SYN 本地扫描得到的模组清单。请基于这些事实分析；不要假设未列出的文件存在。]\n" +
+                    localScanContext
+            )
+            val response = requestChatCompletion(apiKey, model, requestMessages, includeTools = false)
+            val choice = response.optJSONArray("choices")?.optJSONObject(0)
+                ?: throw IllegalStateException("API 返回内容缺少 choices。")
+            val message = choice.optJSONObject("message")
+                ?: throw IllegalStateException("API 没有返回 assistant 消息。")
+            val answer = message.optString("content", "").ifBlank {
+                message.optString("refusal", "我暂时没有生成可显示的回复。")
+            }
+            history += JSONObject().put("role", "assistant").put("content", answer)
+            persistHistory()
+            return answer
+        }
 
         var executedToolCalls = 0
         repeat(MAX_TOOL_ROUNDS) {
@@ -348,7 +595,12 @@ class ChatGPTActivity : FCLActivity() {
         return "本轮工具调用次数已达到安全上限。我已经保留当前对话，你可以继续告诉我需要比较哪一项。"
     }
 
-    private fun requestChatCompletion(apiKey: String, model: String, messages: List<JSONObject>): JSONObject {
+    private fun requestChatCompletion(
+        apiKey: String,
+        model: String,
+        messages: List<JSONObject>,
+        includeTools: Boolean = true
+    ): JSONObject {
         val connection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/chat/completions")
             .openConnection() as HttpURLConnection
         connection.requestMethod = "POST"
@@ -363,8 +615,10 @@ class ChatGPTActivity : FCLActivity() {
         val body = JSONObject()
             .put("model", model)
             .put("messages", messageArray)
-            .put("tools", toolDefinitions())
-            .put("tool_choice", "auto")
+        if (includeTools) {
+            body.put("tools", toolDefinitions())
+                .put("tool_choice", "auto")
+        }
         try {
             connection.outputStream.use { output ->
                 output.write(body.toString().toByteArray(StandardCharsets.UTF_8))
@@ -773,6 +1027,9 @@ class ChatGPTActivity : FCLActivity() {
         private const val MAX_TOOL_ROUNDS = 5
         private const val MAX_TOOL_CALLS = 6
         private const val MAX_PERSISTED_MESSAGES = 80
+        private const val MAX_LOCAL_MODS_TO_ANALYZE = 200
+        private const val MAX_MOD_METADATA_BYTES = 256 * 1024
+        private const val MAX_DUPLICATE_HASH_BYTES = 512L * 1024L * 1024L
         private const val PREFS_NAME = "syn_ai_conversation"
         private const val KEY_HISTORY = "active_history"
     }
