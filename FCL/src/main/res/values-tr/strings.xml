@@ -2,14 +2,14 @@
 <resources>
     <string name="app_name_import">Modpack indir</string>
     <string name="splash_agreement">SYN oyun dosyalarını yönetmek ve okumak için depolama erişimine ihtiyaç duyar. Bu izin yalnızca başlatıcının dosya yönetimi ve oyun yükleme işlevleri için kullanılır.</string>
-    <string name="splash_permission_msg">Depolama izni yok; lütfen SYN'e gerekli erişim iznini verin.</string>
+    <string name="splash_permission_msg">Depolama izni yok; lütfen SYN uygulamasına gerekli erişim iznini verin.</string>
     <string name="splash_permission_grant">İzin ver</string>
     <string name="splash_permission_title">Depolama izni gerekli</string>
     <string name="splash_permission_close">Uygulamayı kapat</string>
     <string name="splash_permission_settings">Ayarlar</string>
     <string name="splash_permission_settings_msg">Asla İzin Verme seçeneğini seçtiniz. Lütfen depolama izinlerini ayarlardan manuel olarak verin.</string>
     <string name="notification_permission">SYN, kurulum ve oyun başlatma durumunu göstermek için bildirim iznine ihtiyaç duyar.</string>
-    <string name="splash_title">SYN'e hoş geldin</string>
+    <string name="splash_title">SYN uygulamasına hoş geldiniz</string>
     <string name="splash_eula_error">EULA alınamıyor, lütfen internet bağlantınızı kontrol edin.</string>
     <string name="splash_eula_next">Kabul et ve Devam et</string>
     <string name="splash_runtime_title">Yükle ya da uygulama çalışma zamanını güncelle</string>
