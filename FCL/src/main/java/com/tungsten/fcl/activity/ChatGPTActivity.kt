@@ -337,27 +337,32 @@ class ChatGPTActivity : FCLActivity() {
         )
 
         val directories = LinkedHashMap<String, String>()
+        fun registerModsDirectory(directory: File, label: String) {
+            if (!directory.isDirectory) return
+            val path = runCatching { directory.canonicalPath }.getOrElse { directory.absolutePath }
+            val previous = directories[path]
+            directories[path] = when {
+                previous == null -> label
+                previous.split(" + ").contains(label) -> previous
+                else -> "$previous + $label"
+            }
+        }
+
         val profilesSnapshot = Profiles.profiles.toList()
         for (profile in profilesSnapshot) {
             val profileName = profile.name.ifBlank { "未命名实例" }
-            val rootMods = File(profile.gameDir, "mods")
-            if (rootMods.isDirectory) {
-                directories.putIfAbsent(rootMods.canonicalPath, "$profileName / 共享目录")
-            }
-            if (!profile.repository.isLoaded) continue
-            try {
-                profile.repository.getVersions().forEach { version ->
-                    val runDir = profile.repository.getRunDirectory(version.id)
-                    val modsDir = File(runDir, "mods")
-                    if (modsDir.isDirectory) {
-                        directories.putIfAbsent(
-                            modsDir.canonicalPath,
-                            "$profileName / ${version.id}"
-                        )
-                    }
-                }
-            } catch (_: Exception) {
-                // Keep other profiles available even if one profile's version list is damaged.
+            registerModsDirectory(File(profile.gameDir, "mods"), "$profileName / 共享目录")
+
+            // Enumerate the on-disk versions directory directly. This also discovers profiles
+            // whose repositories have never been selected/loaded in the current app session.
+            val versionDirectories = File(profile.gameDir, "versions").listFiles()
+                ?.filter { it.isDirectory }
+                .orEmpty()
+            for (versionDirectory in versionDirectories) {
+                registerModsDirectory(
+                    File(versionDirectory, "mods"),
+                    "$profileName / ${versionDirectory.name}"
+                )
             }
         }
 
@@ -1029,7 +1034,7 @@ class ChatGPTActivity : FCLActivity() {
         private const val MAX_PERSISTED_MESSAGES = 80
         private const val MAX_LOCAL_MODS_TO_ANALYZE = 200
         private const val MAX_MOD_METADATA_BYTES = 256 * 1024
-        private const val MAX_DUPLICATE_HASH_BYTES = 512L * 1024L * 1024L
+        private const val MAX_DUPLICATE_HASH_BYTES = 256L * 1024L * 1024L
         private const val PREFS_NAME = "syn_ai_conversation"
         private const val KEY_HISTORY = "active_history"
     }
