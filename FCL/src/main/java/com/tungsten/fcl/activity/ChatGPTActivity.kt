@@ -12,6 +12,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
 import com.tungsten.fcl.setting.DownloadProviders
 import com.tungsten.fcl.ui.account.ApiKeyStore
@@ -51,6 +52,7 @@ class ChatGPTActivity : FCLActivity() {
     private val history = ArrayList<JSONObject>()
     private var busy = false
     private var pendingHandoffId: String? = null
+    private var pendingDownload: Pair<String, String>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -182,10 +184,16 @@ class ChatGPTActivity : FCLActivity() {
                 val answer = withContext(Dispatchers.IO) { runAgentTurn() }
                 if (answer.isNotBlank()) addMessage("SYN AI", answer)
                 updateApiStatus()
-                val handoff = pendingHandoffId
-                if (handoff != null) {
-                    pendingHandoffId = null
-                    openNativeResource(handoff)
+                val downloadRequest = pendingDownload
+                if (downloadRequest != null) {
+                    pendingDownload = null
+                    confirmNativeDownload(downloadRequest.first, downloadRequest.second)
+                } else {
+                    val handoff = pendingHandoffId
+                    if (handoff != null) {
+                        pendingHandoffId = null
+                        openNativeResource(handoff)
+                    }
                 }
             } catch (error: Exception) {
                 val message = error.message?.take(500) ?: error.javaClass.simpleName
@@ -336,11 +344,19 @@ class ChatGPTActivity : FCLActivity() {
         )
         val open = function(
             "open_resource_in_syn",
-            "用户已经选定资源并要求下载或安装时，打开 SYN 原生资源详情页。实际下载由用户在原生页面确认。",
+            "用户想先查看项目详情时，打开 SYN 原生资源详情页。",
             JSONObject().put("result_id", stringProperty("search_mods 返回的资源 ID")),
             JSONArray().put("result_id")
         )
-        return JSONArray().put(search).put(version).put(open)
+        val download = function(
+            "download_resource_file",
+            "用户明确要求下载时使用。先调用 list_mod_versions，选择一个实际存在文件 URL 的版本，再调用此工具。工具只会请求 SYN 显示下载确认，不会静默下载。",
+            JSONObject()
+                .put("result_id", stringProperty("search_mods 返回的资源 ID"))
+                .put("version_id", stringProperty("list_mod_versions 返回的可下载版本 ID")),
+            JSONArray().put("result_id").put("version_id")
+        )
+        return JSONArray().put(search).put(version).put(open).put(download)
     }
 
     private fun executeTool(name: String, args: JSONObject): JSONObject {
@@ -356,7 +372,29 @@ class ChatGPTActivity : FCLActivity() {
                     .put("ok", true)
                     .put("title", entry.mod.title ?: "")
                     .put("source", entry.source)
-                    .put("handoff", "SYN 原生详情页将在本轮回答后打开；用户需要在详情页确认版本并点击下载。")
+                    .put("handoff", "SYN 原生详情页将在本轮回答后打开。")
+            }
+            "download_resource_file" -> {
+                val id = args.optString("result_id")
+                val versionId = args.optString("version_id")
+                val entry = SynAiResourceCache.get(id)
+                    ?: return JSONObject().put("ok", false).put("error", "资源 ID 已过期，请重新搜索。")
+                val version = SynAiResourceCache.getVersion(id, versionId)
+                    ?: return JSONObject().put("ok", false).put("error", "版本 ID 不存在或不属于这个项目，请重新查询版本。")
+                if (entry.pageId == DownloadUI.PAGE_ID_DOWNLOAD_WORLD) {
+                    return JSONObject().put("ok", false).put("error", "世界文件请先打开 SYN 原生详情页并使用保存流程。")
+                }
+                if (version.file() == null || version.file().url().isBlank()) {
+                    return JSONObject().put("ok", false).put("error", "这个版本没有可用文件 URL。")
+                }
+                pendingDownload = Pair(id, versionId)
+                JSONObject()
+                    .put("ok", true)
+                    .put("title", entry.mod.title ?: "")
+                    .put("filename", version.file().filename() ?: "")
+                    .put("version", version.version() ?: "")
+                    .put("confirmation_required", true)
+                    .put("note", "已请求 SYN 显示下载确认；只有用户点击确认后才会进入原生下载队列。")
             }
             else -> JSONObject().put("ok", false).put("error", "未注册的工具：" + name)
         }
@@ -483,11 +521,16 @@ class ChatGPTActivity : FCLActivity() {
         val versions = JSONArray()
         try {
             val iterator = entry.mod.data.loadVersions(entry.repository).limit(8).iterator()
+            var versionIndex = 0
             while (iterator.hasNext()) {
                 val item = iterator.next()
                 val file = item.file()
+                val canDownload = file != null && !file.url().isNullOrBlank()
+                val versionId = if (canDownload) SynAiResourceCache.putVersion(resultId, versionIndex, item) else ""
                 versions.put(
                     JSONObject()
+                        .put("version_id", versionId)
+                        .put("downloadable", canDownload)
                         .put("name", item.name() ?: "")
                         .put("version", item.version() ?: "")
                         .put("release_type", item.versionType()?.name ?: "")
@@ -496,6 +539,7 @@ class ChatGPTActivity : FCLActivity() {
                         .put("loaders", JSONArray((item.loaders() ?: emptyList()).map { it.name }))
                         .put("published", item.datePublished()?.toString() ?: "")
                 )
+                versionIndex++
             }
         } catch (error: Exception) {
             return JSONObject().put("ok", false).put("error", error.message?.take(240) ?: error.javaClass.simpleName)
@@ -505,6 +549,47 @@ class ChatGPTActivity : FCLActivity() {
             .put("project", entry.mod.title ?: "")
             .put("source", entry.source)
             .put("versions", versions)
+    }
+
+    private fun confirmNativeDownload(resultId: String, versionId: String) {
+        val entry = SynAiResourceCache.get(resultId)
+        val version = SynAiResourceCache.getVersion(resultId, versionId)
+        if (entry == null || version == null) {
+            addMessage("SYN AI", "下载请求已失效，请重新搜索并查询版本。")
+            return
+        }
+        val filename = version.file()?.filename().orEmpty()
+        AlertDialog.Builder(this)
+            .setTitle("确认下载到 SYN")
+            .setMessage(
+                "资源：" + (entry.mod.title ?: "") +
+                    "\n版本：" + (version.version() ?: version.name() ?: "") +
+                    "\n文件：" + filename +
+                    "\n\n确认后将使用 SYN 原生下载队列。"
+            )
+            .setPositiveButton("确认下载") { _, _ ->
+                try {
+                    val main = MainActivity.getInstance()
+                    val manager = main.uiManager
+                    manager.switchUI(manager.downloadUI)
+                    manager.downloadUI.showDownloadPage(entry.pageId)
+                    main.window.decorView.postDelayed({
+                        try {
+                            manager.downloadUI.downloadPage.downloadAiVersion(version, entry.pageId)
+                            addMessage("SYN AI", "已将 " + filename + " 提交给 SYN 原生下载队列。")
+                            finish()
+                        } catch (error: Exception) {
+                            addMessage("SYN AI", "提交下载失败：" + (error.message ?: error.javaClass.simpleName))
+                        }
+                    }, 450)
+                } catch (error: Exception) {
+                    addMessage("SYN AI", "无法连接 SYN 原生下载器：" + (error.message ?: error.javaClass.simpleName))
+                }
+            }
+            .setNegativeButton("取消") { _, _ ->
+                addMessage("SYN AI", "已取消下载，没有提交任何文件。")
+            }
+            .show()
     }
 
     private fun openNativeResource(resultId: String) {
@@ -585,11 +670,23 @@ private object SynAiResourceCache {
 
     private val nextId = AtomicInteger(0)
     private val entries = ConcurrentHashMap<String, Entry>()
+    private val versions = ConcurrentHashMap<String, Pair<String, RemoteMod.Version>>()
 
     fun put(mod: RemoteMod, repository: RemoteModRepository, pageId: Int, source: String): String {
         val id = "syn-" + nextId.incrementAndGet()
         entries[id] = Entry(mod, repository, pageId, source)
         return id
+    }
+
+    fun putVersion(resultId: String, index: Int, version: RemoteMod.Version): String {
+        val id = resultId + "-v-" + index
+        versions[id] = Pair(resultId, version)
+        return id
+    }
+
+    fun getVersion(resultId: String, versionId: String): RemoteMod.Version? {
+        val cached = versions[versionId] ?: return null
+        return if (cached.first == resultId) cached.second else null
     }
 
     fun get(id: String): Entry? = entries[id]
