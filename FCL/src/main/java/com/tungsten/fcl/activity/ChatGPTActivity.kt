@@ -212,12 +212,8 @@ class ChatGPTActivity : FCLActivity() {
     private fun runAgentTurn(): String {
         val apiKey = ApiKeyStore.getApiKey(applicationContext)
             ?: throw IllegalStateException("请先点击 API 设置，保存熙数 API Key。")
-        val model = ApiKeyStore.getDefaultModel(applicationContext)?.takeIf { it.isNotBlank() } ?: run {
-            val discovered = ApiKeyStore.fetchModels(apiKey).modelIds.firstOrNull()
-                ?: throw IllegalStateException("API 没有返回可用模型，请检查账号额度和模型权限。")
-            ApiKeyStore.saveDefaultModel(applicationContext, discovered)
-            discovered
-        }
+        val model = ApiKeyStore.getDefaultModel(applicationContext)?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("请先打开右上角 API 设置，连接密钥并选择一个支持 Tool Calling 的模型。")
 
         repeat(MAX_TOOL_ROUNDS) {
             val response = requestChatCompletion(apiKey, model, history)
@@ -277,8 +273,6 @@ class ChatGPTActivity : FCLActivity() {
             .put("messages", messageArray)
             .put("tools", toolDefinitions())
             .put("tool_choice", "auto")
-            .put("parallel_tool_calls", false)
-            .put("temperature", 0.2)
         try {
             connection.outputStream.use { output ->
                 output.write(body.toString().toByteArray(StandardCharsets.UTF_8))
