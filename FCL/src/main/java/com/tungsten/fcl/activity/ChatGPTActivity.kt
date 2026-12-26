@@ -118,7 +118,10 @@ class ChatGPTActivity : FCLActivity() {
         }
         scrollView.addView(
             transcript,
-            ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT)
+            android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+            )
         )
         root.addView(scrollView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -267,7 +270,7 @@ class ChatGPTActivity : FCLActivity() {
         connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
         connection.setRequestProperty("Accept", "application/json")
         val messageArray = JSONArray()
-        messages.forEach { messageArray.put(message) }
+        messages.forEach { message -> messageArray.put(message) }
         val body = JSONObject()
             .put("model", model)
             .put("messages", messageArray)
