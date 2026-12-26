@@ -79,6 +79,7 @@
     <string name="account_api_save_connect">保存并连接</string>
     <string name="account_api_cancel">取消</string>
     <string name="account_api_delete">删除密钥</string>
+    <string name="account_api_deleted">已删除 API 密钥。</string>
     <string name="account_api_empty">请先输入 API Key。</string>
     <string name="account_api_storage_error">无法安全保存 API 密钥。</string>
     <string name="account_api_saved_unverified">密钥已加密保存，但暂时无法验证连接。</string>
