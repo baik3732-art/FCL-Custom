@@ -1,3 +1,29 @@
+## [1.3.8.6] - 2026-12-26
+
+### 中文
+
+#### 🔐 API 密钥输入体验修复
+1. API Key 输入框改用普通文本输入类型，避免主动触发部分厂商的密码安全键盘；密钥仍默认以圆点遮蔽。
+2. 增加独立「粘贴」按钮，从系统剪贴板粘贴完整密钥，不再依赖键盘是否提供粘贴菜单。
+3. 增加显示/隐藏切换，便于确认粘贴内容，同时避免默认明文展示。
+4. 保留 Android Keystore AES-GCM 本地加密存储；不将密钥写入日志或仓库。
+5. AI 搜索功能暂缓，不纳入本次版本。
+
+#### 验证状态
+- 需要 CI、Debug APK 构建和 Android 实机验证；不同厂商输入法是否不再弹出安全键盘仍需在目标设备确认。
+
+### English
+
+#### API key input usability fix
+1. Use a normal text IME input type to avoid explicitly invoking OEM password keyboards; keep the key visually masked by default.
+2. Add a dedicated paste button that reads the full key from the system clipboard without relying on the keyboard's paste menu.
+3. Add a show/hide control for checking the pasted value while keeping it hidden by default.
+4. Keep local AES-GCM encryption backed by Android Keystore; never log or commit the credential.
+5. Defer AI-assisted search; it is not part of this version.
+
+#### Validation
+- CI, Debug APK build and Android device validation are required. Confirm the OEM keyboard behavior on the target device.
+
 ## [1.3.8.5] - 2026-12-26
 
 ### 中文
