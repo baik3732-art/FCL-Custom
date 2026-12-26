@@ -58,6 +58,7 @@ public final class ApiKeyStore {
         preferences(context).edit()
                 .putString(CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
                 .putString(IV, Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
+                .remove(MODEL_ID)
                 .apply();
     }
 
