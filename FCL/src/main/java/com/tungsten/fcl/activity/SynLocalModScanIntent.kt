@@ -26,11 +26,11 @@ internal object SynLocalModScanIntent {
     fun shouldScan(text: String): Boolean {
         val value = text.lowercase(Locale.ROOT).trim()
         if (value.isEmpty()) return false
-        if (explicitLocalPhrases.any(value::contains)) return true
+        if (explicitLocalPhrases.any { value.contains(it) }) return true
 
-        val asksToInspect = actionTerms.any(value::contains)
-        val mentionsMods = modTerms.any(value::contains)
-        val specifiesLocalScope = localScopeTerms.any(value::contains)
+        val asksToInspect = actionTerms.any { value.contains(it) }
+        val mentionsMods = modTerms.any { value.contains(it) }
+        val specifiesLocalScope = localScopeTerms.any { value.contains(it) }
         return asksToInspect && mentionsMods && specifiesLocalScope
     }
 }
