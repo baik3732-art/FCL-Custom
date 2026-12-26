@@ -1,7 +1,11 @@
 package com.tungsten.fcl.ui.account;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.text.InputType;
+import android.text.method.PasswordTransformationMethod;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -37,11 +41,54 @@ public final class ApiSettingsDialog {
         EditText keyInput = new EditText(context);
         keyInput.setSingleLine(true);
         keyInput.setSaveEnabled(false);
-        keyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        // Keep the IME input type as ordinary text so OEM "secure password keyboards"
+        // are not selected. Mask only the on-screen characters.
+        keyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_NORMAL);
+        keyInput.setTransformationMethod(PasswordTransformationMethod.getInstance());
+        keyInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         keyInput.setHint(configured
                 ? context.getString(R.string.account_api_key_keep_hint)
                 : context.getString(R.string.account_api_key_hint));
-        content.addView(keyInput);
+        LinearLayout keyRow = new LinearLayout(context);
+        keyRow.setOrientation(LinearLayout.HORIZONTAL);
+        keyRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        keyRow.addView(keyInput, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button paste = new Button(context);
+        paste.setText(R.string.account_api_key_paste);
+        paste.setOnClickListener(view -> {
+            ClipboardManager clipboard = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard == null || !clipboard.hasPrimaryClip()
+                    || clipboard.getPrimaryClip() == null
+                    || clipboard.getPrimaryClip().getItemCount() == 0) {
+                Toast.makeText(context, R.string.account_api_clipboard_empty, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            CharSequence copied = clipboard.getPrimaryClip().getItemAt(0).coerceToText(context);
+            if (copied == null || copied.length() == 0) {
+                Toast.makeText(context, R.string.account_api_clipboard_empty, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            keyInput.setText(copied.toString().trim());
+            keyInput.setSelection(keyInput.length());
+        });
+        keyRow.addView(paste);
+
+        Button visibility = new Button(context);
+        visibility.setText(R.string.account_api_show_key);
+        visibility.setOnClickListener(view -> {
+            boolean currentlyMasked = keyInput.getTransformationMethod() != null;
+            int selection = keyInput.getSelectionStart();
+            keyInput.setTransformationMethod(currentlyMasked ? null : PasswordTransformationMethod.getInstance());
+            visibility.setText(currentlyMasked
+                    ? R.string.account_api_hide_key : R.string.account_api_show_key);
+            if (selection >= 0 && selection <= keyInput.length()) {
+                keyInput.setSelection(selection);
+            }
+        });
+        keyRow.addView(visibility);
+        content.addView(keyRow);
 
         TextView status = new TextView(context);
         status.setText(configured
