@@ -255,11 +255,11 @@ class ChatGPTActivity : FCLActivity() {
         addMessage("你", text)
         busy = true
         sendButton.isEnabled = false
-        statusView.text = "SYN AI 正在思考…"
+        statusView.text = if (shouldScanLocalMods(text)) "正在扫描全部 FCL 游戏实例…" else "SYN AI 正在思考…"
         lifecycleScope.launch {
             try {
                 val answer = withContext(Dispatchers.IO) {
-                    val scanContext = if (shouldScanLocalMods(text)) scanAllLocalModsForAi() else null
+                    val scanContext = if (shouldScanLocalMods(text)) runCatching { scanAllLocalModsForAi() }.getOrElse { error -> JSONObject().put("scan_error", error.message ?: error.javaClass.simpleName).toString() } else null
                     if (scanContext != null) statusView.post { statusView.text = "本地扫描完成 · 正在提交一次性 AI 分析…" }
                     runAgentTurn(scanContext, text)
                 }
@@ -310,7 +310,7 @@ class ChatGPTActivity : FCLActivity() {
      */
     private fun shouldScanLocalMods(text: String): Boolean {
         val value = text.lowercase()
-        val localTerms = listOf("本地模组", "本地的模组", "已安装模组", "安装的模组", "mods 文件夹", "mods文件夹", "模组文件夹")
+        val localTerms = listOf("本地模组", "本地的模组", "已安装模组", "安装的模组", "我装的模组", "装了哪些模组", "mods 文件夹", "mods文件夹", "模组文件夹")
         val actionTerms = listOf("扫描", "检查", "体检", "诊断", "兼容", "冲突", "分析")
         return localTerms.any { value.contains(it) } ||
             (actionTerms.any { value.contains(it) } &&
