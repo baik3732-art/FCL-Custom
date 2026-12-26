@@ -1,3 +1,33 @@
+## [1.3.8.7] - 2026-12-26
+
+### 中文
+
+#### 🏷️ 启动器品牌统一
+1. 用户可见的启动器名称统一为 **SYN**，覆盖应用名称、启动欢迎文案、关于页面及主要语言资源。
+2. Gradle 根项目名称改为 SYN。
+3. 保留 Android applicationId `com.tungsten.fcl`、内部 FCL 包名/类名，避免破坏现有安装更新关系和应用数据。
+4. 保留现有本地音乐目录 `Music/SYN 2IR`，避免已有音乐文件失去入口。
+5. 新增对话式 AI Agent 设计文档；本版本尚未实现聊天界面、模型工具调用或 AI 下载执行。
+
+#### 验证边界
+- 等待 ARM64 CI 编译、单元测试及 APK 检查。
+- 需要在目标 Android 设备确认安装覆盖与品牌显示。
+- AI Agent 仍处于计划阶段，熙数模型的 Tool Calling 能力尚待真实账户验证。
+
+### English
+
+#### Launcher branding
+1. Normalize the visible launcher name to **SYN** across the app label, welcome copy, About page and primary locale resources.
+2. Rename the Gradle root project to SYN.
+3. Keep the Android applicationId `com.tungsten.fcl` and internal FCL packages/classes to preserve update compatibility and app data.
+4. Keep the existing `Music/SYN 2IR` folder so existing local tracks remain available.
+5. Add the conversational AI Agent design plan; this release does not yet implement the chat UI, model tool calling or AI-driven downloads.
+
+#### Validation boundaries
+- ARM64 CI compilation, unit tests and APK inspection are pending.
+- Verify in-place installation and branding on the target Android device.
+- The AI Agent remains a plan; Tool Calling must still be verified with the user's actual Xishu account/model.
+
 ## [1.3.8.6] - 2026-12-26
 
 ### 中文
