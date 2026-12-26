@@ -85,6 +85,7 @@
     <string name="account_api_saved_unverified">密钥已加密保存，但暂时无法验证连接。</string>
     <string name="account_api_http_error">密钥已保存，但模型列表接口返回 HTTP %1$d。</string>
     <string name="account_api_connected">连接成功，可用模型：%1$d 个。</string>
+    <string name="account_api_select_model">选择模型（需支持工具调用 / Function Calling）</string>
     <string name="account_api_no_models">接口有响应，但没有返回可用模型。</string>
     <string name="account_create">创建账户</string>
     <string name="account_create_offline">创建离线账户</string>
