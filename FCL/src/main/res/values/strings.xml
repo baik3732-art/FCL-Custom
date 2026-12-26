@@ -102,6 +102,7 @@
     <string name="account_api_saved_unverified">Key saved securely, but the connection could not be verified.</string>
     <string name="account_api_http_error">Key saved, but the model-list endpoint returned HTTP %1$d.</string>
     <string name="account_api_connected">Connected. %1$d models are available.</string>
+    <string name="account_api_select_model">Select a model (must support Tool Calling)</string>
     <string name="account_api_no_models">Connection responded, but no models were returned.</string>
     <string name="account_create">Create Account</string>
     <string name="account_create_offline">Create Offline Account</string>
