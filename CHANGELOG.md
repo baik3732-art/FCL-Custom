@@ -1,3 +1,35 @@
+## [1.3.8.6] - 2026-12-26
+
+### 中文
+
+#### 🔎 熙数 API 辅助搜索（首个可用闭环）
+1. 在下载搜索工具区增加「熙数 AI 搜索」入口。
+2. 用户用自然语言描述资源需求后，熙数模型只负责提取关键词、Minecraft 版本和加载器条件。
+3. 解析结果回填现有搜索框与筛选器，再由 SYN 原有 Modrinth / MC百科 / CurseForge 等搜索流程检索真实资源。
+4. AI 不生成项目 ID、文件 ID 或下载链接，不直接下载、不访问本地文件；详情、下载和安装仍由 SYN 原生流程处理。
+5. 普通搜索不调用模型；只有主动点击「熙数 AI 搜索」才产生模型请求。
+6. 版本号更新为 1.3.8.6（versionCode 1386）。
+
+#### 验证边界
+- 需要 CI 编译与回归测试，并用真实熙数账号验证模型的 Chat Completions 兼容性。
+- 本次不实现聊天机器人、长期对话、工具调用或独立 Agent。
+- Debug 构建仍需 Android 实机验证后才能考虑合并发布。
+
+### English
+
+#### Xishu API-assisted resource search
+1. Add a Xishu AI Search action to the download search tools.
+2. The model only converts natural-language requests into search keywords, Minecraft version and loader filters.
+3. SYN applies those filters and runs its existing resource providers; project and file metadata still come from the providers.
+4. The model cannot invent project/file IDs or download URLs and does not download or access local files.
+5. Normal search never calls the model; a model request is made only when the user explicitly taps Xishu AI Search.
+6. Bump version to 1.3.8.6 (versionCode 1386).
+
+#### Validation boundary
+- CI compilation/regression tests and a real Xishu account test of Chat Completions compatibility are required.
+- No chatbot, persistent conversation, tool calling or standalone agent is included.
+- Device validation is required before merge/release.
+
 ## [1.3.8.5] - 2026-12-26
 
 ### 中文
