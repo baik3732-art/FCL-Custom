@@ -5,9 +5,9 @@
 #### 🤖 SYN 对话式 AI Agent（首个可用实现）
 1. 将搜索页原有 ChatGPT 入口改为 SYN 原生 AI 对话界面，支持连续多轮上下文对话。
 2. 通过熙数 API 的 OpenAI 兼容 `/chat/completions` 接口请求模型，并启用标准 Tool Calling。
-3. 注册受限工具：搜索模组/整合包/资源包/光影/世界，查询项目版本、Minecraft 版本与加载器信息。
-4. 搜索复用 SYN 现有 Modrinth 与 CurseForge 仓库及下载源配置，不再使用简单的关键词翻译流程。
-5. AI 可将用户选定的搜索结果交接给 SYN 原生详情页；下载、校验和安装继续使用启动器原有逻辑。
+3. 注册受限工具：搜索模组/整合包/资源包/光影/世界，查询项目版本、Minecraft 版本与加载器信息。模组聚合搜索严格复用现有优先级：Modrinth → MC百科可安装作者关联结果 → CurseForge 兜底。
+4. 搜索复用 SYN 现有 Modrinth、MC百科可安装回退与 CurseForge 兜底链及下载源配置，不再使用简单的关键词翻译流程。
+5. API 设置连接后可选择可用模型（所选模型仍须实际支持 Tool Calling）。AI 可将用户选定的搜索结果交接给 SYN 原生详情页；下载、校验和安装继续使用启动器原有逻辑。
 6. API Key 继续由 Android Keystore AES-GCM 加密保存在本机；AI 工具没有任意文件系统访问能力。
 7. 版本号更新为 1.3.8.8（versionCode 1388）。
 
@@ -23,8 +23,8 @@
 1. Replace the former ChatGPT web shortcut in the search area with a native SYN chat screen and multi-turn conversation history.
 2. Call Xishu's OpenAI-compatible `/chat/completions` endpoint and enable standard Tool Calling.
 3. Register allow-listed tools to search mods, modpacks, resource packs, shader packs and worlds, and inspect project versions, game versions and loaders.
-4. Reuse SYN's existing Modrinth and CurseForge repositories and download-source configuration rather than translating prompts into keywords.
-5. Hand a user-selected result to SYN's native detail page; downloading, integrity checks and installation remain in the launcher's existing flow.
+4. Reuse SYN's existing source priority chain for mod aggregation: Modrinth, then verified installable MC百科 author-linked projects, then CurseForge fallback. Avoid prompt-to-keyword translation.
+5. Allow selection of an available API model after connecting (the chosen model must still be verified to support Tool Calling). Hand a user-selected result to SYN's native detail page; downloading, integrity checks and installation remain in the launcher's existing flow.
 6. Keep API credentials encrypted locally with Android Keystore AES-GCM; the AI tools do not have arbitrary filesystem access.
 7. Bump the app to 1.3.8.8 (versionCode 1388).
 
