@@ -1751,4 +1751,26 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         RemoteModInfoPage page = new RemoteModInfoPage(getContext(), FCLPage.PAGE_ID_TEMP, this, mod, callback);
         UIManager.getInstance().getDownloadUI().showTempPage(page);
     }
+
+
+    /**
+     * Opens an AI-selected result through the same native detail page and download callback
+     * used by ordinary search results. The caller must stay on the UI thread.
+     */
+    public void openAiResult(RemoteMod mod, int targetPageId) {
+        if (mod == null) {
+            throw new IllegalArgumentException("AI resource result is missing");
+        }
+        if (targetPageId != PAGE_ID_DOWNLOAD_MOD
+                && targetPageId != PAGE_ID_DOWNLOAD_MODPACK
+                && targetPageId != PAGE_ID_DOWNLOAD_RESOURCE_PACK
+                && targetPageId != PAGE_ID_DOWNLOAD_SHADER_PACK
+                && targetPageId != PAGE_ID_DOWNLOAD_WORLD) {
+            throw new IllegalArgumentException("Unsupported AI resource page: " + targetPageId);
+        }
+        if (!isTypeReady(targetPageId)) {
+            switchType(targetPageId);
+        }
+        openModDetail(mod);
+    }
 }
