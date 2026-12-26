@@ -118,6 +118,27 @@
             android:dividerHeight="0dp" />
 
         <androidx.appcompat.widget.LinearLayoutCompat
+            android:id="@+id/api_settings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_container_transparent_clickable"
+            android:clickable="true"
+            android:focusable="true"
+            android:orientation="horizontal"
+            android:padding="10dp"
+            android:stateListAnimator="@xml/anim_scale">
+
+            <com.tungsten.fcllibrary.component.view.FCLTextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:singleLine="true"
+                android:text="@string/account_api_entry"
+                app:use_theme_color="true" />
+
+        </androidx.appcompat.widget.LinearLayoutCompat>
+
+        <androidx.appcompat.widget.LinearLayoutCompat
             android:id="@+id/add_login_server"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
