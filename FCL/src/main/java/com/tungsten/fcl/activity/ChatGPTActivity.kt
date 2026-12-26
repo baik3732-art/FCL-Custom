@@ -167,7 +167,7 @@ class ChatGPTActivity : FCLActivity() {
         val model = ApiKeyStore.getDefaultModel(this)
         statusView.text = when {
             !ApiKeyStore.isConfigured(this) -> "尚未配置熙数 API · 点击右上角设置"
-            model.isNullOrBlank() -> "API Key 已保存 · 首次发送时自动读取可用模型"
+            model.isNullOrBlank() -> "API Key 已保存 · 请在 API 设置中选择模型"
             else -> "熙数 API 已配置 · 模型：" + model
         }
     }
