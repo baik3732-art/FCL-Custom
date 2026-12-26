@@ -7,8 +7,8 @@
 2. 本地读取 JAR 内的 Fabric、Quilt、Forge、NeoForge 与旧版 mcmod.info 元数据，提取模组 ID、名称、版本及可识别的依赖信息。
 3. 对同文件大小的候选文件计算 SHA-256，识别跨实例完全相同的重复 JAR；不向模型发送绝对文件路径。
 4. 扫描结果在本地整理后直接附加到本轮用户请求中，使用一次不带 Tool Calling 的模型请求完成分析，避免额外的“模型调用工具→工具结果→模型总结”往返。
-5. 普通在线资源搜索不会触发本地扫描；未识别文件、目录异常和扫描截断会作为明确状态提供给模型，避免把缺失数据当作不存在。
-6. 限制单次最多纳入 200 个 JAR 元数据，单个元数据最大 256 KiB；SHA-256 只针对同大小候选文件，且单文件不超过 512 MiB。
+5. 普通在线资源搜索不会触发本地扫描；未识别文件、不可访问目录、Android 全文件访问权限状态和扫描截断会作为明确状态提供给模型，避免把缺失数据当作不存在。
+6. 限制单次最多纳入 200 个 JAR 元数据，单个元数据最大 256 KiB；SHA-256 只针对同大小候选文件，且单文件不超过 256 MiB。
 7. 版本更新为 1.3.8.9（versionCode 1389）。
 
 #### 验证边界
@@ -24,7 +24,7 @@
 3. Compute SHA-256 only for same-size duplicate candidates to identify byte-identical JARs across instances. Absolute local paths are not sent to the model.
 4. Attach the locally prepared inventory to the current user message and make one model completion without Tool Calling, avoiding an extra tool-call round trip.
 5. Ordinary online resource search does not trigger local scanning. Unreadable files, scan errors and truncation are reported explicitly.
-6. Bound the scan to 200 JAR entries, 256 KiB per metadata entry, and SHA-256 hashing only for same-size candidates up to 512 MiB per file.
+6. Bound the scan to 200 JAR entries, 256 KiB per metadata entry, and SHA-256 hashing only for same-size candidates up to 256 MiB per file.
 7. Bump version to 1.3.8.9 (versionCode 1389).
 
 #### Validation boundaries
