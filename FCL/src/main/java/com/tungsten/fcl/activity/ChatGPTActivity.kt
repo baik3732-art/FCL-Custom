@@ -122,7 +122,13 @@ class ChatGPTActivity : FCLActivity() {
         try {
             val maxMessages = MAX_PERSISTED_MESSAGES
             if (history.size > maxMessages + 1) {
-                history.subList(1, history.size - maxMessages).clear()
+                // Trim complete turns so assistant tool_calls stay paired with role=tool replies.
+                while (history.size > maxMessages + 1) {
+                    val nextUser = (2 until history.size).firstOrNull {
+                        history[it].optString("role") == "user"
+                    } ?: break
+                    history.subList(1, nextUser).clear()
+                }
             }
             val array = JSONArray()
             history.forEach { array.put(it) }
@@ -293,6 +299,7 @@ class ChatGPTActivity : FCLActivity() {
         val model = ApiKeyStore.getDefaultModel(applicationContext)?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("请先打开右上角 API 设置，连接密钥并选择一个支持 Tool Calling 的模型。")
 
+        var executedToolCalls = 0
         repeat(MAX_TOOL_ROUNDS) {
             val response = requestChatCompletion(apiKey, model, history)
             val choice = response.optJSONArray("choices")?.optJSONObject(0)
@@ -325,7 +332,12 @@ class ChatGPTActivity : FCLActivity() {
                 } catch (_: Exception) {
                     throw IllegalStateException("AI 工具参数不是有效 JSON：" + name)
                 }
-                val result = executeTool(name, arguments)
+                val result = if (executedToolCalls >= MAX_TOOL_CALLS) {
+                    JSONObject().put("ok", false).put("error", "本轮工具调用已达到安全上限，请缩小任务或分多轮进行。")
+                } else {
+                    executedToolCalls++
+                    executeTool(name, arguments)
+                }
                 history += JSONObject()
                     .put("role", "tool")
                     .put("tool_call_id", callId)
@@ -444,6 +456,9 @@ class ChatGPTActivity : FCLActivity() {
                 val id = args.optString("result_id")
                 val entry = SynAiResourceCache.get(id)
                     ?: return JSONObject().put("ok", false).put("error", "资源 ID 已过期，请重新搜索。")
+                if (pendingDownload != null || pendingHandoffId != null) {
+                    return JSONObject().put("ok", false).put("error", "本轮已有一个待确认的资源操作，请先完成或取消。")
+                }
                 pendingHandoffId = id
                 JSONObject()
                     .put("ok", true)
@@ -463,6 +478,9 @@ class ChatGPTActivity : FCLActivity() {
                 }
                 if (version.file() == null || version.file().url().isBlank()) {
                     return JSONObject().put("ok", false).put("error", "这个版本没有可用文件 URL。")
+                }
+                if (pendingDownload != null || pendingHandoffId != null) {
+                    return JSONObject().put("ok", false).put("error", "本轮已有一个待确认的资源操作，请先完成或取消。")
                 }
                 pendingDownload = Pair(id, versionId)
                 JSONObject()
@@ -753,6 +771,7 @@ class ChatGPTActivity : FCLActivity() {
 
     companion object {
         private const val MAX_TOOL_ROUNDS = 5
+        private const val MAX_TOOL_CALLS = 6
         private const val MAX_PERSISTED_MESSAGES = 80
         private const val PREFS_NAME = "syn_ai_conversation"
         private const val KEY_HISTORY = "active_history"
