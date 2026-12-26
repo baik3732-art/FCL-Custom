@@ -274,7 +274,7 @@ class ChatGPTActivity : FCLActivity() {
                 } else null
                 if (scanContext != null) {
                     addMessage("SYN 本地扫描", describeLocalScanResult(scanContext))
-                    statusView.text = "本地扫描已完成 · 正在提交一次性 AI 分析…"
+                    statusView.text = "本地扫描结果已生成 · 正在提交一次性 AI 分析…"
                 }
                 val answer = withContext(Dispatchers.IO) {
                     runAgentTurn(scanContext)
@@ -427,7 +427,7 @@ class ChatGPTActivity : FCLActivity() {
                     .put("game_directory_exists", profile.gameDir.isDirectory)
                     .put("shared_mods_directory_found", profileRootMods.isDirectory)
                     .put("versions_directory_exists", profileVersionsDir.isDirectory)
-                    .put("version_directories_found", versionDirectories.size)
+                    .put("version_directories_found", profileVersionDirectories.size)
                     .put("version_mod_directories_found", versionModsDirectories)
             )
             val profileName = profile.name.ifBlank { "未命名实例" }
