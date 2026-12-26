@@ -121,8 +121,16 @@ public final class ApiSearchAssistant {
             this.loader = loader;
         }
 
-        public String getQuery() { return query; }
-        public String getGameVersion() { return gameVersion; }
-        public String getLoader() { return loader; }
+        public String getQuery() {
+            return query;
+        }
+
+        public String getGameVersion() {
+            return gameVersion;
+        }
+
+        public String getLoader() {
+            return loader;
+        }
     }
 }
