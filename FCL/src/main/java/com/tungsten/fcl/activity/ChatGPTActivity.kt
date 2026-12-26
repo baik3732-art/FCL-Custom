@@ -64,13 +64,13 @@ class ChatGPTActivity : FCLActivity() {
                 "content",
                 "你是 SYN 启动器内的 Minecraft 资源助手。你可以自然地多轮对话，并且只能通过提供的受限工具操作资源。" +
                     "当用户要查找模组、整合包、资源包、光影或世界时，调用 search_mods，不要假装已经搜索。" +
-                    "默认聚合搜索必须遵循 SYN 现有优先级：Modrinth → MC百科已验证可安装的作者关联项目 → CurseForge 兜底；不要并行绕过这条链。" +
+                    "模组聚合搜索必须遵循 SYN 现有优先级：Modrinth → MC百科已验证可安装的作者关联项目 → CurseForge 兜底；其他资源类型遵循 SYN 已有的 Modrinth 优先、CurseForge 兜底规则，不要并行绕过搜索链。" +
                     "搜索后要根据真实结果比较名称、作者、平台和版本；需要核对文件时调用 list_mod_versions，并优先匹配用户的 Minecraft 版本与加载器。" +
                     "用户只是想查看项目时调用 open_resource_in_syn。用户明确要求下载时，先调用 list_mod_versions；版本不明确时先询问用户，不要擅自挑选；确认目标版本后调用 download_resource_file。" +
                     "download_resource_file 只会弹出 SYN 原生下载确认框；只有用户点击确认才会进入启动器下载队列。不得声称已下载或安装，除非启动器实际报告成功。" +
                     "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。缺少 Minecraft 版本或加载器时可以先问；也可以在版本未指定时搜索所有版本。用中文回答，简洁准确。"
             )
-        addMessage("SYN AI", "你好！我是 SYN AI。你可以直接和我聊天，也可以让我搜索模组、检查版本，再把选中的资源交给 SYN 原生下载页面。")
+        addMessage("SYN AI", "你好！我是 SYN AI。你可以直接聊天、查找 Minecraft 资源、比较文件版本，也可以让我发起下载；提交前会由 SYN 弹出确认框。")
         updateApiStatus()
     }
 
@@ -471,7 +471,14 @@ class ChatGPTActivity : FCLActivity() {
             .put("query", query)
             .put("content_type", contentType)
             .put("game_version", gameVersion)
-            .put("source_policy", if (source == "all") "Modrinth -> MC百科 installable fallback -> CurseForge fallback" else source)
+            .put(
+                "source_policy",
+                if (source != "all") source else when (contentType) {
+                    "mod", "mods" -> "Modrinth -> MC百科 installable fallback -> CurseForge fallback"
+                    "world", "worlds" -> "CurseForge"
+                    else -> "Modrinth -> CurseForge fallback"
+                }
+            )
             .put("results", results)
             .put("source_errors", errors)
             .put("note", "结果由 SYN 原有搜索链实时查询；下载前仍需通过详情页确认具体文件。")
