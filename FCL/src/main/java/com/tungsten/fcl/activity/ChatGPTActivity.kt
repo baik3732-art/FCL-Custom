@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Build
+import android.os.Environment
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -368,10 +370,16 @@ class ChatGPTActivity : FCLActivity() {
 
         val records = ArrayList<ModFile>()
         var unreadable = 0
+        var inaccessibleDirectories = 0
         var totalFiles = 0
         for ((directoryPath, instanceLabel) in directories) {
             val dir = File(directoryPath)
-            val files = dir.listFiles()?.filter { it.isFile && it.extension.equals("jar", true) }.orEmpty()
+            val listedFiles = dir.listFiles()
+            if (listedFiles == null) {
+                inaccessibleDirectories++
+                continue
+            }
+            val files = listedFiles.filter { it.isFile && it.extension.equals("jar", true) }
             for (file in files) {
                 totalFiles++
                 if (records.size >= MAX_LOCAL_MODS_TO_ANALYZE) continue
@@ -449,6 +457,8 @@ class ChatGPTActivity : FCLActivity() {
         val output = JSONObject()
             .put("profiles_found", profilesSnapshot.size)
             .put("mods_directories_found", directories.size)
+            .put("inaccessible_mod_directories", inaccessibleDirectories)
+            .put("all_files_access_granted", Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager())
             .put("jar_files_found", totalFiles)
             .put("jar_files_included", records.size)
             .put("unreadable_or_unrecognized", unreadable)
