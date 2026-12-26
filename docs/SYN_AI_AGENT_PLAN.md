@@ -19,7 +19,7 @@
 ## Not yet verified / not claimed
 
 - The actual Xishu account/model must be tested for Chat Completions Tool Calling. A successful `/models` request does not guarantee the selected model accepts `tools`.
-- CI compilation, focused tests, APK content verification and ARM64 artifact upload must pass.
+- CI compilation, full JVM suite, focused regression tests, APK content verification and ARM64 Debug artifact upload passed on commit `b51ec7696cc856fb2225b37bc0316111c9c7dd98` (run 51946518544; artifact 17910769658).
 - The native chat UI and result handoff must be tested on HONOR Android 15.
 - Conversation history is currently in-memory for the active chat activity only; it is not persisted across app restarts.
 - The agent does not silently download or install. A selected version must be confirmed in SYN's native dialog before it enters the download queue.
