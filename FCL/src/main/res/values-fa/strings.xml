@@ -423,7 +423,7 @@
     <string name="install_failed_malformed">فایل های دانلود شده خراب هستند. می توانید سعی کنید این مشکل را با جابجایی به میرور دانلود دیگری برطرف کنید.</string>
     <string name="install_failed_optifine_conflict">نمی توان فابریک، اپتیفاین و فورج را روی ماینکرفت ۱.۱۳ یا بالاتر نصب کرد.</string>
     <string name="install_failed_optifine_forge_1.17">برای نسخه ماینکرفت ۱.۱۷.۱ یا پایین تر، فورج فقط از اپتیفاین H1 Pre2 یا جدیدتر پشتیبانی می کند. می توانید آنها را در تب نسخه های فوری نصب کنید.</string>
-    <string name="install_failed_version_mismatch">این کتابخانه به نسخه بازی %s نیاز دارد، اما نسخه نصب شده %s است.</string>
+    <string name="install_failed_version_mismatch">این کتابخانه به نسخه بازی %1$s نیاز دارد، اما نسخه نصب شده %2$s است.</string>
     <string name="install_installer_change_version">نسخه %s با نسخه فعلی بازی سازگار نیست. اینجا را کلیک کنید تا آن را با نسخه دیگری جایگزین کنید یا آن را حذف کنید.</string>
     <string name="install_installer_choose">نسخه %s خود را انتخاب کنید</string>
     <string name="install_installer_depend">%s نیاز دارد</string>
