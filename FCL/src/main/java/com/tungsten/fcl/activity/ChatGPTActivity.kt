@@ -368,20 +368,35 @@ class ChatGPTActivity : FCLActivity() {
         val contentType = args.optString("content_type", "mod").lowercase()
         val gameVersion = args.optString("game_version", "").trim()
         val source = args.optString("source", "all").lowercase()
-        val targets = repositoryTargets(contentType).filter {
-            source == "all" || source == it.source
-        }
-        if (targets.isEmpty()) {
+        val targets = repositoryTargets(contentType)
+        if (targets.isEmpty() || (source != "all" && source != "modrinth" && source != "curseforge")) {
             return JSONObject().put("ok", false).put("error", "不支持的资源类型或来源：" + contentType + " / " + source)
         }
 
-        val results = JSONArray()
+        val pageId = targets.first().pageId
+        val resolved = ArrayList<Pair<RemoteMod, RepoTarget>>()
         val errors = JSONArray()
-        val provider = DownloadProviders.getDownloadProvider()
-        for (target in targets) {
+        if (source == "all") {
             try {
-                val search = target.repository.search(
-                    provider,
+                // Follow the exact same configured source chain as ordinary SYN search:
+                // Modrinth -> verified installable MC百科 author links -> CurseForge fallback.
+                val main = MainActivity.getInstance()
+                val found = main.uiManager.downloadUI.downloadPage
+                    .searchAiResources(query, gameVersion, pageId, 8)
+                for (mod in found) {
+                    val curse = mod.data is com.tungsten.fclcore.mod.curse.CurseAddon
+                    val target = targets.firstOrNull { it.source == if (curse) "curseforge" else "modrinth" }
+                    if (target != null) resolved.add(Pair(mod, target))
+                }
+            } catch (error: Exception) {
+                errors.put(JSONObject().put("source", "all").put("error", error.message?.take(180) ?: error.javaClass.simpleName))
+            }
+        } else {
+            val selected = targets.firstOrNull { it.source == source }
+                ?: return JSONObject().put("ok", false).put("error", "当前资源类型不支持来源：" + source)
+            try {
+                val search = selected.repository.search(
+                    DownloadProviders.getDownloadProvider(),
                     gameVersion,
                     null,
                     0,
@@ -391,34 +406,37 @@ class ChatGPTActivity : FCLActivity() {
                     RemoteModRepository.SortOrder.DESC
                 )
                 val iterator = search.results.limit(8).iterator()
-                while (iterator.hasNext()) {
-                    val mod = iterator.next()
-                    val id = SynAiResourceCache.put(mod, target.repository, target.pageId, target.source)
-                    results.put(
-                        JSONObject()
-                            .put("result_id", id)
-                            .put("title", mod.title ?: "")
-                            .put("author", mod.author ?: "")
-                            .put("slug", mod.slug ?: "")
-                            .put("project_id", mod.modID ?: "")
-                            .put("source", target.source)
-                            .put("description", mod.description?.take(240) ?: "")
-                            .put("downloads", mod.downloadCount)
-                            .put("project_url", mod.pageUrl ?: "")
-                    )
-                }
+                while (iterator.hasNext()) resolved.add(Pair(iterator.next(), selected))
             } catch (error: Exception) {
-                errors.put(JSONObject().put("source", target.source).put("error", error.message?.take(180) ?: error.javaClass.simpleName))
+                errors.put(JSONObject().put("source", selected.source).put("error", error.message?.take(180) ?: error.javaClass.simpleName))
             }
+        }
+
+        val results = JSONArray()
+        for ((mod, target) in resolved) {
+            val id = SynAiResourceCache.put(mod, target.repository, target.pageId, target.source)
+            results.put(
+                JSONObject()
+                    .put("result_id", id)
+                    .put("title", mod.title ?: "")
+                    .put("author", mod.author ?: "")
+                    .put("slug", mod.slug ?: "")
+                    .put("project_id", mod.modID ?: "")
+                    .put("source", target.source)
+                    .put("description", mod.description?.take(240) ?: "")
+                    .put("downloads", mod.downloadCount)
+                    .put("project_url", mod.pageUrl ?: "")
+            )
         }
         return JSONObject()
             .put("ok", results.length() > 0)
             .put("query", query)
             .put("content_type", contentType)
             .put("game_version", gameVersion)
+            .put("source_policy", if (source == "all") "Modrinth -> MC百科 installable fallback -> CurseForge fallback" else source)
             .put("results", results)
             .put("source_errors", errors)
-            .put("note", "结果由 SYN 仓库实时查询；下载前仍需通过详情页确认具体文件。")
+            .put("note", "结果由 SYN 原有搜索链实时查询；下载前仍需通过详情页确认具体文件。")
     }
 
     private fun repositoryTargets(contentType: String): List<RepoTarget> {
