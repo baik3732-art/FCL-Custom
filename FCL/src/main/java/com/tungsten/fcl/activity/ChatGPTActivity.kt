@@ -1,91 +1,580 @@
 package com.tungsten.fcl.activity
 
-import android.annotation.SuppressLint
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.view.KeyEvent
+import android.view.Gravity
 import android.view.View
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.ProgressBar
-import com.tungsten.fcl.R
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
+import com.tungsten.fcl.setting.DownloadProviders
+import com.tungsten.fcl.ui.account.ApiKeyStore
+import com.tungsten.fcl.ui.account.ApiSettingsDialog
+import com.tungsten.fcl.ui.download.DownloadUI
+import com.tungsten.fclcore.mod.RemoteMod
+import com.tungsten.fclcore.mod.RemoteModRepository
+import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository
+import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository
 import com.tungsten.fcllibrary.component.FCLActivity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
-/** Embedded ChatGPT page; no launcher-managed VPN is required. */
+/**
+ * Native SYN AI agent chat.
+ *
+ * Only the allow-listed resource tools below can be called by the model. Search and version
+ * inspection reuse launcher's repositories. Opening a result hands it to SYN's native detail
+ * and download flow; the AI never receives filesystem access.
+ */
 class ChatGPTActivity : FCLActivity() {
-    private var webView: WebView? = null
-    private var progressBar: ProgressBar? = null
+    private lateinit var transcript: LinearLayout
+    private lateinit var scrollView: ScrollView
+    private lateinit var composer: EditText
+    private lateinit var sendButton: Button
+    private lateinit var statusView: TextView
+    private val history = ArrayList<JSONObject>()
+    private var busy = false
+    private var pendingHandoffId: String? = null
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_web)
-        progressBar = findViewById(R.id.progress)
-        webView = findViewById(R.id.web_view)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        buildChatUi()
+        history += JSONObject()
+            .put("role", "system")
+            .put(
+                "content",
+                "你是 SYN 启动器内的 Minecraft 资源助手。你可以自然地多轮对话，并且只能通过提供的工具查询资源。" +
+                    "当用户要查找模组、整合包、资源包、光影或世界时，必须调用 search_mods，不能假装已经搜索。" +
+                    "搜索后要根据真实返回结果比较名称、作者、平台和版本；需要核对版本时调用 list_mod_versions。" +
+                    "只有用户明确选择某个资源并要求打开、安装或下载时，才调用 open_resource_in_syn。" +
+                    "该工具会打开 SYN 原生资源详情页；最后的版本选择、下载确认、校验和安装均由 SYN 原生下载流程完成。" +
+                    "不要声称已下载或安装，除非用户在原生页面完成操作。不要请求或输出 API Key，不要尝试访问任意文件、路径或网络地址。" +
+                    "缺少 Minecraft 版本或加载器时可以先问用户；也可以在版本未指定时搜索所有版本。用中文回答，简洁但要准确。"
+            )
+        addMessage("SYN AI", "你好！我是 SYN AI。你可以直接和我聊天，也可以让我搜索模组、检查版本，再把选中的资源交给 SYN 原生下载页面。")
+        updateApiStatus()
+    }
 
-        val view = webView ?: return
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
-        view.webViewClient = object : WebViewClient() {
-            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                progressBar?.visibility = View.VISIBLE
+    private fun buildChatUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setBackgroundColor(Color.rgb(18, 22, 29))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = TextView(this).apply {
+            text = "SYN AI"
+            textSize = 21f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        header.addView(title, LinearLayout.LayoutParams(0, dp(42), 1f))
+        val apiButton = Button(this).apply {
+            text = "API 设置"
+            setOnClickListener {
+                ApiSettingsDialog.show(this@ChatGPTActivity)
+                window.decorView.postDelayed({ updateApiStatus() }, 500)
+            }
+        }
+        header.addView(apiButton)
+        root.addView(header)
+
+        statusView = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(2), 0, 0, dp(6))
+        }
+        root.addView(statusView)
+
+        scrollView = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        transcript = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        scrollView.addView(
+            transcript,
+            ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT)
+        )
+        root.addView(scrollView, LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+
+        val composerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+        }
+        composer = EditText(this).apply {
+            hint = "输入消息，例如：帮我找一个轻量 Fabric 小地图模组"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            textSize = 14f
+            minLines = 1
+            maxLines = 4
+            isSingleLine = false
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(Color.rgb(39, 46, 57), dp(12))
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND) {
+                    sendCurrentMessage()
+                    true
+                } else false
+            }
+        }
+        composerRow.addView(composer, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        sendButton = Button(this).apply {
+            text = "发送"
+            setOnClickListener { sendCurrentMessage() }
+        }
+        val sendParams = LinearLayout.LayoutParams(dp(76), dp(48)).apply {
+            marginStart = dp(8)
+        }
+        composerRow.addView(sendButton, sendParams)
+        root.addView(composerRow)
+        setContentView(root)
+    }
+
+    private fun updateApiStatus() {
+        val model = ApiKeyStore.getDefaultModel(this)
+        statusView.text = when {
+            !ApiKeyStore.isConfigured(this) -> "尚未配置熙数 API · 点击右上角设置"
+            model.isNullOrBlank() -> "API Key 已保存 · 首次发送时自动读取可用模型"
+            else -> "熙数 API 已配置 · 模型：" + model
+        }
+    }
+
+    private fun sendCurrentMessage() {
+        if (busy) return
+        val text = composer.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) return
+        composer.setText("")
+        history += JSONObject().put("role", "user").put("content", text)
+        addMessage("你", text)
+        busy = true
+        sendButton.isEnabled = false
+        statusView.text = "SYN AI 正在思考…"
+        lifecycleScope.launch {
+            try {
+                val answer = withContext(Dispatchers.IO) { runAgentTurn() }
+                if (answer.isNotBlank()) addMessage("SYN AI", answer)
+                updateApiStatus()
+                val handoff = pendingHandoffId
+                if (handoff != null) {
+                    pendingHandoffId = null
+                    openNativeResource(handoff)
+                }
+            } catch (error: Exception) {
+                val message = error.message?.take(500) ?: error.javaClass.simpleName
+                addMessage("SYN AI", "请求失败：" + message)
+                statusView.text = "请求失败 · 请检查 API 设置和网络"
+            } finally {
+                busy = false
+                sendButton.isEnabled = true
+            }
+        }
+    }
+
+    private fun runAgentTurn(): String {
+        val apiKey = ApiKeyStore.getApiKey(applicationContext)
+            ?: throw IllegalStateException("请先点击 API 设置，保存熙数 API Key。")
+        var model = ApiKeyStore.getDefaultModel(applicationContext)
+        if (model.isNullOrBlank()) {
+            val models = ApiKeyStore.fetchModels(apiKey).modelIds
+            model = models.firstOrNull()
+                ?: throw IllegalStateException("API 没有返回可用模型，请检查账号额度和模型权限。")
+            ApiKeyStore.saveDefaultModel(applicationContext, model)
+        }
+
+        repeat(MAX_TOOL_ROUNDS) {
+            val response = requestChatCompletion(apiKey, model, history)
+            val choice = response.optJSONArray("choices")?.optJSONObject(0)
+                ?: throw IllegalStateException("API 返回内容缺少 choices。")
+            val message = choice.optJSONObject("message")
+                ?: throw IllegalStateException("API 没有返回 assistant 消息。")
+            val calls = message.optJSONArray("tool_calls")
+
+            val assistantMessage = JSONObject().put("role", "assistant")
+            if (!message.isNull("content")) assistantMessage.put("content", message.opt("content"))
+            if (calls != null && calls.length() > 0) assistantMessage.put("tool_calls", calls)
+            history += assistantMessage
+
+            if (calls == null || calls.length() == 0) {
+                return message.optString("content", "").ifBlank {
+                    message.optString("refusal", "我暂时没有生成可显示的回复。")
+                }
             }
 
-            override fun onPageFinished(view: WebView, url: String) {
-                progressBar?.visibility = View.GONE
-                CookieManager.getInstance().flush()
+            for (index in 0 until calls.length()) {
+                val call = calls.optJSONObject(index) ?: continue
+                val callId = call.optString("id")
+                val function = call.optJSONObject("function")
+                    ?: throw IllegalStateException("模型返回了不完整的工具调用。")
+                val name = function.optString("name")
+                val rawArguments = function.optString("arguments", "{}")
+                val arguments = try {
+                    JSONObject(rawArguments)
+                } catch (_: Exception) {
+                    throw IllegalStateException("AI 工具参数不是有效 JSON：" + name)
+                }
+                val result = executeTool(name, arguments)
+                history += JSONObject()
+                    .put("role", "tool")
+                    .put("tool_call_id", callId)
+                    .put("content", result.toString())
             }
         }
-        view.webChromeClient = WebChromeClient()
-        view.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            databaseEnabled = true
-            setSupportZoom(false)
-            allowFileAccess = false
-            allowContentAccess = true
-            javaScriptCanOpenWindowsAutomatically = false
-            setSupportMultipleWindows(false)
+        return "本轮工具调用次数已达到安全上限。我已经保留当前对话，你可以继续告诉我需要比较哪一项。"
+    }
+
+    private fun requestChatCompletion(apiKey: String, model: String, messages: List<JSONObject>): JSONObject {
+        val connection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/chat/completions")
+            .openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 15000
+        connection.readTimeout = 60000
+        connection.doOutput = true
+        connection.setRequestProperty("Authorization", "Bearer " + apiKey)
+        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        connection.setRequestProperty("Accept", "application/json")
+        val messageArray = JSONArray()
+        messages.forEach { messageArray.put(message) }
+        val body = JSONObject()
+            .put("model", model)
+            .put("messages", messageArray)
+            .put("tools", toolDefinitions())
+            .put("tool_choice", "auto")
+            .put("parallel_tool_calls", false)
+            .put("temperature", 0.2)
+        try {
+            connection.outputStream.use { output ->
+                output.write(body.toString().toByteArray(StandardCharsets.UTF_8))
+            }
+            val status = connection.responseCode
+            val input = if (status in 200..299) connection.inputStream else connection.errorStream
+            val text = input?.use { stream ->
+                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).readText()
+            }.orEmpty()
+            if (status !in 200..299) {
+                val detail = try {
+                    JSONObject(text).optJSONObject("error")?.optString("message")
+                } catch (_: Exception) {
+                    null
+                }
+                if (status == 400 && detail.isNullOrBlank()) {
+                    throw IllegalStateException("模型可能不支持 Tool Calling（HTTP 400），请在 API 设置中更换支持工具调用的模型。")
+                }
+                throw IllegalStateException("熙数 API HTTP " + status + "：" + (detail?.take(300) ?: text.take(300)))
+            }
+            return JSONObject(text)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun toolDefinitions(): JSONArray {
+        fun stringProperty(description: String) = JSONObject()
+            .put("type", "string")
+            .put("description", description)
+        fun function(name: String, description: String, properties: JSONObject, required: JSONArray): JSONObject {
+            return JSONObject()
+                .put("type", "function")
+                .put(
+                    "function",
+                    JSONObject()
+                        .put("name", name)
+                        .put("description", description)
+                        .put(
+                            "parameters",
+                            JSONObject()
+                                .put("type", "object")
+                                .put("properties", properties)
+                                .put("required", required)
+                                .put("additionalProperties", false)
+                        )
+                )
         }
 
-        // This app is included in the VPN; a WebView-only proxy would bypass the TUN.
-        view.loadUrl(CHATGPT_URL)
+        val searchProperties = JSONObject()
+            .put("query", stringProperty("Minecraft 资源搜索关键词"))
+            .put("content_type", stringProperty("资源类型：mod、modpack、resource_pack、shader_pack 或 world"))
+            .put("game_version", stringProperty("Minecraft 版本；留空表示不限定版本"))
+            .put("source", stringProperty("来源：all、modrinth 或 curseforge"))
+        val search = function(
+            "search_mods",
+            "使用 SYN 已有的资源仓库搜索 Minecraft 项目，返回可继续查询版本的真实结果 ID。",
+            searchProperties,
+            JSONArray().put("query")
+        )
+        val version = function(
+            "list_mod_versions",
+            "列出一次搜索结果的可用文件版本、适用 Minecraft 版本和加载器。",
+            JSONObject().put("result_id", stringProperty("search_mods 返回的资源 ID")),
+            JSONArray().put("result_id")
+        )
+        val open = function(
+            "open_resource_in_syn",
+            "用户已经选定资源并要求下载或安装时，打开 SYN 原生资源详情页。实际下载由用户在原生页面确认。",
+            JSONObject().put("result_id", stringProperty("search_mods 返回的资源 ID")),
+            JSONArray().put("result_id")
+        )
+        return JSONArray().put(search).put(version).put(open)
     }
 
-    override fun onPause() {
-        webView?.onPause()
-        CookieManager.getInstance().flush()
-        super.onPause()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        webView?.onResume()
-    }
-
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            val view = webView
-            if (view != null && view.canGoBack()) view.goBack() else finish()
-            return true
+    private fun executeTool(name: String, args: JSONObject): JSONObject {
+        return when (name) {
+            "search_mods" -> searchMods(args)
+            "list_mod_versions" -> listVersions(args.optString("result_id"))
+            "open_resource_in_syn" -> {
+                val id = args.optString("result_id")
+                val entry = SynAiResourceCache.get(id)
+                    ?: return JSONObject().put("ok", false).put("error", "资源 ID 已过期，请重新搜索。")
+                pendingHandoffId = id
+                JSONObject()
+                    .put("ok", true)
+                    .put("title", entry.mod.title ?: "")
+                    .put("source", entry.source)
+                    .put("handoff", "SYN 原生详情页将在本轮回答后打开；用户需要在详情页确认版本并点击下载。")
+            }
+            else -> JSONObject().put("ok", false).put("error", "未注册的工具：" + name)
         }
-        return super.onKeyDown(keyCode, event)
     }
 
-    override fun onDestroy() {
-        webView?.apply {
-            stopLoading()
-            removeAllViews()
-            destroy()
+    private fun searchMods(args: JSONObject): JSONObject {
+        val query = args.optString("query").trim()
+        if (query.isBlank()) return JSONObject().put("ok", false).put("error", "搜索关键词不能为空。")
+        val contentType = args.optString("content_type", "mod").lowercase()
+        val gameVersion = args.optString("game_version", "").trim()
+        val source = args.optString("source", "all").lowercase()
+        val targets = repositoryTargets(contentType).filter {
+            source == "all" || source == it.source
         }
-        webView = null
-        progressBar = null
-        super.onDestroy()
+        if (targets.isEmpty()) {
+            return JSONObject().put("ok", false).put("error", "不支持的资源类型或来源：" + contentType + " / " + source)
+        }
+
+        val results = JSONArray()
+        val errors = JSONArray()
+        val provider = DownloadProviders.getDownloadProvider()
+        for (target in targets) {
+            try {
+                val search = target.repository.search(
+                    provider,
+                    gameVersion,
+                    null,
+                    0,
+                    8,
+                    query,
+                    RemoteModRepository.SortType.POPULARITY,
+                    RemoteModRepository.SortOrder.DESC
+                )
+                val iterator = search.results.limit(8).iterator()
+                while (iterator.hasNext()) {
+                    val mod = iterator.next()
+                    val id = SynAiResourceCache.put(mod, target.repository, target.pageId, target.source)
+                    results.put(
+                        JSONObject()
+                            .put("result_id", id)
+                            .put("title", mod.title ?: "")
+                            .put("author", mod.author ?: "")
+                            .put("slug", mod.slug ?: "")
+                            .put("project_id", mod.modID ?: "")
+                            .put("source", target.source)
+                            .put("description", mod.description?.take(240) ?: "")
+                            .put("downloads", mod.downloadCount)
+                            .put("project_url", mod.pageUrl ?: "")
+                    )
+                }
+            } catch (error: Exception) {
+                errors.put(JSONObject().put("source", target.source).put("error", error.message?.take(180) ?: error.javaClass.simpleName))
+            }
+        }
+        return JSONObject()
+            .put("ok", results.length() > 0)
+            .put("query", query)
+            .put("content_type", contentType)
+            .put("game_version", gameVersion)
+            .put("results", results)
+            .put("source_errors", errors)
+            .put("note", "结果由 SYN 仓库实时查询；下载前仍需通过详情页确认具体文件。")
     }
+
+    private fun repositoryTargets(contentType: String): List<RepoTarget> {
+        val modrinth: RemoteModRepository?
+        val curse: RemoteModRepository?
+        val pageId: Int
+        when (contentType) {
+            "mod", "mods" -> {
+                modrinth = ModrinthRemoteModRepository.MODS
+                curse = CurseForgeRemoteModRepository.MODS
+                pageId = DownloadUI.PAGE_ID_DOWNLOAD_MOD
+            }
+            "modpack", "modpacks" -> {
+                modrinth = ModrinthRemoteModRepository.MODPACKS
+                curse = CurseForgeRemoteModRepository.MODPACKS
+                pageId = DownloadUI.PAGE_ID_DOWNLOAD_MODPACK
+            }
+            "resource_pack", "resourcepack", "resourcepacks" -> {
+                modrinth = ModrinthRemoteModRepository.RESOURCE_PACKS
+                curse = CurseForgeRemoteModRepository.RESOURCE_PACKS
+                pageId = DownloadUI.PAGE_ID_DOWNLOAD_RESOURCE_PACK
+            }
+            "shader_pack", "shader", "shaders" -> {
+                modrinth = ModrinthRemoteModRepository.SHADER_PACKS
+                curse = CurseForgeRemoteModRepository.SHADER_PACKS
+                pageId = DownloadUI.PAGE_ID_DOWNLOAD_SHADER_PACK
+            }
+            "world", "worlds" -> {
+                modrinth = null
+                curse = CurseForgeRemoteModRepository.WORLDS
+                pageId = DownloadUI.PAGE_ID_DOWNLOAD_WORLD
+            }
+            else -> return emptyList()
+        }
+        return buildList {
+            if (modrinth != null) add(RepoTarget(modrinth, pageId, "modrinth"))
+            if (curse != null) add(RepoTarget(curse, pageId, "curseforge"))
+        }
+    }
+
+    private fun listVersions(resultId: String): JSONObject {
+        val entry = SynAiResourceCache.get(resultId)
+            ?: return JSONObject().put("ok", false).put("error", "资源 ID 已过期，请重新搜索。")
+        val versions = JSONArray()
+        try {
+            val iterator = entry.mod.data.loadVersions(entry.repository).limit(8).iterator()
+            while (iterator.hasNext()) {
+                val item = iterator.next()
+                val file = item.file()
+                versions.put(
+                    JSONObject()
+                        .put("name", item.name() ?: "")
+                        .put("version", item.version() ?: "")
+                        .put("release_type", item.versionType()?.name ?: "")
+                        .put("filename", file?.filename() ?: "")
+                        .put("game_versions", JSONArray(item.gameVersions() ?: emptyList<String>()))
+                        .put("loaders", JSONArray((item.loaders() ?: emptyList()).map { it.name }))
+                        .put("published", item.datePublished()?.toString() ?: "")
+                )
+            }
+        } catch (error: Exception) {
+            return JSONObject().put("ok", false).put("error", error.message?.take(240) ?: error.javaClass.simpleName)
+        }
+        return JSONObject()
+            .put("ok", versions.length() > 0)
+            .put("project", entry.mod.title ?: "")
+            .put("source", entry.source)
+            .put("versions", versions)
+    }
+
+    private fun openNativeResource(resultId: String) {
+        val entry = SynAiResourceCache.get(resultId)
+        if (entry == null) {
+            addMessage("SYN AI", "这个搜索结果已失效，请重新搜索。")
+            return
+        }
+        try {
+            val main = MainActivity.getInstance()
+            val manager = main.uiManager
+            manager.switchUI(manager.downloadUI)
+            manager.downloadUI.showDownloadPage(entry.pageId)
+            main.window.decorView.postDelayed({
+                try {
+                    manager.downloadUI.getDownloadPage().openAiResult(entry.mod, entry.pageId)
+                    finish()
+                } catch (error: Exception) {
+                    addMessage("SYN AI", "无法打开 SYN 原生详情页：" + (error.message ?: error.javaClass.simpleName))
+                }
+            }, 450)
+        } catch (error: Exception) {
+            addMessage("SYN AI", "无法连接启动器的原生下载页面：" + (error.message ?: error.javaClass.simpleName))
+        }
+    }
+
+    private fun addMessage(role: String, content: String) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = if (role == "你") Gravity.END else Gravity.START
+            setPadding(0, dp(3), 0, dp(3))
+        }
+        val bubble = TextView(this).apply {
+            text = role + "\n" + content
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            maxWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt()
+            background = rounded(
+                if (role == "你") Color.rgb(34, 83, 132) else Color.rgb(43, 50, 62),
+                dp(12)
+            )
+        }
+        row.addView(bubble, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        transcript.addView(row)
+        scrollView.post { scrollView.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun rounded(color: Int, radius: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius.toFloat()
+        }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private data class RepoTarget(
+        val repository: RemoteModRepository,
+        val pageId: Int,
+        val source: String
+    )
 
     companion object {
-        private const val CHATGPT_URL = "https://chatgpt.com/"
+        private const val MAX_TOOL_ROUNDS = 5
     }
+}
+
+private object SynAiResourceCache {
+    data class Entry(
+        val mod: RemoteMod,
+        val repository: RemoteModRepository,
+        val pageId: Int,
+        val source: String
+    )
+
+    private val nextId = AtomicInteger(0)
+    private val entries = ConcurrentHashMap<String, Entry>()
+
+    fun put(mod: RemoteMod, repository: RemoteModRepository, pageId: Int, source: String): String {
+        val id = "syn-" + nextId.incrementAndGet()
+        entries[id] = Entry(mod, repository, pageId, source)
+        return id
+    }
+
+    fun get(id: String): Entry? = entries[id]
 }
