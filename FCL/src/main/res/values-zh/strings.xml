@@ -69,6 +69,23 @@
     <string name="account_add_server_url">服务器地址</string>
     <string name="account_add_server_name">服务器名称</string>
     <string name="account_cape">披风</string>
+    <string name="account_api_entry">API</string>
+    <string name="account_api_title">API</string>
+    <string name="account_api_provider">服务商：熙数 API</string>
+    <string name="account_api_key_hint">粘贴 API Key</string>
+    <string name="account_api_key_keep_hint">粘贴新密钥，留空则保留已保存的密钥</string>
+    <string name="account_api_configured">本机已保存密钥。</string>
+    <string name="account_api_not_configured">尚未配置 API 密钥。</string>
+    <string name="account_api_save_connect">保存并连接</string>
+    <string name="account_api_cancel">取消</string>
+    <string name="account_api_delete">删除密钥</string>
+    <string name="account_api_deleted">已删除 API 密钥。</string>
+    <string name="account_api_empty">请先输入 API Key。</string>
+    <string name="account_api_storage_error">无法安全保存 API 密钥。</string>
+    <string name="account_api_saved_unverified">密钥已加密保存，但暂时无法验证连接。</string>
+    <string name="account_api_http_error">密钥已保存，但模型列表接口返回 HTTP %1$d。</string>
+    <string name="account_api_connected">连接成功，可用模型：%1$d 个。</string>
+    <string name="account_api_no_models">接口有响应，但没有返回可用模型。</string>
     <string name="account_create">创建账户</string>
     <string name="account_create_offline">创建离线账户</string>
     <string name="account_create_microsoft">创建微软账户</string>
@@ -1615,4 +1632,8 @@
     <string name="settings_launcher_music_library_desc">将音乐文件放入手机 Music/SYN 2IR 文件夹，然后在这里选择播放。启动器退到后台时自动暂停。</string>
     <string name="settings_launcher_music_entry">显示主页音乐入口</string>
     <string name="settings_launcher_music_entry_desc">控制主页右上角的小音符是否显示。隐藏后，原位置仍然可以点击打开音乐库。</string>
+    <string name="account_api_key_paste">粘贴</string>
+    <string name="account_api_show_key">显示</string>
+    <string name="account_api_hide_key">隐藏</string>
+    <string name="account_api_clipboard_empty">剪贴板为空。</string>
 </resources>

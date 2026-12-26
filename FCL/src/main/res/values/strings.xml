@@ -86,6 +86,23 @@
     <string name="account_add_server_url">Server URL</string>
     <string name="account_add_server_name">Server Name</string>
     <string name="account_cape">Cape</string>
+    <string name="account_api_entry">API</string>
+    <string name="account_api_title">API</string>
+    <string name="account_api_provider">Provider: Xishu API</string>
+    <string name="account_api_key_hint">Paste API Key</string>
+    <string name="account_api_key_keep_hint">Paste a new key, or leave blank to keep the saved key</string>
+    <string name="account_api_configured">A key is saved on this device.</string>
+    <string name="account_api_not_configured">No API key configured.</string>
+    <string name="account_api_save_connect">Save and connect</string>
+    <string name="account_api_cancel">Cancel</string>
+    <string name="account_api_delete">Remove key</string>
+    <string name="account_api_deleted">API key removed.</string>
+    <string name="account_api_empty">Please enter an API key.</string>
+    <string name="account_api_storage_error">Could not securely store the API key.</string>
+    <string name="account_api_saved_unverified">Key saved securely, but the connection could not be verified.</string>
+    <string name="account_api_http_error">Key saved, but the model-list endpoint returned HTTP %1$d.</string>
+    <string name="account_api_connected">Connected. %1$d models are available.</string>
+    <string name="account_api_no_models">Connection responded, but no models were returned.</string>
     <string name="account_create">Create Account</string>
     <string name="account_create_offline">Create Offline Account</string>
     <string name="account_create_microsoft">Create Microsoft Account</string>
@@ -1758,4 +1775,8 @@
     <string name="settings_launcher_music_library_desc">Put audio files in Music/SYN 2IR on your device, then choose a track here. Playback pauses when the launcher leaves the foreground.</string>
     <string name="settings_launcher_music_entry">Home music shortcut</string>
     <string name="settings_launcher_music_entry_desc">Show the small music note in the upper-right corner of the home page. When hidden, its original tap area remains active.</string>
+    <string name="account_api_key_paste">Paste</string>
+    <string name="account_api_show_key">Show</string>
+    <string name="account_api_hide_key">Hide</string>
+    <string name="account_api_clipboard_empty">Clipboard is empty.</string>
 </resources>
