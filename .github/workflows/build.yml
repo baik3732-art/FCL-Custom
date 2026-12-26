@@ -299,6 +299,7 @@ jobs:
             --tests com.tungsten.fclcore.mod.RemoteModFileIntegrityTest \
             --tests com.tungsten.fclcore.util.StringUtilsTest \
             --tests com.tungsten.fcl.setting.MenuSettingPerformanceProfileTest \
+            --tests com.tungsten.fcl.activity.SynLocalModScanIntentTest \
             -Darch=${{ matrix.arch }} --no-daemon --stacktrace
 
       - name: Build release apk
