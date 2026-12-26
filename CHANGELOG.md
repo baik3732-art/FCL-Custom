@@ -7,14 +7,14 @@
 2. 通过熙数 API 的 OpenAI 兼容 `/chat/completions` 接口请求模型，并启用标准 Tool Calling。
 3. 注册受限工具：搜索模组/整合包/资源包/光影/世界，查询项目版本、Minecraft 版本与加载器信息。模组聚合搜索严格复用现有优先级：Modrinth → MC百科可安装作者关联结果 → CurseForge 兜底。
 4. 搜索复用 SYN 现有 Modrinth、MC百科可安装回退与 CurseForge 兜底链及下载源配置，不再使用简单的关键词翻译流程。
-5. API 设置连接后可选择可用模型（所选模型仍须实际支持 Tool Calling）。AI 可将用户选定的搜索结果交接给 SYN 原生详情页；下载、校验和安装继续使用启动器原有逻辑。
+5. API 设置连接后可选择可用模型（所选模型仍须实际支持 Tool Calling）。AI 可查询具体文件版本，并在用户明确要求下载后弹出 SYN 原生确认框；确认后直接提交现有下载队列，校验和安装继续使用启动器原有逻辑。
 6. API Key 继续由 Android Keystore AES-GCM 加密保存在本机；AI 工具没有任意文件系统访问能力。
 7. 版本号更新为 1.3.8.8（versionCode 1388）。
 
 #### 验证边界
 - 需要 CI 编译、代码检查与 ARM64 APK 产物验证。
 - 熙数 API 的 Tool Calling 行为依赖实际账号和所选模型；必须用用户账户实测，/models 返回成功不代表支持工具调用。
-- 本版交接到原生资源详情页，最终下载仍由用户在 SYN 页面选择版本并确认；不宣称 AI 已静默下载或自动安装。
+- AI 可在对话中查询版本并请求下载；实际提交前仍必须由用户点击 SYN 原生确认框。不提供静默下载或无确认自动安装。
 - 需要在 HONOR Android 15 设备检查键盘、对话布局、搜索来源返回和原生详情页交接。
 
 ### English
@@ -24,14 +24,14 @@
 2. Call Xishu's OpenAI-compatible `/chat/completions` endpoint and enable standard Tool Calling.
 3. Register allow-listed tools to search mods, modpacks, resource packs, shader packs and worlds, and inspect project versions, game versions and loaders.
 4. Reuse SYN's existing source priority chain for mod aggregation: Modrinth, then verified installable MC百科 author-linked projects, then CurseForge fallback. Avoid prompt-to-keyword translation.
-5. Allow selection of an available API model after connecting (the chosen model must still be verified to support Tool Calling). Hand a user-selected result to SYN's native detail page; downloading, integrity checks and installation remain in the launcher's existing flow.
+5. Allow selection of an available API model after connecting (the chosen model must still be verified to support Tool Calling). The agent can inspect file versions and, after an explicit user download request, show a native SYN confirmation dialog and submit the selected file to the existing download queue; integrity checks and installation remain in the launcher's existing flow.
 6. Keep API credentials encrypted locally with Android Keystore AES-GCM; the AI tools do not have arbitrary filesystem access.
 7. Bump the app to 1.3.8.8 (versionCode 1388).
 
 #### Validation boundaries
 - CI compilation, code checks and the ARM64 APK artifact must pass.
 - Tool Calling depends on the user's Xishu account and selected model. A successful /models request does not prove tool support.
-- This version hands the selected project to the native detail page. The user still selects a file and confirms download in SYN; silent downloading or automatic installation is not claimed.
+- The agent can inspect versions and request a download from chat, but the user must click the native SYN confirmation dialog before submission. Silent downloads or unattended installation are not provided.
 - Verify keyboard behavior, chat layout, source results and native-detail handoff on the HONOR Android 15 device.
 
 ## [1.3.8.7] - 2026-12-26
