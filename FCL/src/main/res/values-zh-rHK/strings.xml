@@ -440,7 +440,7 @@
     <string name="install_failed_malformed">文件下載中斷，你可以切換下載源以嘗試修復此問題。</string>
     <string name="install_failed_optifine_conflict">喺 Minecraft 1.13 及更新嘅版本中無法同時安裝 Forge，OptiFine 同 Fabric。</string>
     <string name="install_failed_optifine_forge_1.17">對於 Minecraft 1.17.1 或更舊嘅版本，Forge 僅支持 OptiFine H1 Pre2 或更新嘅版本。</string>
-    <string name="install_failed_version_mismatch">該軟件需要遊戲版本 %s，但當前版本為 %s。</string>
+    <string name="install_failed_version_mismatch">該軟件需要遊戲版本 %1$s，但當前版本為 %2$s。</string>
     <string name="install_installer_change_version">版本 %s 與當前遊戲版本唔兼容。點擊更改版本或移除版本。</string>
     <string name="install_installer_choose">選擇 %s 版本</string>
     <string name="install_installer_depend">需要 %s</string>
