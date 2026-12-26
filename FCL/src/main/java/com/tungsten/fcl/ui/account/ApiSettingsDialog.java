@@ -2,7 +2,6 @@ package com.tungsten.fcl.ui.account;
 
 import android.content.Context;
 import android.text.InputType;
-import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
