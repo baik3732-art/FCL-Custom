@@ -1751,4 +1751,100 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         RemoteModInfoPage page = new RemoteModInfoPage(getContext(), FCLPage.PAGE_ID_TEMP, this, mod, callback);
         UIManager.getInstance().getDownloadUI().showTempPage(page);
     }
+
+
+
+    /**
+     * Run an AI request through SYN's exact aggregate source policy:
+     * Modrinth first, then installable MC百科 author-linked matches, then CurseForge.
+     * No UI controls are read or mutated, so this may be called from an IO worker.
+     */
+    public List<RemoteMod> searchAiResources(String query, String gameVersion, int targetPageId, int limit) throws IOException {
+        if (query == null || query.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        int safeLimit = Math.max(1, Math.min(12, limit));
+        if (targetPageId == PAGE_ID_DOWNLOAD_WORLD) {
+            RemoteModRepository.SearchResult result = CurseForgeRemoteModRepository.WORLDS.search(
+                    automaticSearchDownloadProvider, gameVersion == null ? "" : gameVersion,
+                    null, 0, safeLimit, query, RemoteModRepository.SortType.POPULARITY,
+                    RemoteModRepository.SortOrder.DESC);
+            return result.getResults().limit(safeLimit).collect(Collectors.toList());
+        }
+
+        RemoteModRepository modrinth;
+        RemoteModRepository curseForge;
+        boolean allowMcModFallback;
+        switch (targetPageId) {
+            case PAGE_ID_DOWNLOAD_MOD:
+                modrinth = ModrinthRemoteModRepository.MODS;
+                curseForge = CurseForgeRemoteModRepository.MODS;
+                allowMcModFallback = true;
+                break;
+            case PAGE_ID_DOWNLOAD_MODPACK:
+                modrinth = ModrinthRemoteModRepository.MODPACKS;
+                curseForge = CurseForgeRemoteModRepository.MODPACKS;
+                allowMcModFallback = false;
+                break;
+            case PAGE_ID_DOWNLOAD_RESOURCE_PACK:
+                modrinth = ModrinthRemoteModRepository.RESOURCE_PACKS;
+                curseForge = CurseForgeRemoteModRepository.RESOURCE_PACKS;
+                allowMcModFallback = false;
+                break;
+            case PAGE_ID_DOWNLOAD_SHADER_PACK:
+                modrinth = ModrinthRemoteModRepository.SHADER_PACKS;
+                curseForge = CurseForgeRemoteModRepository.SHADER_PACKS;
+                allowMcModFallback = false;
+                break;
+            default:
+                throw new IllegalArgumentException("Unsupported AI resource page: " + targetPageId);
+        }
+        SearchOutcome outcome = searchAggregated(
+                curseForge, modrinth, automaticSearchDownloadProvider,
+                gameVersion == null ? "" : gameVersion, null, 0, query,
+                RemoteModRepository.SortType.POPULARITY, null, allowMcModFallback);
+        return outcome.mods().stream().limit(safeLimit).collect(Collectors.toList());
+    }
+
+    /**
+     * Submit an AI-selected version through the existing native download callback.
+     * The caller must first show an explicit confirmation dialog and invoke this on the UI thread.
+     */
+    public void downloadAiVersion(RemoteMod.Version version, int targetPageId) {
+        if (version == null || version.file() == null || version.file().url() == null
+                || version.file().url().isBlank()) {
+            throw new IllegalArgumentException("AI download version has no valid file URL");
+        }
+        if (targetPageId == PAGE_ID_DOWNLOAD_WORLD) {
+            throw new IllegalArgumentException("World downloads require the native save-as flow");
+        }
+        if (!isTypeReady(targetPageId)) {
+            switchType(targetPageId);
+        }
+        if (callback == null) {
+            throw new IllegalStateException("Native download callback is not ready for page " + targetPageId);
+        }
+        callback.download(version);
+    }
+
+    /**
+     * Opens an AI-selected result through the same native detail page and download callback
+     * used by ordinary search results. The caller must stay on the UI thread.
+     */
+    public void openAiResult(RemoteMod mod, int targetPageId) {
+        if (mod == null) {
+            throw new IllegalArgumentException("AI resource result is missing");
+        }
+        if (targetPageId != PAGE_ID_DOWNLOAD_MOD
+                && targetPageId != PAGE_ID_DOWNLOAD_MODPACK
+                && targetPageId != PAGE_ID_DOWNLOAD_RESOURCE_PACK
+                && targetPageId != PAGE_ID_DOWNLOAD_SHADER_PACK
+                && targetPageId != PAGE_ID_DOWNLOAD_WORLD) {
+            throw new IllegalArgumentException("Unsupported AI resource page: " + targetPageId);
+        }
+        if (!isTypeReady(targetPageId)) {
+            switchType(targetPageId);
+        }
+        openModDetail(mod);
+    }
 }

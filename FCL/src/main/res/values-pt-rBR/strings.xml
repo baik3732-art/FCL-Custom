@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="splash_permission_msg">Sem permissão de armazenamento, por favor conceda a permissão ao Fold Craft Launcher.</string>
+    <string name="splash_permission_msg">Sem permissão de armazenamento, por favor conceda a permissão ao SYN.</string>
     <string name="splash_permission_grant">Grant</string>
     <string name="splash_permission_title">Permission to store needed</string>
     <string name="splash_permission_close">Close the app</string>
     <string name="splash_permission_settings">Settings</string>
     <string name="splash_permission_settings_msg">You have chosen Never Allow. Please manually grant storage permissions in settings.</string>
-    <string name="splash_title">Bem-vindo ao Fold Craft Launcher</string>
+    <string name="splash_title">Bem-vindo ao SYN</string>
     <string name="splash_eula_error">Não foi possível acessar o EULA, por favor verifique a sua conexão.</string>
     <string name="splash_eula_next">Concordar e continuar</string>
     <string name="splash_runtime_title">Instalar ou atualizar a runtime do aplicativo</string>
@@ -37,7 +37,7 @@
     <string name="plugin_env_config">Configurar</string>
     <string name="about_sponsor">Patrocinadores</string>
     <string name="about_source">Código fonte</string>
-    <string name="about_desc">Fold Craft é um Launcher de Minecraft no Android, que lhe permite jogar Minecraft: Java Edition no seu aparelho Android.\n\nO Fold Craft Launcher é desenvolvido pela FCL-Team.\n\nA maioria das funcionalidades do Fold Craft Launcher são baseadas no HMCLCore.\n\nO aplicativo usa partes do código de PojavLauncher e Boat, então se deseja distribuir este aplicativo, por favor siga as regras da Licença GPL-v3.</string>
+    <string name="about_desc">SYN é um launcher de Minecraft: Java Edition para Android. O projeto utiliza componentes de launcher e bibliotecas de código aberto. Ao redistribuir, respeite os avisos de direitos autorais e os termos de licença aplicáveis, incluindo GPL-v3 quando aplicável.</string>
     <string name="account_add_server">Adicionar servidor de autenticação</string>
     <string name="account_add_server_url">Endereço do servidor</string>
     <string name="account_add_server_name">Nome do servidor</string>
@@ -423,7 +423,7 @@
     <string name="install_failed_malformed">Os arquivos baixados estão corrompidos. Você pode tentar mudar para outra fonte de download.</string>
     <string name="install_failed_optifine_conflict">Não é possível instalar ambos Fabric, Optifine, e Forge no Minecraft 1.13 ou superior.</string>
     <string name="install_failed_optifine_forge_1.17">Para Minecraft 1.17.1 ou inferior, Forge apenas suporta OptiFine H1 Pre2 ou superior. Você pode instalar-los na parte de snapshot.</string>
-    <string name="install_failed_version_mismatch">Esta biblioteca requer a versão %s do jogo, mas a que está instalada é %s.</string>
+    <string name="install_failed_version_mismatch">Esta biblioteca requer a versão %1$s do jogo, mas a que está instalada é %2$s.</string>
     <string name="install_installer_change_version">A versão %s não é compatível com a versão atual.do jogo. Clique aqui para mudar para outra versão ou excluir.</string>
     <string name="install_installer_choose">Escolha sua versão de %s</string>
     <string name="install_installer_depend">Requer %s</string>
@@ -586,10 +586,10 @@
     <string name="modpack_type_curse_tolerable_error">Não foi possível baixar as dependências. Você pode tentar continuar o download iniciando esta instância do jogo.</string>
     <string name="modpack_type_curse_error">Não foi possível baixar dependências do CurseForge, tente novamente ou use uma conexão proxy.</string>
     <string name="modpack_type_curse_not_found">Algumas dependências não estão mais disponíveis, tente instalar uma versão mais recente do modpack.</string>
-    <string name="modpack_type_manual_warning">O modpack é feito manualmente pelo autor, que já pode conter um inicializador. Recomenda-se tentar descompactar e rodar o jogo com seu próprio launcher. O FCL ainda pode importá-lo, sem garantia de sua usabilidade, ainda assim continuar?</string>
+    <string name="modpack_type_manual_warning">O modpack é feito manualmente pelo autor, que já pode conter um inicializador. Recomenda-se tentar descompactar e rodar o jogo com seu próprio launcher. O SYN ainda pode importá-lo, sem garantia de sua usabilidade, ainda assim continuar?</string>
     <string name="modpack_type_mcbbs">Tipo MCBBS</string>
     <string name="modpack_type_hmcl">Tipo HMCL</string>
-    <string name="modpack_type_mcbbs_export">Pode ser importado por FCL, HMCL e MultiMC</string>
+    <string name="modpack_type_mcbbs_export">Pode ser importado por SYN, HMCL e MultiMC</string>
     <string name="modpack_type_modrinth">Modrinth</string>
     <string name="modpack_type_multimc">MultiMC</string>
     <string name="modpack_type_server">Atualizar automaticamente o modpack do servidor</string>

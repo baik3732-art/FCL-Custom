@@ -8,8 +8,8 @@
     <string name="splash_permission_close">关闭应用</string>
     <string name="splash_permission_settings">去设置</string>
     <string name="splash_permission_settings_msg">您已选择永不授权，请在设置中手动授予存储权限。</string>
-    <string name="notification_permission">SYN 2IR 需要通知权限，以显示游戏安装和启动状态。</string>
-    <string name="splash_title">欢迎使用 SYN 2IR</string>
+    <string name="notification_permission">SYN 需要通知权限，以显示游戏安装和启动状态。</string>
+    <string name="splash_title">欢迎使用 SYN</string>
     <string name="splash_eula_error">无法获取用户协议，请检查网络。</string>
     <string name="splash_eula_next">同意并继续</string>
     <string name="splash_runtime_title">安装或更新运行环境</string>
@@ -64,7 +64,7 @@
     <string name="about_upstream_source">上游项目与开源来源</string>
     <string name="about_sponsor">赞助</string>
     <string name="about_source">开源</string>
-    <string name="about_desc">SYN 2IR 是面向 Android 的 Minecraft Java 版启动器，提供版本管理、资源发现、账户管理与联机工具。本项目基于开源启动器组件构建；上游代码、第三方组件及本项目新增内容分别遵循其适用的版权声明和开源许可。本项目与 Mojang、Microsoft 及 FCL-Team 无隶属或官方合作关系。</string>
+    <string name="about_desc">SYN 是面向 Android 的 Minecraft Java 版启动器，提供版本管理、资源发现、账户管理与联机工具。项目基于开源启动器组件和第三方库构建，相关组件保留各自适用的版权声明及许可条款。SYN 与 Mojang 或 Microsoft 无隶属或官方合作关系。</string>
     <string name="account_add_server">添加认证服务器</string>
     <string name="account_add_server_url">服务器地址</string>
     <string name="account_add_server_name">服务器名称</string>
@@ -85,6 +85,7 @@
     <string name="account_api_saved_unverified">密钥已加密保存，但暂时无法验证连接。</string>
     <string name="account_api_http_error">密钥已保存，但模型列表接口返回 HTTP %1$d。</string>
     <string name="account_api_connected">连接成功，可用模型：%1$d 个。</string>
+    <string name="account_api_select_model">选择模型（需支持工具调用 / Function Calling）</string>
     <string name="account_api_no_models">接口有响应，但没有返回可用模型。</string>
     <string name="account_create">创建账户</string>
     <string name="account_create_offline">创建离线账户</string>
@@ -444,11 +445,11 @@
     <string name="folder_config">浏览配置文件夹</string>
     <string name="folder_game">浏览游戏文件夹</string>
     <string name="folder_log">浏览日志文件夹</string>
-    <string name="folder_fcl_log">浏览FCL日志文件夹</string>
+    <string name="folder_fcl_log">浏览SYN日志文件夹</string>
     <string name="upload_log">上传日志</string>
     <string name="log_not_found">未找到日志文件</string>
     <string name="log_too_large">日志文件过大</string>
-    <string name="upload_fcl_log">上传FCL日志</string>
+    <string name="upload_fcl_log">上传SYN日志</string>
     <string name="upload_game_log">上传游戏日志</string>
     <string name="upload_success">上传成功！URL已复制到剪贴板：%s</string>
     <string name="upload_failed">上传失败：%s</string>
@@ -533,7 +534,7 @@
     <string name="install_failed_malformed">文件下载中断，你可以切换下载源以尝试修复此问题。</string>
     <string name="install_failed_optifine_conflict">在 Minecraft 1.13 及更新的版本中无法同时安装 Forge，OptiFine 和 Fabric。</string>
     <string name="install_failed_optifine_forge_1.17">对于 Minecraft 1.17.1 或更旧的版本，Forge 仅支持 OptiFine H1 Pre2 或更新的版本。</string>
-    <string name="install_failed_version_mismatch">该软件需要游戏版本 %s，但当前版本为 %s。</string>
+    <string name="install_failed_version_mismatch">该软件需要游戏版本 %1$s，但当前版本为 %2$s。</string>
     <string name="install_installer_change_version">版本 %s 与当前游戏版本不兼容。点击更改版本或移除版本。</string>
     <string name="install_installer_choose">选择 %s 版本</string>
     <string name="install_installer_depend">需要 %s</string>
@@ -774,7 +775,7 @@
     <string name="modpack_type_manual_warning">该整合包由发布者手动打包，其中可能已经包含启动器，建议尝试解压后使用其自带的启动器运行游戏。\nFCL 可以尝试导入该整合包，但不保证可用性，是否继续？</string>
     <string name="modpack_type_mcbbs">我的世界中文论坛整合包标准</string>
     <string name="modpack_type_hmcl">HMCL 整合包</string>
-    <string name="modpack_type_mcbbs_export">可以被 FCL，HMCL 和 MultiMC 导入</string>
+    <string name="modpack_type_mcbbs_export">可以被 SYN，HMCL 和 MultiMC 导入</string>
     <string name="modpack_type_modrinth">Modrinth</string>
     <string name="modpack_type_modrinth_export">可被 Modrinth App 与常见启动器导入</string>
     <string name="modpack_export_pack_curseforge">在整合包中附带 CurseForge 远程资源</string>
@@ -784,7 +785,7 @@
     <string name="modpack_type_server">服务器自动更新整合包</string>
     <string name="modpack_type_server_export">允许服务器管理员远程更新游戏客户端</string>
     <string name="modpack_type_server_malformed">服务器整合包配置格式错误，请联系服务器管理员解决此问题</string>
-    <string name="modpack_unsupported">SYN 2IR 不支持该整合包格式</string>
+    <string name="modpack_unsupported">SYN 不支持该整合包格式</string>
     <string name="modpack_update">正在升级整合包</string>
     <string name="modpack_wizard">导出整合包向导</string>
     <string name="modpack_wizard_step_1">基本设置</string>
@@ -1064,7 +1065,7 @@
     <string name="renderer_config_mg_glversion_desc">向游戏报告的 OpenGL 版本：0=由 MobileGlues 自行决定，其余固定 4.6–3.2</string>
     <string name="renderer_config_mg_glslcache">maxGlslCacheSize</string>
     <string name="renderer_config_mg_glslcache_desc">着色器翻译缓存上限（MiB）：0 表示禁用；正数表示固定上限。默认 32 MiB，可减少重复着色器翻译造成的加载卡顿，但不保证提高平均帧率。</string>
-    <string name="renderer_config_fclrx_glslcache_desc">着色器翻译缓存：0 表示启用 FCL 自适应内存预算；正数表示固定上限（MiB）。自适应模式会考虑进程/cgroup 内存限制，但不保证提高平均帧率。</string>
+    <string name="renderer_config_fclrx_glslcache_desc">着色器翻译缓存：0 表示启用 SYN 自适应内存预算；正数表示固定上限（MiB）。自适应模式会考虑进程/cgroup 内存限制，但不保证提高平均帧率。</string>
     <string name="renderer_config_mg_ext_timer">enableExtTimerQuery</string>
     <string name="renderer_config_mg_ext_timer_desc">暴露 timer_query 扩展，部分性能分析类模组需要</string>
     <string name="renderer_config_mg_ext_compute">enableExtComputeShader</string>
@@ -1237,7 +1238,7 @@
     <string name="terracotta_menu_open">打开</string>
     <string name="terracotta_notification_title">Terracotta | 陶瓦联机 正在运行</string>
     <string name="terracotta_notification_desc">身份：%s，状态：%s</string>
-    <string name="notification_title">SYN 2IR 后台服务正在运行！</string>
+    <string name="notification_title">SYN 后台服务正在运行！</string>
     <string name="terracotta_status_waiting_host_title">我想当房主</string>
     <string name="terracotta_status_waiting_host_desc">先在当前 Minecraft 世界按 Esc，选择“对局域网开放”；完成后再创建网络房间并复制邀请码。</string>
     <string name="terracotta_status_waiting_guest_title">我想当房客</string>
@@ -1256,7 +1257,7 @@
     <string name="terracotta_status_host_ok_code">邀请码 (已自动复制到剪贴板)：</string>
     <string name="terracotta_status_host_ok_code_copy">复制邀请码</string>
     <string name="terracotta_status_host_ok_code_copy_toast">已将邀请码复制到剪贴板</string>
-    <string name="terracotta_status_host_ok_code_desc">请让好友在 SYN 2IR、HMCL 或 PCL CE 的联机功能中选择加入房间，并输入此邀请码。</string>
+    <string name="terracotta_status_host_ok_code_desc">请让好友在 SYN、HMCL 或 PCL CE 的联机功能中选择加入房间，并输入此邀请码。</string>
     <string name="terracotta_status_host_ok_back">这将同时彻底关闭房间，其他房客将退出并不再能重新加入该房间。</string>
     <string name="terracotta_status_guest_starting">正在加入房间</string>
     <string name="terracotta_status_guest_connecting">正在加入房间</string>
@@ -1282,9 +1283,9 @@
     <string name="terracotta_player_kind_local">你</string>
     <string name="terracotta_player_kind_guest">房客</string>
     <string name="terracotta_tutorial_host_btn">房主教程</string>
-    <string name="terracotta_tutorial_host">房主使用方法：\n\n - 在启动器多人联机主页阅读用户须知后启用联机功能\n - 启动游戏，在游戏内的 FCL 菜单中找到联机菜单并打开\n - 点击“我想当房主”，扫描游戏端口\n - 进入存档，在游戏暂停菜单中打开“对局域网开放”选项\n - 若弹出提示要求申请 VPN 权限，请授予，否则无法正常使用\n - 稍等片刻将自动复制邀请码，若没有自动复制，也可以前往联机菜单复制\n - 将邀请码发送给你的伙伴\n\n注意事项：\n\n - 该软件支持离线账户\n - 该软件支持与 HMCL 和 PCL CE 等支持 Scaffolding 协议的软件互联</string>
+    <string name="terracotta_tutorial_host">房主使用方法：\n\n - 在启动器多人联机主页阅读用户须知后启用联机功能\n - 启动游戏，在游戏内的 SYN 菜单中找到联机菜单并打开\n - 点击“我想当房主”，扫描游戏端口\n - 进入存档，在游戏暂停菜单中打开“对局域网开放”选项\n - 若弹出提示要求申请 VPN 权限，请授予，否则无法正常使用\n - 稍等片刻将自动复制邀请码，若没有自动复制，也可以前往联机菜单复制\n - 将邀请码发送给你的伙伴\n\n注意事项：\n\n - 该软件支持离线账户\n - 该软件支持与 HMCL 和 PCL CE 等支持 Scaffolding 协议的软件互联</string>
     <string name="terracotta_tutorial_guest_btn">房客教程</string>
-    <string name="terracotta_tutorial_guest">房客使用方法：\n\n - 在启动器多人联机主页阅读用户须知后启用联机功能\n - 启动游戏，在游戏内的 FCL 菜单中找到联机菜单并打开\n - 点击“我想当房客”，在输入框内输入房主提供的邀请码，并耐心等待\n - 若弹出提示要求申请 VPN 权限，请授予，否则无法正常使用\n - 显示已加入房间后，在游戏主界面选择多人游戏并刷新，双击进入陶瓦联机大厅\n\n注意事项：\n\n - 该软件支持离线账户\n - 该软件支持与 HMCL 和 PCL CE 等支持 Scaffolding 协议的软件互联\n - 使用备用服务器地址加入游戏时，不支持离线账户，自行解决</string>
+    <string name="terracotta_tutorial_guest">房客使用方法：\n\n - 在启动器多人联机主页阅读用户须知后启用联机功能\n - 启动游戏，在游戏内的 SYN 菜单中找到联机菜单并打开\n - 点击“我想当房客”，在输入框内输入房主提供的邀请码，并耐心等待\n - 若弹出提示要求申请 VPN 权限，请授予，否则无法正常使用\n - 显示已加入房间后，在游戏主界面选择多人游戏并刷新，双击进入陶瓦联机大厅\n\n注意事项：\n\n - 该软件支持离线账户\n - 该软件支持与 HMCL 和 PCL CE 等支持 Scaffolding 协议的软件互联\n - 使用备用服务器地址加入游戏时，不支持离线账户，自行解决</string>
     <string name="update">更新</string>
     <string name="update_netdisk">更新（网盘）</string>
     <string name="update_check">检查更新</string>
@@ -1482,7 +1483,7 @@
     <string name="mod_check_axiom">当前使用的Axiom模组（%s）未经修补，启动后将会崩溃。</string>
     <string name="mod_check_sodium">当前使用的GL4ES渲染器可能无法运行模组Sodium/Embeddium（%s），继续启动可能会导致游戏崩溃，建议下载并使用MobileGlues渲染器（https://github.com/MobileGL-Dev/MobileGlues-release/releases）。</string>
     <string name="mod_check_flashback">Flashback模组（%s）无法在安卓上运行。</string>
-    <string name="mod_check_ixeris">Ixeris模组（%s）无法在FCL上正常运行。</string>
+    <string name="mod_check_ixeris">Ixeris模组（%s）无法在SYN上正常运行。</string>
     <string name="internal">内置的</string>
     <string name="import_java">导入Java</string>
     <string name="import_java_wrong_file">仅支持导入tar.xz文件。</string>
@@ -1521,7 +1522,7 @@
     <string name="slide_selection">滑动选择</string>
     <string name="swap_hands">双击切换副手</string>
     <string name="jar_executor_warn">注意！该功能不是用于安装模组的，如果你正在安装模组，请使用启动器的下载功能或是在“管理模组”内添加。</string>
-    <!-- 原 FCLLibrary 模块字符串（模块已并入 FCL） -->
+    <!-- 原 FCLLibrary 模块字符串（模块已并入 SYN） -->
     <string name="file_browser_title">文件浏览器</string>
     <string name="file_browser_back">返回</string>
     <string name="file_browser_close">退出</string>
@@ -1571,7 +1572,7 @@
     <string name="file_browser_no_selection">未选择文件。</string>
     <string name="file_browser_operation_failed">操作失败。</string>
     <string name="crash_reporter_title">崩溃报告</string>
-    <string name="crash_reporter_hint">SYN 2IR 遇到了无法自动恢复的错误，请将崩溃日志提供给项目维护者。</string>
+    <string name="crash_reporter_hint">SYN 遇到了无法自动恢复的错误，请将崩溃日志提供给项目维护者。</string>
     <string name="crash_reporter_restart">重启软件</string>
     <string name="crash_reporter_close">退出软件</string>
     <string name="crash_reporter_copy">复制日志</string>
@@ -1608,8 +1609,8 @@
     <string name="animation_hands_up_running">举手奔跑</string>
     <string name="animation_hands_up_jumping">举手蹦跳 \\😭/</string>
     <string name="animation_spin_jump">邦友的酒</string>
-    <string name="quark_promo_title">支持 SYN 2IR</string>
-    <string name="quark_promo_message">这是你第 %1$d 次启动游戏！\n\n如果 SYN 2IR 对你有帮助，欢迎动动手指打开夸克网盘，注册或登录后点击保存到网盘（不用下载），就是对我们最大的支持，十分感谢～</string>
+    <string name="quark_promo_title">支持 SYN</string>
+    <string name="quark_promo_message">这是你第 %1$d 次启动游戏！\n\n如果 SYN 对你有帮助，欢迎动动手指打开夸克网盘，注册或登录后点击保存到网盘（不用下载），就是对我们最大的支持，十分感谢～</string>
     <string name="quark_promo_open">打开夸克网盘</string>
     <string name="quark_promo_start">开始游戏</string>
 

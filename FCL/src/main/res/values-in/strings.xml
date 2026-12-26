@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="splash_agreement">FCL memerlukan izin penyimpanan untuk mengelola dan membaca file game. FCL sepenuhnya bersumber terbuka di GitHub, jadi yakinlah dengan keamanan data Anda. Izin tersebut semata-mata agar game dapat beroperasi dengan baik dan tidak menimbulkan risiko keamanan.</string>
-    <string name="splash_permission_msg">Tidak ada izin penyimpanan, harap berikan izin kepada Fold Craft Launcher.</string>
+    <string name="splash_agreement">SYN memerlukan izin penyimpanan untuk mengelola dan membaca file game. SYN sepenuhnya bersumber terbuka di GitHub, jadi yakinlah dengan keamanan data Anda. Izin tersebut semata-mata agar game dapat beroperasi dengan baik dan tidak menimbulkan risiko keamanan.</string>
+    <string name="splash_permission_msg">Tidak ada izin penyimpanan, harap berikan izin kepada SYN.</string>
     <string name="splash_permission_grant">Memberikan</string>
     <string name="splash_permission_title">Diperlukan izin untuk menyimpan</string>
     <string name="splash_permission_close">Tutup aplikasi</string>
     <string name="splash_permission_settings">Pengaturan</string>
     <string name="splash_permission_settings_msg">Anda telah memilih Jangan Pernah Izinkan. Harap berikan izin penyimpanan secara manual di pengaturan.</string>
-    <string name="notification_permission">FCL memerlukan izin untuk memposting notifikasi guna mencegah masalah pada instalasi atau memulai game secara normal.</string>
-    <string name="splash_title">Selamat Datang di Fold Craft Launcher</string>
+    <string name="notification_permission">SYN memerlukan izin untuk memposting notifikasi guna mencegah masalah pada instalasi atau memulai game secara normal.</string>
+    <string name="splash_title">Selamat Datang di SYN</string>
     <string name="splash_eula_error">Gagal mendapatkan EULA, silakan periksa koneksi internet Anda.</string>
     <string name="splash_eula_next">Setuju dan Lanjutkan</string>
     <string name="splash_runtime_title">Instal atau perbarui runtime aplikasi</string>
@@ -42,7 +42,7 @@
     <string name="plugin_env_config">Konfigurasi</string>
     <string name="about_sponsor">Sponsor</string>
     <string name="about_source">Sumber Terbuka</string>
-    <string name="about_desc">Fold Craft Launcher adalah Launcher Minecraft Android, memungkinkan pengguna untuk meluncurkan Minecraft: Java Edition di perangkat Android.\n\nFold Craft Launcher dikembangkan oleh FCL-Team.\n\nSebagian besar fitur Fold Craft Launcher dimodifikasi berdasarkan HMCLCore.\n\nAplikasi ini meminjam dan mengutip beberapa kode dari PojavLauncher dan Boat, jadi jika Anda akan mendistribusikan aplikasi ini, silakan ikuti Lisensi GPL-v3.</string>
+    <string name="about_desc">SYN adalah launcher Minecraft: Java Edition untuk perangkat Android. Proyek ini dibangun dari komponen launcher dan pustaka sumber terbuka. Saat mendistribusikan ulang, ikuti pemberitahuan hak cipta dan ketentuan lisensi yang berlaku, termasuk GPL-v3 jika berlaku.</string>
     <string name="account_add_server">Tambahkan Server Otentikasi</string>
     <string name="account_add_server_url">URL Server</string>
     <string name="account_add_server_name">Nama Server</string>
@@ -389,11 +389,11 @@
     <string name="folder_config">Telusuri konfigurasi</string>
     <string name="folder_game">Jelajahi direktori game</string>
     <string name="folder_log">Telusuri direktori log</string>
-    <string name="folder_fcl_log">Telusuri log FCL</string>
+    <string name="folder_fcl_log">Telusuri log SYN</string>
     <string name="upload_log">Unggah Log</string>
     <string name="log_not_found">Berkas log tidak ditemukan</string>
     <string name="log_too_large">Ukuran file log terlalu besar</string>
-    <string name="upload_fcl_log">Unggah log FCL</string>
+    <string name="upload_fcl_log">Unggah log SYN</string>
     <string name="upload_game_log">Unggah log permainan</string>
     <string name="upload_success">Unggahan berhasil! URL disalin ke papan klip: %s</string>
     <string name="upload_failed">Unggahan gagal: %s</string>
@@ -430,8 +430,8 @@
     <string name="game_crash_reason_mod_files_are_decompressed">Permainan saat ini tidak dapat dilanjutkan karena file Mod telah diekstrak.\nSilakan letakkan seluruh file Mod langsung ke dalam folder Mod!\nJika mengekstrak menyebabkan kesalahan dalam permainan, silakan hapus Mod yang telah diekstrak di folder Mod, lalu mulai permainan.</string>
     <string name="quark_promo_start">Mulai Permainan</string>
     <string name="quark_promo_open">Buka Quark Drive</string>
-    <string name="quark_promo_message">Ini adalah peluncuran game ke-%1$d Anda!\n\nJika FCL bermanfaat bagi Anda, silakan luangkan waktu sejenak untuk membuka Quark Drive, mendaftar atau masuk, dan ketuk tombol Simpan ke Drive (tidak perlu mengunduh). Itu akan sangat berarti bagi kami. Terima kasih banyak!</string>
-    <string name="quark_promo_title">Dukungan FCL</string>
+    <string name="quark_promo_message">Ini adalah peluncuran game ke-%1$d Anda!\n\nJika SYN bermanfaat bagi Anda, silakan luangkan waktu sejenak untuk membuka Quark Drive, mendaftar atau masuk, dan ketuk tombol Simpan ke Drive (tidak perlu mengunduh). Itu akan sangat berarti bagi kami. Terima kasih banyak!</string>
+    <string name="quark_promo_title">Dukungan SYN</string>
     <string name="animation_spin_jump">Lompatan Berputar</string>
     <string name="animation_hands_up_jumping">Melompat dengan Tangan Terangkat</string>
     <string name="animation_hands_up_running">Lari dengan Tangan Terangkat</string>

@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="splash_agreement">FCL требуется разрешение на доступ к хранилищу для управления игровыми файлами и их чтения. FCL имеет полностью открытый исходный код на GitHub, поэтому вы можете быть уверены в безопасности ваших данных. Это разрешение необходимо исключительно для корректной работы игры и не представляет никаких угроз безопасности.</string>
-    <string name="splash_permission_msg">Нет доступа к хранилищу. Предоствьте разрешение Fold Craft Launcher в настройках.</string>
+    <string name="splash_agreement">SYN требуется разрешение на доступ к хранилищу для управления игровыми файлами и их чтения. SYN имеет полностью открытый исходный код на GitHub, поэтому вы можете быть уверены в безопасности ваших данных. Это разрешение необходимо исключительно для корректной работы игры и не представляет никаких угроз безопасности.</string>
+    <string name="splash_permission_msg">Нет доступа к хранилищу. Предоставьте SYN разрешение в настройках.</string>
     <string name="splash_permission_grant">Разрешить</string>
     <string name="splash_permission_title">Необходимо разрешение на доступ к хранилищу</string>
     <string name="splash_permission_close">Закрыть лаунчер</string>
     <string name="splash_permission_settings">Настройки</string>
     <string name="splash_permission_settings_msg">Вы выбрали Запретить. Разрешите доступ к хранилищу в настройках вручную.</string>
-    <string name="notification_permission">FCL требуется разрешение на отправку уведомлений, чтобы избежать проблем с установкой и запуском игры.</string>
-    <string name="splash_title">Добро пожаловать в Fold Craft Launcher</string>
+    <string name="notification_permission">SYN требуется разрешение на отправку уведомлений, чтобы избежать проблем с установкой и запуском игры.</string>
+    <string name="splash_title">Добро пожаловать в SYN</string>
     <string name="splash_eula_error">Не удалось подтвердить наличие лицензии из-за проблем с соединением.</string>
     <string name="splash_eula_next">Принять и продолжить</string>
     <string name="splash_runtime_title">Установить среду выполнения лаунчера</string>
@@ -40,7 +40,7 @@
     <string name="plugin_env_config">Настроить</string>
     <string name="about_sponsor">Спонсоры</string>
     <string name="about_source">Исходный код</string>
-    <string name="about_desc">Fold Craft Launcher - это лаунчер который запускать Minecraft: Java Edition на Android устройствах.\n\nFold Craft Launcher разработан командой FCL-Team.\n\nБольшинство функций Fold Craft Launcher модифицированы на основе HMCLCore. Лаунчер использует и цитирует некоторые коды PojavLauncher и Boat, поэтому, если вы собираетесь распространять этот лаунчер, пожалуйста, следуйте лицензии GPL-v3.</string>
+    <string name="about_desc">SYN — лаунчер для запуска Minecraft: Java Edition на устройствах Android. Проект использует компоненты открытых лаунчеров и сторонние библиотеки. При распространении соблюдайте применимые уведомления об авторских правах и условия лицензий, включая GPL-v3, если она применима.</string>
     <string name="account_add_server">Сервер аутентификации</string>
     <string name="account_add_server_url">URL адрес сервера</string>
     <string name="account_add_server_name">Название сервера</string>
@@ -397,7 +397,7 @@
     <string name="install_failed_malformed">Загруженные файлы повреждены. Вы можете попытаться решить эту проблему, переключившись на другое зеркало загрузки.</string>
     <string name="install_failed_optifine_conflict">Невозможно установить Fabric, OptiFine и Forge одновременно на версиях Minecraft 1.13 и выше.</string>
     <string name="install_failed_optifine_forge_1.17">Minecraft 1.17.1 и ниже Forge совместим только с OptiFine H1 Pre2 и новее. Установите подходящую версию OptiFine.</string>
-    <string name="install_failed_version_mismatch">Для этой библиотеки требуется версия игры %s, а установлена версия %s.</string>
+    <string name="install_failed_version_mismatch">Для этой библиотеки требуется версия игры %1$s, а установлена версия %2$s.</string>
     <string name="install_installer_change_version">Версия %s несовместима с текущей версией игры. Нажмите здесь, чтобы заменить ее другой версией или удалить.</string>
     <string name="install_installer_choose">Выберите %s версию</string>
     <string name="install_installer_depend">Требуется %s</string>
@@ -568,10 +568,10 @@
     <string name="modpack_type_curse_tolerable_error">Не удалось загрузить зависимости, вы можете попытаться продолжить загрузку, запустив этот профиль игры.</string>
     <string name="modpack_type_curse_error">Не удалось загрузить зависимости с CurseForge. Повторите попытку или используйте прокси-соединение.</string>
     <string name="modpack_type_curse_not_found">Некоторые зависимости больше не доступны, попробуйте установить более новую версию модпака.</string>
-    <string name="modpack_type_manual_warning">Этот модпак собран вручную автором и может содержать собственный лаунчер. Рекомендуется распаковать архив и попробовать запустить игру с помощью него. FCL может импортировать этот модпак, но корректная работа не гарантируется. Продолжить?</string>
+    <string name="modpack_type_manual_warning">Этот модпак собран вручную автором и может содержать собственный лаунчер. Рекомендуется распаковать архив и попробовать запустить игру с помощью него. SYN может импортировать этот модпак, но корректная работа не гарантируется. Продолжить?</string>
     <string name="modpack_type_mcbbs">Тип MCBBS</string>
     <string name="modpack_type_hmcl">Тип HMCL</string>
-    <string name="modpack_type_mcbbs_export">Может быть импортирован FCL, HMCL и MultiMC</string>
+    <string name="modpack_type_mcbbs_export">Может быть импортирован SYN, HMCL и MultiMC</string>
     <string name="modpack_type_server">Автоматическое обновление модпака с сервера</string>
     <string name="modpack_type_server_export">Позволяет владельцу сервера удаленно обновлять профиль игры</string>
     <string name="modpack_type_server_malformed">Неверный манифест модпака. Обратитесь к производителю модпак сервера, чтобы исправить эту проблему.</string>
@@ -948,7 +948,7 @@
     <string name="renderer_source">Источник:</string>
     <string name="renderer_source_builtin">Встроенный</string>
     <string name="message_check_renderer">Текущий рендерер %s не поддерживает эту версию игры. Продолжение его использования может привести к ошибкам рендеринга или сбоям игры! Хотите продолжить?</string>
-    <!-- 原 FCLLibrary 模块字符串（模块已并入 FCL） -->
+    <!-- 原 FCLLibrary 模块字符串（模块已并入 SYN） -->
     <string name="file_browser_title">Файловый менеджер</string>
     <string name="file_browser_back">Назад</string>
     <string name="file_browser_close">Выйти</string>
@@ -969,7 +969,7 @@
     <string name="file_browser_share_title">Поделиться файлом</string>
     <string name="file_browser_share_message">Вы уверены, что хотите поделиться этим файлом?</string>
     <string name="crash_reporter_title">Отчет об ошибке</string>
-    <string name="crash_reporter_hint">В Fold Craft Launcher произошла критическая ошибка. Обратитесь к разработчику или в сообщество за помощью.</string>
+    <string name="crash_reporter_hint">В SYN произошла критическая ошибка. Обратитесь к разработчику или в сообщество за помощью.</string>
     <string name="crash_reporter_restart">Перезапустить</string>
     <string name="crash_reporter_close">Выйти</string>
     <string name="crash_reporter_copy">Копировать</string>
