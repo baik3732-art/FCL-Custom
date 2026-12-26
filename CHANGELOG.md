@@ -1,3 +1,37 @@
+## [1.3.8.9] - 2026-12-26
+
+### 中文
+
+#### 🧰 SYN AI 本地模组体检（首版）
+1. 用户明确要求检查本地/已安装模组时，SYN 自动遍历已配置的 FCL Profiles，并扫描各实例实际运行目录中的 mods 文件夹；共享目录按真实路径去重，不要求用户手动锁定某个实例。
+2. 本地读取 JAR 内的 Fabric、Quilt、Forge、NeoForge 与旧版 mcmod.info 元数据，提取模组 ID、名称、版本及可识别的依赖信息。
+3. 对同文件大小的候选文件计算 SHA-256，识别跨实例完全相同的重复 JAR；不向模型发送绝对文件路径。
+4. 扫描结果在本地整理后直接附加到本轮用户请求中，使用一次不带 Tool Calling 的模型请求完成分析，避免额外的“模型调用工具→工具结果→模型总结”往返。
+5. 普通在线资源搜索不会触发本地扫描；未识别文件、目录异常和扫描截断会作为明确状态提供给模型，避免把缺失数据当作不存在。
+6. 限制单次最多纳入 200 个 JAR 元数据，单个元数据最大 256 KiB；SHA-256 只针对同大小候选文件，且单文件不超过 512 MiB。
+7. 版本更新为 1.3.8.9（versionCode 1389）。
+
+#### 验证边界
+- 本次提交后需要 CI 编译、重点回归测试和 ARM64 Debug APK 检查。
+- 真机仍需验证 HONOR Android 15 上所有 FCL Profiles 的目录枚举、共享/独立工作目录识别和文件访问权限。
+- 首版仅读取 JAR 元数据，不执行模组代码、不修改/删除文件；不属于完整的崩溃因果分析器。
+
+### English
+
+#### Local mod inventory and AI diagnosis (first implementation)
+1. When the user explicitly asks to inspect installed/local mods, scan configured FCL profiles and each version's actual run-directory mods folder. Shared paths are deduplicated; no single profile lock is required.
+2. Read Fabric, Quilt, Forge, NeoForge and legacy mcmod.info metadata from JAR files, extracting IDs, names, versions and recognizable dependencies.
+3. Compute SHA-256 only for same-size duplicate candidates to identify byte-identical JARs across instances. Absolute local paths are not sent to the model.
+4. Attach the locally prepared inventory to the current user message and make one model completion without Tool Calling, avoiding an extra tool-call round trip.
+5. Ordinary online resource search does not trigger local scanning. Unreadable files, scan errors and truncation are reported explicitly.
+6. Bound the scan to 200 JAR entries, 256 KiB per metadata entry, and SHA-256 hashing only for same-size candidates up to 512 MiB per file.
+7. Bump version to 1.3.8.9 (versionCode 1389).
+
+#### Validation boundaries
+- CI compilation, focused regression tests and ARM64 Debug APK inspection are required after this commit.
+- Verify profile enumeration, shared/isolated run directories and storage access on HONOR Android 15.
+- This first version reads metadata only; it does not execute, modify or delete mods and is not a complete crash root-cause analyzer.
+
 ## [1.3.8.8] - 2026-12-26
 
 ### 中文
