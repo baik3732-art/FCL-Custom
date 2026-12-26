@@ -1,6 +1,8 @@
 package com.tungsten.fcl.activity
 
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
@@ -58,20 +60,79 @@ class ChatGPTActivity : FCLActivity() {
         super.onCreate(savedInstanceState)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         buildChatUi()
-        history += JSONObject()
-            .put("role", "system")
-            .put(
-                "content",
-                "你是 SYN 启动器内的 Minecraft 资源助手。你可以自然地多轮对话，并且只能通过提供的受限工具操作资源。" +
-                    "当用户要查找模组、整合包、资源包、光影或世界时，调用 search_mods，不要假装已经搜索。" +
-                    "模组聚合搜索必须遵循 SYN 现有优先级：Modrinth → MC百科已验证可安装的作者关联项目 → CurseForge 兜底；其他资源类型遵循 SYN 已有的 Modrinth 优先、CurseForge 兜底规则，不要并行绕过搜索链。" +
-                    "搜索后要根据真实结果比较名称、作者、平台和版本；需要核对文件时调用 list_mod_versions，并优先匹配用户的 Minecraft 版本与加载器。" +
-                    "用户只是想查看项目时调用 open_resource_in_syn。用户明确要求下载时，先调用 list_mod_versions；版本不明确时先询问用户，不要擅自挑选；确认目标版本后调用 download_resource_file。" +
-                    "download_resource_file 只会弹出 SYN 原生下载确认框；只有用户点击确认才会进入启动器下载队列。不得声称已下载或安装，除非启动器实际报告成功。" +
-                    "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。缺少 Minecraft 版本或加载器时可以先问；也可以在版本未指定时搜索所有版本。用中文回答，简洁准确。"
-            )
-        addMessage("SYN AI", "你好！我是 SYN AI。你可以直接聊天、查找 Minecraft 资源、比较文件版本，也可以让我发起下载；提交前会由 SYN 弹出确认框。")
+        restoreConversation()
         updateApiStatus()
+    }
+
+    private fun systemMessage(): JSONObject = JSONObject()
+        .put("role", "system")
+        .put(
+            "content",
+            "你是 SYN 启动器内的 Minecraft 资源助手。你可以自然地多轮对话，并且只能通过提供的受限工具操作资源。" +
+                "当用户要查找模组、整合包、资源包、光影或世界时，调用 search_mods，不要假装已经搜索。" +
+                "模组聚合搜索必须遵循 SYN 现有优先级：Modrinth → MC百科已验证可安装的作者关联项目 → CurseForge 兜底；其他资源类型遵循 SYN 已有的 Modrinth 优先、CurseForge 兜底规则，不要并行绕过搜索链。" +
+                "搜索后要根据真实结果比较名称、作者、平台和版本；需要核对文件时调用 list_mod_versions，并优先匹配用户的 Minecraft 版本与加载器。" +
+                "用户只是想查看项目时调用 open_resource_in_syn。用户明确要求下载时，先调用 list_mod_versions；版本不明确时先询问用户，不要擅自挑选；确认目标版本后调用 download_resource_file。" +
+                "download_resource_file 只会弹出 SYN 原生下载确认框；只有用户点击确认才会进入启动器下载队列。不得声称已下载或安装，除非启动器实际报告成功。" +
+                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。缺少 Minecraft 版本或加载器时可以先问；也可以在版本未指定时搜索所有版本。用中文回答，简洁准确。"
+        )
+
+    private fun restoreConversation() {
+        history.clear()
+        history += systemMessage()
+        var restoredMessages = 0
+        val saved = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(KEY_HISTORY, null)
+        if (!saved.isNullOrBlank()) {
+            try {
+                val array = JSONArray(saved)
+                for (index in 0 until array.length()) {
+                    val message = array.optJSONObject(index) ?: continue
+                    val role = message.optString("role")
+                    if (role == "system") continue
+                    history += message
+                    when (role) {
+                        "user" -> {
+                            addMessage("你", message.optString("content"))
+                            restoredMessages++
+                        }
+                        "assistant" -> {
+                            val content = message.optString("content")
+                            if (content.isNotBlank()) {
+                                addMessage("SYN AI", content)
+                                restoredMessages++
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                history.clear()
+                history += systemMessage()
+                transcript.removeAllViews()
+            }
+        }
+        if (restoredMessages == 0) {
+            val welcome = "你好！我是 SYN AI。你可以直接聊天、查找 Minecraft 资源、比较文件版本，也可以让我发起下载；提交前会由 SYN 弹出确认框。"
+            history += JSONObject().put("role", "assistant").put("content", welcome)
+            addMessage("SYN AI", welcome)
+        }
+        persistHistory()
+    }
+
+    private fun persistHistory() {
+        try {
+            val maxMessages = MAX_PERSISTED_MESSAGES
+            if (history.size > maxMessages + 1) {
+                history.subList(1, history.size - maxMessages).clear()
+            }
+            val array = JSONArray()
+            history.forEach { array.put(it) }
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putString(KEY_HISTORY, array.toString())
+                .apply()
+        } catch (_: Exception) {
+            // A storage failure must not interrupt an AI request or a native download.
+        }
     }
 
     private fun buildChatUi() {
@@ -178,6 +239,7 @@ class ChatGPTActivity : FCLActivity() {
         if (text.isEmpty()) return
         composer.setText("")
         history += JSONObject().put("role", "user").put("content", text)
+        persistHistory()
         addMessage("你", text)
         busy = true
         sendButton.isEnabled = false
@@ -199,12 +261,25 @@ class ChatGPTActivity : FCLActivity() {
                     }
                 }
             } catch (error: Exception) {
-                // Never carry a partially prepared side effect into a later user turn.
-                pendingDownload = null
-                pendingHandoffId = null
                 val message = error.message?.take(500) ?: error.javaClass.simpleName
-                addMessage("SYN AI", "请求失败：" + message)
-                statusView.text = "请求失败 · 请检查 API 设置和网络"
+                val downloadRequest = pendingDownload
+                pendingDownload = null
+                val handoff = pendingHandoffId
+                pendingHandoffId = null
+                val visibleError = if (downloadRequest != null) {
+                    "AI 后续回复遇到问题：" + message + "。但文件已经选定，我仍会为你打开下载确认。"
+                } else {
+                    "请求失败：" + message
+                }
+                addMessage("SYN AI", visibleError)
+                history += JSONObject().put("role", "assistant").put("content", visibleError)
+                persistHistory()
+                statusView.text = "请求未完整结束 · 请检查 API 设置和网络"
+                if (downloadRequest != null) {
+                    confirmNativeDownload(downloadRequest.first, downloadRequest.second)
+                } else if (handoff != null) {
+                    openNativeResource(handoff)
+                }
             } finally {
                 busy = false
                 sendButton.isEnabled = true
@@ -230,6 +305,7 @@ class ChatGPTActivity : FCLActivity() {
             if (!message.isNull("content")) assistantMessage.put("content", message.opt("content"))
             if (calls != null && calls.length() > 0) assistantMessage.put("tool_calls", calls)
             history += assistantMessage
+            persistHistory()
 
             if (calls == null || calls.length() == 0) {
                 return message.optString("content", "").ifBlank {
@@ -254,6 +330,7 @@ class ChatGPTActivity : FCLActivity() {
                     .put("role", "tool")
                     .put("tool_call_id", callId)
                     .put("content", result.toString())
+                persistHistory()
             }
         }
         return "本轮工具调用次数已达到安全上限。我已经保留当前对话，你可以继续告诉我需要比较哪一项。"
@@ -566,6 +643,7 @@ class ChatGPTActivity : FCLActivity() {
             return
         }
         val filename = version.file()?.filename().orEmpty()
+        val downloadUrl = version.file()?.url().orEmpty()
         AlertDialog.Builder(this)
             .setTitle("确认下载到 SYN")
             .setMessage(
@@ -574,7 +652,15 @@ class ChatGPTActivity : FCLActivity() {
                     "\n文件：" + filename +
                     "\n\n确认后将使用 SYN 原生下载队列。"
             )
-            .setPositiveButton("确认下载") { _, _ ->
+            .setNeutralButton("浏览器直接下载") { _, _ ->
+                try {
+                    if (downloadUrl.isBlank()) throw IllegalStateException("文件没有可用的直链。")
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)))
+                } catch (error: Exception) {
+                    addMessage("SYN AI", "无法打开直链：" + (error.message ?: error.javaClass.simpleName))
+                }
+            }
+            .setPositiveButton("加入 SYN 下载队列") { _, _ ->
                 try {
                     val main = MainActivity.getInstance()
                     val manager = main.uiManager
@@ -583,7 +669,10 @@ class ChatGPTActivity : FCLActivity() {
                     main.window.decorView.postDelayed({
                         try {
                             manager.downloadUI.downloadPage.downloadAiVersion(version, entry.pageId)
-                            addMessage("SYN AI", "已将 " + filename + " 提交给 SYN 原生下载队列。")
+                            val submitted = "已将 " + filename + " 提交给 SYN 原生下载队列。"
+                            history += JSONObject().put("role", "assistant").put("content", submitted)
+                            persistHistory()
+                            addMessage("SYN AI", submitted)
                             finish()
                         } catch (error: Exception) {
                             addMessage("SYN AI", "提交下载失败：" + (error.message ?: error.javaClass.simpleName))
@@ -664,6 +753,9 @@ class ChatGPTActivity : FCLActivity() {
 
     companion object {
         private const val MAX_TOOL_ROUNDS = 5
+        private const val MAX_PERSISTED_MESSAGES = 80
+        private const val PREFS_NAME = "syn_ai_conversation"
+        private const val KEY_HISTORY = "active_history"
     }
 }
 
