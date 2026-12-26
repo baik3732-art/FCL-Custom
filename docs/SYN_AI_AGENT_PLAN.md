@@ -1,6 +1,6 @@
 # SYN AI Agent — implementation status (2026-12-26)
 
-> The native conversational agent and first local mod inventory diagnosis are present on PR #29, version 1.3.8.9 / versionCode 1389. The detailed plan below remains the design reference; this status block records what is implemented and what still needs verification.
+> Latest local-scan handoff fix: version 1.3.9.0 / versionCode 1390 on PR #29. The original 1.3.8.9 CI artifact was not sufficient proof of local scan operation; the follow-up change makes scan intent deterministic, makes the local inventory explicit to the model, and exposes a native scan summary for diagnosis. Real HONOR Android 15 validation remains outstanding.
 
 ## Implemented in the current branch
 
@@ -15,12 +15,17 @@
 - Default mod aggregation reuses the existing SYN source order: Modrinth first, MC百科's verified installable author-linked fallback second, CurseForge last.
 - The agent can query versions and request a specific file download. The user must confirm in SYN's native dialog before the existing download callback submits it; checksum verification and install remain in the launcher. No arbitrary shell or filesystem tool is exposed to the model.
 - Explicit local-mod diagnosis requests scan all configured FCL profiles and their real version run directories, normalize JAR metadata locally, then attach the inventory to one model completion without Tool Calling. Absolute file paths are not sent; ordinary online searches do not trigger scanning.
+- Local-scan intent matching is isolated in `SynLocalModScanIntent` and regression-tested against natural Chinese prompts and ordinary online search wording.
+- The locally generated scan inventory is now a dedicated system context immediately before the active user turn; the model is explicitly instructed to analyze the supplied data and not claim the launcher lacks local scanning.
+- The chat shows a native scan summary (profile count, discovered mods directories, JAR count, unreadable count, storage-access state and per-profile directory discovery) even if the API request fails.
+- Before scanning, the code ensures `ConfigHolder` and `Profiles` are initialized.
 - The API key remains encrypted locally through Android Keystore AES-GCM.
 
 ## Not yet verified / not claimed
 
 - The actual Xishu account/model must be tested for Chat Completions Tool Calling. A successful `/models` request does not guarantee the selected model accepts `tools`.
-- CI compilation, full JVM suite, focused regression tests, APK content verification and ARM64 Debug artifact upload passed on commit `b51ec7696cc856fb2225b37bc0316111c9c7dd98` (run 51946518544; artifact 17910769658).
+- The 1.3.8.9 CI artifact did compile, but the user's screenshot showed the model still denying local scan capability. The 1.3.9.0 follow-up specifically addresses that broken handoff; its CI run and ARM64 APK checks are pending.
+- Real HONOR Android 15 validation must confirm the displayed scan summary shows the expected profiles, mods directories and JAR count.
 - The native chat UI and result handoff must be tested on HONOR Android 15.
 - Conversation history is persisted locally; verify resume behavior on device.
 - The agent does not silently download or install. A selected version must be confirmed in SYN's native dialog before it enters the download queue.
