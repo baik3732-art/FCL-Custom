@@ -1,6 +1,6 @@
 # SYN AI Agent — implementation status (2026-12-26)
 
-> The first native implementation is now present on PR #29, version 1.3.8.8 / versionCode 1388. The detailed plan below remains the design reference; this status block records what is implemented and what still needs verification.
+> The native conversational agent and first local mod inventory diagnosis are present on PR #29, version 1.3.8.9 / versionCode 1389. The detailed plan below remains the design reference; this status block records what is implemented and what still needs verification.
 
 ## Implemented in the current branch
 
@@ -14,6 +14,7 @@
   - `download_resource_file`: request a specific cached file version; SYN displays a native confirmation dialog and only submits it to the existing download queue after the user confirms.
 - Default mod aggregation reuses the existing SYN source order: Modrinth first, MC百科's verified installable author-linked fallback second, CurseForge last.
 - The agent can query versions and request a specific file download. The user must confirm in SYN's native dialog before the existing download callback submits it; checksum verification and install remain in the launcher. No arbitrary shell or filesystem tool is exposed to the model.
+- Explicit local-mod diagnosis requests scan all configured FCL profiles and their real version run directories, normalize JAR metadata locally, then attach the inventory to one model completion without Tool Calling. Absolute file paths are not sent; ordinary online searches do not trigger scanning.
 - The API key remains encrypted locally through Android Keystore AES-GCM.
 
 ## Not yet verified / not claimed
@@ -21,7 +22,7 @@
 - The actual Xishu account/model must be tested for Chat Completions Tool Calling. A successful `/models` request does not guarantee the selected model accepts `tools`.
 - CI compilation, full JVM suite, focused regression tests, APK content verification and ARM64 Debug artifact upload passed on commit `b51ec7696cc856fb2225b37bc0316111c9c7dd98` (run 51946518544; artifact 17910769658).
 - The native chat UI and result handoff must be tested on HONOR Android 15.
-- Conversation history is currently in-memory for the active chat activity only; it is not persisted across app restarts.
+- Conversation history is persisted locally; verify resume behavior on device.
 - The agent does not silently download or install. A selected version must be confirmed in SYN's native dialog before it enters the download queue.
 
 ---
