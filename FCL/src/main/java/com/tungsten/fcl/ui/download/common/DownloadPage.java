@@ -1753,6 +1753,59 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
     }
 
 
+
+    /**
+     * Run an AI request through SYN's exact aggregate source policy:
+     * Modrinth first, then installable MC百科 author-linked matches, then CurseForge.
+     * No UI controls are read or mutated, so this may be called from an IO worker.
+     */
+    public List<RemoteMod> searchAiResources(String query, String gameVersion, int targetPageId, int limit) throws IOException {
+        if (query == null || query.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        int safeLimit = Math.max(1, Math.min(12, limit));
+        if (targetPageId == PAGE_ID_DOWNLOAD_WORLD) {
+            RemoteModRepository.SearchResult result = CurseForgeRemoteModRepository.WORLDS.search(
+                    automaticSearchDownloadProvider, gameVersion == null ? "" : gameVersion,
+                    null, 0, safeLimit, query, RemoteModRepository.SortType.POPULARITY,
+                    RemoteModRepository.SortOrder.DESC);
+            return result.getResults().limit(safeLimit).collect(Collectors.toList());
+        }
+
+        RemoteModRepository modrinth;
+        RemoteModRepository curseForge;
+        boolean allowMcModFallback;
+        switch (targetPageId) {
+            case PAGE_ID_DOWNLOAD_MOD:
+                modrinth = ModrinthRemoteModRepository.MODS;
+                curseForge = CurseForgeRemoteModRepository.MODS;
+                allowMcModFallback = true;
+                break;
+            case PAGE_ID_DOWNLOAD_MODPACK:
+                modrinth = ModrinthRemoteModRepository.MODPACKS;
+                curseForge = CurseForgeRemoteModRepository.MODPACKS;
+                allowMcModFallback = false;
+                break;
+            case PAGE_ID_DOWNLOAD_RESOURCE_PACK:
+                modrinth = ModrinthRemoteModRepository.RESOURCE_PACKS;
+                curseForge = CurseForgeRemoteModRepository.RESOURCE_PACKS;
+                allowMcModFallback = false;
+                break;
+            case PAGE_ID_DOWNLOAD_SHADER_PACK:
+                modrinth = ModrinthRemoteModRepository.SHADER_PACKS;
+                curseForge = CurseForgeRemoteModRepository.SHADER_PACKS;
+                allowMcModFallback = false;
+                break;
+            default:
+                throw new IllegalArgumentException("Unsupported AI resource page: " + targetPageId);
+        }
+        SearchOutcome outcome = searchAggregated(
+                curseForge, modrinth, automaticSearchDownloadProvider,
+                gameVersion == null ? "" : gameVersion, null, 0, query,
+                RemoteModRepository.SortType.POPULARITY, null, allowMcModFallback);
+        return outcome.mods().stream().limit(safeLimit).collect(Collectors.toList());
+    }
+
     /**
      * Opens an AI-selected result through the same native detail page and download callback
      * used by ordinary search results. The caller must stay on the UI thread.
