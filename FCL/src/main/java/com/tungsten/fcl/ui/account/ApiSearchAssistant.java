@@ -92,10 +92,7 @@ public final class ApiSearchAssistant {
             }
             JSONObject message = choices.getJSONObject(0).optJSONObject("message");
             String content = message == null ? "" : message.optString("content", "").trim();
-            if (content.startsWith("```")) {
-                content = content.replaceFirst("^\\```(?:json)?\\s*", "");
-                content = content.replaceFirst("\\s*\\```$", "");
-            }
+            content = content.replace("```json", "").replace("```", "").trim();
             JSONObject parsed = new JSONObject(content);
             String query = parsed.optString("query", "").trim();
             String gameVersion = parsed.optString("game_version", "").trim();
