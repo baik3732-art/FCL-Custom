@@ -8,6 +8,7 @@
 3. 扫描前确保 ConfigHolder 与 Profiles 已初始化，避免未来从其他入口打开 AI 时出现空实例列表。
 4. 对话中增加本地扫描结果摘要：展示实例数、mods 目录数、JAR 文件数、无法识别/读取数量、全文件访问状态和各实例目录发现情况。即使后续 API 请求失败，用户仍能看到扫描是否成功。
 5. 增加自动化回归测试，验证自然中文本地扫描请求会触发扫描，普通在线搜索不会误触发。
+6. 扫描范围透明化：纳入当前应用配置实例、公共 FCL 目录和当前应用私有目录；明确排除其他 Android 应用私有数据。Debug 包与正式包包名不同，因此不会自动读取正式包私有实例。
 6. 版本更新为 1.3.9.0（versionCode 1390）。
 
 #### 验证边界
@@ -23,6 +24,7 @@
 3. Ensure ConfigHolder and Profiles are initialized before scanning.
 4. Show a native scan summary with profile, directory, JAR and access diagnostics even when the subsequent API request fails.
 5. Add regression tests for local scan routing and non-triggering online searches.
+6. Make scan scope explicit: include profiles configured in the current app, the shared FCL root and this package's private root; exclude private data owned by other Android apps. Debug and production package IDs differ, so their private profiles are not automatically shared.
 6. Bump to 1.3.9.0 / versionCode 1390.
 
 #### Validation boundaries
