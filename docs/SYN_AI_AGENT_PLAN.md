@@ -1,3 +1,30 @@
+# SYN AI Agent — implementation status (2026-12-26)
+
+> The first native implementation is now present on PR #29, version 1.3.8.8 / versionCode 1388. The detailed plan below remains the design reference; this status block records what is implemented and what still needs verification.
+
+## Implemented in the current branch
+
+- Native multi-turn chat UI replaces the old ChatGPT WebView shortcut.
+- Uses the Xishu OpenAI-compatible `/chat/completions` endpoint and standard `tools` / `tool_calls` request loop.
+- The connected model can be selected from the `/models` list; selection is stored using the existing local API settings.
+- Tool allow-list currently contains:
+  - `search_mods`: Mod, modpack, resource pack, shader pack and world search.
+  - `list_mod_versions`: query actual file versions, Minecraft versions and loaders.
+  - `open_resource_in_syn`: hand the selected project to the launcher's native details page.
+- Default mod aggregation reuses the existing SYN source order: Modrinth first, MC百科's verified installable author-linked fallback second, CurseForge last.
+- Final file/version selection, download confirmation, checksum verification and install continue through SYN's existing native download system. No arbitrary shell or filesystem tool is exposed to the model.
+- The API key remains encrypted locally through Android Keystore AES-GCM.
+
+## Not yet verified / not claimed
+
+- The actual Xishu account/model must be tested for Chat Completions Tool Calling. A successful `/models` request does not guarantee the selected model accepts `tools`.
+- CI compilation, focused tests, APK content verification and ARM64 artifact upload must pass.
+- The native chat UI and result handoff must be tested on HONOR Android 15.
+- Conversation history is currently in-memory for the active chat activity only; it is not persisted across app restarts.
+- The agent hands off to native details; it does not silently choose files, download, or install without user confirmation.
+
+---
+
 # SYN Chat Assistant and Resource Agent Plan
 
 **Status:** Planned implementation; not a release-ready feature  
