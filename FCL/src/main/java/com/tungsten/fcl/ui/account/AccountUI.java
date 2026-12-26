@@ -33,6 +33,7 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
     private LinearLayoutCompat addOfflineAccount;
     private LinearLayoutCompat addMicrosoftAccount;
     private LinearLayoutCompat addLoginServer;
+    private LinearLayoutCompat apiSettings;
 
     private RecyclerView recyclerView;
     private AccountListAdapter accountListAdapter;
@@ -55,9 +56,11 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
         addOfflineAccount = findViewById(R.id.offline);
         addMicrosoftAccount = findViewById(R.id.microsoft);
         addLoginServer = findViewById(R.id.add_login_server);
+        apiSettings = findViewById(R.id.api_settings);
         addOfflineAccount.setOnClickListener(this);
         addMicrosoftAccount.setOnClickListener(this);
         addLoginServer.setOnClickListener(this);
+        apiSettings.setOnClickListener(this);
 
         recyclerView = findViewById(R.id.recycler_view);
         recyclerView.setLayoutManager(new LinearLayoutManager(getContext()));
@@ -134,6 +137,9 @@ public class AccountUI extends FCLCommonUI implements View.OnClickListener {
         if (view == addLoginServer) {
             AddAuthlibInjectorServerDialog dialog = new AddAuthlibInjectorServerDialog(getContext());
             dialog.show();
+        }
+        if (view == apiSettings) {
+            ApiSettingsDialog.show(getContext());
         }
     }
 
