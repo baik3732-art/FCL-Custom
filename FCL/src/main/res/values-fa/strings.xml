@@ -6,7 +6,7 @@
     <string name="splash_permission_close">بستن</string>
     <string name="splash_permission_settings">تنظیمات</string>
     <string name="splash_permission_settings_msg">شما گزینه هرگز اجازه داده نشود را انتخاب کرده اید، لطفا به صورت دستی مجوز های دسترسی به حافظه را در تنظیمات فعال کنید.</string>
-    <string name="splash_title">به فولد کرفت لانچر خوش آمدید</string>
+    <string name="splash_title">به SYN خوش آمدید</string>
     <string name="splash_eula_error">خطا در دریافت قرارداد مجوز کاربر نهایی، لطفا اتصال به اینترنت را بررسی کنید.</string>
     <string name="splash_eula_next">پذیرفتن و ادامه</string>
     <string name="splash_runtime_title">ران تایم برنامه را نصب یا بروزرسانی کنید</string>
@@ -37,7 +37,7 @@
     <string name="plugin_env_config">پیکربندی</string>
     <string name="about_sponsor">حمایت مالی</string>
     <string name="about_source">متن باز</string>
-    <string name="about_desc">فولد کرفت لانچر یک لانچر ماینکرفت برای اندروید است که به کاربر امکان اجرای ماینکرفت نسخه جاوا ادیشن را در دستگاه های اندرویدی می دهد.\n\nفولد کرفت لانچر توسط تیم SYN توسعه داده شده است.\n\nبیشتر ویژگی های فولد کرفت لانچر بر اساس HMCLCore اصلاح شده اند.\n\nبرنامه برخی از کد های PojavLauncher و Boat را قرض گرفته و استفاده می کند، بنابراین اگر می خواهید این برنامه را توزیع کنید، لطفا از مجوز GPL-v3 پیروی کنید.</string>
+    <string name="about_desc">SYN یک لانچر ماینکرفت برای اندروید است که به کاربر امکان اجرای ماینکرفت نسخه جاوا ادیشن را در دستگاه های اندرویدی می دهد.\n\nSYN توسط پروژه SYN توسعه داده شده است.\n\nبیشتر ویژگی های SYN بر اساس HMCLCore اصلاح شده اند.\n\nبرنامه برخی از کد های PojavLauncher و Boat را قرض گرفته و استفاده می کند، بنابراین اگر می خواهید این برنامه را توزیع کنید، لطفا از مجوز GPL-v3 پیروی کنید.</string>
     <string name="account_add_server">افزودن سرور احراز هویت</string>
     <string name="account_add_server_url">آدرس سرور</string>
     <string name="account_add_server_name">نام ارائه دهنده</string>
@@ -150,7 +150,7 @@
     <string name="control_import">وارد کردن کنترلر</string>
     <string name="control_import_failed">وارد کردن کنترلر ناموفق بود!</string>
     <string name="control_upgrade">کنترلر: %s یک کنترلر منسوخ است و ممکن است باعث ایجاد اشکالات ناشناخته شود، آیا می خواهید آن را به نسخه جدید بروزرسانی کنید؟</string>
-    <string name="control_incompatible">کنترلر: %s با فولد کرفت لانچر سازگار نیست، ممکن است نسخه لانچر یا کنترلر خیلی قدیمی باشد، لطفا بررسی کنید.</string>
+    <string name="control_incompatible">کنترلر: %s با SYN سازگار نیست، ممکن است نسخه لانچر یا کنترلر خیلی قدیمی باشد، لطفا بررسی کنید.</string>
     <string name="control_upload_requirement">لطفا ابتدا به گروه QQ بپیوندید، سپس روی اشتراک گذاری کلیک کنید تا کنترلر و اطلاعات آن را با ادمین به اشتراک بگذارید و منتظر تایید باشید. لطفا با ادمین تماس بگیرید و کنترلر خود را به او معرفی کنید.</string>
     <string name="control_info_author">سازنده:</string>
     <string name="control_info_icon">آیکون:</string>
@@ -586,7 +586,7 @@
     <string name="modpack_type_curse_tolerable_error">دانلود وابستگی ها ممکن نیست، می توانید با راه اندازی این نمونه بازی، دانلود را ادامه دهید.</string>
     <string name="modpack_type_curse_error">دانلود وابستگی ها از CurseForge ممکن نیست، لطفا دوباره امتحان کنید یا از یک پروکسی استفاده کنید.</string>
     <string name="modpack_type_curse_not_found">برخی از وابستگی ها دیگر در دسترس نیستند، لطفا سعی کنید نسخه جدیدتری از مادپک را نصب کنید.</string>
-    <string name="modpack_type_manual_warning">این مادپک به صورت دستی توسط ناشر بسته بندی شده است، که ممکن است از قبل حاوی یک لانچر باشد. پیشنهاد می شود سعی کنید بازی را از حالت فشرده خارج کرده و با لانچر مخصوص خود اجرا کنید. فولد کرفت لانچر هنوز هم می تواند آن را وارد کند، اما بدون هیچ تضمینی برای قابلیت استفاده، آیا همچنان ادامه می دهید؟</string>
+    <string name="modpack_type_manual_warning">این مادپک به صورت دستی توسط ناشر بسته بندی شده است، که ممکن است از قبل حاوی یک لانچر باشد. پیشنهاد می شود سعی کنید بازی را از حالت فشرده خارج کرده و با لانچر مخصوص خود اجرا کنید. SYN هنوز هم می تواند آن را وارد کند، اما بدون هیچ تضمینی برای قابلیت استفاده، آیا همچنان ادامه می دهید؟</string>
     <string name="modpack_type_mcbbs">نوع MCBBS</string>
     <string name="modpack_type_hmcl">نوع HMCL</string>
     <string name="modpack_type_mcbbs_export">می تواند توسط SYN، HMCL و MultiMC وارد شود</string>
