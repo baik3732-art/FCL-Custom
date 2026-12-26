@@ -1,3 +1,35 @@
+## [1.3.9.0] - 2026-12-26
+
+### 中文
+
+#### 🧰 修复 SYN AI 本地模组扫描交接
+1. 将本地扫描意图识别抽为无 Android 依赖的独立逻辑，覆盖“扫描手机上已有的全部模组”“检查手机上的模组”“盘点当前安装的 Mods”等自然表达；普通在线资源搜索不触发扫描。
+2. 本地扫描结果改为独立的系统上下文交给模型，不再混入用户原始问题；明确告知模型清单由 SYN 在本机扫描生成，要求基于 scan_status、实例目录诊断和 JAR 清单回答，禁止错误声称没有本地扫描能力。
+3. 扫描前确保 ConfigHolder 与 Profiles 已初始化，避免未来从其他入口打开 AI 时出现空实例列表。
+4. 对话中增加本地扫描结果摘要：展示实例数、mods 目录数、JAR 文件数、无法识别/读取数量、全文件访问状态和各实例目录发现情况。即使后续 API 请求失败，用户仍能看到扫描是否成功。
+5. 增加自动化回归测试，验证自然中文本地扫描请求会触发扫描，普通在线搜索不会误触发。
+6. 版本更新为 1.3.9.0（versionCode 1390）。
+
+#### 验证边界
+- 需要 CI 编译、重点回归测试及 ARM64 Debug APK 检查。
+- 仍需在 HONOR Android 15 真机确认实际目录发现数量和模型分析结果；CI 通过不代表真机扫描已经验证。
+- 扫描仍只读取 JAR 元数据，不执行、不修改或删除模组文件。
+
+### English
+
+#### Local mod scan handoff fix
+1. Extract local-scan intent matching into an Android-independent helper and cover natural requests such as inspecting all installed phone mods, while keeping ordinary online resource searches scan-free.
+2. Pass the inventory as a dedicated system context instead of rewriting the user's message; explicitly tell the model the launcher has already scanned locally and require evidence-based analysis.
+3. Ensure ConfigHolder and Profiles are initialized before scanning.
+4. Show a native scan summary with profile, directory, JAR and access diagnostics even when the subsequent API request fails.
+5. Add regression tests for local scan routing and non-triggering online searches.
+6. Bump to 1.3.9.0 / versionCode 1390.
+
+#### Validation boundaries
+- CI compilation, focused regression tests and ARM64 Debug APK inspection are required.
+- HONOR Android 15 device validation remains necessary; CI does not prove real-device directory discovery.
+- The scanner reads JAR metadata only and never executes, modifies or deletes mod files.
+
 ## [1.3.8.9] - 2026-12-26
 
 ### 中文
