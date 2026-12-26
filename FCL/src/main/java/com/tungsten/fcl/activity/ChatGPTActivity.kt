@@ -277,7 +277,7 @@ class ChatGPTActivity : FCLActivity() {
                     statusView.text = "本地扫描已完成 · 正在提交一次性 AI 分析…"
                 }
                 val answer = withContext(Dispatchers.IO) {
-                    runAgentTurn(scanContext, text)
+                    runAgentTurn(scanContext)
                 }
                 if (answer.isNotBlank()) addMessage("SYN AI", answer)
                 updateApiStatus()
@@ -618,7 +618,7 @@ class ChatGPTActivity : FCLActivity() {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun runAgentTurn(localScanContext: String? = null, originalUserText: String = ""): String {
+    private fun runAgentTurn(localScanContext: String? = null): String {
         val apiKey = ApiKeyStore.getApiKey(applicationContext)
             ?: throw IllegalStateException("请先点击 API 设置，保存熙数 API Key。")
         val model = ApiKeyStore.getDefaultModel(applicationContext)?.takeIf { it.isNotBlank() }
