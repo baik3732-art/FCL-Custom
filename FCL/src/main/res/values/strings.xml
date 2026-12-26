@@ -96,6 +96,7 @@
     <string name="account_api_save_connect">Save and connect</string>
     <string name="account_api_cancel">Cancel</string>
     <string name="account_api_delete">Remove key</string>
+    <string name="account_api_deleted">API key removed.</string>
     <string name="account_api_empty">Please enter an API key.</string>
     <string name="account_api_storage_error">Could not securely store the API key.</string>
     <string name="account_api_saved_unverified">Key saved securely, but the connection could not be verified.</string>
