@@ -196,6 +196,9 @@ class ChatGPTActivity : FCLActivity() {
                     }
                 }
             } catch (error: Exception) {
+                // Never carry a partially prepared side effect into a later user turn.
+                pendingDownload = null
+                pendingHandoffId = null
                 val message = error.message?.take(500) ?: error.javaClass.simpleName
                 addMessage("SYN AI", "请求失败：" + message)
                 statusView.text = "请求失败 · 请检查 API 设置和网络"
