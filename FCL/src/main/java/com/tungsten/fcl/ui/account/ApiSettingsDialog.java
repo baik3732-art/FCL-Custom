@@ -36,6 +36,7 @@ public final class ApiSettingsDialog {
 
         EditText keyInput = new EditText(context);
         keyInput.setSingleLine(true);
+        keyInput.setSaveEnabled(false);
         keyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         keyInput.setHint(configured
                 ? context.getString(R.string.account_api_key_keep_hint)
