@@ -21,6 +21,7 @@ import androidx.lifecycle.lifecycleScope
 import com.tungsten.fcl.setting.ConfigHolder
 import com.tungsten.fcl.setting.DownloadProviders
 import com.tungsten.fcl.setting.Profiles
+import com.tungsten.fclauncher.utils.FCLPath
 import com.tungsten.fcl.ui.account.ApiKeyStore
 import com.tungsten.fcl.ui.account.ApiSettingsDialog
 import com.tungsten.fcl.ui.download.DownloadUI
@@ -356,6 +357,7 @@ class ChatGPTActivity : FCLActivity() {
             append("（已纳入分析 ").append(included).append("）")
             append("\n无法识别/读取：").append(unreadable)
             append("\nAndroid 全文件访问权限：").append(if (access) "已授予" else "未确认")
+            append("\n扫描范围：当前应用配置的实例、公共 FCL 目录及当前应用私有目录；不包含其他应用的私有数据目录。")
             if (result.optBoolean("truncated", false)) {
                 append("\n注意：清单达到扫描上限，另有 ")
                     .append(result.optInt("omitted_files")).append(" 个文件未纳入。")
@@ -446,6 +448,19 @@ class ChatGPTActivity : FCLActivity() {
             }
         }
 
+        // Also include launcher-standard roots in case a migrated profile omits them.
+        // The private path is scoped to this exact application package on modern Android.
+        registerModsDirectory(
+            File(FCLPath.SHARED_COMMON_DIR, "mods"),
+            "FCL 公共共享目录"
+        )
+        FCLPath.PRIVATE_COMMON_DIR?.takeIf { it.isNotBlank() }?.let { privateRoot ->
+            registerModsDirectory(
+                File(privateRoot, "mods"),
+                "当前 SYN 应用私有目录"
+            )
+        }
+
         val records = ArrayList<ModFile>()
         var unreadable = 0
         var inaccessibleDirectories = 0
@@ -533,6 +548,10 @@ class ChatGPTActivity : FCLActivity() {
             .groupBy { it.sha256 }
             .values.filter { it.size > 1 }
         val output = JSONObject()
+            .put("scanner_version", 2)
+            .put("app_package", packageName)
+            .put("scan_scope", "configured_profiles_plus_accessible_shared_fcl_and_current_app_private_directories")
+            .put("other_apps_private_storage_accessible", false)
             .put("profiles_found", profilesSnapshot.size)
             .put("profile_diagnostics", profileDiagnostics)
             .put("mods_directories_found", directories.size)
