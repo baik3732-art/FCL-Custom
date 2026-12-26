@@ -18,6 +18,7 @@
 - Local-scan intent matching is isolated in `SynLocalModScanIntent` and regression-tested against natural Chinese prompts and ordinary online search wording.
 - The locally generated scan inventory is now a dedicated system context immediately before the active user turn; the model is explicitly instructed to analyze the supplied data and not claim the launcher lacks local scanning.
 - The chat shows a native scan summary (profile count, discovered mods directories, JAR count, unreadable count, storage-access state and per-profile directory discovery) even if the API request fails.
+- The scan summary explicitly identifies the current application package and scope: configured profiles in this install, the shared FCL root and this package's private root. It does not claim access to another app's `Android/data` private directory; the Debug (`.debug`) and production package IDs have separate profile data.
 - Before scanning, the code ensures `ConfigHolder` and `Profiles` are initialized.
 - The API key remains encrypted locally through Android Keystore AES-GCM.
 
@@ -26,6 +27,7 @@
 - The actual Xishu account/model must be tested for Chat Completions Tool Calling. A successful `/models` request does not guarantee the selected model accepts `tools`.
 - The 1.3.8.9 CI artifact did compile, but the user's screenshot showed the model still denying local scan capability. The 1.3.9.0 follow-up specifically addresses that broken handoff; its CI run and ARM64 APK checks are pending.
 - Real HONOR Android 15 validation must confirm the displayed scan summary shows the expected profiles, mods directories and JAR count.
+- To inspect a production installation's package-private profile, the scan must run inside that same production package. An independently installed Debug APK cannot directly read it under Android's app-specific storage isolation.
 - The native chat UI and result handoff must be tested on HONOR Android 15.
 - Conversation history is persisted locally; verify resume behavior on device.
 - The agent does not silently download or install. A selected version must be confirmed in SYN's native dialog before it enters the download queue.
