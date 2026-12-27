@@ -99,6 +99,7 @@ class ChatGPTActivity : FCLActivity() {
     private val pendingModQuarantineActions = LinkedHashMap<String, String>()
     private val pendingModDeleteActions = LinkedHashMap<String, String>()
     private val pendingModRestoreActions = LinkedHashSet<String>()
+    private val pendingModToggleActions = LinkedHashMap<String, Pair<Boolean, String>>()
     private val pendingDownloads = LinkedHashMap<String, Pair<String, String>>()
     @Volatile private var localModScanContext: String? = null
     private var localModScanTask: Deferred<String>? = null
@@ -715,6 +716,7 @@ class ChatGPTActivity : FCLActivity() {
                 pendingModQuarantineActions.clear()
                 pendingModDeleteActions.clear()
                 pendingModRestoreActions.clear()
+                pendingModToggleActions.clear()
                 pendingLaunchTestReason = null
                 statusView.text = "故障分析任务已停止；没有执行未确认的模组操作。"
             } catch (error: Exception) {
@@ -748,10 +750,11 @@ class ChatGPTActivity : FCLActivity() {
         val quarantine = pendingModQuarantineActions.toMap()
         val deletions = pendingModDeleteActions.toMap()
         val restores = pendingModRestoreActions.toList()
+        val toggles = pendingModToggleActions.toMap()
         val launchReason = pendingLaunchTestReason
         val launchSettingsChange = pendingLaunchSettingsChange?.let { JSONObject(it.toString()) }
         val restoreLaunchSettings = pendingLaunchSettingsRestore
-        if (quarantine.isEmpty() && deletions.isEmpty() && restores.isEmpty() &&
+        if (quarantine.isEmpty() && deletions.isEmpty() && restores.isEmpty() && toggles.isEmpty() &&
             launchReason.isNullOrBlank() && launchSettingsChange == null && !restoreLaunchSettings
         ) return
 
@@ -782,7 +785,16 @@ class ChatGPTActivity : FCLActivity() {
                 }
                 append('\n')
             }
-            if (restores.isNotEmpty()) {
+            if (restores.isNotEmpty()) {            if (toggles.isNotEmpty()) {
+                append("启用/停用模组：\\n")
+                toggles.forEach { (id, action) ->
+                    val file = agentModFileCache[id]
+                    append("• ").append(file?.name ?: id).append(" → ").append(if (action.first) "启用" else "停用").append("\\n")
+                    append("  原因：").append(action.second).append("\\n")
+                }
+                append("\\n")
+            }
+
                 append("恢复隔离备份：\n")
                 restores.forEach { append("• 备份 ID：").append(it).append('\n') }
                 append('\n')
@@ -833,7 +845,7 @@ class ChatGPTActivity : FCLActivity() {
                 SynAgentRuntime.launch(this, "正在执行已批准的本机修复") {
                     val results = withContext(Dispatchers.IO) {
                         val output = JSONArray()
-                        val total = quarantine.size + deletions.size + restores.size +
+                        val total = quarantine.size + deletions.size + toggles.size + restores.size +
                             (if (launchSettingsChange != null) 1 else 0) +
                             (if (restoreLaunchSettings) 1 else 0)
                         var processed = 0
@@ -854,7 +866,15 @@ class ChatGPTActivity : FCLActivity() {
                             processed++
                             if (!result.optBoolean("ok", false)) failed = true
                         }
-                        for (id in restores) {
+                        for (id in restores) {                        for ((id, action) in toggles) {
+                            if (failed) break
+                            coroutineContext.ensureActive()
+                            val result = setModEnabled(id, action.first, action.second)
+                            output.put(result)
+                            processed++
+                            if (!result.optBoolean("ok", false)) failed = true
+                        }
+
                             if (failed) break
                             coroutineContext.ensureActive()
                             val result = restoreQuarantinedMod(id)
@@ -955,7 +975,8 @@ class ChatGPTActivity : FCLActivity() {
             ?: return JSONObject().put("ok", false).put("file_id", fileId).put("error", "模组文件 ID 已过期，请重新扫描。")
         val modsDirectory = source.parentFile?.canonicalFile
         val instanceDirectory = modsDirectory?.parentFile?.canonicalFile
-        if (!source.isFile || !source.extension.equals("jar", true) || modsDirectory?.name != "mods" || instanceDirectory == null) {
+        val recognizedModJar = source.name.endsWith(".jar", true) || source.name.endsWith(".jar.disabled", true)
+        if (!source.isFile || !recognizedModJar || modsDirectory?.name != "mods" || instanceDirectory == null) {
             return JSONObject().put("ok", false).put("file_id", fileId).put("error", "目标不是已扫描 mods 目录中的 JAR 文件。")
         }
         if (!source.canRead() || !source.canWrite() || source.parentFile?.canWrite() != true) {
@@ -1043,6 +1064,44 @@ class ChatGPTActivity : FCLActivity() {
             .put("sha256", originalHash)
             .put("backup_verified", true)
             .put("note", if (deleted) "模组已从 mods 目录移出并放入可恢复回收区；可使用 restore_quarantined_mod 恢复，未永久删除。" else "原模组已移出 mods 目录，备份保存在 SYN_AI_Quarantine；可使用 restore_quarantined_mod 回滚。")
+    }
+
+    private fun setModEnabled(fileId: String, enabled: Boolean, reason: String): JSONObject {
+        if (GameService.isRunning()) return JSONObject().put("ok", false).put("file_id", fileId).put("error", "Minecraft 游戏会话仍在运行，拒绝修改模组。")
+        val source = agentModFileCache[fileId]?.let { runCatching { it.canonicalFile }.getOrNull() }
+            ?: return JSONObject().put("ok", false).put("file_id", fileId).put("error", "模组 file_id 已过期，请重新扫描。")
+        val modsDirectory = source.parentFile?.canonicalFile
+        val valid = source.isFile && (source.name.endsWith(".jar", true) || source.name.endsWith(".jar.disabled", true)) && modsDirectory?.name == "mods"
+        if (!valid) return JSONObject().put("ok", false).put("file_id", fileId).put("error", "目标不是已扫描 mods 目录中的 JAR 模组。")
+        val currentlyEnabled = source.name.endsWith(".jar", true)
+        if (currentlyEnabled == enabled) return JSONObject().put("ok", true).put("file_id", fileId).put("unchanged", true).put("enabled", enabled)
+        if (!source.canRead() || !source.canWrite() || source.parentFile?.canWrite() != true) {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "当前没有该模组文件的读写权限。")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            source.path.startsWith(Environment.getExternalStorageDirectory().canonicalPath) &&
+            !Environment.isExternalStorageManager()) {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "共享存储修改需要 Android“所有文件访问权限”。")
+        }
+        val target = File(modsDirectory, if (enabled) source.name.removeSuffix(".disabled") else source.name + ".disabled")
+        if (target.canonicalFile.parentFile != modsDirectory || target.exists()) {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "目标文件名冲突或路径校验失败；没有覆盖文件。")
+        }
+        val beforeHash = runCatching { sha256(source) }.getOrElse {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "无法计算模组 SHA-256。")
+        }
+        if (!source.renameTo(target)) return JSONObject().put("ok", false).put("file_id", fileId).put("error", "Android 文件系统拒绝重命名；请检查目录权限。")
+        if (runCatching { sha256(target) }.getOrNull() != beforeHash) {
+            target.renameTo(source)
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "修改后 SHA-256 不一致，已尝试回滚。")
+        }
+        agentModFileCache[fileId] = target
+        writeRepairAudit(JSONObject().put("action", if (enabled) "enable_mod" else "disable_mod")
+            .put("filename_before", source.name).put("filename_after", target.name)
+            .put("sha256", beforeHash).put("reason", reason.take(500)))
+        return JSONObject().put("ok", true).put("file_id", fileId).put("filename", target.name)
+            .put("enabled", enabled).put("sha256_verified", true)
+            .put("note", if (enabled) "模组已重新启用；JAR 内容未改动。" else "模组已停用；文件保留在 mods 目录并改为 .jar.disabled，可随时重新启用。")
     }
 
     private fun readQuarantineIndex(): JSONArray {
@@ -1966,7 +2025,7 @@ class ChatGPTActivity : FCLActivity() {
                 inaccessibleDirectories++
                 continue
             }
-            val files = listedFiles.filter { it.isFile && it.extension.equals("jar", true) }
+            val files = listedFiles.filter { it.isFile && (it.name.endsWith(".jar", true) || it.name.endsWith(".jar.disabled", true)) }
             for (file in files) {
                 totalFiles++
                 if (records.size >= MAX_LOCAL_MODS_TO_ANALYZE) continue
@@ -2080,6 +2139,7 @@ class ChatGPTActivity : FCLActivity() {
                 .put("name", record.displayName)
                 .put("version", record.version)
                 .put("loader_metadata", record.loader)
+                .put("enabled", record.file.name.endsWith(".jar", true))
             if (record.dependencies.isNotEmpty()) item.put("declared_dependencies", JSONArray(record.dependencies.take(30)))
             if (record.sha256.isNotBlank()) item.put("sha256", record.sha256)
             mods.put(item)
@@ -2426,6 +2486,9 @@ class ChatGPTActivity : FCLActivity() {
         fun integerProperty(description: String) = JSONObject()
             .put("type", "integer")
             .put("description", description)
+        fun booleanProperty(description: String) = JSONObject()
+            .put("type", "boolean")
+            .put("description", description)
         fun stringArrayProperty(description: String) = JSONObject()
             .put("type", "array")
             .put("description", description)
@@ -2516,7 +2579,17 @@ class ChatGPTActivity : FCLActivity() {
                 JSONArray()
             ))
             tools.put(function(
-                "propose_mod_quarantine",
+                "propose_mod_quarantine",            tools.put(function(
+                "propose_mod_toggle",
+                "根据用户要求启用或停用已扫描的 JAR 模组。停用为 .jar.disabled，启用时恢复 .jar；文件内容不变。支持批量操作，必须经整批原生确认，游戏运行时拒绝。",
+                JSONObject()
+                    .put("file_id", stringProperty("单个已扫描模组 file_id；兼容参数"))
+                    .put("file_ids", stringArrayProperty("模组 file_id 数组，最多 256 项"))
+                    .put("enabled", booleanProperty("true=启用，false=停用"))
+                    .put("reason", stringProperty("用户要求或诊断证据说明")),
+                JSONArray().put("enabled").put("reason")
+            ))
+
                 "根据明确的诊断证据，提出隔离一个或多个已扫描模组 JAR。支持 file_ids 数组批量操作；只暂存操作，诊断/对话结束后由 SYN 显示整批原生确认框，确认后先备份并校验 SHA-256。",
                 JSONObject()
                     .put("file_id", stringProperty("单个模组 file_id；单文件兼容参数"))
@@ -2853,6 +2926,41 @@ class ChatGPTActivity : FCLActivity() {
                     .put("total", allMods.length())
                     .put("has_more", end < allMods.length())
                     .put("mods", mods)
+            }
+            "propose_mod_quarantine" -> {            "propose_mod_toggle" -> {
+                val ids = args.optJSONArray("file_ids") ?: JSONArray().apply {
+                    args.optString("file_id").trim().takeIf { it.isNotBlank() }?.let { put(it) }
+                }
+                val enabled = args.optBoolean("enabled", true)
+                val reason = args.optString("reason").trim().take(500)
+                if (GameService.isRunning()) {
+                    JSONObject().put("ok", false).put("error", "Minecraft 游戏会话仍在运行，拒绝暂存模组修改。")
+                } else if (ids.length() == 0 || reason.isBlank()) {
+                    JSONObject().put("ok", false).put("error", "必须提供 file_id/file_ids、enabled 和操作理由。")
+                } else {
+                    val results = JSONArray()
+                    var staged = 0
+                    for (i in 0 until ids.length().coerceAtMost(256)) {
+                        val id = ids.optString(i).trim()
+                        val file = agentModFileCache[id]
+                        val valid = file?.isFile == true && (file.name.endsWith(".jar", true) || file.name.endsWith(".jar.disabled", true))
+                        val isEnabled = file?.name?.endsWith(".jar", true) == true
+                        val error = when {
+                            !valid -> "模组 file_id 不存在、已过期或不是已扫描 JAR。"
+                            isEnabled == enabled -> "模组当前已经处于目标状态。"
+                            pendingModToggleActions.containsKey(id) || pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) -> "该模组已在本批次安排其他操作。"
+                            else -> repairBatchRejection(0L, file?.parentFile)
+                        }
+                        if (error == null) {
+                            pendingModToggleActions[id] = Pair(enabled, reason)
+                            staged++
+                            results.put(JSONObject().put("ok", true).put("file_id", id).put("target_enabled", enabled).put("confirmation_required", true))
+                        } else results.put(JSONObject().put("ok", false).put("file_id", id).put("error", error))
+                    }
+                    JSONObject().put("ok", staged > 0).put("staged", staged).put("items", results)
+                        .put("confirmation_required", staged > 0)
+                        .put("note", "只暂存启用/停用；文件尚未修改，确认整批后才会重命名。")
+                }
             }
             "propose_mod_quarantine" -> {
                 val ids = args.optJSONArray("file_ids") ?: JSONArray().apply {
