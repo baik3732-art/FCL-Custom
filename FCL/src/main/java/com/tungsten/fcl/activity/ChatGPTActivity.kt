@@ -829,6 +829,7 @@ class ChatGPTActivity : FCLActivity() {
                 pendingModQuarantineActions.clear()
                 pendingModDeleteActions.clear()
                 pendingModRestoreActions.clear()
+                pendingModToggleActions.clear()
                 pendingLaunchTestReason = null
                 pendingLaunchSettingsChange = null
                 pendingLaunchSettingsRestore = false
@@ -2930,7 +2931,7 @@ class ChatGPTActivity : FCLActivity() {
                     .put("has_more", end < allMods.length())
                     .put("mods", mods)
             }
-            "propose_mod_quarantine" -> {            "propose_mod_toggle" -> {
+            "propose_mod_toggle" -> {
                 val ids = args.optJSONArray("file_ids") ?: JSONArray().apply {
                     args.optString("file_id").trim().takeIf { it.isNotBlank() }?.let { put(it) }
                 }
