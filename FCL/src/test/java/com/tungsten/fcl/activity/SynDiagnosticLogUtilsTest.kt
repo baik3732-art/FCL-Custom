@@ -9,6 +9,7 @@ class SynDiagnosticLogUtilsTest {
     @Test
     fun selectsMinecraftLatestAndRotatedLogs() {
         assertTrue(SynDiagnosticLogUtils.isCandidate("logs/latest.log"))
+        assertTrue(SynDiagnosticLogUtils.isCandidate("latest.log.gz"))
         assertTrue(SynDiagnosticLogUtils.isCandidate(".minecraft/logs/2026-12-27-1.log.gz"))
         assertTrue(SynDiagnosticLogUtils.isCandidate("instances/Test/logs/debug.log"))
     }
@@ -44,12 +45,14 @@ class SynDiagnosticLogUtilsTest {
         val input = """Authorization: Bearer abc.def.ghi
 api_key="sk-secret-value"
 refresh_token: refresh-secret
+clientToken=client-secret-value
 password=super-secret
 Path=/storage/emulated/0/FCL/.minecraft/logs/latest.log"""
         val redacted = SynDiagnosticLogUtils.redact(input)
         assertFalse(redacted.contains("abc.def.ghi"))
         assertFalse(redacted.contains("sk-secret-value"))
         assertFalse(redacted.contains("refresh-secret"))
+        assertFalse(redacted.contains("client-secret-value"))
         assertFalse(redacted.contains("super-secret"))
         assertFalse(redacted.contains("/storage/emulated/0"))
         assertTrue(redacted.contains("[REDACTED]"))
