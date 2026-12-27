@@ -73,6 +73,7 @@ import com.tungsten.fclcore.util.Lang;
 import com.tungsten.fclcore.util.Logging;
 import com.tungsten.fclcore.util.StringUtils;
 import com.tungsten.fclcore.util.io.NetworkUtils;
+import com.tungsten.fclcore.util.platform.OperatingSystem;
 import com.tungsten.fcllibrary.component.dialog.EditDialog;
 import com.tungsten.fcllibrary.component.dialog.FCLAlertDialog;
 import com.tungsten.fcllibrary.component.theme.ThemeEngine;
@@ -1804,6 +1805,126 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 gameVersion == null ? "" : gameVersion, null, 0, query,
                 RemoteModRepository.SortType.POPULARITY, null, allowMcModFallback);
         return outcome.mods().stream().limit(safeLimit).collect(Collectors.toList());
+    }
+
+    /**
+     * Submit an AI-confirmed batch directly to the native download manager.
+     * Unlike the interactive single-file callback, this path does not open one filename dialog per file.
+     * Each accepted file gets its own TaskExecutor and DownloadManager entry.
+     */
+    public int downloadAiVersionsBatch(List<RemoteMod.Version> versions, int targetPageId) {
+        if (versions == null || versions.isEmpty()) {
+            return 0;
+        }
+        if (targetPageId == PAGE_ID_DOWNLOAD_WORLD) {
+            throw new IllegalArgumentException("World downloads require the native save-as flow");
+        }
+        if (targetPageId != PAGE_ID_DOWNLOAD_MOD
+                && targetPageId != PAGE_ID_DOWNLOAD_MODPACK
+                && targetPageId != PAGE_ID_DOWNLOAD_RESOURCE_PACK
+                && targetPageId != PAGE_ID_DOWNLOAD_SHADER_PACK) {
+            throw new IllegalArgumentException("Unsupported AI resource page: " + targetPageId);
+        }
+        if (!isTypeReady(targetPageId)) {
+            switchType(targetPageId);
+        }
+
+        Profile profile = Profiles.getSelectedProfile();
+        if (targetPageId == PAGE_ID_DOWNLOAD_MODPACK) {
+            int submitted = 0;
+            for (RemoteMod.Version version : versions) {
+                if (version == null || version.file() == null || version.file().url() == null
+                        || version.file().url().isBlank()) {
+                    continue;
+                }
+                Versions.downloadModpackImpl(getContext(), profile, version);
+                submitted++;
+            }
+            return submitted;
+        }
+
+        final String subdirectoryName;
+        switch (targetPageId) {
+            case PAGE_ID_DOWNLOAD_MOD:
+                subdirectoryName = "mods";
+                break;
+            case PAGE_ID_DOWNLOAD_RESOURCE_PACK:
+                subdirectoryName = "resourcepacks";
+                break;
+            case PAGE_ID_DOWNLOAD_SHADER_PACK:
+                subdirectoryName = "shaderpacks";
+                break;
+            default:
+                throw new IllegalArgumentException("Unsupported AI resource page: " + targetPageId);
+        }
+
+        String selectedVersion = profile.getSelectedVersion();
+        Path runDirectory = selectedVersion != null && profile.getRepository().hasVersion(selectedVersion)
+                ? profile.getRepository().getRunDirectory(selectedVersion).toPath()
+                : profile.getRepository().getBaseDirectory().toPath();
+        Path targetDirectory = runDirectory.resolve(subdirectoryName);
+        ModManager modManager = selectedVersion == null
+                ? null : profile.getRepository().getModManager(selectedVersion);
+
+        Set<String> seenFilenames = new HashSet<>();
+        int submitted = 0;
+        for (RemoteMod.Version version : versions) {
+            try {
+                if (version == null || version.file() == null || version.file().url() == null
+                        || version.file().url().isBlank()) {
+                    continue;
+                }
+                String rawFilename = version.file().filename();
+                if (rawFilename == null || rawFilename.isBlank()) {
+                    continue;
+                }
+                String filename = rawFilename.replace('\\', '/');
+                filename = filename.substring(filename.lastIndexOf('/') + 1);
+                if (filename.isBlank() || !OperatingSystem.isNameValid(filename)
+                        || !seenFilenames.add(filename)) {
+                    continue;
+                }
+
+                Path dest = targetDirectory.resolve(filename);
+                if (dest.toFile().exists()) {
+                    continue;
+                }
+                FileDownloadTask fileTask = new FileDownloadTask(
+                        NetworkUtils.toURL(version.file().url()),
+                        dest.toFile(),
+                        version.file().getIntegrityCheck());
+                fileTask.setName(version.name() == null || version.name().isBlank()
+                        ? filename : version.name());
+                Task<Void> downloadTask = Task.composeAsync(() -> fileTask);
+                TaskExecutor executor = downloadTask.whenComplete(Schedulers.androidUIThread(), exception -> {
+                    if (exception != null) {
+                        if (!(exception instanceof CancellationException)) {
+                            FCLAlertDialog.Builder builder = new FCLAlertDialog.Builder(getContext());
+                            builder.setAlertLevel(FCLAlertDialog.AlertLevel.ALERT);
+                            builder.setCancelable(false);
+                            builder.setTitle(getContext().getString(R.string.install_failed_downloading));
+                            builder.setMessage(DownloadProviders.localizeErrorMessage(getContext(), exception));
+                            builder.setNegativeButton(
+                                    getContext().getString(com.tungsten.fcl.R.string.dialog_positive), null);
+                            builder.create().show();
+                        }
+                    } else {
+                        Toast.makeText(getContext(), getContext().getString(R.string.install_success),
+                                Toast.LENGTH_SHORT).show();
+                        refreshInstalledState();
+                        notifyModsChanged(modManager, targetDirectory, dest);
+                    }
+                }).executor();
+                DownloadManager.submit(filename, fileTask, executor);
+                executor.start();
+                submitted++;
+            } catch (Exception error) {
+                LOG.log(Level.WARNING, "[AI_BATCH_DOWNLOAD] Failed to submit "
+                        + (version == null || version.file() == null ? "<unknown>" : version.file().filename()),
+                        error);
+            }
+        }
+        return submitted;
     }
 
     /**
