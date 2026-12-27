@@ -1,3 +1,39 @@
+## [1.3.9.5] - 2026-12-27
+
+### 中文
+
+#### 🩺 SYN AI 故障分析
+1. 在 AI 聊天「＋」菜单新增「故障分析」入口。
+2. 首次使用通过 Android 系统文件夹选择器授权 FCL 主目录；授权只请求持续读取权限，用户可随时重新选择目录。
+3. 只读递归查找 Minecraft latest.log、轮转日志、crash-reports、JVM fatal error 及 FCL/启动器日志；不会上传存档、模组 JAR 或其他无关文件。
+4. 对日志中的常见 API Key、Bearer、访问/刷新令牌、密码、Cookie 和设备绝对路径进行脱敏；限制扫描目录、文件数量、单文件大小及总上下文长度。
+5. 使用一次不带 Tool Calling 的独立 API 请求完成诊断，避免排障触发资源工具循环和额外模型往返；可附加本机已扫描的简要模组清单。
+6. 诊断只给出证据、原因和建议，不自动执行命令、不修改或删除文件；修改配置、删除内容或处理存档必须由用户另行确认。
+7. 版本更新为 1.3.9.5（versionCode 1395）。
+
+#### 验证边界
+- 需要 CI 编译、诊断工具单元测试及 ARM64 Debug APK 检查。
+- 需要在 HONOR Android 15 真机授权实际 FCL 主目录，验证 SAF 持久读取权限、latest.log、崩溃报告、压缩日志和脱敏结果。
+- Android 文件提供器可能限制部分系统目录；未能列出的文件必须在诊断报告中明确标示。
+- 日志可能包含未被规则识别的个人信息；发送前仍应由用户确认。
+
+### English
+
+#### SYN AI diagnostic analysis
+1. Add a “Fault analysis” action to the AI chat plus menu.
+2. Use Android's system folder picker to grant persistent read-only access to the FCL root directory.
+3. Recursively find Minecraft latest/rotated logs, crash reports, JVM fatal-error logs and launcher logs. Do not upload saves, mod JARs or unrelated files.
+4. Redact common API keys, Bearer credentials, access/refresh tokens, passwords, cookies and absolute device paths; cap directory traversal, file count, per-file bytes and total context size.
+5. Run one standalone completion request without Tool Calling to avoid resource-agent loops and extra model round trips. A compact local mod inventory may be included as supporting evidence.
+6. Diagnosis is read-only and never executes commands or modifies/deletes files.
+7. Bump to 1.3.9.5 / versionCode 1395.
+
+#### Validation boundaries
+- CI compilation, diagnostic utility unit tests and ARM64 Debug APK inspection are required.
+- Validate persistent SAF access and real FCL logs on HONOR Android 15, including latest.log, crash reports, compressed logs and redaction.
+- Providers may restrict some system directories; inaccessible files must be reported.
+- Logs may contain personal information not covered by the redaction rules; user confirmation remains required.
+
 ## [1.3.9.4] - 2026-12-27
 
 ### 中文
