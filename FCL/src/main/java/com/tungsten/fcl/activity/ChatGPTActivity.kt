@@ -1591,6 +1591,9 @@ class ChatGPTActivity : FCLActivity() {
             text = role + "\n" + content
             textSize = 14f
             setTextColor(Color.WHITE)
+            // Enable Android's native long-press selection toolbar (Select all / Copy).
+            // This also applies to the streaming bubble because it is created by addMessage().
+            setTextIsSelectable(true)
             setPadding(dp(12), dp(9), dp(12), dp(9))
             maxWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt()
             background = rounded(
