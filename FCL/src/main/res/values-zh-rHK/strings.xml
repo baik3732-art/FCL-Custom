@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="splash_agreement">SYN 需要存取儲存空間，以管理及讀取遊戲檔案；相關權限僅用於啟動器功能。</string>
-    <string name="splash_permission_msg">請授予 SYN 所需的檔案存取權限。</string>
+    <string name="splash_agreement">SYN 2IR 需要存取儲存空間，以管理及讀取遊戲檔案；相關權限僅用於啟動器功能。</string>
+    <string name="splash_permission_msg">請授予 SYN 2IR 所需的檔案存取權限。</string>
     <string name="splash_permission_grant">授予</string>
     <string name="splash_permission_title">需要儲存權限</string>
     <string name="splash_permission_close">關閉應用</string>
     <string name="splash_permission_settings">去設定</string>
     <string name="splash_permission_settings_msg">你已選擇永不授權，請喺設定中手動授予儲存權限。</string>
-    <string name="notification_permission">SYN 需要通知權限，以顯示遊戲安裝及啟動狀態。</string>
-    <string name="splash_title">歡迎使用 SYN</string>
+    <string name="notification_permission">SYN 2IR 需要通知權限，以顯示遊戲安裝及啟動狀態。</string>
+    <string name="splash_title">歡迎使用 SYN 2IR</string>
     <string name="splash_eula_error">無法獲取用戶協議，請檢查網絡。</string>
     <string name="splash_eula_next">同意並繼續</string>
     <string name="splash_runtime_title">安裝或更新運行環境</string>
@@ -40,7 +40,7 @@
     <string name="plugin_env_config">配置</string>
     <string name="about_sponsor">贊助</string>
     <string name="about_source">開源</string>
-    <string name="about_desc">SYN 係一個適用於 Android 的 Minecraft Java 版啟動器，提供版本管理、資源搜尋、帳戶管理及聯機工具。項目以開源啟動器元件及第三方程式庫構建，相關元件保留各自適用的版權聲明及授權條款。SYN 與 Mojang 或 Microsoft 並無隸屬或官方合作關係。</string>
+    <string name="about_desc">SYN 2IR 係一個適用於 Android 的 Minecraft Java 版啟動器，提供版本管理、資源搜尋、帳戶管理及聯機工具。項目以開源啟動器元件及第三方程式庫構建，相關元件保留各自適用的版權聲明及授權條款。SYN 2IR 與 Mojang 或 Microsoft 並無隸屬或官方合作關係。</string>
     <string name="account_add_server">添加認證伺服器</string>
     <string name="account_add_server_url">伺服器地址</string>
     <string name="account_add_server_name">伺服器名稱</string>
