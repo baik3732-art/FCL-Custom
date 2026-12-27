@@ -1,3 +1,41 @@
+## [1.3.9.7] - 2026-12-27
+
+### 中文
+
+#### 🛠️ SYN AI 受控模组修复
+1. 在自主诊断 Agent 中新增真实模组文件清单工具，复用 SYN 本机扫描得到的 file_id；模型不接收绝对路径，也不能自造文件路径。
+2. 新增模组隔离提议：AI 必须提供证据理由；提议阶段不修改文件，诊断结束后由 SYN 弹出统一原生确认框。
+3. 用户确认后，SYN 只允许处理已扫描 mods 目录中的 JAR；先计算 SHA-256，将文件移入同一实例目录下的 SYN_AI_Quarantine，再校验备份哈希。
+4. 新增隔离备份清单和恢复提议；恢复前检查原位置是否被占用，并再次校验备份 SHA-256，拒绝覆盖文件或恢复损坏备份。
+5. 每轮最多暂存 3 项模组隔离/恢复；单个模组文件限制 256 MiB；操作结果写入本地审计日志和备份索引。
+6. 支持在同一确认批次中先完成模组隔离/恢复，再按用户明确要求调用 FCL 原生启动流程验证；修复失败则跳过启动验证。
+7. 不开放任意路径写入、配置任意补丁、Shell、Root、世界存档或账号凭据操作。
+8. 版本更新为 1.3.9.7（versionCode 1397）。
+
+#### 验证边界
+- 需要 CI 编译、ARM64 Debug APK 检查及回归测试。
+- 需要在 HONOR Android 15 真机确认所有文件访问权限、JAR 隔离、SHA-256 备份、恢复、冲突保护和真实启动验证。
+- 目前只支持模组 JAR 的可逆隔离/恢复，不自动编辑模组配置或替换版本。
+- 用户必须确认每批文件变更；AI 不会静默修改。
+
+### English
+
+#### SYN AI controlled mod repair
+1. Add a real local mod-file inventory tool backed by SYN-generated file IDs. The model receives no absolute paths and cannot invent file paths.
+2. Add evidence-backed quarantine proposals. Proposing does not mutate files; SYN shows one native confirmation dialog after diagnosis.
+3. After approval, SYN only handles scanned JARs inside known mods directories. It hashes the source, moves it to a sibling `SYN_AI_Quarantine` directory and verifies the backup hash.
+4. Add backup listing and restore proposals. Restore checks destination conflicts and verifies SHA-256 before restoring; it never overwrites an existing file or restores a corrupted backup.
+5. Limit each turn to three staged mod operations and each JAR to 256 MiB. Record operations in a local audit log and backup index.
+6. Allow mod isolation/restoration and an explicitly requested FCL-native launch test in one approval batch. Skip launch validation if any repair operation fails.
+7. No arbitrary path writes, arbitrary config patches, Shell, Root, world-save or account-credential access.
+8. Bump to 1.3.9.7 / versionCode 1397.
+
+#### Validation boundaries
+- CI compilation, ARM64 Debug APK inspection and regression tests are required.
+- Verify all-files access, JAR quarantine, SHA-256 backup, restore, conflict protection and real launch testing on HONOR Android 15.
+- This phase supports reversible JAR quarantine/restore only; it does not edit mod configs or replace mod versions.
+- The user must approve each batch; the agent never mutates files silently.
+
 ## [1.3.9.6] - 2026-12-27
 
 ### 中文
