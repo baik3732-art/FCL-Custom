@@ -91,6 +91,9 @@ class ChatGPTActivity : FCLActivity() {
     @Volatile private var localModScanContext: String? = null
     private var localModScanTask: Deferred<String>? = null
     @Volatile private var activeDiagnosticTreeUri: Uri? = null
+    private var diagnosticExtraReadCalls = 0
+    private var diagnosticExtraReadChars = 0
+    private var diagnosticRescanCount = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -569,6 +572,9 @@ class ChatGPTActivity : FCLActivity() {
                 statusView.text = "日志已筛选并脱敏，正在启动可调用本地工具的诊断 Agent…"
                 val localMods = localModScanContext ?: localModScanTask?.await()
                 activeDiagnosticTreeUri = treeUri
+                diagnosticExtraReadCalls = 0
+                diagnosticExtraReadChars = 0
+                diagnosticRescanCount = 0
                 statusView.text = "SYN AI 正在自主取证：可继续读取日志、配置和设备运行环境…"
                 val answer = withContext(Dispatchers.IO) {
                     runAgentTurn(localMods, treeUri, diagnosticReport) { delta ->
@@ -1030,6 +1036,16 @@ class ChatGPTActivity : FCLActivity() {
             segments.size > 14 || segments.any { it == "." || it == ".." || it.contains(':') }) {
             return JSONObject().put("ok", false).put("error", "路径无效；只能使用授权目录内的相对路径。")
         }
+        val sensitivePathTokens = listOf("account", "auth", "token", "credential", "secret", "password", "session", "api_key", "apikey")
+        if (segments.any { segment ->
+                val normalized = segment.lowercase()
+                sensitivePathTokens.any { normalized.contains(it) }
+            } || segments.last().lowercase() in setOf("accounts.json", "launcher_profiles.json", "usercache.json")) {
+            return JSONObject().put("ok", false).put("error", "出于隐私保护，账号、认证、令牌和会话相关文件不能交给模型读取。")
+        }
+        if (diagnosticExtraReadCalls >= MAX_DIAGNOSTIC_AGENT_EXTRA_READS) {
+            return JSONObject().put("ok", false).put("error", "本轮额外文件读取已达到上限。")
+        }
         val extension = segments.last().substringAfterLast('.', "").lowercase()
         val allowedExtensions = setOf("log", "txt", "json", "toml", "properties", "cfg", "conf", "yml", "yaml", "xml")
         if (extension !in allowedExtensions || segments.last().endsWith(".jar", true)) {
@@ -1090,15 +1106,19 @@ class ChatGPTActivity : FCLActivity() {
             return JSONObject().put("ok", false).put("error", "文件超过单文件读取上限 512 KiB；请指定更小的日志或配置文件。")
         }
         val documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, fileId!!)
+        diagnosticExtraReadCalls++
         return try {
             val candidate = DiagnosticCandidate(documentUri, path, 0L, fileSize)
             val (raw, truncated) = readDiagnosticFile(candidate)
             val redacted = SynDiagnosticLogUtils.redact(raw)
+            val remainingChars = (MAX_DIAGNOSTIC_AGENT_EXTRA_CHARS - diagnosticExtraReadChars).coerceAtLeast(0)
+            val returnedText = redacted.take(minOf(MAX_DIAGNOSTIC_CHARS_PER_FILE, remainingChars))
+            diagnosticExtraReadChars += returnedText.length
             JSONObject()
                 .put("ok", true)
                 .put("relative_path", path)
-                .put("truncated", truncated)
-                .put("content", redacted.take(MAX_DIAGNOSTIC_CHARS_PER_FILE))
+                .put("truncated", truncated || returnedText.length < redacted.length)
+                .put("content", returnedText)
                 .put("note", "文件内容已在本机脱敏；路径限定在用户授权的 FCL 文件夹内。")
         } catch (error: Exception) {
             JSONObject().put("ok", false).put("error", "读取失败：" + (error.message?.take(180) ?: error.javaClass.simpleName))
@@ -2091,6 +2111,9 @@ class ChatGPTActivity : FCLActivity() {
         fun stringProperty(description: String) = JSONObject()
             .put("type", "string")
             .put("description", description)
+        fun integerProperty(description: String) = JSONObject()
+            .put("type", "integer")
+            .put("description", description)
         fun function(name: String, description: String, properties: JSONObject, required: JSONArray): JSONObject {
             return JSONObject()
                 .put("type", "function")
@@ -2163,8 +2186,10 @@ class ChatGPTActivity : FCLActivity() {
             ))
             tools.put(function(
                 "list_local_mod_files",
-                "列出 SYN 本机扫描得到的真实模组 JAR 文件及稳定 file_id；仅返回文件名、实例标签和元数据，不读取或上传 JAR 二进制内容。",
-                JSONObject(),
+                "分页列出 SYN 本机扫描得到的真实模组 JAR 文件及稳定 file_id；仅返回文件名、实例标签和元数据，不读取或上传 JAR 二进制内容。",
+                JSONObject()
+                    .put("offset", integerProperty("从 0 开始的偏移量"))
+                    .put("limit", integerProperty("每页数量，最大 80")),
                 JSONArray()
             ))
             tools.put(function(
@@ -2208,7 +2233,12 @@ class ChatGPTActivity : FCLActivity() {
             "inspect_fcl_logs" -> {
                 val tree = activeDiagnosticTreeUri
                     ?: return JSONObject().put("ok", false).put("error", "尚未授权 FCL 文件夹。")
-                JSONObject().put("ok", true).put("report", buildFclDiagnosticReport(tree))
+                if (diagnosticRescanCount >= MAX_DIAGNOSTIC_AGENT_RESCANS) {
+                    JSONObject().put("ok", false).put("error", "本轮日志复查已达到次数上限。")
+                } else {
+                    diagnosticRescanCount++
+                    JSONObject().put("ok", true).put("report", buildFclDiagnosticReport(tree))
+                }
             }
             "read_fcl_file" -> {
                 val tree = activeDiagnosticTreeUri
@@ -2224,8 +2254,18 @@ class ChatGPTActivity : FCLActivity() {
             "list_local_mod_files" -> {
                 val raw = localModScanContext
                     ?: return JSONObject().put("ok", false).put("error", "本地模组清单尚未生成。")
-                val mods = JSONObject(raw).optJSONArray("mods") ?: JSONArray()
-                JSONObject().put("ok", true).put("mods", mods)
+                val allMods = JSONObject(raw).optJSONArray("mods") ?: JSONArray()
+                val offset = args.optInt("offset", 0).coerceAtLeast(0).coerceAtMost(allMods.length())
+                val limit = args.optInt("limit", MAX_LOCAL_MOD_FILE_PAGE).coerceIn(1, MAX_LOCAL_MOD_FILE_PAGE)
+                val mods = JSONArray()
+                val end = (offset + limit).coerceAtMost(allMods.length())
+                for (index in offset until end) allMods.optJSONObject(index)?.let(mods::put)
+                JSONObject()
+                    .put("ok", true)
+                    .put("offset", offset)
+                    .put("total", allMods.length())
+                    .put("has_more", end < allMods.length())
+                    .put("mods", mods)
             }
             "propose_mod_quarantine" -> {
                 val id = args.optString("file_id").trim()
@@ -2668,6 +2708,10 @@ class ChatGPTActivity : FCLActivity() {
         private const val KEY_QUARANTINE_INDEX = "syn_ai_quarantine_index"
         private const val MAX_PENDING_REPAIRS = 3
         private const val MAX_QUARANTINE_FILE_BYTES = 256L * 1024L * 1024L
+        private const val MAX_LOCAL_MOD_FILE_PAGE = 80
+        private const val MAX_DIAGNOSTIC_AGENT_EXTRA_READS = 8
+        private const val MAX_DIAGNOSTIC_AGENT_EXTRA_CHARS = 60000
+        private const val MAX_DIAGNOSTIC_AGENT_RESCANS = 2
         private const val MAX_DIAGNOSTIC_DIRECTORIES = 700
         private const val MAX_DIAGNOSTIC_DEPTH = 14
         private const val MAX_DIAGNOSTIC_DISCOVERED_FILES = 80
