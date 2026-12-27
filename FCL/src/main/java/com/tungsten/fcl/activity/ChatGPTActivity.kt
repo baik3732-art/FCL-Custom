@@ -2380,6 +2380,8 @@ class ChatGPTActivity : FCLActivity() {
             JSONArray().put("result_id").put("version_id")
         )
         val tools = JSONArray().put(search).put(version).put(open).put(download)
+
+        // Reading logs and text config is possible only after the user granted a SAF tree URI.
         if (activeDiagnosticTreeUri != null) {
             tools.put(function(
                 "inspect_fcl_logs",
@@ -2393,9 +2395,13 @@ class ChatGPTActivity : FCLActivity() {
                 JSONObject().put("relative_path", stringProperty("相对于已授权 FCL 根目录的文件路径，例如 .minecraft/logs/latest.log 或 config/example.toml")),
                 JSONArray().put("relative_path")
             ))
+        }
+
+        // Local mod tools are available to normal chat once SYN's on-device inventory is ready.
+        if (localModScanContext != null) {
             tools.put(function(
                 "inspect_local_mod_inventory",
-                "读取 SYN 已在本机生成的模组元数据清单；不会读取或上传模组 JAR 二进制内容。",
+                "读取 SYN 已在本机生成的模组元数据清单；可用于检查重复项、加载器、版本和依赖声明；不会读取或上传模组 JAR 二进制内容。",
                 JSONObject(),
                 JSONArray()
             ))
@@ -2409,17 +2415,17 @@ class ChatGPTActivity : FCLActivity() {
             ))
             tools.put(function(
                 "propose_mod_quarantine",
-                "当有证据表明某个模组可能导致启动故障时，提出隔离指定 file_id 的请求。此工具只暂存操作；诊断结束后 SYN 会展示原生确认框，确认后先备份并校验 SHA-256，再把该 JAR 移出 mods 目录。",
+                "根据明确的诊断证据，提出隔离一个或多个已扫描模组 JAR。支持 file_ids 数组批量操作；只暂存操作，诊断/对话结束后由 SYN 显示整批原生确认框，确认后先备份并校验 SHA-256。",
                 JSONObject()
                     .put("file_id", stringProperty("单个模组 file_id；单文件兼容参数"))
-                    .put("file_ids", stringArrayProperty("要隔离的已扫描模组 file_id 数组，最多 256 项；推荐批量操作使用此字段"))
+                    .put("file_ids", stringArrayProperty("要隔离的已扫描模组 file_id 数组，最多 256 项"))
                     .put("reason", stringProperty("引用日志/兼容性证据说明隔离理由")),
                 JSONArray().put("reason")
             ))
             if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_ALLOW_AI_MOD_DELETE, false)) {
                 tools.put(function(
                     "propose_mod_delete",
-                    "用户单独开启删除权限后才可用。根据诊断证据提出可恢复删除一个或多个已扫描模组 JAR；文件只移入 SYN_AI_Quarantine，用户仍须在 SYN 原生确认框中批准整批操作。",
+                    "仅在用户已开启“允许 AI 删除模组”后可用。根据诊断证据提出可恢复删除一个或多个已扫描模组 JAR；文件只移入 SYN_AI_Quarantine，用户仍须在 SYN 原生确认框中批准整批操作。",
                     JSONObject()
                         .put("file_id", stringProperty("单个已扫描模组 file_id"))
                         .put("file_ids", stringArrayProperty("待可恢复删除的已扫描模组 file_id 数组，最多 256 项"))
@@ -2429,13 +2435,13 @@ class ChatGPTActivity : FCLActivity() {
             }
             tools.put(function(
                 "list_quarantine_backups",
-                "列出此前由 SYN AI 隔离并保存的模组备份，以便回滚。",
+                "列出此前由 SYN AI 隔离或可恢复删除的模组备份，以便回滚。",
                 JSONObject(),
                 JSONArray()
             ))
             tools.put(function(
                 "propose_restore_mod",
-                "提出恢复一个已隔离的模组备份请求。此工具只暂存操作；诊断结束后 SYN 会展示原生确认框，确认后校验 SHA-256 并恢复原位置。",
+                "提出恢复一个或多个隔离备份。支持 backup_ids 数组批量操作；只暂存操作，用户仍须在 SYN 原生确认框中批准整批恢复。",
                 JSONObject()
                     .put("backup_id", stringProperty("单个备份 ID；兼容参数"))
                     .put("backup_ids", stringArrayProperty("要恢复的备份 ID 数组，最多 256 项")),
@@ -2447,19 +2453,19 @@ class ChatGPTActivity : FCLActivity() {
                 JSONObject().put("reason", stringProperty("基于诊断证据说明为什么需要进行真实启动验证")),
                 JSONArray().put("reason")
             ))
-            tools.put(function(
-                "inspect_launch_trace",
-                "读取 SYN 本地记录的最近启动阶段时间线，用于定位启动卡在哪个阶段；只包含时间戳、版本、固定阶段名和进程 PID，不包含命令行或账号信息。",
-                JSONObject(),
-                JSONArray()
-            ))
-            tools.put(function(
-                "inspect_runtime_environment",
-                "读取当前 Android 设备与 SYN 进程的基础运行环境信息，用于分析兼容性和资源限制。",
-                JSONObject(),
-                JSONArray()
-            ))
         }
+        tools.put(function(
+            "inspect_launch_trace",
+            "读取 SYN 本地记录的最近启动阶段时间线，用于定位启动卡在哪个阶段；只包含时间戳、版本、固定阶段名和进程 PID，不包含命令行或账号信息。",
+            JSONObject(),
+            JSONArray()
+        ))
+        tools.put(function(
+            "inspect_runtime_environment",
+            "读取当前 Android 设备与 SYN 进程的基础运行环境信息，用于分析兼容性和资源限制。",
+            JSONObject(),
+            JSONArray()
+        ))
         return tools
     }
 
