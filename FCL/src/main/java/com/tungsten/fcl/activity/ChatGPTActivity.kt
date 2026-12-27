@@ -529,7 +529,7 @@ class ChatGPTActivity : FCLActivity() {
                     "筛选后的日志内容将发送给当前配置的熙数 API 模型进行分析。此功能只读，不会自行修改或删除文件。"
             )
             .setNegativeButton("取消", null)
-            .setNeutralButton("更换目录") { _, _ -> diagnosticFolderPicker.launch(treeUri) }
+            .setNeutralButton("更换目录") { _, _ -> diagnosticFolderPicker.launch(null) }
             .setPositiveButton("开始分析") { _, _ -> runFailureAnalysis(treeUri) }
             .show()
     }
@@ -744,6 +744,7 @@ class ChatGPTActivity : FCLActivity() {
             ?: throw IllegalStateException("文件流不可用")
         val output = ByteArrayOutputStream()
         var totalBytes = 0L
+        var readLimitReached = false
         source.use { raw ->
             val input = if (candidate.path.endsWith(".gz", ignoreCase = true)) {
                 java.util.zip.GZIPInputStream(raw)
@@ -752,8 +753,12 @@ class ChatGPTActivity : FCLActivity() {
             }
             input.use { stream ->
                 val buffer = ByteArray(8192)
-                while (true) {
-                    val count = stream.read(buffer)
+                while (totalBytes < MAX_DIAGNOSTIC_READ_BYTES) {
+                    val requested = minOf(
+                        buffer.size.toLong(),
+                        MAX_DIAGNOSTIC_READ_BYTES - totalBytes
+                    ).toInt()
+                    val count = stream.read(buffer, 0, requested)
                     if (count < 0) break
                     totalBytes += count.toLong()
                     output.write(buffer, 0, count)
@@ -767,9 +772,12 @@ class ChatGPTActivity : FCLActivity() {
                         )
                     }
                 }
+                if (totalBytes >= MAX_DIAGNOSTIC_READ_BYTES && stream.read() >= 0) {
+                    readLimitReached = true
+                }
             }
         }
-        val truncated = totalBytes > MAX_DIAGNOSTIC_FILE_BYTES
+        val truncated = totalBytes > MAX_DIAGNOSTIC_FILE_BYTES || readLimitReached
         return Pair(String(output.toByteArray(), StandardCharsets.UTF_8), truncated)
     }
 
@@ -2093,6 +2101,7 @@ class ChatGPTActivity : FCLActivity() {
         private const val MAX_DIAGNOSTIC_DISCOVERED_FILES = 80
         private const val MAX_DIAGNOSTIC_SELECTED_FILES = 8
         private const val MAX_DIAGNOSTIC_FILE_BYTES = 512 * 1024
+        private const val MAX_DIAGNOSTIC_READ_BYTES = 2 * 1024 * 1024L
         private const val MAX_DIAGNOSTIC_CHARS_PER_FILE = 14000
         private const val MAX_DIAGNOSTIC_TOTAL_CHARS = 60000
         private const val MAX_DIAGNOSTIC_MOD_LINES = 100
