@@ -854,20 +854,6 @@ class ChatGPTActivity : FCLActivity() {
                             processed++
                             if (!result.optBoolean("ok", false)) failed = true
                         }
-                        if (!failed && launchSettingsChange != null) {
-                            coroutineContext.ensureActive()
-                            val result = applyLaunchSettingsChange(launchSettingsChange)
-                            output.put(result)
-                            processed++
-                            if (!result.optBoolean("ok", false)) failed = true
-                        }
-                        if (!failed && restoreLaunchSettings) {
-                            coroutineContext.ensureActive()
-                            val result = restoreLaunchSettingsBackup()
-                            output.put(result)
-                            processed++
-                            if (!result.optBoolean("ok", false)) failed = true
-                        }
                         if (failed && processed < total) {
                             output.put(JSONObject()
                                 .put("ok", false)
@@ -876,9 +862,30 @@ class ChatGPTActivity : FCLActivity() {
                         }
                         output
                     }
-                    val allSucceeded = (0 until results.length()).all {
+                    var fileOperationsSucceeded = (0 until results.length()).all {
                         results.optJSONObject(it)?.optBoolean("ok", false) == true
                     }
+                    // VersionSetting and Profile listeners persist FCL config; perform these writes on Main.
+                    if (fileOperationsSucceeded && launchSettingsChange != null) {
+                        coroutineContext.ensureActive()
+                        val settingResult = withContext(Dispatchers.Main.immediate) {
+                            applyLaunchSettingsChange(launchSettingsChange)
+                        }
+                        results.put(settingResult)
+                        fileOperationsSucceeded = settingResult.optBoolean("ok", false)
+                    }
+                    if (fileOperationsSucceeded && restoreLaunchSettings) {
+                        coroutineContext.ensureActive()
+                        val restoreResult = withContext(Dispatchers.Main.immediate) {
+                            restoreLaunchSettingsBackup()
+                        }
+                        results.put(restoreResult)
+                        fileOperationsSucceeded = restoreResult.optBoolean("ok", false)
+                    }
+                    val allSucceeded = fileOperationsSucceeded &&
+                        (0 until results.length()).all {
+                            results.optJSONObject(it)?.optBoolean("ok", false) == true
+                        }
                     val summary = results.toString()
                     addMessage("SYN AI 修复执行结果", summary)
                     history += JSONObject().put("role", "assistant").put("content", "修复执行结果：$summary")
@@ -2119,7 +2126,7 @@ class ChatGPTActivity : FCLActivity() {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun runAgentTurn(
+    private suspend fun runAgentTurn(
         localScanContext: String? = null,
         diagnosticTreeUri: Uri? = null,
         diagnosticReport: String? = null,
@@ -2775,7 +2782,7 @@ class ChatGPTActivity : FCLActivity() {
         }
     }
 
-    private fun executeTool(name: String, args: JSONObject): JSONObject {
+    private suspend fun executeTool(name: String, args: JSONObject): JSONObject {
         return when (name) {
             "inspect_fcl_logs" -> {
                 val tree = activeDiagnosticTreeUri
@@ -2799,9 +2806,13 @@ class ChatGPTActivity : FCLActivity() {
             }
             "inspect_runtime_environment" -> inspectRuntimeEnvironment()
             "inspect_launch_trace" -> inspectLaunchTrace()
-            "inspect_launch_settings" -> inspectCurrentLaunchSettings()
-            "propose_launch_settings" -> proposeLaunchSettings(args)
-            "propose_restore_launch_settings" -> {
+            "inspect_launch_settings" -> withContext(Dispatchers.Main.immediate) {
+                inspectCurrentLaunchSettings()
+            }
+            "propose_launch_settings" -> withContext(Dispatchers.Main.immediate) {
+                proposeLaunchSettings(args)
+            }
+            "propose_restore_launch_settings" -> withContext(Dispatchers.Main.immediate) {
                 val backup = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                     .getString(KEY_LAUNCH_SETTINGS_BACKUP, null)
                 if (backup.isNullOrBlank()) {
@@ -2810,6 +2821,7 @@ class ChatGPTActivity : FCLActivity() {
                     val parsed = runCatching { JSONObject(backup) }.getOrNull()
                     if (parsed == null) JSONObject().put("ok", false).put("error", "启动设置备份损坏。")
                     else {
+                        pendingLaunchSettingsChange = null
                         pendingLaunchSettingsRestore = true
                         JSONObject().put("ok", true).put("confirmation_required", true)
                             .put("profile_name", parsed.optString("profile_name"))
