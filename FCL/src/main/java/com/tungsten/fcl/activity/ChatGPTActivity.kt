@@ -1518,14 +1518,14 @@ class ChatGPTActivity : FCLActivity() {
                         targets.groupBy { it.entry.pageId }.forEach { (pageId, group) ->
                             try {
                                 manager.downloadUI.showDownloadPage(pageId)
-                                val queued = manager.downloadUI.downloadPage
-                                    .downloadAiVersionsBatch(group.map { it.version }, pageId)
-                                submitted.addAll(group.take(queued).map { it.filename })
-                                if (queued < group.size) {
-                                    failures.addAll(group.drop(queued).map {
-                                        it.filename + "：文件名重复、文件已存在或任务参数无效"
-                                    })
-                                }
+                                val uniqueGroup = group.distinctBy { it.filename }
+                                val queuedNames = manager.downloadUI.downloadPage
+                                    .downloadAiVersionsBatch(uniqueGroup.map { it.version }, pageId)
+                                submitted.addAll(queuedNames)
+                                val queuedSet = queuedNames.toSet()
+                                failures.addAll(uniqueGroup.filterNot { queuedSet.contains(it.filename) }.map {
+                                    it.filename + "：文件名重复、文件已存在或任务参数无效"
+                                })
                             } catch (error: Exception) {
                                 failures.addAll(group.map {
                                     it.filename + "：" + (error.message ?: error.javaClass.simpleName)
