@@ -760,8 +760,12 @@ class ChatGPTActivity : FCLActivity() {
                 append("隔离模组（先备份并校验，再从 mods 目录移出）：\n")
                 quarantine.forEach { (id, reason) ->
                     val file = agentModFileCache[id]
-                    append("• ").append(file?.parentFile?.parentFile?.name ?: "未知实例")
-                        .append("/mods/").append(file?.name ?: id).append(" — ").append(reason).append('\n')
+                    val instance = file?.parentFile?.parentFile
+                    val backupDirectory = instance?.let { File(it, "SYN_AI_Quarantine").absolutePath } ?: "未知"
+                    append("• 模组：").append(file?.name ?: id).append('\n')
+                    append("  大小：").append(file?.length() ?: 0L).append(" bytes\n")
+                    append("  原因：").append(reason).append('\n')
+                    append("  备份位置：").append(backupDirectory).append('\n')
                 }
                 append('\n')
             }
@@ -769,8 +773,12 @@ class ChatGPTActivity : FCLActivity() {
                 append("可恢复删除模组（移入回收区）：\n")
                 deletions.forEach { (id, reason) ->
                     val file = agentModFileCache[id]
-                    append("• ").append(file?.parentFile?.parentFile?.name ?: "未知实例")
-                        .append("/mods/").append(file?.name ?: id).append(" — ").append(reason).append('\n')
+                    val instance = file?.parentFile?.parentFile
+                    val backupDirectory = instance?.let { File(it, "SYN_AI_Quarantine").absolutePath } ?: "未知"
+                    append("• 模组：").append(file?.name ?: id).append('\n')
+                    append("  大小：").append(file?.length() ?: 0L).append(" bytes\n")
+                    append("  原因：").append(reason).append('\n')
+                    append("  回收区：").append(backupDirectory).append('\n')
                 }
                 append('\n')
             }
