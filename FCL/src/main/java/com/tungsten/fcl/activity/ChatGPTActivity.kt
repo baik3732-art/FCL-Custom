@@ -83,6 +83,9 @@ class ChatGPTActivity : FCLActivity() {
     private var busy = false
     private var pendingHandoffId: String? = null
     private var pendingLaunchTestReason: String? = null
+    private val agentModFileCache = ConcurrentHashMap<String, File>()
+    private val pendingModQuarantineActions = LinkedHashMap<String, String>()
+    private val pendingModRestoreActions = LinkedHashSet<String>()
     private val pendingDownloads = LinkedHashMap<String, Pair<String, String>>()
     @Volatile private var localModScanContext: String? = null
     private var localModScanTask: Deferred<String>? = null
@@ -575,7 +578,7 @@ class ChatGPTActivity : FCLActivity() {
                 history += JSONObject().put("role", "assistant").put("content", answer)
                 persistHistory()
                 statusView.text = "自主诊断完成 · 已按需调用本地只读工具"
-                confirmDiagnosticLaunchTestIfRequested()
+                confirmDiagnosticActionsIfRequested()
             } catch (error: Exception) {
                 val message = error.message?.take(500) ?: error.javaClass.simpleName
                 finishStreamingBubble(streamingText.toString())
@@ -592,33 +595,238 @@ class ChatGPTActivity : FCLActivity() {
         }
     }
 
-    private fun confirmDiagnosticLaunchTestIfRequested() {
-        val reason = pendingLaunchTestReason ?: return
-        pendingLaunchTestReason = null
+    private fun confirmDiagnosticActionsIfRequested() {
+        val quarantine = pendingModQuarantineActions.toMap()
+        val restores = pendingModRestoreActions.toList()
+        val launchReason = pendingLaunchTestReason
+        if (quarantine.isEmpty() && restores.isEmpty() && launchReason.isNullOrBlank()) return
+
+        val message = buildString {
+            if (quarantine.isNotEmpty()) {
+                append("隔离模组（先备份并校验，再从 mods 目录移出）：\n")
+                quarantine.forEach { (id, reason) ->
+                    val file = agentModFileCache[id]
+                    append("• ").append(file?.name ?: id).append(" — ").append(reason).append('\n')
+                }
+                append('\n')
+            }
+            if (restores.isNotEmpty()) {
+                append("恢复隔离备份：\n")
+                restores.forEach { append("• 备份 ID：").append(it).append('\n') }
+                append('\n')
+            }
+            if (!launchReason.isNullOrBlank()) {
+                append("启动验证：").append(launchReason).append("\n\n")
+                append("将使用 FCL 原生启动流程启动当前选中的 Minecraft 配置。")
+            }
+            append("\n\n只有点击“确认执行”才会进行上述操作。模组文件会先备份并校验；不会触碰世界存档、账号、API Key 或启动器核心文件。")
+        }
+
         AlertDialog.Builder(this)
-            .setTitle("SYN 启动验证")
-            .setMessage(
-                "AI 建议通过 FCL 原生启动流程进行一次真实启动验证。\n\n" +
-                    "原因：$reason\n\n" +
-                    "这会启动当前选中的 Minecraft 配置，并可能进入游戏画面；不会在后台静默启动。"
-            )
-            .setNegativeButton("暂不启动", null)
-            .setPositiveButton("通过 FCL 启动") { _, _ ->
-                val main = runCatching { MainActivity.getInstance() }.getOrNull()
-                if (main == null || main.isFinishing || main.isDestroyed) {
-                    statusView.text = "启动验证未执行：主启动器界面当前不可用。"
-                    return@setPositiveButton
+            .setTitle("SYN AI 修复操作确认")
+            .setMessage(message)
+            .setNegativeButton("取消全部操作") { _, _ ->
+                pendingModQuarantineActions.clear()
+                pendingModRestoreActions.clear()
+                pendingLaunchTestReason = null
+                statusView.text = "已取消本轮修复与启动验证。"
+            }
+            .setPositiveButton("确认执行") { _, _ ->
+                pendingModQuarantineActions.clear()
+                pendingModRestoreActions.clear()
+                pendingLaunchTestReason = null
+                lifecycleScope.launch {
+                    val results = withContext(Dispatchers.IO) {
+                        val output = JSONArray()
+                        quarantine.forEach { (id, reason) -> output.put(quarantineModFile(id, reason)) }
+                        restores.forEach { id -> output.put(restoreQuarantinedMod(id)) }
+                        output
+                    }
+                    val allSucceeded = (0 until results.length()).all {
+                        results.optJSONObject(it)?.optBoolean("ok", false) == true
+                    }
+                    val summary = results.toString()
+                    addMessage("SYN AI 修复执行结果", summary)
+                    history += JSONObject().put("role", "assistant").put("content", "修复执行结果：$summary")
+                    persistHistory()
+                    statusView.text = if (allSucceeded) "修复操作已完成并记录备份。" else "部分修复操作未成功；原文件已尽可能保留，请查看执行结果。"
+
+                    if (!launchReason.isNullOrBlank()) {
+                        if (!allSucceeded) {
+                            addMessage("SYN AI", "由于前置修复操作未全部成功，本次已跳过启动验证，避免在状态不确定时继续。")
+                        } else {
+                            val main = runCatching { MainActivity.getInstance() }.getOrNull()
+                            val profile = runCatching { Profiles.getSelectedProfile() }.getOrNull()
+                            val version = runCatching { Profiles.getSelectedVersion() }.getOrNull()
+                            if (main != null && !main.isFinishing && !main.isDestroyed && profile != null && !version.isNullOrBlank()) {
+                                statusView.text = "正在通过 FCL 原生流程启动 $version…"
+                                Versions.launch(main, profile, version)
+                            } else {
+                                addMessage("SYN AI", "启动验证未执行：当前没有可用的主启动器界面、配置或游戏版本。")
+                            }
+                        }
+                    }
                 }
-                val profile = runCatching { Profiles.getSelectedProfile() }.getOrNull()
-                val version = runCatching { Profiles.getSelectedVersion() }.getOrNull()
-                if (profile == null || version.isNullOrBlank()) {
-                    statusView.text = "启动验证未执行：没有有效的当前配置或游戏版本。"
-                    return@setPositiveButton
-                }
-                statusView.text = "正在通过 FCL 原生流程启动 $version…"
-                Versions.launch(main, profile, version)
             }
             .show()
+    }
+
+    private fun quarantineModFile(fileId: String, reason: String): JSONObject {
+        val source = agentModFileCache[fileId]?.let { runCatching { it.canonicalFile }.getOrNull() }
+            ?: return JSONObject().put("ok", false).put("file_id", fileId).put("error", "模组文件 ID 已过期，请重新扫描。")
+        if (!source.isFile || !source.extension.equals("jar", true) || source.parentFile?.name != "mods") {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "目标不是已扫描 mods 目录中的 JAR 文件。")
+        }
+        if (!source.canRead() || !source.canWrite() || source.parentFile?.canWrite() != true) {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "Android 当前没有该模组文件的读写权限。请检查 SYN 的文件访问权限。")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            source.path.startsWith(Environment.getExternalStorageDirectory().canonicalPath) &&
+            !Environment.isExternalStorageManager()) {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "共享存储写入需要 Android“所有文件访问权限”。")
+        }
+
+        val originalHash = runCatching { sha256(source) }.getOrElse {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "无法计算原文件 SHA-256。")
+        }
+        val backupDirectory = File(source.parentFile.parentFile, "SYN_AI_Quarantine")
+        if (!backupDirectory.exists() && !backupDirectory.mkdirs()) {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "无法创建隔离备份目录。")
+        }
+        val backup = File(
+            backupDirectory,
+            source.name + "." + System.currentTimeMillis() + "." + java.util.UUID.randomUUID().toString().take(8) + ".quarantined"
+        )
+        val byteCount = source.length()
+        try {
+            if (!source.renameTo(backup)) {
+                source.copyTo(backup, overwrite = false)
+                if (sha256(backup) != originalHash) {
+                    backup.delete()
+                    return JSONObject().put("ok", false).put("file_id", fileId).put("error", "备份校验失败，原模组未移动。")
+                }
+                if (!source.delete()) {
+                    return JSONObject().put("ok", false).put("file_id", fileId)
+                        .put("error", "备份已校验，但原文件删除失败；原文件仍在，备份副本保留。")
+                        .put("backup_file", backup.name)
+                }
+            } else if (sha256(backup) != originalHash) {
+                backup.renameTo(source)
+                return JSONObject().put("ok", false).put("file_id", fileId).put("error", "移动后哈希校验失败，已尝试恢复原位置。")
+            }
+        } catch (error: Exception) {
+            if (backup.exists() && !source.exists()) backup.renameTo(source)
+            return JSONObject().put("ok", false).put("file_id", fileId)
+                .put("error", error.message?.take(180) ?: error.javaClass.simpleName)
+        }
+
+        val backupId = java.util.UUID.randomUUID().toString()
+        val record = JSONObject()
+            .put("backup_id", backupId)
+            .put("original_path", source.absolutePath)
+            .put("backup_path", backup.absolutePath)
+            .put("filename", source.name)
+            .put("sha256", originalHash)
+            .put("size_bytes", byteCount)
+            .put("created_at", System.currentTimeMillis())
+            .put("reason", reason.take(500))
+        val index = readQuarantineIndex()
+        index.put(record)
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(KEY_QUARANTINE_INDEX, index.toString())
+            .apply()
+        writeRepairAudit(JSONObject().put("action", "quarantine").put("record", record))
+        agentModFileCache.remove(fileId)
+        return JSONObject()
+            .put("ok", true)
+            .put("backup_id", backupId)
+            .put("filename", source.name)
+            .put("size_bytes", byteCount)
+            .put("sha256", originalHash)
+            .put("backup_verified", true)
+            .put("note", "原模组已移出 mods 目录，备份保存在 SYN_AI_Quarantine；可使用 restore_quarantined_mod 回滚。")
+    }
+
+    private fun readQuarantineIndex(): JSONArray {
+        val raw = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            .getString(KEY_QUARANTINE_INDEX, "[]") ?: "[]"
+        return runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
+    }
+
+    private fun listQuarantineBackups(): JSONObject {
+        val records = readQuarantineIndex()
+        val output = JSONArray()
+        for (i in 0 until records.length()) {
+            val record = records.optJSONObject(i) ?: continue
+            val backup = File(record.optString("backup_path"))
+            if (!backup.isFile) continue
+            output.put(
+                JSONObject()
+                    .put("backup_id", record.optString("backup_id"))
+                    .put("filename", record.optString("filename"))
+                    .put("size_bytes", record.optLong("size_bytes"))
+                    .put("sha256", record.optString("sha256"))
+                    .put("created_at", record.optLong("created_at"))
+                    .put("reason", record.optString("reason"))
+            )
+        }
+        return JSONObject().put("ok", true).put("backups", output)
+    }
+
+    private fun restoreQuarantinedMod(backupId: String): JSONObject {
+        val records = readQuarantineIndex()
+        var match: JSONObject? = null
+        for (i in 0 until records.length()) {
+            val record = records.optJSONObject(i) ?: continue
+            if (record.optString("backup_id") == backupId) {
+                match = record
+                break
+            }
+        }
+        val record = match ?: return JSONObject().put("ok", false).put("error", "找不到该备份记录。")
+        val backup = File(record.optString("backup_path"))
+        val original = File(record.optString("original_path"))
+        if (!backup.isFile || original.exists() || original.parentFile?.isDirectory != true) {
+            return JSONObject().put("ok", false).put("error", "备份不存在、原位置已被占用或原 mods 目录不可用；没有覆盖任何文件。")
+        }
+        val expectedHash = record.optString("sha256")
+        if (expectedHash.isBlank() || runCatching { sha256(backup) }.getOrNull() != expectedHash) {
+            return JSONObject().put("ok", false).put("error", "备份 SHA-256 校验失败，拒绝恢复。")
+        }
+        try {
+            if (!backup.renameTo(original)) {
+                backup.copyTo(original, overwrite = false)
+                if (sha256(original) != expectedHash) {
+                    original.delete()
+                    return JSONObject().put("ok", false).put("error", "恢复副本校验失败，备份仍保留。")
+                }
+                if (!backup.delete()) {
+                    return JSONObject().put("ok", false).put("error", "恢复成功但备份副本删除失败；保留备份以便手动处理。")
+                }
+            } else if (sha256(original) != expectedHash) {
+                original.renameTo(backup)
+                return JSONObject().put("ok", false).put("error", "恢复后校验失败，已尝试将文件放回备份位置。")
+            }
+        } catch (error: Exception) {
+            if (original.exists() && !backup.exists()) original.renameTo(backup)
+            return JSONObject().put("ok", false).put("error", error.message?.take(180) ?: error.javaClass.simpleName)
+        }
+        val updated = JSONArray()
+        for (i in 0 until records.length()) {
+            val item = records.optJSONObject(i) ?: continue
+            if (item.optString("backup_id") != backupId) updated.put(item)
+        }
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(KEY_QUARANTINE_INDEX, updated.toString())
+            .apply()
+        writeRepairAudit(JSONObject().put("action", "restore").put("backup_id", backupId).put("original_path", original.absolutePath).put("sha256", expectedHash))
+        return JSONObject().put("ok", true).put("filename", original.name).put("sha256", expectedHash).put("restored", true)
+    }
+
+    private fun writeRepairAudit(entry: JSONObject) {
+        runCatching {
+            File(filesDir, "syn_ai_repair_audit.jsonl").appendText(entry.put("timestamp", System.currentTimeMillis()).toString() + "\n")
+        }
     }
 
     private data class DiagnosticCandidate(
