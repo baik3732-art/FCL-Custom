@@ -609,7 +609,8 @@ class ChatGPTActivity : FCLActivity() {
                 append("隔离模组（先备份并校验，再从 mods 目录移出）：\n")
                 quarantine.forEach { (id, reason) ->
                     val file = agentModFileCache[id]
-                    append("• ").append(file?.name ?: id).append(" — ").append(reason).append('\n')
+                    append("• ").append(file?.parentFile?.parentFile?.name ?: "未知实例")
+                        .append("/mods/").append(file?.name ?: id).append(" — ").append(reason).append('\n')
                 }
                 append('\n')
             }
@@ -677,7 +678,9 @@ class ChatGPTActivity : FCLActivity() {
     private fun quarantineModFile(fileId: String, reason: String): JSONObject {
         val source = agentModFileCache[fileId]?.let { runCatching { it.canonicalFile }.getOrNull() }
             ?: return JSONObject().put("ok", false).put("file_id", fileId).put("error", "模组文件 ID 已过期，请重新扫描。")
-        if (!source.isFile || !source.extension.equals("jar", true) || source.parentFile?.name != "mods") {
+        val modsDirectory = source.parentFile?.canonicalFile
+        val instanceDirectory = modsDirectory?.parentFile?.canonicalFile
+        if (!source.isFile || !source.extension.equals("jar", true) || modsDirectory?.name != "mods" || instanceDirectory == null) {
             return JSONObject().put("ok", false).put("file_id", fileId).put("error", "目标不是已扫描 mods 目录中的 JAR 文件。")
         }
         if (!source.canRead() || !source.canWrite() || source.parentFile?.canWrite() != true) {
@@ -695,7 +698,10 @@ class ChatGPTActivity : FCLActivity() {
         val originalHash = runCatching { sha256(source) }.getOrElse {
             return JSONObject().put("ok", false).put("file_id", fileId).put("error", "无法计算原文件 SHA-256。")
         }
-        val backupDirectory = File(source.parentFile.parentFile, "SYN_AI_Quarantine")
+        val backupDirectory = File(instanceDirectory, "SYN_AI_Quarantine")
+        if (backupDirectory.exists() && backupDirectory.canonicalFile.parentFile != instanceDirectory) {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "隔离目录解析到实例目录之外，拒绝写入。")
+        }
         if (!backupDirectory.exists() && !backupDirectory.mkdirs()) {
             return JSONObject().put("ok", false).put("file_id", fileId).put("error", "无法创建隔离备份目录。")
         }
@@ -793,7 +799,12 @@ class ChatGPTActivity : FCLActivity() {
         val record = match ?: return JSONObject().put("ok", false).put("error", "找不到该备份记录。")
         val backup = File(record.optString("backup_path"))
         val original = File(record.optString("original_path"))
-        if (!backup.isFile || backup.parentFile?.name != "SYN_AI_Quarantine" || original.parentFile?.name != "mods" || original.exists() || original.parentFile?.isDirectory != true) {
+        val originalModsDirectory = original.parentFile?.canonicalFile
+        val originalInstanceDirectory = originalModsDirectory?.parentFile?.canonicalFile
+        val expectedBackupDirectory = originalInstanceDirectory?.let { File(it, "SYN_AI_Quarantine").canonicalFile }
+        if (!backup.isFile || backup.name.endsWith(".quarantined").not() || backup.parentFile?.canonicalFile != expectedBackupDirectory ||
+            expectedBackupDirectory?.parentFile != originalInstanceDirectory || originalModsDirectory?.name != "mods" ||
+            original.exists() || originalModsDirectory?.isDirectory != true) {
             return JSONObject().put("ok", false).put("error", "备份不存在、原位置已被占用或原 mods 目录不可用；没有覆盖任何文件。")
         }
         val expectedHash = record.optString("sha256")
@@ -1087,9 +1098,24 @@ class ChatGPTActivity : FCLActivity() {
             .put("app_package", packageName)
             .put("available_memory_bytes", memory.availMem)
             .put("low_memory", memory.lowMemory)
+            .put("all_files_access_granted", Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             result.put("app_version_code", packageManager.getPackageInfo(packageName, 0).longVersionCode)
         }
+        val processArray = JSONArray()
+        val appProcesses = activityManager.runningAppProcesses.orEmpty()
+            .filter { it.processName == packageName || it.processName.startsWith("$packageName:") }
+        for (process in appProcesses) {
+            val memoryInfo = runCatching { activityManager.getProcessMemoryInfo(intArrayOf(process.pid)).firstOrNull() }.getOrNull()
+            processArray.put(
+                JSONObject()
+                    .put("process_name", process.processName)
+                    .put("pid", process.pid)
+                    .put("importance", process.importance)
+                    .put("pss_kb", memoryInfo?.totalPss ?: -1)
+            )
+        }
+        result.put("app_processes", processArray)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val power = getSystemService(POWER_SERVICE) as android.os.PowerManager
             result.put("thermal_status", power.currentThermalStatus)
