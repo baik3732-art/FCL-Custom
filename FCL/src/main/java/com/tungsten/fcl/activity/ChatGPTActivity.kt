@@ -729,6 +729,7 @@ class ChatGPTActivity : FCLActivity() {
                 statusView.text = "故障分析未完成 · 请检查目录授权、API 设置和网络"
                 pendingModQuarantineActions.clear()
                 pendingModRestoreActions.clear()
+                pendingModToggleActions.clear()
                 pendingLaunchTestReason = null
                 pendingLaunchSettingsChange = null
                 pendingLaunchSettingsRestore = false
@@ -785,7 +786,7 @@ class ChatGPTActivity : FCLActivity() {
                 }
                 append('\n')
             }
-            if (restores.isNotEmpty()) {            if (toggles.isNotEmpty()) {
+            if (toggles.isNotEmpty()) {
                 append("启用/停用模组：\\n")
                 toggles.forEach { (id, action) ->
                     val file = agentModFileCache[id]
@@ -794,7 +795,7 @@ class ChatGPTActivity : FCLActivity() {
                 }
                 append("\\n")
             }
-
+            if (restores.isNotEmpty()) {
                 append("恢复隔离备份：\n")
                 restores.forEach { append("• 备份 ID：").append(it).append('\n') }
                 append('\n')
@@ -866,7 +867,7 @@ class ChatGPTActivity : FCLActivity() {
                             processed++
                             if (!result.optBoolean("ok", false)) failed = true
                         }
-                        for (id in restores) {                        for ((id, action) in toggles) {
+                        for ((id, action) in toggles) {
                             if (failed) break
                             coroutineContext.ensureActive()
                             val result = setModEnabled(id, action.first, action.second)
@@ -874,7 +875,7 @@ class ChatGPTActivity : FCLActivity() {
                             processed++
                             if (!result.optBoolean("ok", false)) failed = true
                         }
-
+                        for (id in restores) {
                             if (failed) break
                             coroutineContext.ensureActive()
                             val result = restoreQuarantinedMod(id)
@@ -957,7 +958,7 @@ class ChatGPTActivity : FCLActivity() {
             }
         }
         return SynAgentBatchPolicy.rejection(
-            pendingModQuarantineActions.size + pendingModDeleteActions.size + pendingModRestoreActions.size,
+            pendingModQuarantineActions.size + pendingModDeleteActions.size + pendingModRestoreActions.size + pendingModToggleActions.size,
             queuedBytes,
             additionalBytes,
             storageDirectory?.usableSpace ?: 0L
@@ -2581,7 +2582,6 @@ class ChatGPTActivity : FCLActivity() {
                 JSONArray()
             ))
             tools.put(function(
-                "propose_mod_quarantine",            tools.put(function(
                 "propose_mod_toggle",
                 "根据用户要求启用或停用已扫描的 JAR 模组。停用为 .jar.disabled，启用时恢复 .jar；文件内容不变。支持批量操作，必须经整批原生确认，游戏运行时拒绝。",
                 JSONObject()
@@ -2591,7 +2591,8 @@ class ChatGPTActivity : FCLActivity() {
                     .put("reason", stringProperty("用户要求或诊断证据说明")),
                 JSONArray().put("enabled").put("reason")
             ))
-
+            tools.put(function(
+                "propose_mod_quarantine",
                 "根据明确的诊断证据，提出隔离一个或多个已扫描模组 JAR。支持 file_ids 数组批量操作；只暂存操作，诊断/对话结束后由 SYN 显示整批原生确认框，确认后先备份并校验 SHA-256。",
                 JSONObject()
                     .put("file_id", stringProperty("单个模组 file_id；单文件兼容参数"))
