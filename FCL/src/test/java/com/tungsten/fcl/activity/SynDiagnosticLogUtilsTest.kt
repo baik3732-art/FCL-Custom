@@ -58,6 +58,6 @@ Path=/storage/emulated/0/FCL/.minecraft/logs/latest.log"""
 
     @Test
     fun keepsOnlyTailWhenEvidenceIsLarge() {
-        assertEquals("[已省略前文，仅保留末尾内容]\n456", SynDiagnosticLogUtils.keepTail("123456", 23))
+        assertEquals("[已省略前文，仅保留末尾内容]\n34567890", SynDiagnosticLogUtils.keepTail("123456789012345678901234567890", 23))
     }
 }
