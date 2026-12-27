@@ -25,7 +25,7 @@ internal object SynAgentRuntime {
 
     @Synchronized
     fun launch(context: Context, label: String, block: suspend () -> Unit): Job {
-        check(activeJob?.isActive != true) { "另一个 SYN AI 后台任务仍在运行。" }
+        check(activeJob == null) { "另一个 SYN AI 后台任务仍在运行或正在停止。" }
         val app = context.applicationContext
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_ACTIVE, true)
