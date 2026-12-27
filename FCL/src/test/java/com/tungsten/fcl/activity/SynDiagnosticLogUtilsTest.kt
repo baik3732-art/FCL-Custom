@@ -18,6 +18,7 @@ class SynDiagnosticLogUtilsTest {
     fun selectsCrashReportsAndJvmFatalLogs() {
         assertTrue(SynDiagnosticLogUtils.isCandidate("crash-reports/crash-2026-12-27-client.txt"))
         assertTrue(SynDiagnosticLogUtils.isCandidate("versions/1.21/hs_err_pid1234.log"))
+        assertTrue(SynDiagnosticLogUtils.isCandidate("launcher/fcl_launcher_log.txt"))
     }
 
     @Test
