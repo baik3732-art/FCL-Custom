@@ -11,7 +11,7 @@ The fault-analysis flow is a bounded Tool Calling agent rather than a single com
 - `inspect_fcl_logs`: rescan accessible Minecraft/FCL logs and crash reports.
 - `read_fcl_file`: read a specific relative-path text log or config file.
 - `inspect_local_mod_inventory`: inspect the locally generated mod metadata inventory.
-- `inspect_runtime_environment`: inspect Android version, device model, ABI, available memory, low-memory state, app version and Android thermal status.
+- `inspect_runtime_environment`: inspect Android version, device model, ABI, available memory, low-memory state, app version, all-files-access state, app process names/importance/PSS and Android thermal status. FCL's `:jvm` is the installer service process; this snapshot is not a Minecraft JVM thread dump.
 - `request_launch_test`: when the user explicitly requested a real launch test, stage a request that is shown in a native confirmation dialog; on approval SYN calls FCL's existing `Versions.launch(...)` for the selected profile/version.
 
 Security properties:
