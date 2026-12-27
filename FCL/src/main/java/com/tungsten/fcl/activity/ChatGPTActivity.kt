@@ -1036,7 +1036,7 @@ class ChatGPTActivity : FCLActivity() {
             segments.size > 14 || segments.any { it == "." || it == ".." || it.contains(':') }) {
             return JSONObject().put("ok", false).put("error", "路径无效；只能使用授权目录内的相对路径。")
         }
-        val sensitivePathTokens = listOf("account", "auth", "token", "credential", "secret", "password", "session", "api_key", "apikey")
+        val sensitivePathTokens = listOf("account", "auth", "token", "credential", "secret", "password", "session", "api_key", "apikey", "saves", "worlds")
         if (segments.any { segment ->
                 val normalized = segment.lowercase()
                 sensitivePathTokens.any { normalized.contains(it) }
@@ -2259,7 +2259,7 @@ class ChatGPTActivity : FCLActivity() {
                 val limit = args.optInt("limit", MAX_LOCAL_MOD_FILE_PAGE).coerceIn(1, MAX_LOCAL_MOD_FILE_PAGE)
                 val mods = JSONArray()
                 val end = (offset + limit).coerceAtMost(allMods.length())
-                for (index in offset until end) allMods.optJSONObject(index)?.let(mods::put)
+                for (index in offset until end) allMods.optJSONObject(index)?.let { mods.put(it) }
                 JSONObject()
                     .put("ok", true)
                     .put("offset", offset)
