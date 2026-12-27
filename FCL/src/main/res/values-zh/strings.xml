@@ -8,8 +8,8 @@
     <string name="splash_permission_close">关闭应用</string>
     <string name="splash_permission_settings">去设置</string>
     <string name="splash_permission_settings_msg">您已选择永不授权，请在设置中手动授予存储权限。</string>
-    <string name="notification_permission">SYN 需要通知权限，以显示游戏安装和启动状态。</string>
-    <string name="splash_title">欢迎使用 SYN</string>
+    <string name="notification_permission">SYN 2IR 需要通知权限，以显示游戏安装和启动状态。</string>
+    <string name="splash_title">欢迎使用 SYN 2IR</string>
     <string name="splash_eula_error">无法获取用户协议，请检查网络。</string>
     <string name="splash_eula_next">同意并继续</string>
     <string name="splash_runtime_title">安装或更新运行环境</string>
@@ -64,7 +64,7 @@
     <string name="about_upstream_source">上游项目与开源来源</string>
     <string name="about_sponsor">赞助</string>
     <string name="about_source">开源</string>
-    <string name="about_desc">SYN 是面向 Android 的 Minecraft Java 版启动器，提供版本管理、资源发现、账户管理与联机工具。项目基于开源启动器组件和第三方库构建，相关组件保留各自适用的版权声明及许可条款。SYN 与 Mojang 或 Microsoft 无隶属或官方合作关系。</string>
+    <string name="about_desc">SYN 2IR 是面向 Android 的 Minecraft Java 版启动器，提供版本管理、资源发现、账户管理与联机工具。项目基于开源启动器组件和第三方库构建，相关组件保留各自适用的版权声明及许可条款。SYN 2IR 与 Mojang 或 Microsoft 无隶属或官方合作关系。</string>
     <string name="account_add_server">添加认证服务器</string>
     <string name="account_add_server_url">服务器地址</string>
     <string name="account_add_server_name">服务器名称</string>
