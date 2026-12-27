@@ -1,3 +1,45 @@
+## [1.3.9.1] - 2026-12-27
+
+### 中文
+
+#### 🤖 默认本地模组感知
+1. 打开 SYN AI 工作区时自动扫描当前应用可访问的 FCL 配置实例、公共目录和当前应用私有目录；用户无需先说“检查模组”。
+2. 同一次 AI 工作区会话复用扫描清单，不会因每条消息重复遍历文件系统；重新打开 AI 工作区时重新扫描。
+3. 每次 AI 请求默认携带本地扫描上下文；涉及已安装模组、兼容性和本地环境的问题时，模型可直接依据清单回答。
+4. 保留原有受限 Tool Calling，自动提供本地清单不会关闭在线搜索、版本查询、原生详情页或下载确认流程。
+5. 本地扫描在设备上完成，不单独发起模型请求；清单随本轮原有请求一起发送。扫描失败时明确报告，不伪造扫描成功。
+
+#### 🏷️ 品牌名称恢复
+1. 将应用显示名、欢迎文案和关于页面统一为 **SYN 2IR**（Second Industrial Revolution）。
+2. Gradle 根项目名统一为 SYN 2IR。
+3. 保留 applicationId、内部 FCL 包名和 Debug 测试构建隔离设置，避免破坏安装与数据兼容性。
+4. 版本更新为 1.3.9.1（versionCode 1391）。
+
+#### 验证边界
+- 需要 CI 编译、重点回归测试和 ARM64 APK 内容检查。
+- 仍需在 HONOR Android 15 真机确认自动扫描目录范围、扫描摘要及实际模型能否主动使用清单。
+- 当前应用无法越过 Android 沙盒读取其他应用的私有目录。
+
+### English
+
+#### Automatic local mod awareness
+1. Automatically scan FCL profiles and accessible shared/current-app directories when the SYN AI workspace opens; users no longer need to explicitly ask for a mod scan.
+2. Reuse the inventory for the lifetime of that AI workspace instead of rescanning on every message; reopening the workspace refreshes it.
+3. Attach the inventory context to each AI request so the model can use it for installed-mod, compatibility and local-environment questions.
+4. Preserve the existing allow-listed Tool Calling flow for online search, version inspection, native detail handoff and user-confirmed downloads.
+5. Scanning is local and does not make a separate model request. The inventory is included with the existing request; failures are reported honestly.
+
+#### SYN 2IR branding
+1. Restore the visible app name, welcome copy and About page branding to **SYN 2IR** (Second Industrial Revolution).
+2. Rename the Gradle root project to SYN 2IR.
+3. Keep the application ID, internal FCL packages and isolated test-build configuration unchanged.
+4. Bump to 1.3.9.1 / versionCode 1391.
+
+#### Validation boundaries
+- CI compilation, focused regression tests and ARM64 APK inspection are required.
+- Verify automatic scan coverage, scan summary and model use of the inventory on the HONOR Android 15 device.
+- Android sandboxing still prevents access to private directories owned by other apps.
+
 ## [1.3.9.0] - 2026-12-26
 
 ### 中文
