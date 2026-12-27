@@ -1,3 +1,39 @@
+## [1.3.9.6] - 2026-12-27
+
+### 中文
+
+#### 🧠 SYN AI 自主诊断 Agent（第一阶段）
+1. 将 FCL「故障分析」从单次 completion 改为受限 Tool Calling Agent；模型可在分析过程中主动决定是否需要补充取证。
+2. 新增授权目录日志复查、指定文本配置/日志读取、本地模组清单查询和 Android/SYN 运行环境检查工具。
+3. 指定文件读取仅接受授权 FCL 根目录下的相对路径，拒绝绝对路径、路径穿越、JAR、存档和二进制文件；内容在本机脱敏后才交给模型。
+4. 诊断 Agent 的工具调用结果只保留在当前请求上下文，不写入持久聊天历史，避免将原始日志长期保存到聊天记录。
+5. 普通聊天与资源搜索仍使用原有工具集；诊断工具只在用户已授权 FCL 文件夹并启动故障分析时开放。
+6. 保留工具轮数、调用次数、文件大小和扫描范围上限；不开放 Shell、Root 或任意文件写入。
+7. 版本更新为 1.3.9.6（versionCode 1396）。
+
+#### 验证边界
+- 需要 CI 编译、ARM64 Debug APK 检查及 Tool Calling 回归验证。
+- 需要在 HONOR Android 15 真机确认授权目录下日志复查、文本配置读取、路径限制、脱敏和热状态读取。
+- 熙数实际模型必须支持 Tool Calling；若不支持，诊断 Agent 无法执行多步工具流程。
+- 本阶段仍为只读诊断，不会自动禁用模组或修改配置；可回滚修复将在下一阶段实现。
+
+### English
+
+#### SYN autonomous diagnostic agent — Phase 1
+1. Replace the one-shot fault-analysis completion with a bounded Tool Calling agent that can request additional evidence while diagnosing.
+2. Add tools for rescanning authorized FCL logs, reading a specific text log/config file, inspecting the local mod inventory and inspecting Android/SYN runtime basics.
+3. File reads are restricted to relative paths inside the user-authorized FCL tree. Absolute paths, traversal, JARs, saves and binary files are rejected; text is redacted locally before model access.
+4. Diagnostic tool outputs stay in the active request context and are not persisted in chat history.
+5. Diagnostic tools are exposed only during an explicitly started fault-analysis session with an authorized FCL folder.
+6. Keep bounded tool rounds, calls, file sizes and scan scope. No Shell, Root or arbitrary file writes.
+7. Bump to 1.3.9.6 / versionCode 1396.
+
+#### Validation boundaries
+- CI compilation, ARM64 Debug APK inspection and Tool Calling regression checks are required.
+- Verify folder access, log/config reads, path restrictions, redaction and thermal-state collection on HONOR Android 15.
+- The selected Xishu model must support Tool Calling for multi-step diagnosis.
+- This phase remains read-only. Reversible mod isolation and configuration repair are planned for the next phase.
+
 ## [1.3.9.5] - 2026-12-27
 
 ### 中文
