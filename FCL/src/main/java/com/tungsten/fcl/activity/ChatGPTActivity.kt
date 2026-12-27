@@ -85,6 +85,7 @@ class ChatGPTActivity : FCLActivity() {
     private val history = ArrayList<JSONObject>()
     private var busy = false
     private var pendingAgentConfirmation = false
+    private var pendingNativeDownloadConfirmation: List<Pair<String, String>>? = null
     private var pendingHandoffId: String? = null
     private var pendingLaunchTestReason: String? = null
     private val agentModFileCache = ConcurrentHashMap<String, File>()
@@ -101,11 +102,31 @@ class ChatGPTActivity : FCLActivity() {
 
     override fun onResume() {
         super.onResume()
-        window.decorView.post {
-            if (hasWindowFocus() && pendingAgentConfirmation && !busy) {
-                pendingAgentConfirmation = false
-                confirmDiagnosticActionsIfRequested()
-            }
+        window.decorView.post { showPendingAgentActionsIfReady() }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) window.decorView.post { showPendingAgentActionsIfReady() }
+    }
+
+    private fun showPendingAgentActionsIfReady() {
+        if (!hasWindowFocus() || busy || isFinishing) return
+        val downloads = pendingNativeDownloadConfirmation
+        if (downloads != null) {
+            pendingNativeDownloadConfirmation = null
+            confirmNativeDownloads(downloads)
+            return
+        }
+        if (pendingAgentConfirmation) {
+            pendingAgentConfirmation = false
+            confirmDiagnosticActionsIfRequested()
+            return
+        }
+        val handoff = pendingHandoffId
+        if (handoff != null) {
+            pendingHandoffId = null
+            openNativeResource(handoff)
         }
     }
 
@@ -1601,13 +1622,10 @@ class ChatGPTActivity : FCLActivity() {
                 val downloadRequests = pendingDownloads.values.toList()
                 pendingDownloads.clear()
                 if (downloadRequests.isNotEmpty()) {
-                    confirmNativeDownloads(downloadRequests)
+                    pendingNativeDownloadConfirmation = downloadRequests
+                    showPendingAgentActionsIfReady()
                 } else {
-                    val handoff = pendingHandoffId
-                    if (handoff != null) {
-                        pendingHandoffId = null
-                        openNativeResource(handoff)
-                    }
+                    showPendingAgentActionsIfReady()
                 }
             } catch (error: CancellationException) {
                 finishStreamingBubble(streamingText.toString())
@@ -1629,9 +1647,11 @@ class ChatGPTActivity : FCLActivity() {
                 persistHistory()
                 statusView.text = "请求未完整结束 · 请检查 API 设置和网络"
                 if (downloadRequests.isNotEmpty()) {
-                    confirmNativeDownloads(downloadRequests)
+                    pendingNativeDownloadConfirmation = downloadRequests
+                    showPendingAgentActionsIfReady()
                 } else if (handoff != null) {
-                    openNativeResource(handoff)
+                    pendingHandoffId = handoff
+                    showPendingAgentActionsIfReady()
                 }
             } finally {
                 busy = false
