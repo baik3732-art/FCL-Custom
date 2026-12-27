@@ -36,7 +36,7 @@ Implemented tools:
 - `propose_restore_mod`: stage restoration of a selected backup.
 - `request_launch_test`: when the user explicitly asked for a real launch test, stage a native confirmation that calls FCL `Versions.launch(...)` after successful repairs.
 
-After approval, SYN moves only a scanned JAR out of its `mods` directory into a sibling `SYN_AI_Quarantine` folder, verifies SHA-256, and stores a local backup index plus audit record. Restore checks that the original path is free and re-verifies the backup hash. Each batch is limited to three operations and each JAR to 256 MiB. Failed repair operations prevent a chained launch test.
+After approval, SYN moves only a scanned JAR out of its `mods` directory into a sibling `SYN_AI_Quarantine` folder, verifies SHA-256, and stores a local backup index plus audit record. Restore checks that the original path is free and re-verifies the backup hash. Each batch is limited to three operations and each JAR to 256 MiB. The GameService session flag blocks quarantine/restore while Minecraft is running. Failed repair operations prevent a chained launch test.
 
 Repair safety requirements:
 
