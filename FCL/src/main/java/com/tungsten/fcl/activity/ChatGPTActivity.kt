@@ -37,6 +37,7 @@ import com.tungsten.fclcore.mod.RemoteModRepository
 import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository
 import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository
 import com.tungsten.fcllibrary.component.FCLActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -610,7 +611,10 @@ class ChatGPTActivity : FCLActivity() {
     }
 
     private fun runFailureAnalysis(treeUri: Uri) {
-        if (busy) return
+        if (busy || SynAgentRuntime.isActive()) {
+            statusView.text = "已有 SYN AI 后台任务正在运行；请先等待或停止现有任务。"
+            return
+        }
         busy = true
         sendButton.isEnabled = false
         setPlusMenuExpanded(false)
@@ -651,6 +655,13 @@ class ChatGPTActivity : FCLActivity() {
                 persistHistory()
                 statusView.text = "自主诊断完成 · 已生成证据链与受控修复建议"
                 confirmDiagnosticActionsIfRequested()
+            } catch (error: CancellationException) {
+                finishStreamingBubble(streamingText.toString())
+                pendingModQuarantineActions.clear()
+                pendingModDeleteActions.clear()
+                pendingModRestoreActions.clear()
+                pendingLaunchTestReason = null
+                statusView.text = "故障分析任务已停止；没有执行未确认的模组操作。"
             } catch (error: Exception) {
                 val message = error.message?.take(500) ?: error.javaClass.simpleName
                 finishStreamingBubble(streamingText.toString())
@@ -697,9 +708,9 @@ class ChatGPTActivity : FCLActivity() {
                 deletions.forEach { (id, reason) ->
                     val file = agentModFileCache[id]
                     append("• ").append(file?.parentFile?.parentFile?.name ?: "未知实例")
-                        .append("/mods/").append(file?.name ?: id).append(" — ").append(reason).append('\\n')
+                        .append("/mods/").append(file?.name ?: id).append(" — ").append(reason).append('\n')
                 }
-                append('\\n')
+                append('\n')
             }
             if (restores.isNotEmpty()) {
                 append("恢复隔离备份：\n")
@@ -1548,7 +1559,10 @@ class ChatGPTActivity : FCLActivity() {
     }
 
     private fun sendCurrentMessage() {
-        if (busy) return
+        if (busy || SynAgentRuntime.isActive()) {
+            statusView.text = "已有 SYN AI 后台任务正在运行；请从通知返回查看，或停止现有任务。"
+            return
+        }
         val text = composer.text?.toString()?.trim().orEmpty()
         val attachmentUri = selectedAttachmentUri
         val attachmentName = selectedAttachmentName
@@ -1595,6 +1609,9 @@ class ChatGPTActivity : FCLActivity() {
                         openNativeResource(handoff)
                     }
                 }
+            } catch (error: CancellationException) {
+                finishStreamingBubble(streamingText.toString())
+                statusView.text = "当前 AI 任务已停止。"
             } catch (error: Exception) {
                 val message = error.message?.take(500) ?: error.javaClass.simpleName
                 val downloadRequests = pendingDownloads.values.toList()
