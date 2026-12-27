@@ -204,7 +204,7 @@ class ChatGPTActivity : FCLActivity() {
                 "搜索后要根据真实结果比较名称、作者、平台和版本；需要核对文件时调用 list_mod_versions，并优先匹配用户的 Minecraft 版本与加载器。" +
                 "用户只是想查看项目时调用 open_resource_in_syn。用户明确要求下载时，先调用 list_mod_versions；版本不明确时先询问用户，不要擅自挑选；确认目标版本后调用 download_resource_file。" +
                 "同一轮可以连续调用 download_resource_file 提交多个已验证文件；SYN 会汇总成一个批量确认框，用户确认一次后全部加入原生下载队列，不要要求用户逐个点击。不得声称已下载或安装，除非启动器实际报告成功。" +
-                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。模组删除权限由用户单独开启；删除只移动到可恢复回收区，仍必须经过 SYN 原生确认。启动设置只允许通过白名单工具调整：自动内存/最大内存、已安装 Java、已注册渲染器、图形后端；禁止写入任意 JVM 参数。每次变更只影响当前选中版本，先备份并要求原生确认。缺少 Minecraft 版本或加载器时可以先问；也可以在版本未指定时搜索所有版本。用中文回答，简洁准确。" +
+                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。AI 可用 propose_mod_toggle 启用/停用已扫描 JAR（.jar.disabled 可逆），用 propose_mod_quarantine 隔离、propose_mod_delete 可恢复删除（仅在用户开启删除权限后）、propose_restore_mod 恢复。安装/更新必须先搜索真实项目、核对 Minecraft 版本与加载器、查询真实文件版本，再用 download_resource_file 交给 SYN 原生下载队列；替换旧模组时先向用户说明并把旧 JAR 纳入可恢复隔离批次。所有本机修改先暂存，再由用户一次确认整批执行；Minecraft 运行时禁止改动模组。禁止任意配置文件写入和 JAR 二进制改写。启动设置只允许通过白名单工具调整：自动内存/最大内存、已安装 Java、已注册渲染器、图形后端；禁止写入任意 JVM 参数。每次变更只影响当前选中版本，先备份并要求原生确认。缺少 Minecraft 版本或加载器时可以先问；也可以在版本未指定时搜索所有版本。用中文回答，简洁准确。" +
                 "特别注意：SYN 启动器本身可以在发送本轮请求前执行受限的本地模组清单扫描；这不是模型直接访问文件，也不需要 Tool Calling。若当前请求附带了标记为【SYN_LOCAL_MOD_SCAN】的系统上下文，其中 JSON 就是启动器刚刚实际扫描得到的结果。你必须读取 scan_status、profiles_found、mods_directories_found、jar_files_found、jar_files_included、unreadable_or_unrecognized、profile_diagnostics 和 mods 字段，并基于它们回答。绝不能声称 SYN 没有本地模组扫描能力，也不能让用户手动复制清单。若目录数或文件数为 0，应明确说这是扫描结果/路径发现问题，不能推断手机没有安装模组。若 scan_error 存在，说明扫描失败及其错误，不得伪造扫描结果。"
         )
 
