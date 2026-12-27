@@ -16,6 +16,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -82,6 +83,7 @@ class ChatGPTActivity : FCLActivity() {
     private lateinit var diagnosticFolderPicker: androidx.activity.result.ActivityResultLauncher<Uri?>
     private val history = ArrayList<JSONObject>()
     private var busy = false
+    private var pendingAgentConfirmation = false
     private var pendingHandoffId: String? = null
     private var pendingLaunchTestReason: String? = null
     private val agentModFileCache = ConcurrentHashMap<String, File>()
@@ -317,6 +319,7 @@ class ChatGPTActivity : FCLActivity() {
         addMenuAction("插件", "⌘") { showAvailableTools() }
         addMenuAction("深入思考", "✧") { toggleDeepThinking() }
         addMenuAction("故障分析", "⚕") { startFailureAnalysis() }
+        addMenuAction("Agent 权限", "⚙") { showAgentPermissions() }
         composerArea.addView(
             plusMenu,
             LinearLayout.LayoutParams(dp(204), LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -429,6 +432,56 @@ class ChatGPTActivity : FCLActivity() {
         if (!::plusMenu.isInitialized) return
         plusMenu.visibility = if (expanded) View.VISIBLE else View.GONE
         plusButton.text = if (expanded) "×" else "+"
+    }
+
+    private fun showAgentPermissions() {
+        val preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val allowDelete = CheckBox(this).apply {
+            text = "允许 AI 删除模组（可恢复删除）"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            isChecked = preferences.getBoolean(KEY_ALLOW_AI_MOD_DELETE, false)
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+        }
+        val explanation = TextView(this).apply {
+            text = "Agent 可读取当前 SYN 能访问的 FCL 目录、日志、文本配置和模组元数据，并使用启动器原生接口提出修复。开启删除后，AI 只能将已扫描的模组 JAR 移入 SYN_AI_Quarantine 回收区并保留 SHA-256 备份，可恢复，不会直接永久删除。每批实际修改仍需你在原生确认框中批准。\n\n文件访问权限只覆盖 Android 允许访问的共享存储与用户明确授权的 FCL 文件夹；不能突破其他应用私有目录或 Root 沙箱。"
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(8), dp(4), dp(8), dp(12))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            addView(allowDelete)
+            addView(explanation)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("SYN AI 权限")
+            .setView(content)
+            .setNeutralButton("文件访问设置") { _, _ ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    runCatching {
+                        startActivity(Intent(
+                            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        ))
+                    }.onFailure {
+                        startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    }
+                } else {
+                    startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                }
+            }
+            .setNegativeButton("取消", null)
+            .setPositiveButton("保存") { _, _ ->
+                preferences.edit().putBoolean(KEY_ALLOW_AI_MOD_DELETE, allowDelete.isChecked).apply()
+                statusView.text = if (allowDelete.isChecked) {
+                    "Agent 删除权限已开启：只允许可恢复删除已扫描模组 JAR，仍需逐批确认。"
+                } else {
+                    "Agent 删除权限已关闭；隔离和恢复功能不受影响。"
+                }
+            }
+            .show()
     }
 
     private fun showAvailableTools() {
@@ -2756,7 +2809,9 @@ class ChatGPTActivity : FCLActivity() {
         private const val KEY_DIAGNOSTIC_TREE_URI = "diagnostic_tree_uri"
         private const val KEY_DIAGNOSTIC_TREE_NAME = "diagnostic_tree_name"
         private const val KEY_QUARANTINE_INDEX = "syn_ai_quarantine_index"
-        private const val MAX_PENDING_REPAIRS = 3
+        private const val KEY_ALLOW_AI_MOD_DELETE = "allow_ai_mod_delete"
+        private const val MAX_PENDING_REPAIRS = 256
+        private const val MAX_PENDING_REPAIR_TOTAL_BYTES = 2L * 1024L * 1024L * 1024L
         private const val MAX_QUARANTINE_FILE_BYTES = 256L * 1024L * 1024L
         private const val MAX_LOCAL_MOD_FILE_PAGE = 80
         private const val MAX_DIAGNOSTIC_AGENT_EXTRA_READS = 8
