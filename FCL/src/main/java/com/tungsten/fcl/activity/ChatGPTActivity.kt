@@ -1491,7 +1491,7 @@ class ChatGPTActivity : FCLActivity() {
             val version = SynAiResourceCache.getVersion(request.first, request.second) ?: return@mapNotNull null
             val file = version.file() ?: return@mapNotNull null
             if (file.url().isBlank()) return@mapNotNull null
-            AiDownloadTarget(entry, version, file.filename().orEmpty())
+            AiDownloadTarget(entry, version, file.filename().orEmpty().replace('\\\\', '/').substringAfterLast('/'))
         }
         if (targets.isEmpty()) {
             addMessage("SYN AI", "批量下载清单中的文件均已失效，请重新搜索并查询版本。")
