@@ -58,9 +58,9 @@ import java.util.zip.ZipFile
 /**
  * Native SYN AI agent chat.
  *
- * Only the allow-listed resource tools below can be called by the model. Search and version
- * inspection reuse launcher's repositories. Opening a result hands it to SYN's native detail
- * and download flow; the AI never receives filesystem access.
+ * The model can call only typed, allow-listed launcher tools. Diagnostic text is read from a
+ * user-authorized FCL tree and redacted locally; mod files are exposed as opaque IDs, never as
+ * raw paths or JAR bytes. File mutations are staged and require a native user confirmation.
  */
 class ChatGPTActivity : FCLActivity() {
     private lateinit var transcript: LinearLayout
