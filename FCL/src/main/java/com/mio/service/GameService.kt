@@ -24,8 +24,14 @@ class GameService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        running = true
         startForegroundCompat()
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        super.onDestroy()
     }
 
     private fun startForegroundCompat() {
@@ -69,6 +75,11 @@ class GameService : Service() {
     }
 
     companion object {
+        @Volatile private var running = false
+
+        @JvmStatic
+        fun isRunning(): Boolean = running
+
         private const val NOTIFICATION_ID = 1302
         private const val CHANNEL_ID = "game_session"
 
