@@ -552,7 +552,7 @@ class ChatGPTActivity : FCLActivity() {
                     buildFclDiagnosticReport(treeUri)
                 }
                 if (diagnosticReport.contains("没有找到符合规则的启动日志或崩溃报告")) {
-                    val noLogsAnswer = "没有在已授权的 FCL 目录中找到可分析的启动日志或崩溃报告。本轮没有调用 API，因此不会产生诊断 Token 费用。请确认选择的是 FCL 主目录，并先启动一次 Minecraft，让启动器生成 logs/latest.log；发生崩溃时再检查 crash-reports 文件夹。"
+                    val noLogsAnswer = "在已授权目录当前可访问的范围内没有找到可分析的启动日志或崩溃报告。本轮没有调用 API，因此不会产生诊断 Token 费用。请确认选择的是 FCL 主目录，并先启动一次 Minecraft，让启动器生成 logs/latest.log；发生崩溃时再检查 crash-reports 文件夹。"
                     finishStreamingBubble(noLogsAnswer)
                     history += JSONObject().put("role", "assistant").put("content", noLogsAnswer)
                     persistHistory()
