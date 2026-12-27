@@ -10,13 +10,15 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.tungsten.fcl.R
 
 /** Visible foreground owner for long-running user-requested SYN AI work. */
 class SynAgentService : Service() {
+    private var agentWakeLock: PowerManager.WakeLock? = null
+
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
@@ -38,9 +40,30 @@ class SynAgentService : Service() {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
                 } else 0
                 ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(label), type)
+                acquireAgentWakeLock()
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun acquireAgentWakeLock() {
+        if (agentWakeLock?.isHeld == true) return
+        val manager = getSystemService(PowerManager::class.java)
+        agentWakeLock = manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SYN:AgentBackground").apply {
+            setReferenceCounted(false)
+            // Bound the CPU hold to six hours. The service releases it earlier when the task ends.
+            acquire(6L * 60L * 60L * 1000L)
+        }
+    }
+
+    private fun releaseAgentWakeLock() {
+        runCatching { if (agentWakeLock?.isHeld == true) agentWakeLock?.release() }
+        agentWakeLock = null
+    }
+
+    override fun onDestroy() {
+        releaseAgentWakeLock()
+        super.onDestroy()
     }
 
     private fun updateNotification(label: String) {
@@ -61,7 +84,7 @@ class SynAgentService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_baseline_videogame_asset_24)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("SYN AI 正在后台运行")
             .setContentText(label.take(140))
             .setStyle(NotificationCompat.BigTextStyle().bigText("$label\n离开聊天界面不会主动取消此任务。点击通知可返回，点击“停止任务”可取消。"))
@@ -88,6 +111,7 @@ class SynAgentService : Service() {
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         SynAgentRuntime.cancelActiveTask()
+        releaseAgentWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(startId)
     }
