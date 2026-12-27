@@ -1,6 +1,6 @@
-# SYN AI Agent — implementation status (2026-12-26)
+# SYN AI Agent — implementation status (2026-12-27)
 
-> Latest local-scan handoff fix: version 1.3.9.0 / versionCode 1390 on PR #29. The original 1.3.8.9 CI artifact was not sufficient proof of local scan operation; the follow-up change makes scan intent deterministic, makes the local inventory explicit to the model, and exposes a native scan summary for diagnosis. Real HONOR Android 15 validation remains outstanding.
+> Latest implementation: version 1.3.9.2 / versionCode 1392 on PR #29. The native AI chat now streams assistant text, reassembles streamed tool calls, offers a collapsed vertical plus menu, supports image/common-text attachments, and exposes a persistent deep-thinking toggle. Provider-specific thinking parameters are only sent for recognized model families. Actual Xishu gateway/model compatibility and HONOR Android 15 device validation remain outstanding until tested.
 
 ## Implemented in the current branch
 
