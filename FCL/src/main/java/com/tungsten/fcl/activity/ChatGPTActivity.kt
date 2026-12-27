@@ -917,6 +917,12 @@ class ChatGPTActivity : FCLActivity() {
                         (0 until results.length()).all {
                             results.optJSONObject(it)?.optBoolean("ok", false) == true
                         }
+                    if (quarantine.isNotEmpty() || deletions.isNotEmpty() || toggles.isNotEmpty() || restores.isNotEmpty()) {
+                        withContext(Dispatchers.Main.immediate) {
+                            localModScanContext = null
+                            startDefaultLocalModScan()
+                        }
+                    }
                     val summary = results.toString()
                     addMessage("SYN AI 修复执行结果", summary)
                     history += JSONObject().put("role", "assistant").put("content", "修复执行结果：$summary")
