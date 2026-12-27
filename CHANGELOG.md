@@ -1,3 +1,37 @@
+## [1.3.10.0] - 2026-12-27
+
+### 中文
+
+#### SYN AI 模组管理扩展
+1. 新增 AI 批量启用/停用模组：启用的 JAR 可重命名为 `.jar.disabled` 停用，之后可重新启用；文件内容不变。
+2. 本机扫描同时识别启用和停用状态的 JAR，清单显示 enabled 状态。
+3. 启用/停用、隔离、可恢复删除和恢复均进入统一的原生确认批次；操作前校验 file_id、mods 目录、目标文件名冲突和游戏运行状态。
+4. 启用/停用前后校验 SHA-256 并写入本地审计记录；失败时尝试回滚，不覆盖已有文件。
+5. 安装和更新通过 SYN 原生资源搜索、版本验证及下载队列完成；替换旧版本时可先将旧 JAR 纳入可恢复隔离批次。
+6. 模组操作保持最多 256 项、单文件 256 MiB、整批 2 GiB 的安全限制。
+7. 更新为 1.3.10.0 / versionCode 13100。
+
+#### 仍然不开放
+- 不向模型开放任意路径写入、Root、Shell、世界存档、账号/API Key 或 JAR 二进制编辑。
+- 任意模组配置文件编辑不属于本次变更；需要单独设计配置白名单、原文备份、差异预览和回滚。
+- 仍需 CI 编译和 HONOR Android 15 真机验证，PR 保持 Draft，不发布未经验证的正式版。
+
+### English
+
+#### SYN AI mod management
+1. Add batch enable/disable for scanned mod JARs using the reversible `.jar.disabled` suffix.
+2. Include both enabled and disabled JARs in local inventory and report their state.
+3. Stage enable/disable, quarantine, recoverable deletion and restore into the native batch approval flow.
+4. Validate file IDs, mods-directory boundaries, filename collisions and the Minecraft-running lock; verify SHA-256 and audit every toggle.
+5. Installation and updates continue through SYN's native resource search, version validation and download queue. For replacement, quarantine the old JAR first so it remains recoverable.
+6. Keep the bounded 256-item / 256 MiB per-file / 2 GiB per-batch limits.
+7. Bump to 1.3.10.0 / versionCode 13100.
+
+#### Not exposed
+- No arbitrary paths, Root, Shell, world saves, account/API keys or binary JAR editing.
+- Arbitrary mod config editing is not included; it requires a separate allowlist, original backup, diff preview and rollback design.
+- CI and HONOR Android 15 device validation are still required. Keep the PR in Draft.
+
 ## [1.3.9.9] - 2026-12-27
 
 ### 中文
