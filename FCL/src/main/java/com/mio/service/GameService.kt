@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.tungsten.fcl.R
 import com.tungsten.fcl.activity.JVMActivity
+import com.tungsten.fcl.game.SynLaunchTrace
 
 /**
  * 游戏会话保活前台服务：仅承载前台通知与进程优先级，
@@ -26,10 +27,12 @@ class GameService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         running = true
         startForegroundCompat()
+        SynLaunchTrace.record(this, "game_service_started")
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        SynLaunchTrace.finish(this, "game_session_ended")
         running = false
         super.onDestroy()
     }
