@@ -145,6 +145,7 @@ class LauncherHelper(
     fun launch() {
         // 同一实例重复触发时忽略，避免正在执行的启动协程被覆盖
         if (launchJob?.isActive == true) return
+        SynLaunchTrace.begin(context, selectedVersion)
         LOG.info("Launching game version: $selectedVersion")
         launchingStepsPane.show()
         // 任务列表形式展示各启动阶段，随协程推进打勾
@@ -155,17 +156,20 @@ class LauncherHelper(
             try {
                 try {
                     launch0()
+                    SynLaunchTrace.record(context, "launch_pipeline_returned")
                     withContext(Dispatchers.Main) {
                         currentStage?.let { launchingStepsPane.succeedStage(it) }
                         launchingStepsPane.dismiss()
                     }
                 } catch (_: CancellationException) {
+                    SynLaunchTrace.finish(context, "cancelled")
                     // 用户主动取消（TaskDialog 取消按钮或检查弹窗中选择取消）：幂等关闭启动弹窗。
                     // NonCancellable：经取消按钮取消时 Job 已取消，普通 withContext 在入口即抛出
                     withContext(NonCancellable + Dispatchers.Main) {
                         launchingStepsPane.dismiss()
                     }
                 } catch (e: Throwable) {
+                    SynLaunchTrace.finish(context, "failed_" + e.javaClass.simpleName)
                     // NonCancellable：错误冒出瞬间被取消时（Job 已取消）仍须关闭弹窗并提示错误
                     withContext(NonCancellable + Dispatchers.Main) {
                         currentStage?.let { launchingStepsPane.failStage(it) }
@@ -182,6 +186,7 @@ class LauncherHelper(
 
     /** 进入下一启动阶段：上一真正进入的阶段打勾，当前阶段标记开始 */
     private fun enterStage(stage: String) {
+        SynLaunchTrace.record(context, stage)
         // 按 currentStage 而非列表固定前一项打勾，isNotCheckGame 跳过 dependencies 时不会错位
         currentStage?.let { launchingStepsPane.succeedStage(it) }
         launchingStepsPane.beginStage(stage)
@@ -402,6 +407,7 @@ class LauncherHelper(
             intent.putExtras(bundle)
             LOG.log(Level.INFO, "Start JVMActivity!")
             context.startActivity(intent)
+            SynLaunchTrace.record(context, "game_activity_requested")
             if (MainActivity.getInstance().shouldPlayVideo()) {
                 MainActivity.getInstance().mediaPlayer = null
                 MainActivity.getInstance().binding.videoView.stopPlayback()
