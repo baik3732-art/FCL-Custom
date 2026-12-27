@@ -720,7 +720,7 @@ class ChatGPTActivity : FCLActivity() {
                 if (!source.delete()) {
                     backup.delete()
                     return JSONObject().put("ok", false).put("file_id", fileId)
-                        .put("error", "备份已校验，但原文件删除失败；原文件仍在，备份副本保留。")
+                        .put("error", "备份已校验，但原文件删除失败；原文件仍在，SYN 已尝试清理重复备份。")
                         .put("backup_file", backup.name)
                 }
             } else if (sha256(backup) != originalHash) {
@@ -745,9 +745,17 @@ class ChatGPTActivity : FCLActivity() {
             .put("reason", reason.take(500))
         val index = readQuarantineIndex()
         index.put(record)
-        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+        val indexSaved = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
             .putString(KEY_QUARANTINE_INDEX, index.toString())
-            .apply()
+            .commit()
+        if (!indexSaved) {
+            if (!backup.renameTo(source)) {
+                return JSONObject().put("ok", false).put("file_id", fileId)
+                    .put("error", "备份已完成但本地索引保存失败，自动回滚失败；备份文件保留在 SYN_AI_Quarantine。")
+                    .put("backup_file", backup.name)
+            }
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "备份索引保存失败，已回滚原模组。")
+        }
         writeRepairAudit(JSONObject().put("action", "quarantine").put("record", record))
         agentModFileCache.remove(fileId)
         return JSONObject()
@@ -834,9 +842,15 @@ class ChatGPTActivity : FCLActivity() {
             val item = records.optJSONObject(i) ?: continue
             if (item.optString("backup_id") != backupId) updated.put(item)
         }
-        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+        val indexSaved = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
             .putString(KEY_QUARANTINE_INDEX, updated.toString())
-            .apply()
+            .commit()
+        if (!indexSaved) {
+            if (!original.renameTo(backup)) {
+                return JSONObject().put("ok", false).put("error", "文件已恢复但备份索引保存失败，无法自动回滚索引；请勿再次恢复。")
+            }
+            return JSONObject().put("ok", false).put("error", "备份索引保存失败，已将文件放回隔离备份。")
+        }
         writeRepairAudit(JSONObject().put("action", "restore").put("backup_id", backupId).put("original_path", original.absolutePath).put("sha256", expectedHash))
         return JSONObject().put("ok", true).put("filename", original.name).put("sha256", expectedHash).put("restored", true)
     }
