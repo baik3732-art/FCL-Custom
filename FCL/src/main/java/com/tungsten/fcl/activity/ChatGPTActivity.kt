@@ -2513,6 +2513,202 @@ class ChatGPTActivity : FCLActivity() {
         return tools
     }
 
+    private fun inspectCurrentLaunchSettings(): JSONObject {
+        return runCatching {
+            val profile = Profiles.getSelectedProfile()
+            val versionId = profile.selectedVersion
+                ?: return JSONObject().put("ok", false).put("error", "当前实例没有选中的 Minecraft 版本。")
+            if (!profile.repository.isLoaded || !profile.repository.hasVersion(versionId)) {
+                return JSONObject().put("ok", false).put("error", "当前版本清单尚未加载或版本已不存在。")
+            }
+            val local = profile.repository.getLocalVersionSetting(versionId)
+            val setting = profile.repository.getVersionSetting(versionId)
+            JSONObject()
+                .put("ok", true)
+                .put("profile_name", profile.name)
+                .put("version_id", versionId)
+                .put("uses_global_settings", local == null || local.isUsesGlobal)
+                .put("java_runtime", setting.java)
+                .put("max_memory_mb", setting.maxMemory)
+                .put("auto_memory", setting.isAutoMemory)
+                .put("renderer_id", profile.getEffectiveRendererOverride(versionId) ?: setting.renderer)
+                .put("graphics_backend", setting.graphicsBackend)
+                .put("available_java", JSONArray(JavaManager.javaList.map { it.name }))
+                .put("available_renderers", JSONArray(RendererManager.rendererList.map { it.id }))
+                .put("available_graphics_backends", JSONArray(listOf("default", "opengl", "vulkan")))
+                .put("note", "仅返回当前版本的白名单启动参数，不读取任意 JVM 参数、账号或令牌。")
+        }.getOrElse { error ->
+            JSONObject().put("ok", false).put("error", error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    private fun proposeLaunchSettings(args: JSONObject): JSONObject {
+        if (GameService.isRunning()) {
+            return JSONObject().put("ok", false).put("error", "Minecraft 正在运行，必须退出游戏后才能修改启动设置。")
+        }
+        val profile = runCatching { Profiles.getSelectedProfile() }.getOrNull()
+            ?: return JSONObject().put("ok", false).put("error", "FCL 配置尚未初始化。")
+        val versionId = profile.selectedVersion
+            ?: return JSONObject().put("ok", false).put("error", "当前实例没有选中的 Minecraft 版本。")
+        if (!profile.repository.isLoaded || !profile.repository.hasVersion(versionId)) {
+            return JSONObject().put("ok", false).put("error", "当前版本清单尚未加载或版本已不存在。")
+        }
+        val changes = JSONObject()
+        if (args.has("max_memory_mb") && !args.isNull("max_memory_mb")) {
+            val requested = args.optInt("max_memory_mb", -1)
+            val memoryInfo = ActivityManager.MemoryInfo()
+            getSystemService(ActivityManager::class.java).getMemoryInfo(memoryInfo)
+            val totalMb = (memoryInfo.totalMem / (1024L * 1024L)).toInt()
+            val maximum = (totalMb * 0.60).toInt().coerceIn(512, 8192)
+            if (requested !in 512..maximum) {
+                return JSONObject().put("ok", false)
+                    .put("error", "最大内存必须在 512 到 $maximum MiB 之间（按本机物理内存 60% 限制）。")
+            }
+            changes.put("max_memory_mb", requested)
+        }
+        if (args.has("auto_memory") && !args.isNull("auto_memory")) {
+            changes.put("auto_memory", args.optBoolean("auto_memory"))
+        }
+        if (args.has("java_runtime") && !args.isNull("java_runtime")) {
+            val requested = args.optString("java_runtime").trim()
+            val available = runCatching { JavaManager.javaList.map { it.name } }.getOrDefault(emptyList())
+            if (requested.isBlank() || requested !in available) {
+                return JSONObject().put("ok", false).put("error", "指定 Java 未安装或不在 FCL 的 JavaManager 列表中。")
+            }
+            changes.put("java_runtime", requested)
+        }
+        if (args.has("renderer_id") && !args.isNull("renderer_id")) {
+            val requested = args.optString("renderer_id").trim()
+            if (requested.isBlank() || RendererManager.findRenderer(requested) == null) {
+                return JSONObject().put("ok", false).put("error", "指定渲染器未注册或不可用。")
+            }
+            changes.put("renderer_id", requested)
+        }
+        if (args.has("graphics_backend") && !args.isNull("graphics_backend")) {
+            val requested = args.optString("graphics_backend").trim().lowercase()
+            if (requested !in setOf("default", "opengl", "vulkan")) {
+                return JSONObject().put("ok", false).put("error", "图形后端只允许 default、opengl 或 vulkan。")
+            }
+            changes.put("graphics_backend", requested)
+        }
+        if (changes.length() == 0) {
+            return JSONObject().put("ok", false).put("error", "没有收到任何可应用的白名单设置。")
+        }
+        val proposal = JSONObject()
+            .put("profile_name", profile.name)
+            .put("version_id", versionId)
+            .put("settings", changes)
+        pendingLaunchSettingsChange = proposal
+        pendingLaunchSettingsRestore = false
+        return JSONObject().put("ok", true)
+            .put("confirmation_required", true)
+            .put("profile_name", profile.name)
+            .put("version_id", versionId)
+            .put("settings", changes)
+            .put("note", "设置仅暂存；确认时会再次校验实例、版本、设备内存与选项，并先保存回滚快照。")
+    }
+
+    private fun applyLaunchSettingsChange(proposal: JSONObject): JSONObject {
+        if (GameService.isRunning()) return JSONObject().put("ok", false).put("error", "Minecraft 正在运行，已拒绝修改启动设置。")
+        return runCatching {
+            val profile = Profiles.getSelectedProfile()
+            val versionId = proposal.optString("version_id")
+            if (profile.name != proposal.optString("profile_name") || profile.selectedVersion != versionId ||
+                !profile.repository.isLoaded || !profile.repository.hasVersion(versionId)
+            ) {
+                return JSONObject().put("ok", false).put("error", "当前实例或版本已改变；为防止改错配置，已拒绝执行。")
+            }
+            val effective = profile.repository.getVersionSetting(versionId)
+            val localBefore = profile.repository.getLocalVersionSetting(versionId)
+            val wasGlobal = localBefore == null || localBefore.isUsesGlobal
+            val oldOverride = profile.getRendererOverride(versionId)
+            val backup = JSONObject()
+                .put("profile_name", profile.name)
+                .put("version_id", versionId)
+                .put("was_global", wasGlobal)
+                .put("java_runtime", effective.java)
+                .put("max_memory_mb", effective.maxMemory)
+                .put("auto_memory", effective.isAutoMemory)
+                .put("version_renderer", effective.renderer)
+                .put("renderer_override", oldOverride ?: JSONObject.NULL)
+                .put("graphics_backend", effective.graphicsBackend)
+                .put("created_at", System.currentTimeMillis())
+            val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            if (!prefs.edit().putString(KEY_LAUNCH_SETTINGS_BACKUP, backup.toString()).commit()) {
+                return JSONObject().put("ok", false).put("error", "无法保存启动设置回滚快照；没有修改设置。")
+            }
+
+            val setting = profile.repository.specializeVersionSetting(versionId)
+                ?: return JSONObject().put("ok", false).put("error", "无法创建此版本的独立设置。")
+            val changes = proposal.optJSONObject("settings") ?: JSONObject()
+            if (changes.has("max_memory_mb")) setting.maxMemory = changes.getInt("max_memory_mb")
+            if (changes.has("auto_memory")) setting.isAutoMemory = changes.getBoolean("auto_memory")
+            if (changes.has("java_runtime")) {
+                val javaName = changes.getString("java_runtime")
+                if (JavaManager.javaList.none { it.name == javaName }) {
+                    restoreLaunchSettingsFromSnapshot(backup)
+                    return JSONObject().put("ok", false).put("error", "执行前 Java 运行时发生变化，设置已回滚。")
+                }
+                setting.java = javaName
+            }
+            if (changes.has("graphics_backend")) setting.graphicsBackend = changes.getString("graphics_backend")
+            if (changes.has("renderer_id")) {
+                val rendererId = changes.getString("renderer_id")
+                if (RendererManager.findRenderer(rendererId) == null) {
+                    restoreLaunchSettingsFromSnapshot(backup)
+                    return JSONObject().put("ok", false).put("error", "执行前渲染器已不可用，设置已回滚。")
+                }
+                profile.setRendererOverride(versionId, rendererId)
+            }
+            JSONObject().put("ok", true)
+                .put("profile_name", profile.name)
+                .put("version_id", versionId)
+                .put("applied_settings", changes)
+                .put("backup_saved", true)
+                .put("note", "已通过 FCL VersionSetting 自动保存；可调用 propose_restore_launch_settings 回滚。")
+        }.getOrElse { error ->
+            JSONObject().put("ok", false).put("error", error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    private fun restoreLaunchSettingsFromSnapshot(backup: JSONObject) {
+        val profile = Profiles.getSelectedProfile()
+        val versionId = backup.optString("version_id")
+        if (profile.name != backup.optString("profile_name") || profile.selectedVersion != versionId ||
+            !profile.repository.isLoaded || !profile.repository.hasVersion(versionId)
+        ) throw IllegalStateException("当前实例或版本与备份不匹配。")
+        val setting = profile.repository.specializeVersionSetting(versionId)
+            ?: throw IllegalStateException("无法打开备份对应的 Minecraft 版本。")
+        setting.java = backup.optString("java_runtime", "Auto")
+        setting.maxMemory = backup.optInt("max_memory_mb", setting.maxMemory)
+        setting.isAutoMemory = backup.optBoolean("auto_memory", true)
+        setting.renderer = backup.optString("version_renderer", setting.renderer)
+        setting.graphicsBackend = backup.optString("graphics_backend", "default")
+        val oldOverride = backup.optString("renderer_override")
+            .takeIf { it.isNotBlank() && it != "null" }
+        profile.setRendererOverride(versionId, oldOverride)
+        if (backup.optBoolean("was_global", false)) profile.repository.globalizeVersionSetting(versionId)
+    }
+
+    private fun restoreLaunchSettingsBackup(): JSONObject {
+        if (GameService.isRunning()) return JSONObject().put("ok", false).put("error", "Minecraft 正在运行，已拒绝回滚设置。")
+        val raw = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            .getString(KEY_LAUNCH_SETTINGS_BACKUP, null)
+            ?: return JSONObject().put("ok", false).put("error", "没有可恢复的启动设置备份。")
+        val backup = runCatching { JSONObject(raw) }.getOrElse {
+            return JSONObject().put("ok", false).put("error", "启动设置备份损坏，拒绝继续。")
+        }
+        return runCatching {
+            restoreLaunchSettingsFromSnapshot(backup)
+            JSONObject().put("ok", true)
+                .put("profile_name", backup.optString("profile_name"))
+                .put("version_id", backup.optString("version_id"))
+                .put("note", "启动设置已恢复到本次 AI 修改之前的快照。")
+        }.getOrElse { error ->
+            JSONObject().put("ok", false).put("error", error.message ?: error.javaClass.simpleName)
+        }
+    }
+
     private fun executeTool(name: String, args: JSONObject): JSONObject {
         return when (name) {
             "inspect_fcl_logs" -> {
