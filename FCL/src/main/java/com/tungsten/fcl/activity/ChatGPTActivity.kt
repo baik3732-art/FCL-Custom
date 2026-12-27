@@ -79,7 +79,7 @@ class ChatGPTActivity : FCLActivity() {
     private val history = ArrayList<JSONObject>()
     private var busy = false
     private var pendingHandoffId: String? = null
-    private var pendingDownload: Pair<String, String>? = null
+    private val pendingDownloads = LinkedHashMap<String, Pair<String, String>>()
     @Volatile private var localModScanContext: String? = null
     private var localModScanTask: Deferred<String>? = null
 
@@ -144,7 +144,7 @@ class ChatGPTActivity : FCLActivity() {
                 "模组聚合搜索必须遵循 SYN 现有优先级：Modrinth → MC百科已验证可安装的作者关联项目 → CurseForge 兜底；其他资源类型遵循 SYN 已有的 Modrinth 优先、CurseForge 兜底规则，不要并行绕过搜索链。" +
                 "搜索后要根据真实结果比较名称、作者、平台和版本；需要核对文件时调用 list_mod_versions，并优先匹配用户的 Minecraft 版本与加载器。" +
                 "用户只是想查看项目时调用 open_resource_in_syn。用户明确要求下载时，先调用 list_mod_versions；版本不明确时先询问用户，不要擅自挑选；确认目标版本后调用 download_resource_file。" +
-                "download_resource_file 只会弹出 SYN 原生下载确认框；只有用户点击确认才会进入启动器下载队列。不得声称已下载或安装，除非启动器实际报告成功。" +
+                "同一轮可以连续调用 download_resource_file 提交多个已验证文件；SYN 会汇总成一个批量确认框，用户确认一次后全部加入原生下载队列，不要要求用户逐个点击。不得声称已下载或安装，除非启动器实际报告成功。" +
                 "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。缺少 Minecraft 版本或加载器时可以先问；也可以在版本未指定时搜索所有版本。用中文回答，简洁准确。" +
                 "特别注意：SYN 启动器本身可以在发送本轮请求前执行受限的本地模组清单扫描；这不是模型直接访问文件，也不需要 Tool Calling。若当前请求附带了标记为【SYN_LOCAL_MOD_SCAN】的系统上下文，其中 JSON 就是启动器刚刚实际扫描得到的结果。你必须读取 scan_status、profiles_found、mods_directories_found、jar_files_found、jar_files_included、unreadable_or_unrecognized、profile_diagnostics 和 mods 字段，并基于它们回答。绝不能声称 SYN 没有本地模组扫描能力，也不能让用户手动复制清单。若目录数或文件数为 0，应明确说这是扫描结果/路径发现问题，不能推断手机没有安装模组。若 scan_error 存在，说明扫描失败及其错误，不得伪造扫描结果。"
         )
@@ -575,10 +575,10 @@ class ChatGPTActivity : FCLActivity() {
                 }
                 finishStreamingBubble(answer)
                 updateApiStatus()
-                val downloadRequest = pendingDownload
-                if (downloadRequest != null) {
-                    pendingDownload = null
-                    confirmNativeDownload(downloadRequest.first, downloadRequest.second)
+                val downloadRequests = pendingDownloads.values.toList()
+                pendingDownloads.clear()
+                if (downloadRequests.isNotEmpty()) {
+                    confirmNativeDownloads(downloadRequests)
                 } else {
                     val handoff = pendingHandoffId
                     if (handoff != null) {
@@ -588,13 +588,13 @@ class ChatGPTActivity : FCLActivity() {
                 }
             } catch (error: Exception) {
                 val message = error.message?.take(500) ?: error.javaClass.simpleName
-                val downloadRequest = pendingDownload
-                pendingDownload = null
+                val downloadRequests = pendingDownloads.values.toList()
+                pendingDownloads.clear()
                 val handoff = pendingHandoffId
                 pendingHandoffId = null
                 finishStreamingBubble(streamingText.toString())
-                val visibleError = if (downloadRequest != null) {
-                    "AI 后续回复遇到问题：" + message + "。但文件已经选定，我仍会为你打开下载确认。"
+                val visibleError = if (downloadRequests.isNotEmpty()) {
+                    "AI 后续回复遇到问题：" + message + "。已选定的文件仍可一次性批量确认下载。"
                 } else {
                     "请求失败：" + message
                 }
@@ -602,8 +602,8 @@ class ChatGPTActivity : FCLActivity() {
                 history += JSONObject().put("role", "assistant").put("content", visibleError)
                 persistHistory()
                 statusView.text = "请求未完整结束 · 请检查 API 设置和网络"
-                if (downloadRequest != null) {
-                    confirmNativeDownload(downloadRequest.first, downloadRequest.second)
+                if (downloadRequests.isNotEmpty()) {
+                    confirmNativeDownloads(downloadRequests)
                 } else if (handoff != null) {
                     openNativeResource(handoff)
                 }
@@ -1259,7 +1259,7 @@ class ChatGPTActivity : FCLActivity() {
         )
         val download = function(
             "download_resource_file",
-            "用户明确要求下载时使用。先调用 list_mod_versions，选择一个实际存在文件 URL 的版本，再调用此工具。工具只会请求 SYN 显示下载确认，不会静默下载。",
+            "用户明确要求下载时使用。先调用 list_mod_versions，选择一个实际存在文件 URL 的版本，再调用此工具；同一轮可多次调用以组成批量任务，SYN 最后只显示一次批量确认。",
             JSONObject()
                 .put("result_id", stringProperty("search_mods 返回的资源 ID"))
                 .put("version_id", stringProperty("list_mod_versions 返回的可下载版本 ID")),
@@ -1276,8 +1276,8 @@ class ChatGPTActivity : FCLActivity() {
                 val id = args.optString("result_id")
                 val entry = SynAiResourceCache.get(id)
                     ?: return JSONObject().put("ok", false).put("error", "资源 ID 已过期，请重新搜索。")
-                if (pendingDownload != null || pendingHandoffId != null) {
-                    return JSONObject().put("ok", false).put("error", "本轮已有一个待确认的资源操作，请先完成或取消。")
+                if (pendingDownloads.isNotEmpty() || pendingHandoffId != null) {
+                    return JSONObject().put("ok", false).put("error", "本轮已选择下载任务，不能同时打开详情页；请先完成批量下载确认。")
                 }
                 pendingHandoffId = id
                 JSONObject()
@@ -1299,17 +1299,29 @@ class ChatGPTActivity : FCLActivity() {
                 if (version.file() == null || version.file().url().isBlank()) {
                     return JSONObject().put("ok", false).put("error", "这个版本没有可用文件 URL。")
                 }
-                if (pendingDownload != null || pendingHandoffId != null) {
-                    return JSONObject().put("ok", false).put("error", "本轮已有一个待确认的资源操作，请先完成或取消。")
+                if (pendingHandoffId != null) {
+                    return JSONObject().put("ok", false).put("error", "本轮已选择打开详情页，不能同时提交下载。")
                 }
-                pendingDownload = Pair(id, versionId)
+                val downloadKey = id + ":" + versionId
+                if (pendingDownloads.containsKey(downloadKey)) {
+                    return JSONObject().put("ok", true)
+                        .put("title", entry.mod.title ?: "")
+                        .put("version", version.version() ?: "")
+                        .put("duplicate", true)
+                        .put("note", "该文件已在本轮批量下载清单中，已自动去重。")
+                }
+                if (pendingDownloads.size >= MAX_PENDING_DOWNLOADS) {
+                    return JSONObject().put("ok", false)
+                        .put("error", "单次批量下载最多 " + MAX_PENDING_DOWNLOADS + " 个文件，请分批提交。")
+                }
+                pendingDownloads[downloadKey] = Pair(id, versionId)
                 JSONObject()
                     .put("ok", true)
                     .put("title", entry.mod.title ?: "")
                     .put("filename", version.file().filename() ?: "")
                     .put("version", version.version() ?: "")
                     .put("confirmation_required", true)
-                    .put("note", "已请求 SYN 显示下载确认；只有用户点击确认后才会进入原生下载队列。")
+                    .put("note", "已加入本轮批量下载清单；AI 完成本轮后 SYN 将统一显示一次确认。")
             }
             else -> JSONObject().put("ok", false).put("error", "未注册的工具：" + name)
         }
@@ -1473,55 +1485,66 @@ class ChatGPTActivity : FCLActivity() {
             .put("versions", versions)
     }
 
-    private fun confirmNativeDownload(resultId: String, versionId: String) {
-        val entry = SynAiResourceCache.get(resultId)
-        val version = SynAiResourceCache.getVersion(resultId, versionId)
-        if (entry == null || version == null) {
-            addMessage("SYN AI", "下载请求已失效，请重新搜索并查询版本。")
+    private fun confirmNativeDownloads(requests: List<Pair<String, String>>) {
+        val targets = requests.mapNotNull { request ->
+            val entry = SynAiResourceCache.get(request.first) ?: return@mapNotNull null
+            val version = SynAiResourceCache.getVersion(request.first, request.second) ?: return@mapNotNull null
+            val file = version.file() ?: return@mapNotNull null
+            if (file.url().isBlank()) return@mapNotNull null
+            AiDownloadTarget(entry, version, file.filename().orEmpty())
+        }
+        if (targets.isEmpty()) {
+            addMessage("SYN AI", "批量下载清单中的文件均已失效，请重新搜索并查询版本。")
             return
         }
-        val filename = version.file()?.filename().orEmpty()
-        val downloadUrl = version.file()?.url().orEmpty()
+        val invalidCount = requests.size - targets.size
+        val summary = targets.mapIndexed { index, target ->
+            (index + 1).toString() + ". " + (target.entry.mod.title ?: "未命名资源") +
+                " · " + (target.version.version() ?: target.version.name() ?: "未知版本") +
+                "\n   " + target.filename
+        }.joinToString("\n")
+        val message = summary + if (invalidCount > 0) "\n\n另有 " + invalidCount + " 个项目已失效，将跳过。" else ""
         AlertDialog.Builder(this)
-            .setTitle("确认下载到 SYN")
-            .setMessage(
-                "资源：" + (entry.mod.title ?: "") +
-                    "\n版本：" + (version.version() ?: version.name() ?: "") +
-                    "\n文件：" + filename +
-                    "\n\n确认后将使用 SYN 原生下载队列。"
-            )
-            .setNeutralButton("浏览器直接下载") { _, _ ->
-                try {
-                    if (downloadUrl.isBlank()) throw IllegalStateException("文件没有可用的直链。")
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)))
-                } catch (error: Exception) {
-                    addMessage("SYN AI", "无法打开直链：" + (error.message ?: error.javaClass.simpleName))
-                }
-            }
-            .setPositiveButton("加入 SYN 下载队列") { _, _ ->
+            .setTitle("批量确认下载（" + targets.size + " 个文件）")
+            .setMessage(message + "\n\n确认后，所有有效文件将加入 SYN 原生下载队列。")
+            .setPositiveButton("全部加入下载队列") { _, _ ->
                 try {
                     val main = MainActivity.getInstance()
                     val manager = main.uiManager
                     manager.switchUI(manager.downloadUI)
-                    manager.downloadUI.showDownloadPage(entry.pageId)
                     main.window.decorView.postDelayed({
-                        try {
-                            manager.downloadUI.downloadPage.downloadAiVersion(version, entry.pageId)
-                            val submitted = "已将 " + filename + " 提交给 SYN 原生下载队列。"
-                            history += JSONObject().put("role", "assistant").put("content", submitted)
-                            persistHistory()
-                            addMessage("SYN AI", submitted)
-                            finish()
-                        } catch (error: Exception) {
-                            addMessage("SYN AI", "提交下载失败：" + (error.message ?: error.javaClass.simpleName))
+                        val submitted = ArrayList<String>()
+                        val failures = ArrayList<String>()
+                        targets.forEach { target ->
+                            try {
+                                manager.downloadUI.showDownloadPage(target.entry.pageId)
+                                manager.downloadUI.downloadPage.downloadAiVersion(target.version, target.entry.pageId)
+                                submitted.add(target.filename)
+                            } catch (error: Exception) {
+                                failures.add(target.filename + "：" + (error.message ?: error.javaClass.simpleName))
+                            }
                         }
+                        val report = buildString {
+                            append("批量提交完成：成功加入 ").append(submitted.size).append(" 个文件。")
+                            if (failures.isNotEmpty()) {
+                                append("\n提交失败 ").append(failures.size).append(" 个：\n")
+                                append(failures.joinToString("\n"))
+                            }
+                            if (submitted.isNotEmpty()) {
+                                append("\n下载任务已交给 SYN 原生队列；实际完成状态以下载中心为准。")
+                            }
+                        }
+                        history += JSONObject().put("role", "assistant").put("content", report)
+                        persistHistory()
+                        addMessage("SYN AI", report)
+                        if (submitted.isNotEmpty()) finish()
                     }, 450)
                 } catch (error: Exception) {
                     addMessage("SYN AI", "无法连接 SYN 原生下载器：" + (error.message ?: error.javaClass.simpleName))
                 }
             }
             .setNegativeButton("取消") { _, _ ->
-                addMessage("SYN AI", "已取消下载，没有提交任何文件。")
+                addMessage("SYN AI", "已取消整批下载，没有提交任何文件。")
             }
             .show()
     }
@@ -1592,6 +1615,12 @@ class ChatGPTActivity : FCLActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    private data class AiDownloadTarget(
+        val entry: SynAiResourceCache.Entry,
+        val version: RemoteMod.Version,
+        val filename: String
+    )
+
     private data class ChatAttachment(
         val name: String,
         val mimeType: String,
@@ -1607,7 +1636,8 @@ class ChatGPTActivity : FCLActivity() {
 
     companion object {
         private const val MAX_TOOL_ROUNDS = 5
-        private const val MAX_TOOL_CALLS = 6
+        private const val MAX_TOOL_CALLS = 24
+        private const val MAX_PENDING_DOWNLOADS = 12
         private const val MAX_PERSISTED_MESSAGES = 80
         private const val MAX_LOCAL_MODS_TO_ANALYZE = 200
         private const val MAX_MOD_METADATA_BYTES = 256 * 1024
