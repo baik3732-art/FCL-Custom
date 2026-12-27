@@ -1812,9 +1812,9 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
      * Unlike the interactive single-file callback, this path does not open one filename dialog per file.
      * Each accepted file gets its own TaskExecutor and DownloadManager entry.
      */
-    public int downloadAiVersionsBatch(List<RemoteMod.Version> versions, int targetPageId) {
+    public List<String> downloadAiVersionsBatch(List<RemoteMod.Version> versions, int targetPageId) {
         if (versions == null || versions.isEmpty()) {
-            return 0;
+            return Collections.emptyList();
         }
         if (targetPageId == PAGE_ID_DOWNLOAD_WORLD) {
             throw new IllegalArgumentException("World downloads require the native save-as flow");
@@ -1831,14 +1831,18 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
 
         Profile profile = Profiles.getSelectedProfile();
         if (targetPageId == PAGE_ID_DOWNLOAD_MODPACK) {
-            int submitted = 0;
+            List<String> submitted = new ArrayList<>();
             for (RemoteMod.Version version : versions) {
-                if (version == null || version.file() == null || version.file().url() == null
-                        || version.file().url().isBlank()) {
-                    continue;
+                try {
+                    if (version == null || version.file() == null || version.file().url() == null
+                            || version.file().url().isBlank()) {
+                        continue;
+                    }
+                    Versions.downloadModpackImpl(getContext(), profile, version);
+                    submitted.add(version.file().filename());
+                } catch (Exception error) {
+                    LOG.log(Level.WARNING, "[AI_BATCH_DOWNLOAD] Failed to submit modpack", error);
                 }
-                Versions.downloadModpackImpl(getContext(), profile, version);
-                submitted++;
             }
             return submitted;
         }
@@ -1867,7 +1871,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 ? null : profile.getRepository().getModManager(selectedVersion);
 
         Set<String> seenFilenames = new HashSet<>();
-        int submitted = 0;
+        List<String> submitted = new ArrayList<>();
         for (RemoteMod.Version version : versions) {
             try {
                 if (version == null || version.file() == null || version.file().url() == null
@@ -1917,7 +1921,7 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
                 }).executor();
                 DownloadManager.submit(filename, fileTask, executor);
                 executor.start();
-                submitted++;
+                submitted.add(filename);
             } catch (Exception error) {
                 LOG.log(Level.WARNING, "[AI_BATCH_DOWNLOAD] Failed to submit "
                         + (version == null || version.file() == null ? "<unknown>" : version.file().filename()),
