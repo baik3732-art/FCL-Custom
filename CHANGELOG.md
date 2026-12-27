@@ -1,3 +1,33 @@
+## [1.3.9.4] - 2026-12-27
+
+### 中文
+
+#### 📋 SYN AI 消息文本复制
+1. 为聊天消息气泡开启 Android 原生文本选择。
+2. 长按 AI 回复或用户消息即可选中部分文字，并使用系统弹出的“复制”菜单；也可通过“全选”复制整条消息。
+3. 同一入口同时覆盖实时流式回复和重新打开工作区后恢复的历史消息。
+4. 不改变聊天布局，不引入额外剪贴板权限或第三方复制组件。
+5. 版本更新为 1.3.9.4（versionCode 1394）。
+
+#### 验证边界
+- 需要 CI 编译与 ARM64 Debug APK 检查。
+- 需要在 HONOR Android 15 真机确认长按选择、部分复制和全选复制。
+- Android 原生选择菜单的具体样式由系统版本决定。
+
+### English
+
+#### Copyable SYN AI messages
+1. Enable Android's native text selection on chat message bubbles.
+2. Long-press an AI reply or user message to select part of the text and use the system Copy action; Select all can copy the complete message.
+3. Apply the same behavior to live streaming replies and restored conversation history.
+4. Keep the chat layout unchanged and add no clipboard permission or third-party copy component.
+5. Bump to 1.3.9.4 / versionCode 1394.
+
+#### Validation boundaries
+- CI compilation and ARM64 Debug APK inspection are required.
+- Verify long-press selection, partial copy and Select all on an HONOR Android 15 device.
+- The native selection toolbar appearance is controlled by Android.
+
 ## [1.3.9.3] - 2026-12-27
 
 ### 中文
