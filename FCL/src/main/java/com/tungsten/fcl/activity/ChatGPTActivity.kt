@@ -97,10 +97,12 @@ class ChatGPTActivity : FCLActivity() {
             val parsed = runCatching { JSONObject(result) }.getOrNull()
             val jars = parsed?.optInt("jar_files_found", 0) ?: 0
             val dirs = parsed?.optInt("mods_directories_found", 0) ?: 0
-            statusView.text = if (parsed?.has("scan_error") == true) {
-                "本地模组扫描未完成 · AI 仍可正常对话"
-            } else {
-                "本地模组清单已就绪 · 发现 $jars 个 JAR / $dirs 个目录"
+            if (!busy) {
+                statusView.text = if (parsed?.has("scan_error") == true) {
+                    "本地模组扫描未完成 · AI 仍可正常对话"
+                } else {
+                    "本地模组清单已就绪 · 发现 $jars 个 JAR / $dirs 个目录"
+                }
             }
         }
     }
