@@ -1569,6 +1569,7 @@ class ChatGPTActivity : FCLActivity() {
             )
         }
 
+        agentModFileCache.clear()
         val records = ArrayList<ModFile>()
         var unreadable = 0
         var inaccessibleDirectories = 0
@@ -1682,8 +1683,11 @@ class ChatGPTActivity : FCLActivity() {
         output.put("instance_counts", instanceCounts)
 
         val mods = JSONArray()
-        records.forEach { record ->
+        records.forEachIndexed { index, record ->
+            val fileId = "modfile-" + (index + 1)
+            agentModFileCache[fileId] = record.file
             val item = JSONObject()
+                .put("file_id", fileId)
                 .put("instance", record.instance)
                 .put("file", record.fileName)
                 .put("size_bytes", record.size)
@@ -2103,6 +2107,32 @@ class ChatGPTActivity : FCLActivity() {
                 JSONArray()
             ))
             tools.put(function(
+                "list_local_mod_files",
+                "列出 SYN 本机扫描得到的真实模组 JAR 文件及稳定 file_id；仅返回文件名、实例标签和元数据，不读取或上传 JAR 二进制内容。",
+                JSONObject(),
+                JSONArray()
+            ))
+            tools.put(function(
+                "propose_mod_quarantine",
+                "当有证据表明某个模组可能导致启动故障时，提出隔离指定 file_id 的请求。此工具只暂存操作；诊断结束后 SYN 会展示原生确认框，确认后先备份并校验 SHA-256，再把该 JAR 移出 mods 目录。",
+                JSONObject()
+                    .put("file_id", stringProperty("list_local_mod_files 返回的 file_id"))
+                    .put("reason", stringProperty("引用日志/兼容性证据说明隔离理由")),
+                JSONArray().put("file_id").put("reason")
+            ))
+            tools.put(function(
+                "list_quarantine_backups",
+                "列出此前由 SYN AI 隔离并保存的模组备份，以便回滚。",
+                JSONObject(),
+                JSONArray()
+            ))
+            tools.put(function(
+                "propose_restore_mod",
+                "提出恢复一个已隔离的模组备份请求。此工具只暂存操作；诊断结束后 SYN 会展示原生确认框，确认后校验 SHA-256 并恢复原位置。",
+                JSONObject().put("backup_id", stringProperty("list_quarantine_backups 返回的 backup_id")),
+                JSONArray().put("backup_id")
+            ))
+            tools.put(function(
                 "request_launch_test",
                 "只有当用户明确要求实际启动验证时才调用。请求 SYN 通过 FCL 原生启动流程启动当前选中的 Minecraft 配置；SYN 会先向用户显示确认框，不会静默启动。",
                 JSONObject().put("reason", stringProperty("基于诊断证据说明为什么需要进行真实启动验证")),
@@ -2136,6 +2166,45 @@ class ChatGPTActivity : FCLActivity() {
                 JSONObject().put("ok", true).put("inventory", JSONObject(raw))
             }
             "inspect_runtime_environment" -> inspectRuntimeEnvironment()
+            "list_local_mod_files" -> {
+                val raw = localModScanContext
+                    ?: return JSONObject().put("ok", false).put("error", "本地模组清单尚未生成。")
+                val mods = JSONObject(raw).optJSONArray("mods") ?: JSONArray()
+                JSONObject().put("ok", true).put("mods", mods)
+            }
+            "propose_mod_quarantine" -> {
+                val id = args.optString("file_id").trim()
+                val reason = args.optString("reason").trim().take(500)
+                if (!agentModFileCache.containsKey(id)) {
+                    JSONObject().put("ok", false).put("error", "模组 file_id 不存在或已过期，请重新扫描。")
+                } else if (reason.isBlank()) {
+                    JSONObject().put("ok", false).put("error", "必须提供基于证据的隔离理由。")
+                } else if (pendingModQuarantineActions.size >= MAX_PENDING_REPAIRS) {
+                    JSONObject().put("ok", false).put("error", "单轮最多暂存 " + MAX_PENDING_REPAIRS + " 项模组隔离操作。")
+                } else {
+                    pendingModQuarantineActions[id] = reason
+                    JSONObject().put("ok", true).put("confirmation_required", true)
+                        .put("file_id", id).put("reason", reason)
+                        .put("note", "尚未修改文件；诊断结束后将由 SYN 显示统一原生确认框。")
+                }
+            }
+            "list_quarantine_backups" -> listQuarantineBackups()
+            "propose_restore_mod" -> {
+                val id = args.optString("backup_id").trim()
+                val index = readQuarantineIndex()
+                val known = (0 until index.length()).any {
+                    index.optJSONObject(it)?.optString("backup_id") == id
+                }
+                if (!known) {
+                    JSONObject().put("ok", false).put("error", "备份 ID 不存在。")
+                } else if (pendingModRestoreActions.size >= MAX_PENDING_REPAIRS) {
+                    JSONObject().put("ok", false).put("error", "单轮最多暂存 " + MAX_PENDING_REPAIRS + " 项恢复操作。")
+                } else {
+                    pendingModRestoreActions.add(id)
+                    JSONObject().put("ok", true).put("confirmation_required", true)
+                        .put("backup_id", id).put("note", "尚未恢复文件；诊断结束后将由 SYN 显示统一原生确认框。")
+                }
+            }
             "request_launch_test" -> {
                 if (pendingLaunchTestReason != null) {
                     JSONObject().put("ok", false).put("error", "本轮已经提出启动验证请求。")
@@ -2541,6 +2610,8 @@ class ChatGPTActivity : FCLActivity() {
         private const val KEY_DEEP_THINKING = "deep_thinking_enabled"
         private const val KEY_DIAGNOSTIC_TREE_URI = "diagnostic_tree_uri"
         private const val KEY_DIAGNOSTIC_TREE_NAME = "diagnostic_tree_name"
+        private const val KEY_QUARANTINE_INDEX = "syn_ai_quarantine_index"
+        private const val MAX_PENDING_REPAIRS = 3
         private const val MAX_DIAGNOSTIC_DIRECTORIES = 700
         private const val MAX_DIAGNOSTIC_DEPTH = 14
         private const val MAX_DIAGNOSTIC_DISCOVERED_FILES = 80
