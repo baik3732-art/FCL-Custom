@@ -38,11 +38,13 @@ import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository
 import com.tungsten.fclcore.mod.modrinth.ModrinthRemoteModRepository
 import com.tungsten.fcllibrary.component.FCLActivity
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -725,6 +727,7 @@ class ChatGPTActivity : FCLActivity() {
                 activeDiagnosticTreeUri = null
                 busy = false
                 sendButton.isEnabled = true
+                window.decorView.post { showPendingAgentActionsIfReady() }
             }
         }
     }
@@ -792,9 +795,39 @@ class ChatGPTActivity : FCLActivity() {
                 SynAgentRuntime.launch(this, "正在执行已批准的模组修复") {
                     val results = withContext(Dispatchers.IO) {
                         val output = JSONArray()
-                        quarantine.forEach { (id, reason) -> output.put(quarantineModFile(id, reason)) }
-                        deletions.forEach { (id, reason) -> output.put(quarantineModFile(id, reason, deleted = true)) }
-                        restores.forEach { id -> output.put(restoreQuarantinedMod(id)) }
+                        val total = quarantine.size + deletions.size + restores.size
+                        var processed = 0
+                        var failed = false
+                        for ((id, reason) in quarantine) {
+                            if (failed) break
+                            coroutineContext.ensureActive()
+                            val result = quarantineModFile(id, reason)
+                            output.put(result)
+                            processed++
+                            if (!result.optBoolean("ok", false)) failed = true
+                        }
+                        for ((id, reason) in deletions) {
+                            if (failed) break
+                            coroutineContext.ensureActive()
+                            val result = quarantineModFile(id, reason, deleted = true)
+                            output.put(result)
+                            processed++
+                            if (!result.optBoolean("ok", false)) failed = true
+                        }
+                        for (id in restores) {
+                            if (failed) break
+                            coroutineContext.ensureActive()
+                            val result = restoreQuarantinedMod(id)
+                            output.put(result)
+                            processed++
+                            if (!result.optBoolean("ok", false)) failed = true
+                        }
+                        if (failed && processed < total) {
+                            output.put(JSONObject()
+                                .put("ok", false)
+                                .put("skipped", total - processed)
+                                .put("error", "一个操作失败，已安全停止剩余批次；已完成项目保留在可恢复备份区。"))
+                        }
                         output
                     }
                     val allSucceeded = (0 until results.length()).all {
@@ -1646,6 +1679,7 @@ class ChatGPTActivity : FCLActivity() {
                 }
                 finishStreamingBubble(answer)
                 updateApiStatus()
+                confirmDiagnosticActionsIfRequested()
                 val downloadRequests = pendingDownloads.values.toList()
                 pendingDownloads.clear()
                 if (downloadRequests.isNotEmpty()) {
@@ -1656,7 +1690,11 @@ class ChatGPTActivity : FCLActivity() {
                 }
             } catch (error: CancellationException) {
                 finishStreamingBubble(streamingText.toString())
-                statusView.text = "当前 AI 任务已停止。"
+                pendingModQuarantineActions.clear()
+                pendingModDeleteActions.clear()
+                pendingModRestoreActions.clear()
+                pendingLaunchTestReason = null
+                statusView.text = "当前 AI 任务已停止；没有执行未确认的模组操作。"
             } catch (error: Exception) {
                 val message = error.message?.take(500) ?: error.javaClass.simpleName
                 val downloadRequests = pendingDownloads.values.toList()
@@ -1683,6 +1721,7 @@ class ChatGPTActivity : FCLActivity() {
             } finally {
                 busy = false
                 sendButton.isEnabled = true
+                window.decorView.post { showPendingAgentActionsIfReady() }
             }
         }
     }
