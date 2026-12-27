@@ -293,15 +293,16 @@ class ChatGPTActivity : FCLActivity() {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             setPadding(dp(4), dp(4), dp(4), dp(4))
+            elevation = dp(6).toFloat()
             background = rounded(Color.rgb(31, 38, 49), dp(14))
         }
-        addMenuAction("照片", "从设备选择图片") { photoPicker.launch("image/*") }
-        addMenuAction("文件", "选择文本或图片文件") { filePicker.launch(arrayOf("*/*")) }
-        addMenuAction("插件", "查看 SYN AI 可用工具") { showAvailableTools() }
-        addMenuAction("深入思考", "切换模型深度推理") { toggleDeepThinking() }
+        addMenuAction("照片", "▧") { photoPicker.launch("image/*") }
+        addMenuAction("文件", "▤") { filePicker.launch(arrayOf("*/*")) }
+        addMenuAction("插件", "⌘") { showAvailableTools() }
+        addMenuAction("深入思考", "✧") { toggleDeepThinking() }
         composerArea.addView(
             plusMenu,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            LinearLayout.LayoutParams(dp(204), LinearLayout.LayoutParams.WRAP_CONTENT)
         )
 
         thinkingIndicator = TextView(this).apply {
@@ -374,41 +375,43 @@ class ChatGPTActivity : FCLActivity() {
         refreshAttachmentUi()
     }
 
-    private fun addMenuAction(title: String, subtitle: String, action: () -> Unit) {
+    private fun addMenuAction(title: String, symbol: String, action: () -> Unit) {
         val row = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(10), 0)
+            minimumHeight = dp(42)
             isClickable = true
             isFocusable = true
-            background = rounded(Color.rgb(39, 47, 60), dp(10))
             setOnClickListener {
                 setPlusMenuExpanded(false)
                 action()
             }
         }
-        val titleView = TextView(this).apply {
+        val icon = TextView(this).apply {
+            text = symbol
+            textSize = 17f
+            setTextColor(Color.rgb(190, 205, 225))
+            gravity = Gravity.CENTER
+        }
+        row.addView(icon, LinearLayout.LayoutParams(dp(30), dp(42)))
+        val label = TextView(this).apply {
             text = title
             textSize = 14f
             setTextColor(Color.WHITE)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(dp(8), 0, 0, 0)
         }
-        val subtitleView = TextView(this).apply {
-            text = subtitle
-            textSize = 10f
-            setTextColor(Color.LTGRAY)
-        }
-        row.addView(titleView)
-        row.addView(subtitleView)
-        val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            .apply { bottomMargin = dp(4) }
-        plusMenu.addView(row, params)
+        row.addView(label, LinearLayout.LayoutParams(0, dp(42), 1f))
+        plusMenu.addView(
+            row,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42))
+        )
     }
 
     private fun setPlusMenuExpanded(expanded: Boolean) {
         if (!::plusMenu.isInitialized) return
         plusMenu.visibility = if (expanded) View.VISIBLE else View.GONE
         plusButton.text = if (expanded) "×" else "+"
-        scrollView.post { scrollView.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun showAvailableTools() {
@@ -1565,6 +1568,14 @@ class ChatGPTActivity : FCLActivity() {
         transcript.addView(row)
         scrollView.post { scrollView.fullScroll(View.FOCUS_DOWN) }
         return bubble
+    }
+
+    override fun onBackPressed() {
+        if (::plusMenu.isInitialized && plusMenu.visibility == View.VISIBLE) {
+            setPlusMenuExpanded(false)
+            return
+        }
+        super.onBackPressed()
     }
 
     private fun rounded(color: Int, radius: Int): GradientDrawable =
