@@ -1,6 +1,10 @@
 package com.tungsten.fcl.activity
 
 import android.content.Intent
+import android.database.Cursor
+import android.provider.OpenableColumns
+import android.util.Base64
+import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.Color
 import android.net.Uri
 import android.graphics.drawable.GradientDrawable
@@ -62,6 +66,28 @@ class ChatGPTActivity : FCLActivity() {
     private lateinit var composer: EditText
     private lateinit var sendButton: Button
     private lateinit var statusView: TextView
+    private lateinit var plusButton: Button
+    private lateinit var plusMenu: LinearLayout
+    private lateinit var attachmentPreview: TextView
+    private lateinit var thinkingIndicator: TextView
+    private var deepThinkingEnabled = false
+    private var selectedAttachmentUri: Uri? = null
+    private var selectedAttachmentName: String? = null
+    private var streamingBubble: TextView? = null
+    private val streamingText = StringBuilder()
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) setSelectedAttachment(uri)
+    }
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {
+                // Some providers do not grant persistable access; the selected URI is still readable now.
+            }
+            setSelectedAttachment(uri)
+        }
+    }
     private val history = ArrayList<JSONObject>()
     private var busy = false
     private var pendingHandoffId: String? = null
@@ -72,6 +98,7 @@ class ChatGPTActivity : FCLActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        deepThinkingEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_DEEP_THINKING, false)
         buildChatUi()
         restoreConversation()
         updateApiStatus()
@@ -175,7 +202,21 @@ class ChatGPTActivity : FCLActivity() {
                 }
             }
             val array = JSONArray()
-            history.forEach { array.put(it) }
+            history.forEach { message ->
+                val stored = JSONObject(message.toString())
+                val content = stored.opt("content")
+                if (content is JSONArray) {
+                    val textParts = ArrayList<String>()
+                    for (index in 0 until content.length()) {
+                        val part = content.optJSONObject(index) ?: continue
+                        if (part.optString("type") == "text") {
+                            textParts.add(part.optString("text"))
+                        }
+                    }
+                    stored.put("content", textParts.joinToString("\n").ifBlank { "[附件内容未持久化；请重新选择附件]" })
+                }
+                array.put(stored)
+            }
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .edit()
                 .putString(KEY_HISTORY, array.toString())
@@ -223,6 +264,12 @@ class ChatGPTActivity : FCLActivity() {
             isFillViewport = true
             clipToPadding = false
             setPadding(0, dp(4), 0, dp(8))
+            setOnTouchListener { _, _ ->
+                if (::plusMenu.isInitialized && plusMenu.visibility == View.VISIBLE) {
+                    setPlusMenuExpanded(false)
+                }
+                false
+            }
         }
         transcript = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -236,12 +283,58 @@ class ChatGPTActivity : FCLActivity() {
         )
         root.addView(scrollView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
+        // The menu is a normal vertical row in the layout, not an overlay. Expanding it
+        // reduces the transcript viewport instead of covering existing messages.
+        val composerArea = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        plusMenu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = rounded(Color.rgb(31, 38, 49), dp(14))
+        }
+        addMenuAction("照片", "从设备选择图片") { photoPicker.launch("image/*") }
+        addMenuAction("文件", "选择文本或图片文件") { filePicker.launch(arrayOf("*/*")) }
+        addMenuAction("插件", "查看 SYN AI 可用工具") { showAvailableTools() }
+        addMenuAction("深入思考", "切换模型深度推理") { toggleDeepThinking() }
+        composerArea.addView(
+            plusMenu,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+
+        thinkingIndicator = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.rgb(190, 160, 235))
+            setPadding(dp(4), dp(3), dp(4), dp(3))
+            visibility = if (deepThinkingEnabled) View.VISIBLE else View.GONE
+            text = "深入思考已开启"
+        }
+        composerArea.addView(thinkingIndicator)
+
+        attachmentPreview = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.rgb(180, 210, 240))
+            setPadding(dp(4), dp(3), dp(4), dp(3))
+            visibility = View.GONE
+        }
+        composerArea.addView(attachmentPreview)
+
         val composerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
         }
+        plusButton = Button(this).apply {
+            text = "+"
+            textSize = 23f
+            minWidth = dp(44)
+            minHeight = dp(48)
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { setPlusMenuExpanded(plusMenu.visibility != View.VISIBLE) }
+        }
+        composerRow.addView(plusButton, LinearLayout.LayoutParams(dp(48), dp(48)))
         composer = EditText(this).apply {
-            hint = "输入消息，例如：帮我找一个轻量 Fabric 小地图模组"
+            hint = "输入消息……"
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
             textSize = 14f
@@ -254,6 +347,9 @@ class ChatGPTActivity : FCLActivity() {
             imeOptions = EditorInfo.IME_ACTION_SEND
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = rounded(Color.rgb(39, 46, 57), dp(12))
+            setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus && plusMenu.visibility == View.VISIBLE) setPlusMenuExpanded(false)
+            }
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_SEND) {
                     sendCurrentMessage()
@@ -266,12 +362,167 @@ class ChatGPTActivity : FCLActivity() {
             text = "发送"
             setOnClickListener { sendCurrentMessage() }
         }
-        val sendParams = LinearLayout.LayoutParams(dp(76), dp(48)).apply {
-            marginStart = dp(8)
+        val sendParams = LinearLayout.LayoutParams(dp(68), dp(48)).apply {
+            marginStart = dp(6)
         }
         composerRow.addView(sendButton, sendParams)
-        root.addView(composerRow)
+        composerArea.addView(composerRow)
+        root.addView(composerArea)
         setContentView(root)
+        refreshThinkingUi()
+        refreshAttachmentUi()
+    }
+
+    private fun addMenuAction(title: String, subtitle: String, action: () -> Unit) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            isClickable = true
+            isFocusable = true
+            background = rounded(Color.rgb(39, 47, 60), dp(10))
+            setOnClickListener {
+                setPlusMenuExpanded(false)
+                action()
+            }
+        }
+        val titleView = TextView(this).apply {
+            text = title
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val subtitleView = TextView(this).apply {
+            text = subtitle
+            textSize = 10f
+            setTextColor(Color.LTGRAY)
+        }
+        row.addView(titleView)
+        row.addView(subtitleView)
+        val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { bottomMargin = dp(4) }
+        plusMenu.addView(row, params)
+    }
+
+    private fun setPlusMenuExpanded(expanded: Boolean) {
+        if (!::plusMenu.isInitialized) return
+        plusMenu.visibility = if (expanded) View.VISIBLE else View.GONE
+        plusButton.text = if (expanded) "×" else "+"
+        scrollView.post { scrollView.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun showAvailableTools() {
+        AlertDialog.Builder(this)
+            .setTitle("SYN AI 工具")
+            .setItems(arrayOf(
+                "资源搜索：Modrinth / MC百科 / CurseForge",
+                "版本查询：Minecraft 版本与加载器",
+                "打开资源：交给 SYN 原生详情页",
+                "下载资源：必须经过 SYN 确认"
+            ), null)
+            .setPositiveButton("完成", null)
+            .show()
+    }
+
+    private fun toggleDeepThinking() {
+        deepThinkingEnabled = !deepThinkingEnabled
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putBoolean(KEY_DEEP_THINKING, deepThinkingEnabled)
+            .apply()
+        refreshThinkingUi()
+        statusView.text = if (deepThinkingEnabled) {
+            "已开启深入思考 · 实际效果取决于当前模型是否支持"
+        } else {
+            "已关闭深入思考 · 使用模型默认推理设置"
+        }
+        setPlusMenuExpanded(false)
+    }
+
+    private fun refreshThinkingUi() {
+        if (::thinkingIndicator.isInitialized) {
+            thinkingIndicator.visibility = if (deepThinkingEnabled) View.VISIBLE else View.GONE
+            thinkingIndicator.text = if (deepThinkingEnabled) "深入思考已开启 · 点击＋可关闭" else ""
+        }
+    }
+
+    private fun setSelectedAttachment(uri: Uri) {
+        selectedAttachmentUri = uri
+        selectedAttachmentName = queryDisplayName(uri) ?: "已选择附件"
+        refreshAttachmentUi()
+        statusView.text = "已选择附件：" + selectedAttachmentName
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun refreshAttachmentUi() {
+        if (!::attachmentPreview.isInitialized) return
+        val name = selectedAttachmentName
+        attachmentPreview.visibility = if (name.isNullOrBlank()) View.GONE else View.VISIBLE
+        attachmentPreview.text = if (name.isNullOrBlank()) "" else "📎 " + name + "   ·   点击此处移除"
+        attachmentPreview.setOnClickListener {
+            selectedAttachmentUri = null
+            selectedAttachmentName = null
+            refreshAttachmentUi()
+        }
+    }
+
+    private suspend fun readSelectedAttachment(uri: Uri): ChatAttachment = withContext(Dispatchers.IO) {
+        val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+        val name = queryDisplayName(uri) ?: "attachment"
+        val image = mime.startsWith("image/")
+        val allowedText = mime.startsWith("text/") ||
+            name.substringAfterLast('.', "").lowercase() in setOf("txt", "md", "log", "json", "csv", "xml", "yaml", "yml", "properties", "kt", "java")
+        if (!image && !allowedText) {
+            throw IllegalStateException("暂不支持该文件格式。照片和常见文本文件可直接发送。")
+        }
+        val maximum = if (image) MAX_IMAGE_ATTACHMENT_BYTES else MAX_TEXT_ATTACHMENT_BYTES
+        val bytes = contentResolver.openInputStream(uri)?.use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                if (total > maximum) {
+                    throw IllegalStateException(if (image) "图片过大，请选择小于 5 MiB 的图片。" else "文本文件过大，请选择小于 1 MiB 的文件。")
+                }
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        } ?: throw IllegalStateException("无法读取选中的附件。")
+        if (image) {
+            val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            ChatAttachment(name, mime, "data:$mime;base64,$encoded", null)
+        } else {
+            ChatAttachment(name, mime, null, String(bytes, StandardCharsets.UTF_8))
+        }
+    }
+
+    private fun buildUserMessage(text: String, attachment: ChatAttachment?): JSONObject {
+        if (attachment == null) return JSONObject().put("role", "user").put("content", text)
+        val visibleText = if (text.isBlank()) "请分析我附上的文件。" else text
+        val parts = JSONArray()
+        parts.put(JSONObject().put("type", "text").put(
+            "text",
+            visibleText + "\n[附件：" + attachment.name + "]" +
+                (attachment.textContent?.let { "\n\n文件内容：\n" + it } ?: "")
+        ))
+        if (attachment.dataUri != null) {
+            parts.put(
+                JSONObject()
+                    .put("type", "image_url")
+                    .put("image_url", JSONObject().put("url", attachment.dataUri).put("detail", "auto"))
+            )
+        }
+        return JSONObject().put("role", "user").put("content", parts)
     }
 
     private fun updateApiStatus() {
@@ -286,30 +537,39 @@ class ChatGPTActivity : FCLActivity() {
     private fun sendCurrentMessage() {
         if (busy) return
         val text = composer.text?.toString()?.trim().orEmpty()
-        if (text.isEmpty()) return
+        val attachmentUri = selectedAttachmentUri
+        val attachmentName = selectedAttachmentName
+        if (text.isEmpty() && attachmentUri == null) return
         composer.setText("")
-        val userMessage = JSONObject().put("role", "user").put("content", text)
-        history += userMessage
-        persistHistory()
-        addMessage("你", text)
+        selectedAttachmentUri = null
+        selectedAttachmentName = null
+        refreshAttachmentUi()
+        setPlusMenuExpanded(false)
         busy = true
         sendButton.isEnabled = false
-        statusView.text = if (localModScanContext == null) {
-            "正在准备本地模组清单…"
-        } else {
-            "SYN AI 正在思考…"
-        }
+        statusView.text = if (attachmentUri != null) "正在读取附件…" else "正在准备本地模组清单…"
         lifecycleScope.launch {
             try {
-                // Wait for the one automatic scan started when this AI workspace opened.
-                // Reuse its result on every turn; do not rescan for each user message.
+                val attachment = attachmentUri?.let { readSelectedAttachment(it) }
+                val displayMessage = buildString {
+                    append(text.ifBlank { "请分析附件。" })
+                    if (attachment != null) append("\n📎 ").append(attachment.name)
+                    else if (attachmentName != null) append("\n📎 ").append(attachmentName)
+                }
+                history += buildUserMessage(text, attachment)
+                persistHistory()
+                addMessage("你", displayMessage)
+                startStreamingBubble()
+
+                // Reuse the local inventory already prepared for this workspace.
                 val scanContext = localModScanContext ?: localModScanTask?.await()
                     ?: JSONObject().put("scan_error", "本地扫描任务不可用。").toString()
                 localModScanContext = scanContext
+                statusView.text = if (deepThinkingEnabled) "SYN AI 正在深入分析…" else "SYN AI 正在生成…"
                 val answer = withContext(Dispatchers.IO) {
-                    runAgentTurn(scanContext)
+                    runAgentTurn(scanContext) { delta -> appendStreamingChunk(delta) }
                 }
-                if (answer.isNotBlank()) addMessage("SYN AI", answer)
+                finishStreamingBubble(answer)
                 updateApiStatus()
                 val downloadRequest = pendingDownload
                 if (downloadRequest != null) {
@@ -328,6 +588,7 @@ class ChatGPTActivity : FCLActivity() {
                 pendingDownload = null
                 val handoff = pendingHandoffId
                 pendingHandoffId = null
+                finishStreamingBubble(streamingText.toString())
                 val visibleError = if (downloadRequest != null) {
                     "AI 后续回复遇到问题：" + message + "。但文件已经选定，我仍会为你打开下载确认。"
                 } else {
@@ -349,6 +610,32 @@ class ChatGPTActivity : FCLActivity() {
         }
     }
 
+    private fun startStreamingBubble() {
+        streamingText.setLength(0)
+        streamingBubble = addMessage("SYN AI", "正在生成…")
+    }
+
+    private fun appendStreamingChunk(delta: String) {
+        if (delta.isEmpty()) return
+        runOnUiThread {
+            streamingText.append(delta)
+            streamingBubble?.text = "SYN AI\n" + streamingText.toString()
+            scrollView.post { scrollView.fullScroll(View.FOCUS_DOWN) }
+        }
+    }
+
+    private fun finishStreamingBubble(fallback: String) {
+        val finalText = streamingText.toString().ifBlank { fallback }
+        runOnUiThread {
+            val bubble = streamingBubble
+            if (bubble != null) {
+                bubble.text = "SYN AI\n" + finalText.ifBlank { "本轮没有可显示的文字回复。" }
+            }
+            streamingBubble = null
+            streamingText.setLength(0)
+            scrollView.post { scrollView.fullScroll(View.FOCUS_DOWN) }
+        }
+    }
 
     private fun describeLocalScanResult(raw: String): String {
         val result = runCatching { JSONObject(raw) }.getOrElse {
@@ -661,14 +948,15 @@ class ChatGPTActivity : FCLActivity() {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun runAgentTurn(localScanContext: String? = null): String {
+    private fun runAgentTurn(
+        localScanContext: String? = null,
+        onContentChunk: (String) -> Unit
+    ): String {
         val apiKey = ApiKeyStore.getApiKey(applicationContext)
             ?: throw IllegalStateException("请先点击 API 设置，保存熙数 API Key。")
         val model = ApiKeyStore.getDefaultModel(applicationContext)?.takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("请先打开右上角 API 设置，连接密钥并选择一个支持 Tool Calling 的模型。")
+            ?: throw IllegalStateException("请先打开 API 设置，连接密钥并选择一个支持 Tool Calling 的模型。")
 
-        // Keep the inventory out of persisted chat history, but include it in the request.
-        // Tool Calling remains enabled so default local awareness does not disable search/download.
         val requestMessages = history.map { JSONObject(it.toString()) }.toMutableList()
         if (localScanContext != null) {
             val systemIndex = requestMessages.indexOfFirst { it.optString("role") == "system" }
@@ -688,7 +976,7 @@ class ChatGPTActivity : FCLActivity() {
 
         var executedToolCalls = 0
         repeat(MAX_TOOL_ROUNDS) {
-            val response = requestChatCompletion(apiKey, model, requestMessages)
+            val response = requestChatCompletion(apiKey, model, requestMessages, onContentChunk)
             val choice = response.optJSONArray("choices")?.optJSONObject(0)
                 ?: throw IllegalStateException("API 返回内容缺少 choices。")
             val message = choice.optJSONObject("message")
@@ -708,6 +996,9 @@ class ChatGPTActivity : FCLActivity() {
                 }
             }
 
+            runOnUiThread {
+                statusView.text = "SYN AI 正在执行资源工具…"
+            }
             for (index in 0 until calls.length()) {
                 val call = calls.optJSONObject(index) ?: continue
                 val callId = call.optString("id")
@@ -742,49 +1033,160 @@ class ChatGPTActivity : FCLActivity() {
         apiKey: String,
         model: String,
         messages: List<JSONObject>,
-        includeTools: Boolean = true
+        onContentChunk: (String) -> Unit,
+        streamEnabled: Boolean = true
     ): JSONObject {
         val connection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/chat/completions")
             .openConnection() as HttpURLConnection
         connection.requestMethod = "POST"
         connection.connectTimeout = 15000
-        connection.readTimeout = 60000
+        connection.readTimeout = 90000
         connection.doOutput = true
+        connection.useCaches = false
         connection.setRequestProperty("Authorization", "Bearer " + apiKey)
         connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("Accept", if (streamEnabled) "text/event-stream, application/json" else "application/json")
+        connection.setRequestProperty("Connection", "Keep-Alive")
         val messageArray = JSONArray()
         messages.forEach { message -> messageArray.put(message) }
         val body = JSONObject()
             .put("model", model)
             .put("messages", messageArray)
-        if (includeTools) {
-            body.put("tools", toolDefinitions())
-                .put("tool_choice", "auto")
-        }
+        if (streamEnabled) body.put("stream", true)
+        if (deepThinkingEnabled) applyDeepThinkingOptions(body, model)
+        body.put("tools", toolDefinitions()).put("tool_choice", "auto")
+
         try {
             connection.outputStream.use { output ->
                 output.write(body.toString().toByteArray(StandardCharsets.UTF_8))
+                output.flush()
             }
             val status = connection.responseCode
             val input = if (status in 200..299) connection.inputStream else connection.errorStream
+            val contentType = connection.contentType.orEmpty().lowercase()
             val text = input?.use { stream ->
-                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).readText()
+                if (status !in 200..299) {
+                    BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).readText()
+                } else if (streamEnabled && contentType.contains("text/event-stream")) {
+                    parseEventStream(stream, onContentChunk)
+                } else {
+                    BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).readText()
+                }
             }.orEmpty()
+
             if (status !in 200..299) {
                 val detail = try {
                     JSONObject(text).optJSONObject("error")?.optString("message")
+                        ?: JSONObject(text).optString("message")
                 } catch (_: Exception) {
                     null
+                }
+                val message = detail?.take(300) ?: text.take(300)
+                val lower = message.lowercase()
+                val streamUnsupported = streamEnabled && status == 400 &&
+                    (lower.contains("stream") || lower.contains("unsupported parameter") || lower.contains("unknown parameter"))
+                if (streamUnsupported) {
+                    connection.disconnect()
+                    return requestChatCompletion(apiKey, model, messages, onContentChunk, false)
+                }
+                if (status == 400 && deepThinkingEnabled &&
+                    (lower.contains("reasoning_effort") || lower.contains("thinking") || lower.contains("enable_thinking"))) {
+                    throw IllegalStateException("当前模型或中转站不支持已选择的深入思考参数。请关闭深入思考，或在 API 设置中换用明确支持推理模式的模型。")
                 }
                 if (status == 400 && detail.isNullOrBlank()) {
                     throw IllegalStateException("模型可能不支持 Tool Calling（HTTP 400），请在 API 设置中更换支持工具调用的模型。")
                 }
-                throw IllegalStateException("熙数 API HTTP " + status + "：" + (detail?.take(300) ?: text.take(300)))
+                throw IllegalStateException("熙数 API HTTP " + status + "：" + message)
             }
-            return JSONObject(text)
+
+            if (streamEnabled && contentType.contains("text/event-stream")) {
+                return JSONObject(text)
+            }
+            val response = JSONObject(text)
+            if (streamEnabled) {
+                val content = response.optJSONArray("choices")?.optJSONObject(0)
+                    ?.optJSONObject("message")?.optString("content").orEmpty()
+                if (content.isNotBlank()) onContentChunk(content)
+            }
+            return response
         } finally {
             connection.disconnect()
+        }
+    }
+
+    private fun parseEventStream(input: java.io.InputStream, onContentChunk: (String) -> Unit): String {
+        val content = StringBuilder()
+        val toolCalls = java.util.TreeMap<Int, JSONObject>()
+        var finishReason: String? = null
+        BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8)).use { reader ->
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (!line.startsWith("data:")) continue
+                val data = line.substringAfter("data:").trim()
+                if (data.isEmpty() || data == "[DONE]") {
+                    if (data == "[DONE]") break
+                    continue
+                }
+                val event = try {
+                    JSONObject(data)
+                } catch (_: Exception) {
+                    continue
+                }
+                val choice = event.optJSONArray("choices")?.optJSONObject(0) ?: continue
+                val delta = choice.optJSONObject("delta") ?: continue
+                val text = delta.optString("content", "")
+                if (text.isNotEmpty() && text != "null") {
+                    content.append(text)
+                    onContentChunk(text)
+                }
+                val deltaCalls = delta.optJSONArray("tool_calls")
+                if (deltaCalls != null) {
+                    for (callIndex in 0 until deltaCalls.length()) {
+                        val part = deltaCalls.optJSONObject(callIndex) ?: continue
+                        val index = part.optInt("index", callIndex)
+                        val assembled = toolCalls.getOrPut(index) {
+                            JSONObject()
+                                .put("type", "function")
+                                .put("function", JSONObject().put("name", "").put("arguments", ""))
+                        }
+                        if (!part.optString("id").isNullOrBlank()) assembled.put("id", part.optString("id"))
+                        val fnPart = part.optJSONObject("function")
+                        if (fnPart != null) {
+                            val fn = assembled.getJSONObject("function")
+                            val namePart = fnPart.optString("name", "")
+                            val argsPart = fnPart.optString("arguments", "")
+                            if (namePart.isNotEmpty()) fn.put("name", fn.optString("name") + namePart)
+                            if (argsPart.isNotEmpty()) fn.put("arguments", fn.optString("arguments") + argsPart)
+                        }
+                    }
+                }
+                if (!choice.isNull("finish_reason")) finishReason = choice.optString("finish_reason")
+            }
+        }
+        val message = JSONObject().put("role", "assistant").put("content", content.toString())
+        if (toolCalls.isNotEmpty()) {
+            val calls = JSONArray()
+            toolCalls.values.forEachIndexed { index, call ->
+                if (call.optString("id").isBlank()) call.put("id", "call_syn_" + index)
+                calls.put(call)
+            }
+            message.put("tool_calls", calls)
+        }
+        val choice = JSONObject().put("message", message)
+        if (finishReason != null) choice.put("finish_reason", finishReason)
+        return JSONObject().put("choices", JSONArray().put(choice)).toString()
+    }
+
+    private fun applyDeepThinkingOptions(body: JSONObject, model: String) {
+        val id = model.lowercase()
+        when {
+            id.contains("deepseek") -> body.put("thinking", JSONObject().put("type", "enabled"))
+            id.contains("qwen3") -> body.put("enable_thinking", true)
+            id.startsWith("o1") || id.startsWith("o3") || id.startsWith("o4") ||
+                id.contains("gpt-5") -> body.put("reasoning_effort", "high")
+            else -> throw IllegalStateException(
+                "当前模型名称无法确认支持深入思考。为避免开关无效，本轮未发送请求；请使用支持 reasoning_effort、DeepSeek thinking 或 Qwen3 thinking 的模型。"
+            )
         }
     }
 
@@ -1161,6 +1563,13 @@ class ChatGPTActivity : FCLActivity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private data class RepoTarget(
+    private data class ChatAttachment(
+        val name: String,
+        val mimeType: String,
+        val dataUri: String?,
+        val textContent: String?
+    )
+
         val repository: RemoteModRepository,
         val pageId: Int,
         val source: String
@@ -1175,6 +1584,9 @@ class ChatGPTActivity : FCLActivity() {
         private const val MAX_DUPLICATE_HASH_BYTES = 256L * 1024L * 1024L
         private const val PREFS_NAME = "syn_ai_conversation"
         private const val KEY_HISTORY = "active_history"
+        private const val KEY_DEEP_THINKING = "deep_thinking_enabled"
+        private const val MAX_IMAGE_ATTACHMENT_BYTES = 5 * 1024 * 1024
+        private const val MAX_TEXT_ATTACHMENT_BYTES = 1024 * 1024
     }
 }
 
