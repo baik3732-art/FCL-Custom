@@ -49,7 +49,8 @@ api_key="sk-secret-value"
 refresh_token: refresh-secret
 clientToken=client-secret-value
 password=super-secret
-Path=/storage/emulated/0/FCL/.minecraft/logs/latest.log"""
+Path=/storage/emulated/0/FCL/.minecraft/logs/latest.log
+Account=user@example.com"""
         val redacted = SynDiagnosticLogUtils.redact(input)
         assertFalse(redacted.contains("abc.def.ghi"))
         assertFalse(redacted.contains("sk-secret-value"))
@@ -57,6 +58,7 @@ Path=/storage/emulated/0/FCL/.minecraft/logs/latest.log"""
         assertFalse(redacted.contains("client-secret-value"))
         assertFalse(redacted.contains("super-secret"))
         assertFalse(redacted.contains("/storage/emulated/0"))
+        assertFalse(redacted.contains("user@example.com"))
         assertTrue(redacted.contains("[REDACTED]"))
         assertTrue(redacted.contains("[LOCAL_PATH]"))
     }
