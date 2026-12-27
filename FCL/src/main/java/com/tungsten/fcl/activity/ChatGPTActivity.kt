@@ -955,6 +955,9 @@ class ChatGPTActivity : FCLActivity() {
         (pendingModQuarantineActions.keys + pendingModDeleteActions.keys).forEach { id ->
             queuedBytes = (queuedBytes + (agentModFileCache[id]?.length() ?: 0L)).coerceAtMost(Long.MAX_VALUE)
         }
+        pendingModToggleActions.keys.forEach { id ->
+            queuedBytes = (queuedBytes + (agentModFileCache[id]?.length() ?: 0L)).coerceAtMost(Long.MAX_VALUE)
+        }
         val index = readQuarantineIndex()
         pendingModRestoreActions.forEach { backupId ->
             for (i in 0 until index.length()) {
@@ -1084,6 +1087,9 @@ class ChatGPTActivity : FCLActivity() {
         if (!valid) return JSONObject().put("ok", false).put("file_id", fileId).put("error", "目标不是已扫描 mods 目录中的 JAR 模组。")
         val currentlyEnabled = source.name.endsWith(".jar", true)
         if (currentlyEnabled == enabled) return JSONObject().put("ok", true).put("file_id", fileId).put("unchanged", true).put("enabled", enabled)
+        if (source.length() > MAX_QUARANTINE_FILE_BYTES) {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "模组文件超过 256 MiB 的单文件操作上限。")
+        }
         if (!source.canRead() || !source.canWrite() || source.parentFile?.canWrite() != true) {
             return JSONObject().put("ok", false).put("file_id", fileId).put("error", "当前没有该模组文件的读写权限。")
         }
@@ -2960,7 +2966,7 @@ class ChatGPTActivity : FCLActivity() {
                             !valid -> "模组 file_id 不存在、已过期或不是已扫描 JAR。"
                             isEnabled == enabled -> "模组当前已经处于目标状态。"
                             pendingModToggleActions.containsKey(id) || pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) -> "该模组已在本批次安排其他操作。"
-                            else -> repairBatchRejection(0L, file?.parentFile)
+                            else -> repairBatchRejection(file?.length() ?: 0L, file?.parentFile)
                         }
                         if (error == null) {
                             pendingModToggleActions[id] = Pair(enabled, reason)
