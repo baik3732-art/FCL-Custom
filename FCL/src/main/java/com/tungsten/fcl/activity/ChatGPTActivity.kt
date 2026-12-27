@@ -29,6 +29,7 @@ import com.tungsten.fclauncher.utils.FCLPath
 import com.tungsten.fcl.ui.account.ApiKeyStore
 import com.tungsten.fcl.ui.account.ApiSettingsDialog
 import com.tungsten.fcl.ui.download.DownloadUI
+import com.tungsten.fcl.ui.version.Versions
 import com.tungsten.fclcore.mod.RemoteMod
 import com.tungsten.fclcore.mod.RemoteModRepository
 import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository
@@ -81,6 +82,7 @@ class ChatGPTActivity : FCLActivity() {
     private val history = ArrayList<JSONObject>()
     private var busy = false
     private var pendingHandoffId: String? = null
+    private var pendingLaunchTestReason: String? = null
     private val pendingDownloads = LinkedHashMap<String, Pair<String, String>>()
     @Volatile private var localModScanContext: String? = null
     private var localModScanTask: Deferred<String>? = null
@@ -573,6 +575,7 @@ class ChatGPTActivity : FCLActivity() {
                 history += JSONObject().put("role", "assistant").put("content", answer)
                 persistHistory()
                 statusView.text = "自主诊断完成 · 已按需调用本地只读工具"
+                confirmDiagnosticLaunchTestIfRequested()
             } catch (error: Exception) {
                 val message = error.message?.take(500) ?: error.javaClass.simpleName
                 finishStreamingBubble(streamingText.toString())
@@ -587,6 +590,35 @@ class ChatGPTActivity : FCLActivity() {
                 sendButton.isEnabled = true
             }
         }
+    }
+
+    private fun confirmDiagnosticLaunchTestIfRequested() {
+        val reason = pendingLaunchTestReason ?: return
+        pendingLaunchTestReason = null
+        AlertDialog.Builder(this)
+            .setTitle("SYN 启动验证")
+            .setMessage(
+                "AI 建议通过 FCL 原生启动流程进行一次真实启动验证。\n\n" +
+                    "原因：$reason\n\n" +
+                    "这会启动当前选中的 Minecraft 配置，并可能进入游戏画面；不会在后台静默启动。"
+            )
+            .setNegativeButton("暂不启动", null)
+            .setPositiveButton("通过 FCL 启动") { _, _ ->
+                val main = runCatching { MainActivity.getInstance() }.getOrNull()
+                if (main == null || main.isFinishing || main.isDestroyed) {
+                    statusView.text = "启动验证未执行：主启动器界面当前不可用。"
+                    return@setPositiveButton
+                }
+                val profile = runCatching { Profiles.getSelectedProfile() }.getOrNull()
+                val version = runCatching { Profiles.getSelectedVersion() }.getOrNull()
+                if (profile == null || version.isNullOrBlank()) {
+                    statusView.text = "启动验证未执行：没有有效的当前配置或游戏版本。"
+                    return@setPositiveButton
+                }
+                statusView.text = "正在通过 FCL 原生流程启动 $version…"
+                Versions.launch(main, profile, version)
+            }
+            .show()
     }
 
     private data class DiagnosticCandidate(
@@ -1863,6 +1895,12 @@ class ChatGPTActivity : FCLActivity() {
                 JSONArray()
             ))
             tools.put(function(
+                "request_launch_test",
+                "只有当用户明确要求实际启动验证时才调用。请求 SYN 通过 FCL 原生启动流程启动当前选中的 Minecraft 配置；SYN 会先向用户显示确认框，不会静默启动。",
+                JSONObject().put("reason", stringProperty("基于诊断证据说明为什么需要进行真实启动验证")),
+                JSONArray().put("reason")
+            ))
+            tools.put(function(
                 "inspect_runtime_environment",
                 "读取当前 Android 设备与 SYN 进程的基础运行环境信息，用于分析兼容性和资源限制。",
                 JSONObject(),
@@ -1890,6 +1928,23 @@ class ChatGPTActivity : FCLActivity() {
                 JSONObject().put("ok", true).put("inventory", JSONObject(raw))
             }
             "inspect_runtime_environment" -> inspectRuntimeEnvironment()
+            "request_launch_test" -> {
+                if (pendingLaunchTestReason != null) {
+                    JSONObject().put("ok", false).put("error", "本轮已经提出启动验证请求。")
+                } else {
+                    val reason = args.optString("reason").trim().take(500)
+                    if (reason.isBlank()) {
+                        JSONObject().put("ok", false).put("error", "必须提供启动验证原因。")
+                    } else {
+                        pendingLaunchTestReason = reason
+                        JSONObject()
+                            .put("ok", true)
+                            .put("confirmation_required", true)
+                            .put("reason", reason)
+                            .put("note", "诊断结束后会显示 SYN 原生确认框；只有用户确认才调用 Versions.launch。")
+                    }
+                }
+            }
             "search_mods" -> searchMods(args)
             "list_mod_versions" -> listVersions(args.optString("result_id"))
             "open_resource_in_syn" -> {
