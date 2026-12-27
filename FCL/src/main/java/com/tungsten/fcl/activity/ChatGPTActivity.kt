@@ -1,7 +1,6 @@
 package com.tungsten.fcl.activity
 
 import android.content.Intent
-import android.database.Cursor
 import android.provider.OpenableColumns
 import android.util.Base64
 import androidx.activity.result.contract.ActivityResultContracts
@@ -985,6 +984,10 @@ class ChatGPTActivity : FCLActivity() {
 
             val assistantMessage = JSONObject().put("role", "assistant")
             if (!message.isNull("content")) assistantMessage.put("content", message.opt("content"))
+            // Preserve provider reasoning metadata for the next tool-call round, but never render it in the chat UI.
+            if (!message.isNull("reasoning_content")) {
+                assistantMessage.put("reasoning_content", message.opt("reasoning_content"))
+            }
             if (calls != null && calls.length() > 0) assistantMessage.put("tool_calls", calls)
             history += assistantMessage
             requestMessages += JSONObject(assistantMessage.toString())
@@ -1116,6 +1119,7 @@ class ChatGPTActivity : FCLActivity() {
 
     private fun parseEventStream(input: java.io.InputStream, onContentChunk: (String) -> Unit): String {
         val content = StringBuilder()
+        val reasoningContent = StringBuilder()
         val toolCalls = java.util.TreeMap<Int, JSONObject>()
         var finishReason: String? = null
         BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8)).use { reader ->
@@ -1134,6 +1138,8 @@ class ChatGPTActivity : FCLActivity() {
                 }
                 val choice = event.optJSONArray("choices")?.optJSONObject(0) ?: continue
                 val delta = choice.optJSONObject("delta") ?: continue
+                val reasoningPart = delta.optString("reasoning_content", "")
+                if (reasoningPart.isNotEmpty() && reasoningPart != "null") reasoningContent.append(reasoningPart)
                 val text = delta.optString("content", "")
                 if (text.isNotEmpty() && text != "null") {
                     content.append(text)
@@ -1164,6 +1170,7 @@ class ChatGPTActivity : FCLActivity() {
             }
         }
         val message = JSONObject().put("role", "assistant").put("content", content.toString())
+        if (reasoningContent.isNotEmpty()) message.put("reasoning_content", reasoningContent.toString())
         if (toolCalls.isNotEmpty()) {
             val calls = JSONArray()
             toolCalls.values.forEachIndexed { index, call ->
@@ -1180,8 +1187,11 @@ class ChatGPTActivity : FCLActivity() {
     private fun applyDeepThinkingOptions(body: JSONObject, model: String) {
         val id = model.lowercase()
         when {
-            id.contains("deepseek") -> body.put("thinking", JSONObject().put("type", "enabled"))
-            id.contains("qwen3") -> body.put("enable_thinking", true)
+            id.contains("deepseek") -> body
+                .put("thinking", JSONObject().put("type", "enabled"))
+                .put("reasoning_effort", "high")
+            id.contains("qwen3") || id.contains("qwen4") || id.contains("glm-5") ->
+                body.put("enable_thinking", true)
             id.startsWith("o1") || id.startsWith("o3") || id.startsWith("o4") ||
                 id.contains("gpt-5") -> body.put("reasoning_effort", "high")
             else -> throw IllegalStateException(
