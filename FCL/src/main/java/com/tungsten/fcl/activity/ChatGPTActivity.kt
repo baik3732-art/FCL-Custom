@@ -787,13 +787,13 @@ class ChatGPTActivity : FCLActivity() {
                 append('\n')
             }
             if (toggles.isNotEmpty()) {
-                append("启用/停用模组：\\n")
+                append("启用/停用模组：\n")
                 toggles.forEach { (id, action) ->
                     val file = agentModFileCache[id]
-                    append("• ").append(file?.name ?: id).append(" → ").append(if (action.first) "启用" else "停用").append("\\n")
-                    append("  原因：").append(action.second).append("\\n")
+                    append("• ").append(file?.name ?: id).append(" → ").append(if (action.first) "启用" else "停用").append("\n")
+                    append("  原因：").append(action.second).append("\n")
                 }
-                append("\\n")
+                append("\n")
             }
             if (restores.isNotEmpty()) {
                 append("恢复隔离备份：\n")
