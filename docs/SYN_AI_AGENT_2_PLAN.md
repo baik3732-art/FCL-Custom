@@ -11,7 +11,8 @@ The fault-analysis flow is a bounded Tool Calling agent rather than a single com
 - `inspect_fcl_logs`: rescan accessible Minecraft/FCL logs and crash reports.
 - `read_fcl_file`: read a specific relative-path text log or config file.
 - `inspect_local_mod_inventory`: inspect the locally generated mod metadata inventory.
-- `inspect_runtime_environment`: inspect Android version, device model, ABI, available memory, low-memory state, app version, all-files-access state, app process names/importance/PSS and Android thermal status. FCL's `:jvm` is the installer service process; this snapshot is not a Minecraft JVM thread dump.
+- `inspect_runtime_environment`: inspect Android version, device model, ABI, available memory, low-memory state, app version, all-files-access state, app process names/importance/PSS, game-session state and Android thermal status. FCL's `:jvm` is the installer service process; this snapshot is not a Minecraft JVM thread dump.
+- `inspect_launch_trace`: read the latest 80 local launch-stage events. The trace records stage timestamps and game-session boundaries, not thread stacks.
 - `request_launch_test`: when the user explicitly requested a real launch test, stage a request that is shown in a native confirmation dialog; on approval SYN calls FCL's existing `Versions.launch(...)` for the selected profile/version.
 
 Security properties:
@@ -46,7 +47,7 @@ Repair safety requirements:
 4. Never mutate worlds, accounts, API keys, launcher binaries, native libraries, Java runtimes or files outside the scanned mods directories.
 5. No model-provided arbitrary path can reach a file operation.
 
-Not yet implemented: arbitrary config patches, version replacement, session-level auto-approval and automated multi-run comparison.
+Not yet implemented: arbitrary config patches, version replacement, session-level auto-approval, live in-game monitoring and automated multi-run comparison.
 
 ## Phase 3 — startup trace and live diagnostics
 
