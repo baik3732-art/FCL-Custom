@@ -560,7 +560,7 @@ class ChatGPTActivity : FCLActivity() {
                     statusView.text = "未发现日志文件 · 本轮未调用 API"
                     return@launch
                 }
-                statusView.text = "日志已筛选并脱敏，正在进行一次 API 分析请求…"
+                statusView.text = "日志已筛选并脱敏，正在启动可调用本地工具的诊断 Agent…"
                 val localMods = localModScanContext ?: localModScanTask?.await()
                 activeDiagnosticTreeUri = treeUri
                 statusView.text = "SYN AI 正在自主取证：可继续读取日志、配置和设备运行环境…"
@@ -745,7 +745,7 @@ class ChatGPTActivity : FCLActivity() {
     }
 
     private fun readAuthorizedFclTextFile(treeUri: Uri, requestedPath: String): JSONObject {
-        val path = requestedPath.trim().replace('\\\\', '/')
+        val path = requestedPath.trim().replace('\\', '/')
         val segments = path.split('/').filter { it.isNotEmpty() }
         if (path.isBlank() || path.startsWith('/') || segments.isEmpty() ||
             segments.size > 14 || segments.any { it == "." || it == ".." || it.contains(':') }) {
