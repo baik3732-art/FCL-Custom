@@ -8,7 +8,7 @@ import java.util.Locale
  */
 internal object SynDiagnosticLogUtils {
     private val secretAssignment = Regex(
-        """(?i)((?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|cookie|session[_-]?id|authorization)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)"""
+        """(?i)((?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?(?:secret|token)|xbox[_-]?token|microsoft[_-]?token|oauth[_-]?token|password|passwd|cookie|session[_-]?id|authorization)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)"""
     )
     private val authorizationBearer = Regex(
         """(?i)(authorization\s*[:=]\s*bearer\s+)[^\s"'<>]+"""
@@ -31,7 +31,7 @@ internal object SynDiagnosticLogUtils {
         val isLogFile = name.endsWith(".log") || name.endsWith(".log.gz")
         val isCrashFile = name.startsWith("crash-") &&
             (name.endsWith(".txt") || name.endsWith(".log") || name.endsWith(".log.gz"))
-        return name == "latest.log" ||
+        return (name == "latest.log" || name == "latest.log.gz") ||
             (inLogsDirectory && isLogFile) ||
             (inCrashDirectory && (isCrashFile || name.endsWith(".txt") || isLogFile)) ||
             (name.startsWith("hs_err_pid") && isLogFile) ||
