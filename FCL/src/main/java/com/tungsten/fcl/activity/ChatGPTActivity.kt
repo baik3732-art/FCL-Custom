@@ -2438,36 +2438,124 @@ class ChatGPTActivity : FCLActivity() {
                     .put("mods", mods)
             }
             "propose_mod_quarantine" -> {
-                val id = args.optString("file_id").trim()
+                val ids = args.optJSONArray("file_ids") ?: JSONArray().apply {
+                    args.optString("file_id").trim().takeIf { it.isNotBlank() }?.let { put(it) }
+                }
                 val reason = args.optString("reason").trim().take(500)
-                if (!agentModFileCache.containsKey(id)) {
-                    JSONObject().put("ok", false).put("error", "模组 file_id 不存在或已过期，请重新扫描。")
+                if (ids.length() == 0) {
+                    JSONObject().put("ok", false).put("error", "必须提供 file_id 或 file_ids。")
                 } else if (reason.isBlank()) {
                     JSONObject().put("ok", false).put("error", "必须提供基于证据的隔离理由。")
-                } else if (pendingModQuarantineActions.size >= MAX_PENDING_REPAIRS) {
-                    JSONObject().put("ok", false).put("error", "单轮最多暂存 " + MAX_PENDING_REPAIRS + " 项模组隔离操作。")
                 } else {
-                    pendingModQuarantineActions[id] = reason
-                    JSONObject().put("ok", true).put("confirmation_required", true)
-                        .put("file_id", id).put("reason", reason)
-                        .put("note", "尚未修改文件；诊断结束后将由 SYN 显示统一原生确认框。")
+                    val results = JSONArray()
+                    var staged = 0
+                    for (i in 0 until ids.length().coerceAtMost(256)) {
+                        val id = ids.optString(i).trim()
+                        val file = agentModFileCache[id]
+                        val result = when {
+                            file == null || !file.isFile ->
+                                JSONObject().put("ok", false).put("file_id", id).put("error", "模组 file_id 不存在或已过期。")
+                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) ->
+                                JSONObject().put("ok", true).put("file_id", id).put("duplicate", true)
+                            repairBatchRejection(file.length(), file.parentFile) != null ->
+                                JSONObject().put("ok", false).put("file_id", id)
+                                    .put("error", repairBatchRejection(file.length(), file.parentFile))
+                            else -> {
+                                pendingModQuarantineActions[id] = reason
+                                staged++
+                                JSONObject().put("ok", true).put("file_id", id).put("confirmation_required", true)
+                            }
+                        }
+                        results.put(result)
+                    }
+                    JSONObject().put("ok", staged > 0 || results.length() > 0)
+                        .put("staged", staged).put("items", results)
+                        .put("confirmation_required", staged > 0)
+                        .put("note", "本工具只暂存操作；所有文件修改都要在 SYN 原生确认框中批准。")
+                }
+            }
+            "propose_mod_delete" -> {
+                val ids = args.optJSONArray("file_ids") ?: JSONArray().apply {
+                    args.optString("file_id").trim().takeIf { it.isNotBlank() }?.let { put(it) }
+                }
+                val reason = args.optString("reason").trim().take(500)
+                if (!getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_ALLOW_AI_MOD_DELETE, false)) {
+                    JSONObject().put("ok", false).put("error", "用户尚未开启“允许 AI 删除模组”权限。")
+                } else if (ids.length() == 0) {
+                    JSONObject().put("ok", false).put("error", "必须提供 file_id 或 file_ids。")
+                } else if (reason.isBlank()) {
+                    JSONObject().put("ok", false).put("error", "必须提供基于证据的删除理由。")
+                } else {
+                    val results = JSONArray()
+                    var staged = 0
+                    for (i in 0 until ids.length().coerceAtMost(256)) {
+                        val id = ids.optString(i).trim()
+                        val file = agentModFileCache[id]
+                        val rejection = file?.takeIf { it.isFile }?.let { repairBatchRejection(it.length(), it.parentFile) }
+                        val result = when {
+                            file == null || !file.isFile ->
+                                JSONObject().put("ok", false).put("file_id", id).put("error", "模组 file_id 不存在或已过期。")
+                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) ->
+                                JSONObject().put("ok", true).put("file_id", id).put("duplicate", true)
+                            rejection != null ->
+                                JSONObject().put("ok", false).put("file_id", id).put("error", rejection)
+                            else -> {
+                                pendingModDeleteActions[id] = reason
+                                staged++
+                                JSONObject().put("ok", true).put("file_id", id).put("confirmation_required", true)
+                            }
+                        }
+                        results.put(result)
+                    }
+                    JSONObject().put("ok", staged > 0 || results.length() > 0)
+                        .put("staged", staged).put("items", results)
+                        .put("confirmation_required", staged > 0)
+                        .put("note", "已暂存可恢复删除；JAR 会移入 SYN_AI_Quarantine，尚未修改，仍需整批确认。")
                 }
             }
             "list_quarantine_backups" -> listQuarantineBackups()
             "propose_restore_mod" -> {
-                val id = args.optString("backup_id").trim()
-                val index = readQuarantineIndex()
-                val known = (0 until index.length()).any {
-                    index.optJSONObject(it)?.optString("backup_id") == id
+                val ids = args.optJSONArray("backup_ids") ?: JSONArray().apply {
+                    args.optString("backup_id").trim().takeIf { it.isNotBlank() }?.let { put(it) }
                 }
-                if (!known) {
-                    JSONObject().put("ok", false).put("error", "备份 ID 不存在。")
-                } else if (pendingModRestoreActions.size >= MAX_PENDING_REPAIRS) {
-                    JSONObject().put("ok", false).put("error", "单轮最多暂存 " + MAX_PENDING_REPAIRS + " 项恢复操作。")
+                val index = readQuarantineIndex()
+                if (ids.length() == 0) {
+                    JSONObject().put("ok", false).put("error", "必须提供 backup_id 或 backup_ids。")
                 } else {
-                    pendingModRestoreActions.add(id)
-                    JSONObject().put("ok", true).put("confirmation_required", true)
-                        .put("backup_id", id).put("note", "尚未恢复文件；诊断结束后将由 SYN 显示统一原生确认框。")
+                    val results = JSONArray()
+                    var staged = 0
+                    for (j in 0 until ids.length().coerceAtMost(256)) {
+                        val id = ids.optString(j).trim()
+                        val record = (0 until index.length()).asSequence()
+                            .mapNotNull { index.optJSONObject(it) }
+                            .firstOrNull { it.optString("backup_id") == id }
+                        val backup = record?.let { File(it.optString("backup_path")) }
+                        val original = record?.let { File(it.optString("original_path")) }
+                        val error = when {
+                            record == null || backup?.isFile != true || original == null ->
+                                "备份 ID 不存在或备份文件不可用。"
+                            pendingModRestoreActions.contains(id) -> null
+                            else -> repairBatchRejection(record.optLong("size_bytes", 0L), original.parentFile)
+                        }
+                        val result = when {
+                            record == null || backup?.isFile != true || original == null ->
+                                JSONObject().put("ok", false).put("backup_id", id).put("error", error)
+                            pendingModRestoreActions.contains(id) ->
+                                JSONObject().put("ok", true).put("backup_id", id).put("duplicate", true)
+                            error != null ->
+                                JSONObject().put("ok", false).put("backup_id", id).put("error", error)
+                            else -> {
+                                pendingModRestoreActions.add(id)
+                                staged++
+                                JSONObject().put("ok", true).put("backup_id", id).put("confirmation_required", true)
+                            }
+                        }
+                        results.put(result)
+                    }
+                    JSONObject().put("ok", staged > 0 || results.length() > 0)
+                        .put("staged", staged).put("items", results)
+                        .put("confirmation_required", staged > 0)
+                        .put("note", "恢复操作会在 SYN 原生确认后逐个执行，并保留哈希和冲突校验。")
                 }
             }
             "request_launch_test" -> {
