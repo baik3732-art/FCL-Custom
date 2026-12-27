@@ -1,3 +1,35 @@
+## [1.3.9.8] - 2026-12-27
+
+### 中文
+
+#### 🔎 启动阶段时间线与诊断边界
+1. 新增本地启动时间线：记录启动开始、版本/模组/Java/依赖/登录/启动阶段、游戏 Activity 请求、游戏会话服务启动与结束、启动取消或失败。
+2. 新增 `inspect_launch_trace` 工具，Agent 可读取最近 80 条时间线事件，按时间戳定位最后成功进入的阶段。
+3. 用户确认启动验证时，会将下一次 FCL 启动标记为诊断测试；启动阶段记录不包含命令行、账号凭据或文件内容。
+4. 增加诊断读取预算：单轮最多额外读取 8 个文件、累计 60,000 字符、最多复查日志 2 次；模组清单分页，每页最多 80 项。
+5. 指定文件读取拒绝账号、认证、令牌、密码、会话、世界存档相关路径；仍只允许授权 FCL 目录内的文本文件。
+6. 版本更新为 1.3.9.8（versionCode 1398）。
+
+#### 重要限制
+- 时间线记录阶段和时间戳，不等于实时线程快照；最后一条事件停留不能单独证明游戏卡死。
+- FCL 的 `:jvm` 是安装器子进程；本版本不伪造 Minecraft Java Thread Dump。
+- 仍需 CI 编译、ARM64 Debug APK 检查，以及 HONOR Android 15 真机验证。
+
+### English
+
+#### Startup timeline and diagnostic boundaries
+1. Add a local launch timeline for launch start, version/mod/Java/dependency/login stages, game Activity request, game-session service start/end, cancellation and failure.
+2. Add `inspect_launch_trace` so the agent can inspect the latest 80 events and identify the last recorded stage by timestamp.
+3. A user-approved launch test marks the next FCL launch as a diagnostic test. The trace excludes command lines, credentials and file contents.
+4. Bound diagnostic reads: at most 8 additional files, 60,000 cumulative characters and 2 log rescans per diagnostic turn. Mod inventory listing is paged at 80 entries.
+5. Specific-file reads reject account, authentication, token, password, session and world-save paths; only text files inside the authorized FCL tree are accepted.
+6. Bump to 1.3.9.8 / versionCode 1398.
+
+#### Important limits
+- The timeline records stages and timestamps; it is not a live thread dump. A stopped timeline alone does not prove a hang.
+- FCL's `:jvm` process is the installer subprocess. This version does not fabricate a Minecraft Java Thread Dump.
+- CI compilation, ARM64 Debug APK inspection and HONOR Android 15 device validation are still required.
+
 ## [1.3.9.7] - 2026-12-27
 
 ### 中文
