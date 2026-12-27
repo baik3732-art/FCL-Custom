@@ -30,6 +30,7 @@ import com.tungsten.fcl.ui.account.ApiKeyStore
 import com.tungsten.fcl.ui.account.ApiSettingsDialog
 import com.tungsten.fcl.ui.download.DownloadUI
 import com.tungsten.fcl.ui.version.Versions
+import com.mio.service.GameService
 import com.tungsten.fclcore.mod.RemoteMod
 import com.tungsten.fclcore.mod.RemoteModRepository
 import com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository
@@ -676,6 +677,9 @@ class ChatGPTActivity : FCLActivity() {
     }
 
     private fun quarantineModFile(fileId: String, reason: String): JSONObject {
+        if (GameService.isRunning()) {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "Minecraft 游戏会话仍在运行。请先正常退出游戏，再执行模组隔离。")
+        }
         val source = agentModFileCache[fileId]?.let { runCatching { it.canonicalFile }.getOrNull() }
             ?: return JSONObject().put("ok", false).put("file_id", fileId).put("error", "模组文件 ID 已过期，请重新扫描。")
         val modsDirectory = source.parentFile?.canonicalFile
@@ -795,6 +799,9 @@ class ChatGPTActivity : FCLActivity() {
     }
 
     private fun restoreQuarantinedMod(backupId: String): JSONObject {
+        if (GameService.isRunning()) {
+            return JSONObject().put("ok", false).put("error", "Minecraft 游戏会话仍在运行。请先正常退出游戏，再恢复模组。")
+        }
         val records = readQuarantineIndex()
         var match: JSONObject? = null
         for (i in 0 until records.length()) {
@@ -1113,6 +1120,7 @@ class ChatGPTActivity : FCLActivity() {
             .put("available_memory_bytes", memory.availMem)
             .put("low_memory", memory.lowMemory)
             .put("all_files_access_granted", Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager())
+            .put("game_session_running", GameService.isRunning())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             result.put("app_version_code", packageManager.getPackageInfo(packageName, 0).longVersionCode)
         }
