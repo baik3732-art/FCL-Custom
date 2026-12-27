@@ -485,7 +485,7 @@ class ChatGPTActivity : FCLActivity() {
             setPadding(dp(8), dp(12), dp(8), dp(12))
         }
         val explanation = TextView(this).apply {
-            text = "Agent 可读取当前 SYN 能访问的 FCL 目录、日志、文本配置和模组元数据，并使用启动器原生接口提出修复。开启删除后，AI 只能将已扫描的模组 JAR 移入 SYN_AI_Quarantine 回收区并保留 SHA-256 备份，可恢复，不会直接永久删除。每批实际修改仍需你在原生确认框中批准。\n\n文件访问权限只覆盖 Android 允许访问的共享存储与用户明确授权的 FCL 文件夹；不能突破其他应用私有目录或 Root 沙箱。"
+            text = "Agent 可管理本机已扫描模组：启用/停用（.jar.disabled）、隔离、可恢复删除与恢复；也可通过 SYN 原生资源仓库搜索、验证版本并加入安装/更新下载队列。所有修改先列出完整清单，再由你一次确认整批执行。开启删除后，删除仍只移入 SYN_AI_Quarantine，保留 SHA-256 备份，不会永久抹除。\n\n文件访问权限只覆盖 Android 允许访问的共享存储与用户明确授权的 FCL 文件夹；不能突破其他应用私有目录或 Root 沙箱。Minecraft 运行期间禁止改动模组。配置文件任意写入和 JAR 二进制改写不开放。"
             textSize = 12f
             setTextColor(Color.LTGRAY)
             setPadding(dp(8), dp(4), dp(8), dp(12))
@@ -1071,7 +1071,7 @@ class ChatGPTActivity : FCLActivity() {
         val source = agentModFileCache[fileId]?.let { runCatching { it.canonicalFile }.getOrNull() }
             ?: return JSONObject().put("ok", false).put("file_id", fileId).put("error", "模组 file_id 已过期，请重新扫描。")
         val modsDirectory = source.parentFile?.canonicalFile
-        val valid = source.isFile && (source.name.endsWith(".jar", true) || source.name.endsWith(".jar.disabled", true)) && modsDirectory?.name == "mods"
+        val valid = source.isFile && SynModTogglePolicy.isRecognizedModFile(source.name) && modsDirectory?.name == "mods"
         if (!valid) return JSONObject().put("ok", false).put("file_id", fileId).put("error", "目标不是已扫描 mods 目录中的 JAR 模组。")
         val currentlyEnabled = source.name.endsWith(".jar", true)
         if (currentlyEnabled == enabled) return JSONObject().put("ok", true).put("file_id", fileId).put("unchanged", true).put("enabled", enabled)
@@ -1083,7 +1083,9 @@ class ChatGPTActivity : FCLActivity() {
             !Environment.isExternalStorageManager()) {
             return JSONObject().put("ok", false).put("file_id", fileId).put("error", "共享存储修改需要 Android“所有文件访问权限”。")
         }
-        val target = File(modsDirectory, if (enabled) source.name.removeSuffix(".disabled") else source.name + ".disabled")
+        val targetName = SynModTogglePolicy.targetName(source.name, enabled)
+            ?: return JSONObject().put("ok", false).put("file_id", fileId).put("error", "模组文件名与目标启用状态不匹配。")
+        val target = File(modsDirectory, targetName)
         if (target.canonicalFile.parentFile != modsDirectory || target.exists()) {
             return JSONObject().put("ok", false).put("file_id", fileId).put("error", "目标文件名冲突或路径校验失败；没有覆盖文件。")
         }
@@ -2943,7 +2945,7 @@ class ChatGPTActivity : FCLActivity() {
                     for (i in 0 until ids.length().coerceAtMost(256)) {
                         val id = ids.optString(i).trim()
                         val file = agentModFileCache[id]
-                        val valid = file?.isFile == true && (file.name.endsWith(".jar", true) || file.name.endsWith(".jar.disabled", true))
+                        val valid = file?.isFile == true && SynModTogglePolicy.isRecognizedModFile(file.name)
                         val isEnabled = file?.name?.endsWith(".jar", true) == true
                         val error = when {
                             !valid -> "模组 file_id 不存在、已过期或不是已扫描 JAR。"
