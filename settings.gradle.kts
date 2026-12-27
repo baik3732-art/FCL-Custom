@@ -26,7 +26,7 @@ dependencyResolutionManagement {
         maven("https://jitpack.io")
     }
 }
-rootProject.name = "SYN"
+rootProject.name = "SYN 2IR"
 include(":FCL")
 include(":Terracotta")
 include(":ZipFileSystem")
