@@ -1061,7 +1061,13 @@ class ChatGPTActivity : FCLActivity() {
             .put("model", model)
             .put("messages", messageArray)
         if (streamEnabled) body.put("stream", true)
-        if (deepThinkingEnabled) applyDeepThinkingOptions(body, model)
+        if (deepThinkingEnabled) {
+            applyDeepThinkingOptions(body, model)
+        } else if (model.contains("deepseek", ignoreCase = true)) {
+            // DeepSeek defaults to thinking mode when both controls are omitted; keep standard mode explicit.
+            body.put("thinking", JSONObject().put("type", "disabled"))
+                .put("reasoning_effort", "none")
+        }
         body.put("tools", toolDefinitions()).put("tool_choice", "auto")
 
         try {
