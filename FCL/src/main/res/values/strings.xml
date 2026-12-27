@@ -1,17 +1,17 @@
 <resources>
-    <string name="app_name" translatable="false">SYN</string>
+    <string name="app_name" translatable="false">SYN 2IR</string>
     <string name="app_name_import">Install Modpack</string>
 
-    <string name="splash_agreement">SYN requires storage access to manage Minecraft files and keep the launcher working. The permission is solely for the game to operate properly and poses no security risks.</string>
-    <string name="splash_permission_msg">Storage permission is required. Please grant SYN access.</string>
+    <string name="splash_agreement">SYN 2IR requires storage access to manage Minecraft files and keep the launcher working. The permission is solely for the game to operate properly and poses no security risks.</string>
+    <string name="splash_permission_msg">Storage permission is required. Please grant SYN 2IR access.</string>
     <string name="splash_permission_grant">Grant</string>
     <string name="splash_permission_title">Permission to store needed</string>
     <string name="splash_permission_close">Close the app</string>
     <string name="splash_permission_settings">Settings</string>
     <string name="splash_permission_settings_msg">You have chosen "Never Allow" Please manually grant storage permissions in settings.</string>
-    <string name="notification_permission">SYN needs notification permission to show installation and game-start status.</string>
+    <string name="notification_permission">SYN 2IR needs notification permission to show installation and game-start status.</string>
 
-    <string name="splash_title">Welcome to SYN</string>
+    <string name="splash_title">Welcome to SYN 2IR</string>
     <string name="splash_eula_error">Cannot get EULA, please check the network.</string>
     <string name="splash_eula_next">Agree and Continue</string>
     <string name="splash_runtime_title">Install or update app runtime</string>
@@ -72,15 +72,15 @@
     <string name="plugin_miolibpatcher_asm">ASM backdoor</string>
     <string name="plugin_miolibpatcher_asm_desc">Removes the ASM 5.0.4 API check to support older mods like AE1 (affects all ASM 5.0.4 mods, use with caution)</string>
     <string name="plugin_env_config">Configure</string>
-    <string name="about_launcher" translatable="false">SYN</string>
-    <string name="about_developer" translatable="false">SYN Project</string>
+    <string name="about_launcher" translatable="false">SYN 2IR</string>
+    <string name="about_developer" translatable="false">SYN 2IR Project</string>
     <string name="about_custom_repository">Project Repository</string>
     <string name="about_custom_releases">Releases &amp; Downloads</string>
     <string name="about_custom_feedback">Issue Tracker</string>
     <string name="about_upstream_source">Upstream Project &amp; Source</string>
     <string name="about_sponsor">Sponsor</string>
     <string name="about_source">Open Source</string>
-    <string name="about_desc">SYN is an Android launcher for Minecraft: Java Edition, with version management, resource discovery, account management and multiplayer tools.\n\nThis project is built from open-source launcher components. Their original copyright notices and license terms remain applicable; see the included open-source licenses for details.</string>
+    <string name="about_desc">SYN 2IR is an Android launcher for Minecraft: Java Edition, with version management, resource discovery, account management and multiplayer tools.\n\nThis project is built from open-source launcher components. Their original copyright notices and license terms remain applicable; see the included open-source licenses for details.</string>
 
     <string name="account_add_server">Add Authentication Server</string>
     <string name="account_add_server_url">Server URL</string>
