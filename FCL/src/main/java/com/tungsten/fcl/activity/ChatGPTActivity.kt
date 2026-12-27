@@ -2991,7 +2991,7 @@ class ChatGPTActivity : FCLActivity() {
                         val result = when {
                             file == null || !file.isFile ->
                                 JSONObject().put("ok", false).put("file_id", id).put("error", "模组 file_id 不存在或已过期。")
-                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) ->
+                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) || pendingModToggleActions.containsKey(id) ->
                                 JSONObject().put("ok", true).put("file_id", id).put("duplicate", true)
                             repairBatchRejection(file.length(), file.parentFile) != null ->
                                 JSONObject().put("ok", false).put("file_id", id)
@@ -3031,7 +3031,7 @@ class ChatGPTActivity : FCLActivity() {
                         val result = when {
                             file == null || !file.isFile ->
                                 JSONObject().put("ok", false).put("file_id", id).put("error", "模组 file_id 不存在或已过期。")
-                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) ->
+                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) || pendingModToggleActions.containsKey(id) ->
                                 JSONObject().put("ok", true).put("file_id", id).put("duplicate", true)
                             rejection != null ->
                                 JSONObject().put("ok", false).put("file_id", id).put("error", rejection)
