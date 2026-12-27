@@ -1529,7 +1529,7 @@ class ChatGPTActivity : FCLActivity() {
         }
     }
 
-    private fun addMessage(role: String, content: String) {
+    private fun addMessage(role: String, content: String): TextView {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = if (role == "你") Gravity.END else Gravity.START
@@ -1552,6 +1552,7 @@ class ChatGPTActivity : FCLActivity() {
         ))
         transcript.addView(row)
         scrollView.post { scrollView.fullScroll(View.FOCUS_DOWN) }
+        return bubble
     }
 
     private fun rounded(color: Int, radius: Int): GradientDrawable =
@@ -1562,7 +1563,6 @@ class ChatGPTActivity : FCLActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private data class RepoTarget(
     private data class ChatAttachment(
         val name: String,
         val mimeType: String,
@@ -1570,6 +1570,7 @@ class ChatGPTActivity : FCLActivity() {
         val textContent: String?
     )
 
+    private data class RepoTarget(
         val repository: RemoteModRepository,
         val pageId: Int,
         val source: String
