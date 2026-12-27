@@ -15,6 +15,7 @@ internal object SynAgentRuntime {
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @Volatile private var activeJob: Job? = null
+    @Volatile private var cancellationHandler: (() -> Unit)? = null
 
     private const val PREFS = "syn_agent_runtime"
     private const val KEY_ACTIVE = "active"
@@ -63,9 +64,20 @@ internal object SynAgentRuntime {
         SynAgentService.update(context.applicationContext, label.take(140))
     }
 
+    fun setCancellationHandler(handler: (() -> Unit)?) {
+        cancellationHandler = handler
+    }
+
+    fun clearCancellationHandler() {
+        cancellationHandler = null
+    }
+
     fun cancelActiveTask() {
+        runCatching { cancellationHandler?.invoke() }
         activeJob?.cancel(CancellationException("用户从后台任务通知中停止了 SYN AI 任务。"))
     }
+
+    fun hasTask(): Boolean = activeJob != null
 
     fun isActive(): Boolean = activeJob?.isActive == true
 

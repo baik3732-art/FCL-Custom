@@ -487,6 +487,33 @@ class ChatGPTActivity : FCLActivity() {
             setPadding(dp(12), dp(4), dp(12), dp(4))
             addView(allowDelete)
             addView(explanation)
+            addView(Button(this@ChatGPTActivity).apply {
+                text = "通知权限设置"
+                setOnClickListener {
+                    runCatching {
+                        startActivity(Intent(
+                            android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                        ).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+                    }.onFailure {
+                        startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    }
+                }
+            })
+            addView(Button(this@ChatGPTActivity).apply {
+                text = "请求后台不受电池优化限制"
+                setOnClickListener {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        runCatching {
+                            startActivity(Intent(
+                                android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:$packageName")
+                            ))
+                        }.onFailure {
+                            startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        }
+                    }
+                }
+            })
         }
         AlertDialog.Builder(this)
             .setTitle("SYN AI 权限")
@@ -2121,6 +2148,7 @@ class ChatGPTActivity : FCLActivity() {
     ): JSONObject {
         val connection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/chat/completions")
             .openConnection() as HttpURLConnection
+        SynAgentRuntime.setCancellationHandler { connection.disconnect() }
         connection.requestMethod = "POST"
         connection.connectTimeout = 15000
         connection.readTimeout = 90000
@@ -2202,6 +2230,7 @@ class ChatGPTActivity : FCLActivity() {
             return response
         } finally {
             connection.disconnect()
+            SynAgentRuntime.clearCancellationHandler()
         }
     }
 

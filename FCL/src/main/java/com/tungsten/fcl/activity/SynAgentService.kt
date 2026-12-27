@@ -31,7 +31,7 @@ class SynAgentService : Service() {
             ACTION_STOP -> {
                 updateNotification("正在停止当前任务……")
                 SynAgentRuntime.cancelActiveTask()
-                if (!SynAgentRuntime.isActive()) stopSelf(startId)
+                if (!SynAgentRuntime.hasTask()) stopSelf(startId)
             }
             ACTION_UPDATE -> updateNotification(intent.getStringExtra(EXTRA_LABEL) ?: "SYN AI 正在后台运行")
             else -> {
