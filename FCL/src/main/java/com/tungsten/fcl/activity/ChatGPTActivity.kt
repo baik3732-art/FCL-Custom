@@ -1,5 +1,6 @@
 package com.tungsten.fcl.activity
 
+import android.app.ActivityManager
 import android.content.Intent
 import android.provider.OpenableColumns
 import android.provider.DocumentsContract
@@ -25,6 +26,8 @@ import androidx.appcompat.app.AlertDialog
 import com.tungsten.fcl.setting.ConfigHolder
 import com.tungsten.fcl.setting.DownloadProviders
 import com.tungsten.fcl.setting.Profiles
+import com.mio.JavaManager
+import com.mio.manager.RendererManager
 import com.tungsten.fclauncher.utils.FCLPath
 import com.tungsten.fcl.ui.account.ApiKeyStore
 import com.tungsten.fcl.ui.account.ApiSettingsDialog
@@ -90,6 +93,8 @@ class ChatGPTActivity : FCLActivity() {
     private var pendingNativeDownloadConfirmation: List<Pair<String, String>>? = null
     private var pendingHandoffId: String? = null
     private var pendingLaunchTestReason: String? = null
+    private var pendingLaunchSettingsChange: JSONObject? = null
+    private var pendingLaunchSettingsRestore = false
     private val agentModFileCache = ConcurrentHashMap<String, File>()
     private val pendingModQuarantineActions = LinkedHashMap<String, String>()
     private val pendingModDeleteActions = LinkedHashMap<String, String>()
@@ -3089,6 +3094,7 @@ class ChatGPTActivity : FCLActivity() {
         private const val KEY_DIAGNOSTIC_TREE_NAME = "diagnostic_tree_name"
         private const val KEY_QUARANTINE_INDEX = "syn_ai_quarantine_index"
         private const val KEY_ALLOW_AI_MOD_DELETE = "allow_ai_mod_delete"
+        private const val KEY_LAUNCH_SETTINGS_BACKUP = "last_ai_launch_settings_backup"
         private const val MAX_PENDING_REPAIRS = 256
         private const val MAX_PENDING_REPAIR_TOTAL_BYTES = 2L * 1024L * 1024L * 1024L
         private const val MAX_QUARANTINE_FILE_BYTES = 256L * 1024L * 1024L
