@@ -21,7 +21,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
-import androidx.lifecycle.lifecycleScope
 import com.tungsten.fcl.setting.ConfigHolder
 import com.tungsten.fcl.setting.DownloadProviders
 import com.tungsten.fcl.setting.Profiles
@@ -118,6 +117,7 @@ class ChatGPTActivity : FCLActivity() {
         }
         buildChatUi()
         restoreConversation()
+        SynAgentRuntime.recoverPreviousTask(this)?.let { statusView.text = it }
         updateApiStatus()
         startDefaultLocalModScan()
     }
@@ -129,12 +129,12 @@ class ChatGPTActivity : FCLActivity() {
      */
     private fun startDefaultLocalModScan() {
         statusView.text = "正在自动检查本机可访问的 FCL 模组目录…"
-        localModScanTask = lifecycleScope.async(Dispatchers.IO) {
+        localModScanTask = SynAgentRuntime.scope.async(Dispatchers.IO) {
             runCatching { scanAllLocalModsForAi() }.getOrElse { error ->
                 JSONObject().put("scan_error", error.message ?: error.javaClass.simpleName).toString()
             }
         }
-        lifecycleScope.launch {
+        SynAgentRuntime.scope.launch {
             val result = runCatching { localModScanTask?.await() }.getOrNull()
                 ?: JSONObject().put("scan_error", "本地扫描任务未能启动。").toString()
             localModScanContext = result
@@ -557,7 +557,7 @@ class ChatGPTActivity : FCLActivity() {
         startStreamingBubble()
         statusView.text = "正在只读扫描 FCL 目录中的日志与崩溃报告…"
 
-        lifecycleScope.launch {
+        SynAgentRuntime.launch(this, "正在扫描 FCL 并运行故障诊断") {
             try {
                 val diagnosticReport = withContext(Dispatchers.IO) {
                     buildFclDiagnosticReport(treeUri)
@@ -647,7 +647,7 @@ class ChatGPTActivity : FCLActivity() {
                 pendingModQuarantineActions.clear()
                 pendingModRestoreActions.clear()
                 pendingLaunchTestReason = null
-                lifecycleScope.launch {
+                SynAgentRuntime.launch(this, "正在执行已批准的模组修复") {
                     val results = withContext(Dispatchers.IO) {
                         val output = JSONArray()
                         quarantine.forEach { (id, reason) -> output.put(quarantineModFile(id, reason)) }
@@ -1447,7 +1447,7 @@ class ChatGPTActivity : FCLActivity() {
         busy = true
         sendButton.isEnabled = false
         statusView.text = if (attachmentUri != null) "正在读取附件…" else "正在准备本地模组清单…"
-        lifecycleScope.launch {
+        SynAgentRuntime.launch(this, "SYN AI 正在处理新请求") {
             try {
                 val attachment = attachmentUri?.let { readSelectedAttachment(it) }
                 val displayMessage = buildString {
@@ -1519,6 +1519,9 @@ class ChatGPTActivity : FCLActivity() {
         runOnUiThread {
             streamingText.append(delta)
             streamingBubble?.text = "SYN AI\n" + streamingText.toString()
+            if (streamingText.length % 192 < delta.length) {
+                SynAgentRuntime.updateProgress(applicationContext, "SYN AI 正在生成回复 · ${streamingText.length} 字符")
+            }
             scrollView.post { scrollView.fullScroll(View.FOCUS_DOWN) }
         }
     }
@@ -2694,6 +2697,19 @@ class ChatGPTActivity : FCLActivity() {
     override fun onBackPressed() {
         if (::plusMenu.isInitialized && plusMenu.visibility == View.VISIBLE) {
             setPlusMenuExpanded(false)
+            return
+        }
+        if (busy) {
+            AlertDialog.Builder(this)
+                .setTitle("SYN AI 任务仍在运行")
+                .setMessage("返回或切换应用不会主动中断当前请求。后台服务会保留任务，通知栏可查看进度并随时停止。")
+                .setPositiveButton("后台继续并返回启动器") { _, _ -> moveTaskToBack(true) }
+                .setNegativeButton("停止任务并退出") { _, _ ->
+                    SynAgentRuntime.cancelActiveTask()
+                    finish()
+                }
+                .setNeutralButton("留在聊天", null)
+                .show()
             return
         }
         super.onBackPressed()
