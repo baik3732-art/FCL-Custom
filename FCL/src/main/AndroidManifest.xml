@@ -156,6 +156,11 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
         <service
+            android:name=".activity.SynAgentService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
             android:name="com.mio.service.GameService"
             android:enabled="true"
             android:exported="false"

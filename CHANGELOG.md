@@ -1,3 +1,39 @@
+## [1.3.9.9] - 2026-12-27
+
+### 中文
+
+#### 后台 Agent 与第一阶段本机权限
+1. 新增 SYN AI 前台服务和进程级任务作用域；AI 对话、日志诊断、已批准修复不再绑定 ChatGPTActivity 的生命周期。
+2. 离开聊天页、返回启动器或切换应用时，任务可继续执行。通知栏显示当前任务、返回 AI 工作区入口和停止按钮；流式输出期间会定期更新通知。
+3. 持久记录任务状态；若进程被系统终止，重新打开 SYN 时提示上次任务可能中断，不会假称 HTTP 请求可自动续跑。
+4. 新增 Agent 权限面板和“允许 AI 删除模组”开关，默认关闭。开启后，AI 只能对扫描得到的真实模组 file_id 提出删除，执行仍需逐批原生确认。
+5. 删除采用可恢复方式：JAR 移入实例目录的 SYN_AI_Quarantine，校验 SHA-256 并记录审计；不执行永久删除，可以恢复。
+6. 移除原先每批 3 项限制，改为最多 256 项、单文件 256 MiB、整批 2 GiB，并检查可用空间。
+7. 增加 Android“所有文件访问权限”设置入口；FCL 目录授权仍由用户通过系统文件选择器授予。不会获取 Root，也不会突破其他应用私有目录隔离。
+8. 更新为 1.3.9.9 / versionCode 1399。
+
+#### 平台限制
+- 前台服务可以在聊天 Activity 退出后继续工作，但强制停止、进程死亡和厂商电池策略仍可能中断任务。
+- Android 15 对 targetSdk 35 及以上应用的 dataSync 前台服务加入 24 小时累计 6 小时限制；当前项目 targetSdk 为 34，代码仍包含超时处理以便未来升级。
+- 用户未批准的文件操作不会执行；“删除”当前为可恢复删除，不是永久删除。
+
+### English
+
+#### Background agent and expanded local permissions
+1. Add a process-owned AI runtime and visible Android foreground service. Chat requests, diagnostics and approved repairs no longer depend on the chat Activity lifecycle.
+2. Leaving the chat, returning to the launcher or switching apps does not cancel the current task. An ongoing notification provides task status, a return action and a stop action.
+3. Persist task state and report possible interruption after process death. In-flight HTTP requests are not claimed to resume automatically.
+4. Add an Agent permission panel and a separate “Allow AI to delete mods” switch, default OFF. Deletion proposals are limited to locally scanned file IDs and still require native approval.
+5. Deletion is recoverable: the JAR is moved to SYN_AI_Quarantine, SHA-256 is checked and the action is audited. No permanent unlink is performed.
+6. Replace the three-item cap with bounded sequential batches: 256 items, 256 MiB per file and 2 GiB per batch, plus available-space checks.
+7. Add a shortcut to Android all-files access settings; the FCL tree still requires a user-granted system picker selection.
+8. Bump to 1.3.9.9 / versionCode 1399.
+
+#### Platform limits
+- A foreground service can outlive the chat Activity, but force-stop, process death and OEM battery policy can still terminate work.
+- Android 15 applies a shared six-hour-per-24-hour `dataSync` foreground-service limit to apps targeting API 35 or higher. This branch currently targets API 34 and implements the timeout callback for forward compatibility.
+- Unapproved file changes are never executed. “Delete” means recoverable deletion, not permanent deletion.
+
 ## [1.3.9.8] - 2026-12-27
 
 ### 中文
