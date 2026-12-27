@@ -9,6 +9,7 @@ class SynDiagnosticLogUtilsTest {
     @Test
     fun selectsMinecraftLatestAndRotatedLogs() {
         assertTrue(SynDiagnosticLogUtils.isCandidate("logs/latest.log"))
+        assertTrue(SynDiagnosticLogUtils.isCandidate("log/latest_game.log"))
         assertTrue(SynDiagnosticLogUtils.isCandidate("latest.log.gz"))
         assertTrue(SynDiagnosticLogUtils.isCandidate(".minecraft/logs/2026-12-27-1.log.gz"))
         assertTrue(SynDiagnosticLogUtils.isCandidate("instances/Test/logs/debug.log"))
