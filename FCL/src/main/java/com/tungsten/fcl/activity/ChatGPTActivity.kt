@@ -30,6 +30,7 @@ import com.tungsten.fcl.ui.account.ApiKeyStore
 import com.tungsten.fcl.ui.account.ApiSettingsDialog
 import com.tungsten.fcl.ui.download.DownloadUI
 import com.tungsten.fcl.ui.version.Versions
+import com.tungsten.fcl.game.SynLaunchTrace
 import com.mio.service.GameService
 import com.tungsten.fclcore.mod.RemoteMod
 import com.tungsten.fclcore.mod.RemoteModRepository
@@ -671,6 +672,7 @@ class ChatGPTActivity : FCLActivity() {
                             val version = runCatching { Profiles.getSelectedVersion() }.getOrNull()
                             if (main != null && !main.isFinishing && !main.isDestroyed && profile != null && !version.isNullOrBlank()) {
                                 statusView.text = "正在通过 FCL 原生流程启动 $version…"
+                                SynLaunchTrace.markNextLaunchAsDiagnosticTest(applicationContext)
                                 Versions.launch(main, profile, version)
                             } else {
                                 addMessage("SYN AI", "启动验证未执行：当前没有可用的主启动器界面、配置或游戏版本。")
@@ -1123,6 +1125,31 @@ class ChatGPTActivity : FCLActivity() {
         } catch (error: Exception) {
             JSONObject().put("ok", false).put("error", "读取失败：" + (error.message?.take(180) ?: error.javaClass.simpleName))
         }
+    }
+
+    private fun inspectLaunchTrace(): JSONObject {
+        val logDirectory = FCLPath.LOG_DIR?.let { File(it) }
+            ?: return JSONObject().put("ok", false).put("error", "FCL 日志目录尚未初始化。")
+        val traceFile = File(logDirectory, "syn_launch_trace.jsonl")
+        if (!traceFile.isFile) {
+            return JSONObject().put("ok", true).put("available", false)
+                .put("note", "尚无 SYN 启动时间线记录；旧版本启动不会自动补生成历史阶段。")
+        }
+        val lines = runCatching { traceFile.readLines().takeLast(80) }.getOrElse {
+            return JSONObject().put("ok", false).put("error", "读取启动时间线失败。")
+        }
+        val events = JSONArray()
+        lines.forEach { line ->
+            runCatching { JSONObject(line) }.getOrNull()?.let { events.put(it) }
+        }
+        val last = events.optJSONObject(events.length() - 1)
+        return JSONObject()
+            .put("ok", true)
+            .put("available", true)
+            .put("event_count", events.length())
+            .put("last_stage", last?.optString("stage").orEmpty())
+            .put("events", events)
+            .put("note", "时间线记录阶段进入和游戏会话边界；没有事件不能单独证明游戏卡死，也不是 Java Thread Dump。")
     }
 
     private fun inspectRuntimeEnvironment(): JSONObject {
@@ -2219,6 +2246,12 @@ class ChatGPTActivity : FCLActivity() {
                 JSONArray().put("reason")
             ))
             tools.put(function(
+                "inspect_launch_trace",
+                "读取 SYN 本地记录的最近启动阶段时间线，用于定位启动卡在哪个阶段；只包含时间戳、版本、固定阶段名和进程 PID，不包含命令行或账号信息。",
+                JSONObject(),
+                JSONArray()
+            ))
+            tools.put(function(
                 "inspect_runtime_environment",
                 "读取当前 Android 设备与 SYN 进程的基础运行环境信息，用于分析兼容性和资源限制。",
                 JSONObject(),
@@ -2251,6 +2284,7 @@ class ChatGPTActivity : FCLActivity() {
                 JSONObject().put("ok", true).put("inventory", JSONObject(raw))
             }
             "inspect_runtime_environment" -> inspectRuntimeEnvironment()
+            "inspect_launch_trace" -> inspectLaunchTrace()
             "list_local_mod_files" -> {
                 val raw = localModScanContext
                     ?: return JSONObject().put("ok", false).put("error", "本地模组清单尚未生成。")
