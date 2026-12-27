@@ -1,3 +1,35 @@
+## [1.3.9.3] - 2026-12-27
+
+### 中文
+
+#### 📦 SYN AI 批量下载
+1. 移除 AI 资源工具每轮只能保留一个待下载文件的单槽位限制；同一轮可提交多个经过项目/版本缓存校验的下载任务。
+2. 对重复的项目版本自动去重；单次批量最多 12 个文件，避免模型工具循环或误操作产生无界下载。
+3. AI 完成本轮工具调用后，只弹出一次批量确认框；用户确认一次即可将所有有效文件提交给 SYN 原生下载队列。
+4. 批量提交逐项记录成功与失败；失效版本会跳过，下载完成状态仍以原生下载中心为准。
+5. 将每轮工具调用上限提高到 24，以支持多资源的搜索、版本查询和批量下载流程。
+6. 版本更新为 1.3.9.3（versionCode 1393）。
+
+#### 验证边界
+- 需要 CI 编译、相关回归检查和 ARM64 APK 内容验证。
+- 需要在 HONOR Android 15 真机验证多文件加入原生队列、跨资源类别提交和失败项处理。
+- 仍保留一次批量确认，不改为静默下载；此修改取消逐个点击，不取消用户对整批任务的确认。
+
+### English
+
+#### SYN AI batch downloads
+1. Replace the single pending-download slot with a validated multi-item batch for one agent turn.
+2. Deduplicate repeated project/version pairs and cap each batch at 12 files.
+3. Show one native confirmation dialog after the agent finishes; one confirmation submits all valid items to SYN's existing download queue.
+4. Report per-item submission success/failure and skip expired or invalid versions. Actual completion remains visible in the native download center.
+5. Raise the per-turn tool-call ceiling to 24 to support multi-resource search, version lookup and batch handoff.
+6. Bump to 1.3.9.3 / versionCode 1393.
+
+#### Validation boundaries
+- CI compilation, focused regression checks and ARM64 APK inspection are required.
+- Verify multi-file queue submission, mixed resource categories and partial failures on the HONOR Android 15 device.
+- Keep one batch-level user confirmation; remove per-file clicks, not user consent for the batch.
+
 ## [1.3.9.2] - 2026-12-27
 
 ### 中文
