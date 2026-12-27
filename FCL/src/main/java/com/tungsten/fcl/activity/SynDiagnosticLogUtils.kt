@@ -16,6 +16,9 @@ internal object SynDiagnosticLogUtils {
     private val bearerToken = Regex(
         """(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*"""
     )
+    private val emailAddress = Regex(
+        """(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b"""
+    )
     private val localAbsolutePath = Regex(
         """(?i)(?:/storage/emulated/\d+/|/sdcard/|/data/user/\d+/|/data/data/)[^\s"'<>]+"""
     )
@@ -57,6 +60,7 @@ internal object SynDiagnosticLogUtils {
         value = authorizationBearer.replace(value) { it.groupValues[1] + "[REDACTED]" }
         value = bearerToken.replace(value, "Bearer [REDACTED]")
         value = secretAssignment.replace(value) { it.groupValues[1] + "[REDACTED]" }
+        value = emailAddress.replace(value, "[EMAIL]")
         value = localAbsolutePath.replace(value, "[LOCAL_PATH]")
         return value
     }
