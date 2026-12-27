@@ -1,3 +1,317 @@
+## [1.3.9.5] - 2026-12-27
+
+### 中文
+
+#### 🩺 SYN AI 故障分析
+1. 在 AI 聊天「＋」菜单新增「故障分析」入口。
+2. 首次使用通过 Android 系统文件夹选择器授权 FCL 主目录；授权只请求持续读取权限，用户可随时重新选择目录。
+3. 只读递归查找 Minecraft latest.log、轮转日志、crash-reports、JVM fatal error 及 FCL/启动器日志；不会上传存档、模组 JAR 或其他无关文件。
+4. 对日志中的常见 API Key、Bearer、访问/刷新令牌、密码、Cookie 和设备绝对路径进行脱敏；限制扫描目录、文件数量、单文件大小及总上下文长度。
+5. 使用一次不带 Tool Calling 的独立 API 请求完成诊断，避免排障触发资源工具循环和额外模型往返；可附加本机已扫描的简要模组清单。
+6. 诊断只给出证据、原因和建议，不自动执行命令、不修改或删除文件；修改配置、删除内容或处理存档必须由用户另行确认。
+7. 版本更新为 1.3.9.5（versionCode 1395）。
+
+#### 验证边界
+- 需要 CI 编译、诊断工具单元测试及 ARM64 Debug APK 检查。
+- 需要在 HONOR Android 15 真机授权实际 FCL 主目录，验证 SAF 持久读取权限、latest.log、崩溃报告、压缩日志和脱敏结果。
+- Android 文件提供器可能限制部分系统目录；未能列出的文件必须在诊断报告中明确标示。
+- 日志可能包含未被规则识别的个人信息；发送前仍应由用户确认。
+
+### English
+
+#### SYN AI diagnostic analysis
+1. Add a “Fault analysis” action to the AI chat plus menu.
+2. Use Android's system folder picker to grant persistent read-only access to the FCL root directory.
+3. Recursively find Minecraft latest/rotated logs, crash reports, JVM fatal-error logs and launcher logs. Do not upload saves, mod JARs or unrelated files.
+4. Redact common API keys, Bearer credentials, access/refresh tokens, passwords, cookies and absolute device paths; cap directory traversal, file count, per-file bytes and total context size.
+5. Run one standalone completion request without Tool Calling to avoid resource-agent loops and extra model round trips. A compact local mod inventory may be included as supporting evidence.
+6. Diagnosis is read-only and never executes commands or modifies/deletes files.
+7. Bump to 1.3.9.5 / versionCode 1395.
+
+#### Validation boundaries
+- CI compilation, diagnostic utility unit tests and ARM64 Debug APK inspection are required.
+- Validate persistent SAF access and real FCL logs on HONOR Android 15, including latest.log, crash reports, compressed logs and redaction.
+- Providers may restrict some system directories; inaccessible files must be reported.
+- Logs may contain personal information not covered by the redaction rules; user confirmation remains required.
+
+## [1.3.9.4] - 2026-12-27
+
+### 中文
+
+#### 📋 SYN AI 消息文本复制
+1. 为聊天消息气泡开启 Android 原生文本选择。
+2. 长按 AI 回复或用户消息即可选中部分文字，并使用系统弹出的“复制”菜单；也可通过“全选”复制整条消息。
+3. 同一入口同时覆盖实时流式回复和重新打开工作区后恢复的历史消息。
+4. 不改变聊天布局，不引入额外剪贴板权限或第三方复制组件。
+5. 版本更新为 1.3.9.4（versionCode 1394）。
+
+#### 验证边界
+- 需要 CI 编译与 ARM64 Debug APK 检查。
+- 需要在 HONOR Android 15 真机确认长按选择、部分复制和全选复制。
+- Android 原生选择菜单的具体样式由系统版本决定。
+
+### English
+
+#### Copyable SYN AI messages
+1. Enable Android's native text selection on chat message bubbles.
+2. Long-press an AI reply or user message to select part of the text and use the system Copy action; Select all can copy the complete message.
+3. Apply the same behavior to live streaming replies and restored conversation history.
+4. Keep the chat layout unchanged and add no clipboard permission or third-party copy component.
+5. Bump to 1.3.9.4 / versionCode 1394.
+
+#### Validation boundaries
+- CI compilation and ARM64 Debug APK inspection are required.
+- Verify long-press selection, partial copy and Select all on an HONOR Android 15 device.
+- The native selection toolbar appearance is controlled by Android.
+
+## [1.3.9.3] - 2026-12-27
+
+### 中文
+
+#### 📦 SYN AI 批量下载
+1. 移除 AI 资源工具每轮只能保留一个待下载文件的单槽位限制；同一轮可提交多个经过项目/版本缓存校验的下载任务。
+2. 对重复的项目版本自动去重；单次批量最多 12 个文件，避免模型工具循环或误操作产生无界下载。
+3. AI 完成本轮工具调用后，只弹出一次批量确认框；用户确认一次即可将所有有效文件提交给 SYN 原生下载队列。
+4. 批量确认后直接调用原生批量入队入口，不再逐个触发单文件命名弹窗；按资源类别分组提交。
+5. 批量提交逐项记录成功与失败；失效版本会跳过，下载完成状态仍以原生下载中心为准。
+6. 将每轮工具调用上限提高到 24，以支持多资源的搜索、版本查询和批量下载流程。
+7. 版本更新为 1.3.9.3（versionCode 1393）。
+
+#### 验证边界
+- 需要 CI 编译、相关回归检查和 ARM64 APK 内容验证。
+- 需要在 HONOR Android 15 真机验证多文件加入原生队列、跨资源类别提交和失败项处理。
+- 仍保留一次批量确认，不改为静默下载；此修改取消逐个点击，不取消用户对整批任务的确认。
+
+### English
+
+#### SYN AI batch downloads
+1. Replace the single pending-download slot with a validated multi-item batch for one agent turn.
+2. Deduplicate repeated project/version pairs and cap each batch at 12 files.
+3. Show one native confirmation dialog after the agent finishes; one confirmation submits all valid items to SYN's existing download queue.
+4. Route the confirmed batch through a native bulk-submission entry point, bypassing the per-file filename dialog and grouping by resource category.
+5. Report per-item submission success/failure and skip expired or invalid versions. Actual completion remains visible in the native download center.
+6. Raise the per-turn tool-call ceiling to 24 to support multi-resource search, version lookup and batch handoff.
+7. Bump to 1.3.9.3 / versionCode 1393.
+
+#### Validation boundaries
+- CI compilation, focused regression checks and ARM64 APK inspection are required.
+- Verify multi-file queue submission, mixed resource categories and partial failures on the HONOR Android 15 device.
+- Keep one batch-level user confirmation; remove per-file clicks, not user consent for the batch.
+
+## [1.3.9.2] - 2026-12-27
+
+### 中文
+
+#### 🤖 SYN AI 交互升级
+1. 将聊天回复改为 SSE 流式接收，模型输出文字时立即逐段显示；若中转站不支持流式参数，则回退到普通响应。
+2. 流式解析同时组装 Tool Calling 的分段参数，资源搜索、版本查询、原生详情页和下载确认仍走 SYN 原有受限工具流程。
+3. 增加「＋」竖向功能菜单，默认收起；点击后在输入框上方展开，采用正常布局重新分配聊天区域，不使用覆盖消息的悬浮层。
+4. 菜单包含照片、文件、插件和深入思考。照片可发送为图像输入；文件支持常见文本格式，暂不支持任意二进制文档。
+5. 深入思考作为可记忆的开关，不再提供独立的双模式切换界面；标准模式不额外启用深度推理；DeepSeek 会显式关闭其默认思考模式。
+6. 对已识别模型发送对应推理参数：DeepSeek 使用 thinking + high reasoning effort；Qwen3/Qwen4/GLM-5 使用 enable_thinking；OpenAI o 系列和 GPT-5 使用 reasoning_effort=high。无法识别的模型会明确提示，不假装已启用。
+7. DeepSeek 流式响应的 reasoning_content 仅作为 API 工具轮次上下文保留，不显示为聊天内容。
+8. 图片附件最大 5 MiB，文本附件最大 1 MiB；对话持久化时不把图片 Base64 写入本地历史记录。
+9. 版本更新为 1.3.9.2（versionCode 1392）。
+
+#### 验证边界
+- 需要 CI 编译、重点测试和 ARM64 APK 检查。
+- 熙数 API 的实际模型是否支持流式工具调用、图像理解及各自的深入思考参数，仍须使用用户实际选择的模型验证。
+- 文件选择目前仅支持图片及常见文本文件；PDF、Office 文档和其他二进制格式未纳入本次功能。
+
+### English
+
+#### SYN AI interaction
+1. Stream assistant output over SSE and render text as it arrives; fall back to a non-streaming completion when the gateway rejects streaming.
+2. Reassemble streamed tool-call fragments so resource search, version inspection, native detail handoff and download confirmation keep using SYN's allow-listed tools.
+3. Add a vertically stacked plus menu that is collapsed by default and expands above the composer in normal layout flow, resizing the transcript instead of covering messages.
+4. The menu provides photo, file, plugin/tool information and deep-thinking actions. Images are sent as image input; common text files are supported, not arbitrary binary documents.
+5. Deep thinking is a persistent toggle in the plus menu. The separate two-mode selector is not used; standard mode does not enable extra reasoning; DeepSeek is explicitly set to non-thinking because its API otherwise defaults to thinking.
+6. Apply provider-specific thinking parameters for recognized model families; unknown model IDs are reported as unverified instead of falsely claiming deep thinking is active.
+7. Preserve DeepSeek reasoning metadata only for API tool-round context; never render it as chat text.
+8. Limit image attachments to 5 MiB and text attachments to 1 MiB; image Base64 is excluded from persisted local conversation history.
+9. Bump to 1.3.9.2 / versionCode 1392.
+
+#### Validation boundaries
+- CI compilation, focused tests and ARM64 APK inspection are required.
+- The actual Xishu gateway/model must still be tested for streaming Tool Calling, vision input and its provider-specific thinking parameters.
+- This release supports images and common text files; PDF, Office and other binary formats are out of scope.
+
+## [1.3.9.1] - 2026-12-27
+
+### 中文
+
+#### 🤖 默认本地模组感知
+1. 打开 SYN AI 工作区时自动扫描当前应用可访问的 FCL 配置实例、公共目录和当前应用私有目录；用户无需先说“检查模组”。
+2. 同一次 AI 工作区会话复用扫描清单，不会因每条消息重复遍历文件系统；重新打开 AI 工作区时重新扫描。
+3. 每次 AI 请求默认携带本地扫描上下文；涉及已安装模组、兼容性和本地环境的问题时，模型可直接依据清单回答。
+4. 保留原有受限 Tool Calling，自动提供本地清单不会关闭在线搜索、版本查询、原生详情页或下载确认流程。
+5. 本地扫描在设备上完成，不单独发起模型请求；清单随本轮原有请求一起发送。扫描失败时明确报告，不伪造扫描成功。
+
+#### 🏷️ 品牌名称恢复
+1. 将应用显示名、欢迎文案和关于页面统一为 **SYN 2IR**（Second Industrial Revolution）。
+2. Gradle 根项目名统一为 SYN 2IR。
+3. 保留 applicationId、内部 FCL 包名和 Debug 测试构建隔离设置，避免破坏安装与数据兼容性。
+4. 版本更新为 1.3.9.1（versionCode 1391）。
+
+#### 验证边界
+- 需要 CI 编译、重点回归测试和 ARM64 APK 内容检查。
+- 仍需在 HONOR Android 15 真机确认自动扫描目录范围、扫描摘要及实际模型能否主动使用清单。
+- 当前应用无法越过 Android 沙盒读取其他应用的私有目录。
+
+### English
+
+#### Automatic local mod awareness
+1. Automatically scan FCL profiles and accessible shared/current-app directories when the SYN AI workspace opens; users no longer need to explicitly ask for a mod scan.
+2. Reuse the inventory for the lifetime of that AI workspace instead of rescanning on every message; reopening the workspace refreshes it.
+3. Attach the inventory context to each AI request so the model can use it for installed-mod, compatibility and local-environment questions.
+4. Preserve the existing allow-listed Tool Calling flow for online search, version inspection, native detail handoff and user-confirmed downloads.
+5. Scanning is local and does not make a separate model request. The inventory is included with the existing request; failures are reported honestly.
+
+#### SYN 2IR branding
+1. Restore the visible app name, welcome copy and About page branding to **SYN 2IR** (Second Industrial Revolution).
+2. Rename the Gradle root project to SYN 2IR.
+3. Keep the application ID, internal FCL packages and isolated test-build configuration unchanged.
+4. Bump to 1.3.9.1 / versionCode 1391.
+
+#### Validation boundaries
+- CI compilation, focused regression tests and ARM64 APK inspection are required.
+- Verify automatic scan coverage, scan summary and model use of the inventory on the HONOR Android 15 device.
+- Android sandboxing still prevents access to private directories owned by other apps.
+
+## [1.3.9.0] - 2026-12-26
+
+### 中文
+
+#### 🧰 修复 SYN AI 本地模组扫描交接
+1. 将本地扫描意图识别抽为无 Android 依赖的独立逻辑，覆盖“扫描手机上已有的全部模组”“检查手机上的模组”“盘点当前安装的 Mods”等自然表达；普通在线资源搜索不触发扫描。
+2. 本地扫描结果改为独立的系统上下文交给模型，不再混入用户原始问题；明确告知模型清单由 SYN 在本机扫描生成，要求基于 scan_status、实例目录诊断和 JAR 清单回答，禁止错误声称没有本地扫描能力。 为兼容部分 OpenAI 兼容中转服务，本机扫描信息合并进原有唯一 system 消息，不依赖多条 system 消息的解析差异。
+3. 扫描前确保 ConfigHolder 与 Profiles 已初始化，避免未来从其他入口打开 AI 时出现空实例列表。
+4. 对话中增加本地扫描结果摘要：展示实例数、mods 目录数、JAR 文件数、无法识别/读取数量、全文件访问状态和各实例目录发现情况。即使后续 API 请求失败，用户仍能看到扫描是否成功。
+5. 增加自动化回归测试，验证自然中文本地扫描请求会触发扫描，普通在线搜索不会误触发。
+6. 扫描范围透明化：纳入当前应用配置实例、公共 FCL 目录和当前应用私有目录；明确排除其他 Android 应用私有数据。Debug 包与正式包包名不同，因此不会自动读取正式包私有实例。
+6. 版本更新为 1.3.9.0（versionCode 1390）。
+
+#### 验证边界
+- 需要 CI 编译、重点回归测试及 ARM64 Debug APK 检查。
+- 仍需在 HONOR Android 15 真机确认实际目录发现数量和模型分析结果；CI 通过不代表真机扫描已经验证。
+- 扫描仍只读取 JAR 元数据，不执行、不修改或删除模组文件。
+
+### English
+
+#### Local mod scan handoff fix
+1. Extract local-scan intent matching into an Android-independent helper and cover natural requests such as inspecting all installed phone mods, while keeping ordinary online resource searches scan-free.
+2. Pass the inventory as a dedicated system context instead of rewriting the user's message; explicitly tell the model the launcher has already scanned locally and require evidence-based analysis. Merge the inventory into the existing single system message for better gateway compatibility.
+3. Ensure ConfigHolder and Profiles are initialized before scanning.
+4. Show a native scan summary with profile, directory, JAR and access diagnostics even when the subsequent API request fails.
+5. Add regression tests for local scan routing and non-triggering online searches.
+6. Make scan scope explicit: include profiles configured in the current app, the shared FCL root and this package's private root; exclude private data owned by other Android apps. Debug and production package IDs differ, so their private profiles are not automatically shared.
+6. Bump to 1.3.9.0 / versionCode 1390.
+
+#### Validation boundaries
+- CI compilation, focused regression tests and ARM64 Debug APK inspection are required.
+- HONOR Android 15 device validation remains necessary; CI does not prove real-device directory discovery.
+- The scanner reads JAR metadata only and never executes, modifies or deletes mod files.
+
+## [1.3.8.9] - 2026-12-26
+
+### 中文
+
+#### 🧰 SYN AI 本地模组体检（首版）
+1. 用户明确要求检查本地/已安装模组时，SYN 自动遍历已配置的 FCL Profiles，并扫描各实例实际运行目录中的 mods 文件夹；共享目录按真实路径去重，不要求用户手动锁定某个实例。
+2. 本地读取 JAR 内的 Fabric、Quilt、Forge、NeoForge 与旧版 mcmod.info 元数据，提取模组 ID、名称、版本及可识别的依赖信息。
+3. 对同文件大小的候选文件计算 SHA-256，识别跨实例完全相同的重复 JAR；不向模型发送绝对文件路径。
+4. 扫描结果在本地整理后直接附加到本轮用户请求中，使用一次不带 Tool Calling 的模型请求完成分析，避免额外的“模型调用工具→工具结果→模型总结”往返。
+5. 普通在线资源搜索不会触发本地扫描；未识别文件、不可访问目录、Android 全文件访问权限状态和扫描截断会作为明确状态提供给模型，避免把缺失数据当作不存在。
+6. 限制单次最多纳入 200 个 JAR 元数据，单个元数据最大 256 KiB；SHA-256 只针对同大小候选文件，且单文件不超过 256 MiB。
+7. 版本更新为 1.3.8.9（versionCode 1389）。
+
+#### 验证边界
+- 本次提交后需要 CI 编译、重点回归测试和 ARM64 Debug APK 检查。
+- 真机仍需验证 HONOR Android 15 上所有 FCL Profiles 的目录枚举、共享/独立工作目录识别和文件访问权限。
+- 首版仅读取 JAR 元数据，不执行模组代码、不修改/删除文件；不属于完整的崩溃因果分析器。
+
+### English
+
+#### Local mod inventory and AI diagnosis (first implementation)
+1. When the user explicitly asks to inspect installed/local mods, scan configured FCL profiles and each version's actual run-directory mods folder. Shared paths are deduplicated; no single profile lock is required.
+2. Read Fabric, Quilt, Forge, NeoForge and legacy mcmod.info metadata from JAR files, extracting IDs, names, versions and recognizable dependencies.
+3. Compute SHA-256 only for same-size duplicate candidates to identify byte-identical JARs across instances. Absolute local paths are not sent to the model.
+4. Attach the locally prepared inventory to the current user message and make one model completion without Tool Calling, avoiding an extra tool-call round trip.
+5. Ordinary online resource search does not trigger local scanning. Unreadable files, scan errors and truncation are reported explicitly.
+6. Bound the scan to 200 JAR entries, 256 KiB per metadata entry, and SHA-256 hashing only for same-size candidates up to 256 MiB per file.
+7. Bump version to 1.3.8.9 (versionCode 1389).
+
+#### Validation boundaries
+- CI compilation, focused regression tests and ARM64 Debug APK inspection are required after this commit.
+- Verify profile enumeration, shared/isolated run directories and storage access on HONOR Android 15.
+- This first version reads metadata only; it does not execute, modify or delete mods and is not a complete crash root-cause analyzer.
+
+## [1.3.8.8] - 2026-12-26
+
+### 中文
+
+#### 🤖 SYN 对话式 AI Agent（首个可用实现）
+1. 将搜索页原有 ChatGPT 入口改为 SYN 原生 AI 对话界面，支持连续多轮上下文对话。
+2. 通过熙数 API 的 OpenAI 兼容 `/chat/completions` 接口请求模型，并启用标准 Tool Calling。
+3. 注册受限工具：搜索模组/整合包/资源包/光影/世界，查询项目版本、Minecraft 版本与加载器信息。模组聚合搜索严格复用现有优先级：Modrinth → MC百科可安装作者关联结果 → CurseForge 兜底。
+4. 搜索复用 SYN 现有 Modrinth、MC百科可安装回退与 CurseForge 兜底链及下载源配置，不再使用简单的关键词翻译流程。
+5. API 设置连接后可选择可用模型（所选模型仍须实际支持 Tool Calling）。AI 可查询具体文件版本，并在用户明确要求下载后弹出 SYN 原生确认框；确认后直接提交现有下载队列，校验和安装继续使用启动器原有逻辑。
+6. API Key 继续由 Android Keystore AES-GCM 加密保存在本机；AI 工具没有任意文件系统访问能力。
+7. 版本号更新为 1.3.8.8（versionCode 1388）。
+
+#### 验证边界
+- 已通过 CI 编译、代码检查、完整 JVM 套件、重点回归测试和 ARM64 Debug APK 内容校验；仍需真机与实际模型验证。
+- 熙数 API 的 Tool Calling 行为依赖实际账号和所选模型；必须用用户账户实测，/models 返回成功不代表支持工具调用。
+- AI 可在对话中查询版本并请求下载；实际提交前仍必须由用户点击 SYN 原生确认框。不提供静默下载或无确认自动安装。
+- 需要在 HONOR Android 15 设备检查键盘、对话布局、搜索来源返回和原生详情页交接。
+
+### English
+
+#### Conversational SYN AI Agent (first implementation)
+1. Replace the former ChatGPT web shortcut in the search area with a native SYN chat screen and multi-turn conversation history.
+2. Call Xishu's OpenAI-compatible `/chat/completions` endpoint and enable standard Tool Calling.
+3. Register allow-listed tools to search mods, modpacks, resource packs, shader packs and worlds, and inspect project versions, game versions and loaders.
+4. Reuse SYN's existing source priority chain for mod aggregation: Modrinth, then verified installable MC百科 author-linked projects, then CurseForge fallback. Avoid prompt-to-keyword translation.
+5. Allow selection of an available API model after connecting (the chosen model must still be verified to support Tool Calling). The agent can inspect file versions and, after an explicit user download request, show a native SYN confirmation dialog and submit the selected file to the existing download queue; integrity checks and installation remain in the launcher's existing flow.
+6. Keep API credentials encrypted locally with Android Keystore AES-GCM; the AI tools do not have arbitrary filesystem access.
+7. Bump the app to 1.3.8.8 (versionCode 1388).
+
+#### Validation boundaries
+- CI compilation, code checks, the full JVM suite, focused regression tests and ARM64 Debug APK content verification passed; real-device and actual model verification remain.
+- Tool Calling depends on the user's Xishu account and selected model. A successful /models request does not prove tool support.
+- The agent can inspect versions and request a download from chat, but the user must click the native SYN confirmation dialog before submission. Silent downloads or unattended installation are not provided.
+- Verify keyboard behavior, chat layout, source results and native-detail handoff on the HONOR Android 15 device.
+
+## [1.3.8.7] - 2026-12-26
+
+### 中文
+
+#### 🏷️ 启动器品牌统一
+1. 用户可见的启动器名称统一为 **SYN**，覆盖应用名称、启动欢迎文案、关于页面及主要语言资源。
+2. Gradle 根项目名称改为 SYN。
+3. 保留 Android applicationId `com.tungsten.fcl`、内部 FCL 包名/类名，避免破坏现有安装更新关系和应用数据。
+4. 保留现有本地音乐目录 `Music/SYN 2IR`，避免已有音乐文件失去入口。
+5. 新增对话式 AI Agent 设计文档；本版本尚未实现聊天界面、模型工具调用或 AI 下载执行。
+
+#### 验证边界
+- 等待 ARM64 CI 编译、单元测试及 APK 检查。
+- 需要在目标 Android 设备确认安装覆盖与品牌显示。
+- AI Agent 仍处于计划阶段，熙数模型的 Tool Calling 能力尚待真实账户验证。
+
+### English
+
+#### Launcher branding
+1. Normalize the visible launcher name to **SYN** across the app label, welcome copy, About page and primary locale resources.
+2. Rename the Gradle root project to SYN.
+3. Keep the Android applicationId `com.tungsten.fcl` and internal FCL packages/classes to preserve update compatibility and app data.
+4. Keep the existing `Music/SYN 2IR` folder so existing local tracks remain available.
+5. Add the conversational AI Agent design plan; this release does not yet implement the chat UI, model tool calling or AI-driven downloads.
+
+#### Validation boundaries
+- ARM64 CI compilation, unit tests and APK inspection are pending.
+- Verify in-place installation and branding on the target Android device.
+- The AI Agent remains a plan; Tool Calling must still be verified with the user's actual Xishu account/model.
+
 ## [1.3.8.6] - 2026-12-26
 
 ### 中文

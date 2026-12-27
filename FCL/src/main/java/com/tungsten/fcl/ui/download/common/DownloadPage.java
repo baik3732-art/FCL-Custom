@@ -73,6 +73,7 @@ import com.tungsten.fclcore.util.Lang;
 import com.tungsten.fclcore.util.Logging;
 import com.tungsten.fclcore.util.StringUtils;
 import com.tungsten.fclcore.util.io.NetworkUtils;
+import com.tungsten.fclcore.util.platform.OperatingSystem;
 import com.tungsten.fcllibrary.component.dialog.EditDialog;
 import com.tungsten.fcllibrary.component.dialog.FCLAlertDialog;
 import com.tungsten.fcllibrary.component.theme.ThemeEngine;
@@ -1750,5 +1751,226 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
         downloadSource.set(source);
         RemoteModInfoPage page = new RemoteModInfoPage(getContext(), FCLPage.PAGE_ID_TEMP, this, mod, callback);
         UIManager.getInstance().getDownloadUI().showTempPage(page);
+    }
+
+
+
+    /**
+     * Run an AI request through SYN's exact aggregate source policy:
+     * Modrinth first, then installable MC百科 author-linked matches, then CurseForge.
+     * No UI controls are read or mutated, so this may be called from an IO worker.
+     */
+    public List<RemoteMod> searchAiResources(String query, String gameVersion, int targetPageId, int limit) throws IOException {
+        if (query == null || query.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        int safeLimit = Math.max(1, Math.min(12, limit));
+        if (targetPageId == PAGE_ID_DOWNLOAD_WORLD) {
+            RemoteModRepository.SearchResult result = CurseForgeRemoteModRepository.WORLDS.search(
+                    automaticSearchDownloadProvider, gameVersion == null ? "" : gameVersion,
+                    null, 0, safeLimit, query, RemoteModRepository.SortType.POPULARITY,
+                    RemoteModRepository.SortOrder.DESC);
+            return result.getResults().limit(safeLimit).collect(Collectors.toList());
+        }
+
+        RemoteModRepository modrinth;
+        RemoteModRepository curseForge;
+        boolean allowMcModFallback;
+        switch (targetPageId) {
+            case PAGE_ID_DOWNLOAD_MOD:
+                modrinth = ModrinthRemoteModRepository.MODS;
+                curseForge = CurseForgeRemoteModRepository.MODS;
+                allowMcModFallback = true;
+                break;
+            case PAGE_ID_DOWNLOAD_MODPACK:
+                modrinth = ModrinthRemoteModRepository.MODPACKS;
+                curseForge = CurseForgeRemoteModRepository.MODPACKS;
+                allowMcModFallback = false;
+                break;
+            case PAGE_ID_DOWNLOAD_RESOURCE_PACK:
+                modrinth = ModrinthRemoteModRepository.RESOURCE_PACKS;
+                curseForge = CurseForgeRemoteModRepository.RESOURCE_PACKS;
+                allowMcModFallback = false;
+                break;
+            case PAGE_ID_DOWNLOAD_SHADER_PACK:
+                modrinth = ModrinthRemoteModRepository.SHADER_PACKS;
+                curseForge = CurseForgeRemoteModRepository.SHADER_PACKS;
+                allowMcModFallback = false;
+                break;
+            default:
+                throw new IllegalArgumentException("Unsupported AI resource page: " + targetPageId);
+        }
+        SearchOutcome outcome = searchAggregated(
+                curseForge, modrinth, automaticSearchDownloadProvider,
+                gameVersion == null ? "" : gameVersion, null, 0, query,
+                RemoteModRepository.SortType.POPULARITY, null, allowMcModFallback);
+        return outcome.mods().stream().limit(safeLimit).collect(Collectors.toList());
+    }
+
+    /**
+     * Submit an AI-confirmed batch directly to the native download manager.
+     * Unlike the interactive single-file callback, this path does not open one filename dialog per file.
+     * Each accepted file gets its own TaskExecutor and DownloadManager entry.
+     */
+    public List<String> downloadAiVersionsBatch(List<RemoteMod.Version> versions, int targetPageId) {
+        if (versions == null || versions.isEmpty()) {
+            return Collections.emptyList();
+        }
+        if (targetPageId == PAGE_ID_DOWNLOAD_WORLD) {
+            throw new IllegalArgumentException("World downloads require the native save-as flow");
+        }
+        if (targetPageId != PAGE_ID_DOWNLOAD_MOD
+                && targetPageId != PAGE_ID_DOWNLOAD_MODPACK
+                && targetPageId != PAGE_ID_DOWNLOAD_RESOURCE_PACK
+                && targetPageId != PAGE_ID_DOWNLOAD_SHADER_PACK) {
+            throw new IllegalArgumentException("Unsupported AI resource page: " + targetPageId);
+        }
+        if (!isTypeReady(targetPageId)) {
+            switchType(targetPageId);
+        }
+
+        Profile profile = Profiles.getSelectedProfile();
+        if (targetPageId == PAGE_ID_DOWNLOAD_MODPACK) {
+            List<String> submitted = new ArrayList<>();
+            for (RemoteMod.Version version : versions) {
+                try {
+                    if (version == null || version.file() == null || version.file().url() == null
+                            || version.file().url().isBlank() || version.file().filename() == null
+                            || version.file().filename().isBlank()) {
+                        continue;
+                    }
+                    Versions.downloadModpackImpl(getContext(), profile, version);
+                    submitted.add(version.file().filename());
+                } catch (Exception error) {
+                    LOG.log(Level.WARNING, "[AI_BATCH_DOWNLOAD] Failed to submit modpack", error);
+                }
+            }
+            return submitted;
+        }
+
+        final String subdirectoryName;
+        switch (targetPageId) {
+            case PAGE_ID_DOWNLOAD_MOD:
+                subdirectoryName = "mods";
+                break;
+            case PAGE_ID_DOWNLOAD_RESOURCE_PACK:
+                subdirectoryName = "resourcepacks";
+                break;
+            case PAGE_ID_DOWNLOAD_SHADER_PACK:
+                subdirectoryName = "shaderpacks";
+                break;
+            default:
+                throw new IllegalArgumentException("Unsupported AI resource page: " + targetPageId);
+        }
+
+        String selectedVersion = profile.getSelectedVersion();
+        Path runDirectory = selectedVersion != null && profile.getRepository().hasVersion(selectedVersion)
+                ? profile.getRepository().getRunDirectory(selectedVersion).toPath()
+                : profile.getRepository().getBaseDirectory().toPath();
+        Path targetDirectory = runDirectory.resolve(subdirectoryName);
+        ModManager modManager = selectedVersion == null
+                ? null : profile.getRepository().getModManager(selectedVersion);
+
+        Set<String> seenFilenames = new HashSet<>();
+        List<String> submitted = new ArrayList<>();
+        for (RemoteMod.Version version : versions) {
+            try {
+                if (version == null || version.file() == null || version.file().url() == null
+                        || version.file().url().isBlank()) {
+                    continue;
+                }
+                String rawFilename = version.file().filename();
+                if (rawFilename == null || rawFilename.isBlank()) {
+                    continue;
+                }
+                String filename = rawFilename.replace('\\', '/');
+                filename = filename.substring(filename.lastIndexOf('/') + 1);
+                if (filename.isBlank() || !OperatingSystem.isNameValid(filename)
+                        || !seenFilenames.add(filename)) {
+                    continue;
+                }
+
+                Path dest = targetDirectory.resolve(filename);
+                if (dest.toFile().exists()) {
+                    continue;
+                }
+                FileDownloadTask fileTask = new FileDownloadTask(
+                        NetworkUtils.toURL(version.file().url()),
+                        dest.toFile(),
+                        version.file().getIntegrityCheck());
+                fileTask.setName(version.name() == null || version.name().isBlank()
+                        ? filename : version.name());
+                Task<Void> downloadTask = Task.composeAsync(() -> fileTask);
+                TaskExecutor executor = downloadTask.whenComplete(Schedulers.androidUIThread(), exception -> {
+                    if (exception != null) {
+                        if (!(exception instanceof CancellationException)) {
+                            FCLAlertDialog.Builder builder = new FCLAlertDialog.Builder(getContext());
+                            builder.setAlertLevel(FCLAlertDialog.AlertLevel.ALERT);
+                            builder.setCancelable(false);
+                            builder.setTitle(getContext().getString(R.string.install_failed_downloading));
+                            builder.setMessage(DownloadProviders.localizeErrorMessage(getContext(), exception));
+                            builder.setNegativeButton(
+                                    getContext().getString(com.tungsten.fcl.R.string.dialog_positive), null);
+                            builder.create().show();
+                        }
+                    } else {
+                        Toast.makeText(getContext(), getContext().getString(R.string.install_success),
+                                Toast.LENGTH_SHORT).show();
+                        refreshInstalledState();
+                        notifyModsChanged(modManager, targetDirectory, dest);
+                    }
+                }).executor();
+                DownloadManager.submit(filename, fileTask, executor);
+                executor.start();
+                submitted.add(filename);
+            } catch (Exception error) {
+                LOG.log(Level.WARNING, "[AI_BATCH_DOWNLOAD] Failed to submit "
+                        + (version == null || version.file() == null ? "<unknown>" : version.file().filename()),
+                        error);
+            }
+        }
+        return submitted;
+    }
+
+    /**
+     * Submit an AI-selected version through the existing native download callback.
+     * The caller must first show an explicit confirmation dialog and invoke this on the UI thread.
+     */
+    public void downloadAiVersion(RemoteMod.Version version, int targetPageId) {
+        if (version == null || version.file() == null || version.file().url() == null
+                || version.file().url().isBlank()) {
+            throw new IllegalArgumentException("AI download version has no valid file URL");
+        }
+        if (targetPageId == PAGE_ID_DOWNLOAD_WORLD) {
+            throw new IllegalArgumentException("World downloads require the native save-as flow");
+        }
+        if (!isTypeReady(targetPageId)) {
+            switchType(targetPageId);
+        }
+        if (callback == null) {
+            throw new IllegalStateException("Native download callback is not ready for page " + targetPageId);
+        }
+        callback.download(version);
+    }
+
+    /**
+     * Opens an AI-selected result through the same native detail page and download callback
+     * used by ordinary search results. The caller must stay on the UI thread.
+     */
+    public void openAiResult(RemoteMod mod, int targetPageId) {
+        if (mod == null) {
+            throw new IllegalArgumentException("AI resource result is missing");
+        }
+        if (targetPageId != PAGE_ID_DOWNLOAD_MOD
+                && targetPageId != PAGE_ID_DOWNLOAD_MODPACK
+                && targetPageId != PAGE_ID_DOWNLOAD_RESOURCE_PACK
+                && targetPageId != PAGE_ID_DOWNLOAD_SHADER_PACK
+                && targetPageId != PAGE_ID_DOWNLOAD_WORLD) {
+            throw new IllegalArgumentException("Unsupported AI resource page: " + targetPageId);
+        }
+        if (!isTypeReady(targetPageId)) {
+            switchType(targetPageId);
+        }
+        openModDetail(mod);
     }
 }

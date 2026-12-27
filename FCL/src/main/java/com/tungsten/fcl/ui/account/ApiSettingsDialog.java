@@ -145,15 +145,29 @@ public final class ApiSettingsDialog {
                         return;
                     }
                     List<String> models = probe.getModelIds();
-                    if (!models.isEmpty()) {
-                        ApiKeyStore.saveDefaultModel(context, models.get(0));
-                        Toast.makeText(context,
-                                context.getString(R.string.account_api_connected, models.size()),
-                                Toast.LENGTH_LONG).show();
-                    } else {
+                    if (models.isEmpty()) {
                         Toast.makeText(context, R.string.account_api_no_models, Toast.LENGTH_LONG).show();
+                        status.setText(R.string.account_api_no_models);
+                        return;
                     }
-                    dialog.dismiss();
+                    String currentModel = ApiKeyStore.getDefaultModel(context);
+                    int selectedIndex = Math.max(0, models.indexOf(currentModel));
+                    String[] modelNames = models.toArray(new String[0]);
+                    new AlertDialog.Builder(context)
+                            .setTitle(R.string.account_api_select_model)
+                            .setSingleChoiceItems(modelNames, selectedIndex, (modelDialog, which) -> {
+                                String selectedModel = models.get(which);
+                                ApiKeyStore.saveDefaultModel(context, selectedModel);
+                                Toast.makeText(context,
+                                        context.getString(R.string.account_api_connected, models.size()),
+                                        Toast.LENGTH_LONG).show();
+                                status.setText(context.getString(R.string.account_api_connected, models.size())
+                                        + " " + selectedModel);
+                                modelDialog.dismiss();
+                                dialog.dismiss();
+                            })
+                            .setNegativeButton(R.string.account_api_cancel, (modelDialog, which) -> modelDialog.dismiss())
+                            .show();
                 }).start();
             });
 
