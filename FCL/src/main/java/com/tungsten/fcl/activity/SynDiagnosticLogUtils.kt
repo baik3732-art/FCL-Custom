@@ -35,7 +35,8 @@ internal object SynDiagnosticLogUtils {
             (inLogsDirectory && isLogFile) ||
             (inCrashDirectory && (isCrashFile || name.endsWith(".txt") || isLogFile)) ||
             (name.startsWith("hs_err_pid") && isLogFile) ||
-            ((name.startsWith("fcl") || name.startsWith("launcher")) && isLogFile)
+            ((name.startsWith("fcl") || name.startsWith("launcher")) &&
+                (isLogFile || name.endsWith(".txt")))
     }
 
     fun priority(relativePath: String): Int {
