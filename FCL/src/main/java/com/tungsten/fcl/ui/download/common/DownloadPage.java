@@ -1835,7 +1835,8 @@ public class DownloadPage extends FCLPage implements View.OnClickListener {
             for (RemoteMod.Version version : versions) {
                 try {
                     if (version == null || version.file() == null || version.file().url() == null
-                            || version.file().url().isBlank()) {
+                            || version.file().url().isBlank() || version.file().filename() == null
+                            || version.file().filename().isBlank()) {
                         continue;
                     }
                     Versions.downloadModpackImpl(getContext(), profile, version);
