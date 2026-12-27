@@ -577,7 +577,7 @@ class ChatGPTActivity : FCLActivity() {
                 finishStreamingBubble(answer)
                 history += JSONObject().put("role", "assistant").put("content", answer)
                 persistHistory()
-                statusView.text = "自主诊断完成 · 已按需调用本地只读工具"
+                statusView.text = "自主诊断完成 · 已生成证据链与受控修复建议"
                 confirmDiagnosticActionsIfRequested()
             } catch (error: Exception) {
                 val message = error.message?.take(500) ?: error.javaClass.simpleName
@@ -793,7 +793,7 @@ class ChatGPTActivity : FCLActivity() {
         val record = match ?: return JSONObject().put("ok", false).put("error", "找不到该备份记录。")
         val backup = File(record.optString("backup_path"))
         val original = File(record.optString("original_path"))
-        if (!backup.isFile || original.exists() || original.parentFile?.isDirectory != true) {
+        if (!backup.isFile || backup.parentFile?.name != "SYN_AI_Quarantine" || original.parentFile?.name != "mods" || original.exists() || original.parentFile?.isDirectory != true) {
             return JSONObject().put("ok", false).put("error", "备份不存在、原位置已被占用或原 mods 目录不可用；没有覆盖任何文件。")
         }
         val expectedHash = record.optString("sha256")
