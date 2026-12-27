@@ -1,5 +1,7 @@
 package com.tungsten.fcl.activity
 
+// Batch limits are covered by SynAgentBatchPolicyTest.
+
 /** Shared memory/storage budgets for sequential, reversible mod operations. */
 internal object SynAgentBatchPolicy {
     const val MAX_ITEMS = 256

@@ -301,6 +301,7 @@ jobs:
             --tests com.tungsten.fcl.setting.MenuSettingPerformanceProfileTest \
             --tests com.tungsten.fcl.activity.SynLocalModScanIntentTest \
             --tests com.tungsten.fcl.activity.SynDiagnosticLogUtilsTest \
+            --tests com.tungsten.fcl.activity.SynAgentBatchPolicyTest \
             -Darch=${{ matrix.arch }} --no-daemon --stacktrace
 
       - name: Build release apk
