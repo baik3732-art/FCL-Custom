@@ -840,6 +840,7 @@ class ChatGPTActivity : FCLActivity() {
                 pendingModQuarantineActions.clear()
                 pendingModDeleteActions.clear()
                 pendingModRestoreActions.clear()
+                pendingModToggleActions.clear()
                 pendingLaunchTestReason = null
                 pendingLaunchSettingsChange = null
                 pendingLaunchSettingsRestore = false
