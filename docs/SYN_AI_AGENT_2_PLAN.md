@@ -24,29 +24,29 @@ Security properties:
 - Tool rounds/calls, traversal depth, file count and byte/character budgets remain bounded.
 - No Shell, Root, arbitrary URL fetch or arbitrary file write is exposed.
 
-## Phase 2 — controlled repair mode
+## Phase 2 — controlled repair mode (implemented in 1.3.9.7)
 
-Implement a separate, explicit repair-mode consent gate. Do not silently convert a read-only grant into write access. The user must grant read/write access through Android's folder picker and enable repair mode.
+The agent can now enumerate real mod JARs from SYN's local inventory, propose quarantine or restoration, and execute the approved batch through SYN's native confirmation dialog.
 
-Planned tools:
+Implemented tools:
 
-- `list_mod_files`: enumerate candidate mod JARs under known FCL profile mods directories and return stable, validated file IDs plus relative paths.
-- `inspect_mod_metadata`: read only supported metadata entries from a selected JAR locally; never upload the JAR itself.
-- `propose_mod_quarantine`: stage a request to isolate a selected JAR, including exact path, size, hash, reason and destination.
-- `quarantine_mod`: after native user approval, copy the JAR into a timestamped SYN backup/quarantine folder, verify byte count and SHA-256, then remove the original. If verification or deletion fails, preserve the original and report the partial state.
-- `restore_backup`: restore a previously quarantined file only after checking destination conflicts and verifying the backup hash.
-- `apply_config_patch`: accept a bounded diff for an explicitly allow-listed text config, create and verify a backup first, then apply atomically where the provider supports it.
-- `compare_launches`: compare pre/post launch traces, log signatures and mod sets.
+- `list_local_mod_files`: return validated file IDs from the current local mod scan; no absolute paths are sent to the model.
+- `propose_mod_quarantine`: stage an evidence-backed request to isolate a scanned JAR.
+- `list_quarantine_backups`: list persistent backup records.
+- `propose_restore_mod`: stage restoration of a selected backup.
+- `request_launch_test`: when the user explicitly asked for a real launch test, stage a native confirmation that calls FCL `Versions.launch(...)` after successful repairs.
+
+After approval, SYN moves only a scanned JAR out of its `mods` directory into a sibling `SYN_AI_Quarantine` folder, verifies SHA-256, and stores a local backup index plus audit record. Restore checks that the original path is free and re-verifies the backup hash. Each batch is limited to three operations and each JAR to 256 MiB. Failed repair operations prevent a chained launch test.
 
 Repair safety requirements:
 
-1. Default state is read-only.
-2. Each mutation is previewed with the exact target and reason.
-3. First-time use requires a native confirmation. A session-level auto-approve option may later be added for reversible, narrowly scoped actions only.
-4. Every mutation creates a backup and an append-only local operation record.
-5. The operation result includes before/after hashes and a rollback reference.
-6. Never mutate worlds, accounts, API keys, launcher binaries, native libraries, Java runtimes or files outside the granted FCL tree.
-7. Do not allow a model-provided path or URL to bypass local validation.
+1. Default state remains read-only until the user confirms a staged batch.
+2. Every change is shown in a native confirmation dialog with a reason.
+3. Every quarantined file is hash-verified and indexed for rollback.
+4. Never mutate worlds, accounts, API keys, launcher binaries, native libraries, Java runtimes or files outside the scanned mods directories.
+5. No model-provided arbitrary path can reach a file operation.
+
+Not yet implemented: arbitrary config patches, version replacement, session-level auto-approval and automated multi-run comparison.
 
 ## Phase 3 — startup trace and live diagnostics
 
