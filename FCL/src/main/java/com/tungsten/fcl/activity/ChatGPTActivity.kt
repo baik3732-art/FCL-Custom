@@ -1515,13 +1515,21 @@ class ChatGPTActivity : FCLActivity() {
                     main.window.decorView.postDelayed({
                         val submitted = ArrayList<String>()
                         val failures = ArrayList<String>()
-                        targets.forEach { target ->
+                        targets.groupBy { it.entry.pageId }.forEach { (pageId, group) ->
                             try {
-                                manager.downloadUI.showDownloadPage(target.entry.pageId)
-                                manager.downloadUI.downloadPage.downloadAiVersion(target.version, target.entry.pageId)
-                                submitted.add(target.filename)
+                                manager.downloadUI.showDownloadPage(pageId)
+                                val queued = manager.downloadUI.downloadPage
+                                    .downloadAiVersionsBatch(group.map { it.version }, pageId)
+                                submitted.addAll(group.take(queued).map { it.filename })
+                                if (queued < group.size) {
+                                    failures.addAll(group.drop(queued).map {
+                                        it.filename + "：文件名重复、文件已存在或任务参数无效"
+                                    })
+                                }
                             } catch (error: Exception) {
-                                failures.add(target.filename + "：" + (error.message ?: error.javaClass.simpleName))
+                                failures.addAll(group.map {
+                                    it.filename + "：" + (error.message ?: error.javaClass.simpleName)
+                                })
                             }
                         }
                         val report = buildString {
