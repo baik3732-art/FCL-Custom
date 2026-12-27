@@ -88,6 +88,7 @@ class ChatGPTActivity : FCLActivity() {
     private var pendingLaunchTestReason: String? = null
     private val agentModFileCache = ConcurrentHashMap<String, File>()
     private val pendingModQuarantineActions = LinkedHashMap<String, String>()
+    private val pendingModDeleteActions = LinkedHashMap<String, String>()
     private val pendingModRestoreActions = LinkedHashSet<String>()
     private val pendingDownloads = LinkedHashMap<String, Pair<String, String>>()
     @Volatile private var localModScanContext: String? = null
@@ -96,6 +97,16 @@ class ChatGPTActivity : FCLActivity() {
     private var diagnosticExtraReadCalls = 0
     private var diagnosticExtraReadChars = 0
     private var diagnosticRescanCount = 0
+
+    override fun onResume() {
+        super.onResume()
+        window.decorView.post {
+            if (hasWindowFocus() && pendingAgentConfirmation && !busy) {
+                pendingAgentConfirmation = false
+                confirmDiagnosticActionsIfRequested()
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -660,10 +671,16 @@ class ChatGPTActivity : FCLActivity() {
     }
 
     private fun confirmDiagnosticActionsIfRequested() {
+        if (!hasWindowFocus()) {
+            pendingAgentConfirmation = true
+            SynAgentRuntime.updateProgress(applicationContext, "诊断已完成 · 等待你返回 SYN 确认模组操作")
+            return
+        }
         val quarantine = pendingModQuarantineActions.toMap()
+        val deletions = pendingModDeleteActions.toMap()
         val restores = pendingModRestoreActions.toList()
         val launchReason = pendingLaunchTestReason
-        if (quarantine.isEmpty() && restores.isEmpty() && launchReason.isNullOrBlank()) return
+        if (quarantine.isEmpty() && deletions.isEmpty() && restores.isEmpty() && launchReason.isNullOrBlank()) return
 
         val message = buildString {
             if (quarantine.isNotEmpty()) {
@@ -674,6 +691,15 @@ class ChatGPTActivity : FCLActivity() {
                         .append("/mods/").append(file?.name ?: id).append(" — ").append(reason).append('\n')
                 }
                 append('\n')
+            }
+            if (deletions.isNotEmpty()) {
+                append("可恢复删除模组（移入回收区）：\n")
+                deletions.forEach { (id, reason) ->
+                    val file = agentModFileCache[id]
+                    append("• ").append(file?.parentFile?.parentFile?.name ?: "未知实例")
+                        .append("/mods/").append(file?.name ?: id).append(" — ").append(reason).append('\\n')
+                }
+                append('\\n')
             }
             if (restores.isNotEmpty()) {
                 append("恢复隔离备份：\n")
@@ -692,18 +718,23 @@ class ChatGPTActivity : FCLActivity() {
             .setMessage(message)
             .setNegativeButton("取消全部操作") { _, _ ->
                 pendingModQuarantineActions.clear()
+                pendingModDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingLaunchTestReason = null
+                pendingAgentConfirmation = false
                 statusView.text = "已取消本轮修复与启动验证。"
             }
             .setPositiveButton("确认执行") { _, _ ->
                 pendingModQuarantineActions.clear()
+                pendingModDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingLaunchTestReason = null
+                pendingAgentConfirmation = false
                 SynAgentRuntime.launch(this, "正在执行已批准的模组修复") {
                     val results = withContext(Dispatchers.IO) {
                         val output = JSONArray()
                         quarantine.forEach { (id, reason) -> output.put(quarantineModFile(id, reason)) }
+                        deletions.forEach { (id, reason) -> output.put(quarantineModFile(id, reason, deleted = true)) }
                         restores.forEach { id -> output.put(restoreQuarantinedMod(id)) }
                         output
                     }
@@ -737,7 +768,33 @@ class ChatGPTActivity : FCLActivity() {
             .show()
     }
 
-    private fun quarantineModFile(fileId: String, reason: String): JSONObject {
+    private fun repairBatchRejection(additionalBytes: Long, storageDirectory: File?): String? {
+        var queuedBytes = 0L
+        (pendingModQuarantineActions.keys + pendingModDeleteActions.keys).forEach { id ->
+            queuedBytes = (queuedBytes + (agentModFileCache[id]?.length() ?: 0L)).coerceAtMost(Long.MAX_VALUE)
+        }
+        val index = readQuarantineIndex()
+        pendingModRestoreActions.forEach { backupId ->
+            for (i in 0 until index.length()) {
+                val item = index.optJSONObject(i) ?: continue
+                if (item.optString("backup_id") == backupId) {
+                    queuedBytes = (queuedBytes + item.optLong("size_bytes", 0L)).coerceAtMost(Long.MAX_VALUE)
+                    break
+                }
+            }
+        }
+        return SynAgentBatchPolicy.rejection(
+            pendingModQuarantineActions.size + pendingModDeleteActions.size + pendingModRestoreActions.size,
+            queuedBytes,
+            additionalBytes,
+            storageDirectory?.usableSpace ?: 0L
+        )
+    }
+
+    private fun quarantineModFile(fileId: String, reason: String, deleted: Boolean = false): JSONObject {
+        if (deleted && !getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_ALLOW_AI_MOD_DELETE, false)) {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "Agent 删除权限已关闭；没有执行删除。")
+        }
         if (GameService.isRunning()) {
             return JSONObject().put("ok", false).put("file_id", fileId).put("error", "Minecraft 游戏会话仍在运行。请先正常退出游戏，再执行模组隔离。")
         }
@@ -808,6 +865,8 @@ class ChatGPTActivity : FCLActivity() {
             .put("size_bytes", byteCount)
             .put("created_at", System.currentTimeMillis())
             .put("reason", reason.take(500))
+            .put("operation", if (deleted) "delete_to_quarantine" else "quarantine")
+            .put("recoverable", true)
         val index = readQuarantineIndex()
         index.put(record)
         val indexSaved = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
@@ -821,7 +880,7 @@ class ChatGPTActivity : FCLActivity() {
             }
             return JSONObject().put("ok", false).put("file_id", fileId).put("error", "备份索引保存失败，已回滚原模组。")
         }
-        writeRepairAudit(JSONObject().put("action", "quarantine").put("record", record))
+        writeRepairAudit(JSONObject().put("action", if (deleted) "delete_to_quarantine" else "quarantine").put("record", record))
         agentModFileCache.remove(fileId)
         return JSONObject()
             .put("ok", true)
@@ -830,7 +889,7 @@ class ChatGPTActivity : FCLActivity() {
             .put("size_bytes", byteCount)
             .put("sha256", originalHash)
             .put("backup_verified", true)
-            .put("note", "原模组已移出 mods 目录，备份保存在 SYN_AI_Quarantine；可使用 restore_quarantined_mod 回滚。")
+            .put("note", if (deleted) "模组已从 mods 目录移出并放入可恢复回收区；可使用 restore_quarantined_mod 恢复，未永久删除。" else "原模组已移出 mods 目录，备份保存在 SYN_AI_Quarantine；可使用 restore_quarantined_mod 回滚。")
     }
 
     private fun readQuarantineIndex(): JSONArray {
@@ -854,6 +913,8 @@ class ChatGPTActivity : FCLActivity() {
                     .put("sha256", record.optString("sha256"))
                     .put("created_at", record.optLong("created_at"))
                     .put("reason", record.optString("reason"))
+                    .put("operation", record.optString("operation", "quarantine"))
+                    .put("recoverable", backup.isFile)
             )
         }
         return JSONObject().put("ok", true).put("backups", output)
@@ -2197,6 +2258,11 @@ class ChatGPTActivity : FCLActivity() {
         fun integerProperty(description: String) = JSONObject()
             .put("type", "integer")
             .put("description", description)
+        fun stringArrayProperty(description: String) = JSONObject()
+            .put("type", "array")
+            .put("description", description)
+            .put("items", JSONObject().put("type", "string"))
+            .put("maxItems", 256)
         fun function(name: String, description: String, properties: JSONObject, required: JSONArray): JSONObject {
             return JSONObject()
                 .put("type", "function")
@@ -2279,10 +2345,22 @@ class ChatGPTActivity : FCLActivity() {
                 "propose_mod_quarantine",
                 "当有证据表明某个模组可能导致启动故障时，提出隔离指定 file_id 的请求。此工具只暂存操作；诊断结束后 SYN 会展示原生确认框，确认后先备份并校验 SHA-256，再把该 JAR 移出 mods 目录。",
                 JSONObject()
-                    .put("file_id", stringProperty("list_local_mod_files 返回的 file_id"))
+                    .put("file_id", stringProperty("单个模组 file_id；单文件兼容参数"))
+                    .put("file_ids", stringArrayProperty("要隔离的已扫描模组 file_id 数组，最多 256 项；推荐批量操作使用此字段"))
                     .put("reason", stringProperty("引用日志/兼容性证据说明隔离理由")),
-                JSONArray().put("file_id").put("reason")
+                JSONArray().put("reason")
             ))
+            if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_ALLOW_AI_MOD_DELETE, false)) {
+                tools.put(function(
+                    "propose_mod_delete",
+                    "用户单独开启删除权限后才可用。根据诊断证据提出可恢复删除一个或多个已扫描模组 JAR；文件只移入 SYN_AI_Quarantine，用户仍须在 SYN 原生确认框中批准整批操作。",
+                    JSONObject()
+                        .put("file_id", stringProperty("单个已扫描模组 file_id"))
+                        .put("file_ids", stringArrayProperty("待可恢复删除的已扫描模组 file_id 数组，最多 256 项"))
+                        .put("reason", stringProperty("基于日志/兼容性证据说明原因")),
+                    JSONArray().put("reason")
+                ))
+            }
             tools.put(function(
                 "list_quarantine_backups",
                 "列出此前由 SYN AI 隔离并保存的模组备份，以便回滚。",
@@ -2292,8 +2370,10 @@ class ChatGPTActivity : FCLActivity() {
             tools.put(function(
                 "propose_restore_mod",
                 "提出恢复一个已隔离的模组备份请求。此工具只暂存操作；诊断结束后 SYN 会展示原生确认框，确认后校验 SHA-256 并恢复原位置。",
-                JSONObject().put("backup_id", stringProperty("list_quarantine_backups 返回的 backup_id")),
-                JSONArray().put("backup_id")
+                JSONObject()
+                    .put("backup_id", stringProperty("单个备份 ID；兼容参数"))
+                    .put("backup_ids", stringArrayProperty("要恢复的备份 ID 数组，最多 256 项")),
+                JSONArray()
             ))
             tools.put(function(
                 "request_launch_test",
