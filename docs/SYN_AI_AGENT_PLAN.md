@@ -22,6 +22,13 @@
 - Before scanning, the code ensures `ConfigHolder` and `Profiles` are initialized.
 - The API key remains encrypted locally through Android Keystore AES-GCM.
 
+- Assistant completions use SSE when available, render content deltas in the existing native transcript, and reassemble streamed tool-call fragments before continuing the allow-listed tool loop. Gateways that reject streaming are retried once without the stream flag.
+- The plus menu is collapsed by default and expands vertically above the composer as a normal layout child; it reduces the transcript viewport rather than overlaying messages.
+- The plus menu exposes native photo and document pickers, a summary of built-in SYN tools, and a persistent deep-thinking toggle. Images are sent as image URL data parts; common text files are inlined. Unsupported binary files are rejected clearly.
+- Deep-thinking request mapping: DeepSeek uses thinking.type=enabled plus reasoning_effort=high; Qwen3/Qwen4/GLM-5 use enable_thinking=true; OpenAI o-series and GPT-5 use reasoning_effort=high. Unknown model IDs are not treated as supported.
+- DeepSeek reasoning_content chunks are preserved only in API conversation messages for tool-round continuity and are not rendered as user-visible text. Attachment persistence strips image data so large Base64 payloads are not written to preferences.
+- Photo attachments are limited to 5 MiB and common text attachments to 1 MiB.
+
 ## Not yet verified / not claimed
 
 - The actual Xishu account/model must be tested for Chat Completions Tool Calling. A successful `/models` request does not guarantee the selected model accepts `tools`.
