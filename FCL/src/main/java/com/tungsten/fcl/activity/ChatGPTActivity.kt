@@ -203,7 +203,7 @@ class ChatGPTActivity : FCLActivity() {
                 "搜索后要根据真实结果比较名称、作者、平台和版本；需要核对文件时调用 list_mod_versions，并优先匹配用户的 Minecraft 版本与加载器。" +
                 "用户只是想查看项目时调用 open_resource_in_syn。用户明确要求下载时，先调用 list_mod_versions；版本不明确时先询问用户，不要擅自挑选；确认目标版本后调用 download_resource_file。" +
                 "同一轮可以连续调用 download_resource_file 提交多个已验证文件；SYN 会汇总成一个批量确认框，用户确认一次后全部加入原生下载队列，不要要求用户逐个点击。不得声称已下载或安装，除非启动器实际报告成功。" +
-                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。缺少 Minecraft 版本或加载器时可以先问；也可以在版本未指定时搜索所有版本。用中文回答，简洁准确。" +
+                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。模组删除权限由用户单独开启；删除只移动到可恢复回收区，仍必须经过 SYN 原生确认。启动设置只允许通过白名单工具调整：自动内存/最大内存、已安装 Java、已注册渲染器、图形后端；禁止写入任意 JVM 参数。每次变更只影响当前选中版本，先备份并要求原生确认。缺少 Minecraft 版本或加载器时可以先问；也可以在版本未指定时搜索所有版本。用中文回答，简洁准确。" +
                 "特别注意：SYN 启动器本身可以在发送本轮请求前执行受限的本地模组清单扫描；这不是模型直接访问文件，也不需要 Tool Calling。若当前请求附带了标记为【SYN_LOCAL_MOD_SCAN】的系统上下文，其中 JSON 就是启动器刚刚实际扫描得到的结果。你必须读取 scan_status、profiles_found、mods_directories_found、jar_files_found、jar_files_included、unreadable_or_unrecognized、profile_diagnostics 和 mods 字段，并基于它们回答。绝不能声称 SYN 没有本地模组扫描能力，也不能让用户手动复制清单。若目录数或文件数为 0，应明确说这是扫描结果/路径发现问题，不能推断手机没有安装模组。若 scan_error 存在，说明扫描失败及其错误，不得伪造扫描结果。"
         )
 
@@ -728,6 +728,8 @@ class ChatGPTActivity : FCLActivity() {
                 pendingModQuarantineActions.clear()
                 pendingModRestoreActions.clear()
                 pendingLaunchTestReason = null
+                pendingLaunchSettingsChange = null
+                pendingLaunchSettingsRestore = false
             } finally {
                 activeDiagnosticTreeUri = null
                 busy = false
@@ -747,7 +749,11 @@ class ChatGPTActivity : FCLActivity() {
         val deletions = pendingModDeleteActions.toMap()
         val restores = pendingModRestoreActions.toList()
         val launchReason = pendingLaunchTestReason
-        if (quarantine.isEmpty() && deletions.isEmpty() && restores.isEmpty() && launchReason.isNullOrBlank()) return
+        val launchSettingsChange = pendingLaunchSettingsChange?.let { JSONObject(it.toString()) }
+        val restoreLaunchSettings = pendingLaunchSettingsRestore
+        if (quarantine.isEmpty() && deletions.isEmpty() && restores.isEmpty() &&
+            launchReason.isNullOrBlank() && launchSettingsChange == null && !restoreLaunchSettings
+        ) return
 
         val message = buildString {
             if (quarantine.isNotEmpty()) {
@@ -773,6 +779,21 @@ class ChatGPTActivity : FCLActivity() {
                 restores.forEach { append("• 备份 ID：").append(it).append('\n') }
                 append('\n')
             }
+            if (launchSettingsChange != null) {
+                val changes = launchSettingsChange.optJSONObject("settings") ?: JSONObject()
+                append("修改当前实例/版本的 FCL 启动设置：\n")
+                if (changes.has("max_memory_mb")) append("• 最大内存：").append(changes.optInt("max_memory_mb")).append(" MiB\n")
+                if (changes.has("auto_memory")) append("• 自动内存分配：").append(changes.optBoolean("auto_memory")).append('\n')
+                if (changes.has("java_runtime")) append("• Java：").append(changes.optString("java_runtime")).append('\n')
+                if (changes.has("renderer_id")) append("• 渲染器 ID：").append(changes.optString("renderer_id")).append('\n')
+                if (changes.has("graphics_backend")) append("• 图形后端：").append(changes.optString("graphics_backend")).append('\n')
+                append("目标：").append(launchSettingsChange.optString("profile_name"))
+                    .append(" / ").append(launchSettingsChange.optString("version_id"))
+                    .append("（仅该版本；会保存旧值用于回滚）\n\n")
+            }
+            if (restoreLaunchSettings) {
+                append("回滚上一次由 SYN AI 修改的启动设置（仅作用于原实例/版本）。\n\n")
+            }
             if (!launchReason.isNullOrBlank()) {
                 append("启动验证：").append(launchReason).append("\n\n")
                 append("将使用 FCL 原生启动流程启动当前选中的 Minecraft 配置。")
@@ -788,6 +809,8 @@ class ChatGPTActivity : FCLActivity() {
                 pendingModDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingLaunchTestReason = null
+                pendingLaunchSettingsChange = null
+                pendingLaunchSettingsRestore = false
                 pendingAgentConfirmation = false
                 statusView.text = "已取消本轮修复与启动验证。"
             }
@@ -796,11 +819,15 @@ class ChatGPTActivity : FCLActivity() {
                 pendingModDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingLaunchTestReason = null
+                pendingLaunchSettingsChange = null
+                pendingLaunchSettingsRestore = false
                 pendingAgentConfirmation = false
-                SynAgentRuntime.launch(this, "正在执行已批准的模组修复") {
+                SynAgentRuntime.launch(this, "正在执行已批准的本机修复") {
                     val results = withContext(Dispatchers.IO) {
                         val output = JSONArray()
-                        val total = quarantine.size + deletions.size + restores.size
+                        val total = quarantine.size + deletions.size + restores.size +
+                            (if (launchSettingsChange != null) 1 else 0) +
+                            (if (restoreLaunchSettings) 1 else 0)
                         var processed = 0
                         var failed = false
                         for ((id, reason) in quarantine) {
@@ -823,6 +850,20 @@ class ChatGPTActivity : FCLActivity() {
                             if (failed) break
                             coroutineContext.ensureActive()
                             val result = restoreQuarantinedMod(id)
+                            output.put(result)
+                            processed++
+                            if (!result.optBoolean("ok", false)) failed = true
+                        }
+                        if (!failed && launchSettingsChange != null) {
+                            coroutineContext.ensureActive()
+                            val result = applyLaunchSettingsChange(launchSettingsChange)
+                            output.put(result)
+                            processed++
+                            if (!result.optBoolean("ok", false)) failed = true
+                        }
+                        if (!failed && restoreLaunchSettings) {
+                            coroutineContext.ensureActive()
+                            val result = restoreLaunchSettingsBackup()
                             output.put(result)
                             processed++
                             if (!result.optBoolean("ok", false)) failed = true
@@ -1699,6 +1740,8 @@ class ChatGPTActivity : FCLActivity() {
                 pendingModDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingLaunchTestReason = null
+                pendingLaunchSettingsChange = null
+                pendingLaunchSettingsRestore = false
                 statusView.text = "当前 AI 任务已停止；没有执行未确认的模组操作。"
             } catch (error: Exception) {
                 val message = error.message?.take(500) ?: error.javaClass.simpleName
@@ -2499,6 +2542,29 @@ class ChatGPTActivity : FCLActivity() {
             ))
         }
         tools.put(function(
+            "inspect_launch_settings",
+            "读取当前选中实例和 Minecraft 版本的有效启动设置：Java、内存、渲染器、图形后端。不会读取任意 JVM 命令行。",
+            JSONObject(),
+            JSONArray()
+        ))
+        tools.put(function(
+            "propose_launch_settings",
+            "提出白名单启动设置变更。仅可设置 max_memory_mb（512 MiB 到设备物理内存 60%，最高 8 GiB）、auto_memory、已安装 java_runtime、已注册 renderer_id、graphics_backend（default/opengl/vulkan）。只影响当前选中版本；FCL 先保存旧值，之后由 SYN 原生确认框批准。Minecraft 运行时禁止执行。",
+            JSONObject()
+                .put("max_memory_mb", integerProperty("最大 Java 堆内存 MiB，可选"))
+                .put("auto_memory", JSONObject().put("type", "boolean").put("description", "是否使用 FCL 自动内存分配，可选"))
+                .put("java_runtime", stringProperty("JavaManager.javaList 中已安装的 Java 名称，可选"))
+                .put("renderer_id", stringProperty("RendererManager.rendererList 中已注册的 renderer ID，可选"))
+                .put("graphics_backend", stringProperty("仅 default、opengl 或 vulkan，可选")),
+            JSONArray()
+        ))
+        tools.put(function(
+            "propose_restore_launch_settings",
+            "提出恢复上一次由 SYN AI 修改的启动设置备份。仅可恢复同一实例和 Minecraft 版本；仍需用户原生确认，游戏运行时禁止执行。",
+            JSONObject(),
+            JSONArray()
+        ))
+        tools.put(function(
             "inspect_launch_trace",
             "读取 SYN 本地记录的最近启动阶段时间线，用于定位启动卡在哪个阶段；只包含时间戳、版本、固定阶段名和进程 PID，不包含命令行或账号信息。",
             JSONObject(),
@@ -2733,6 +2799,25 @@ class ChatGPTActivity : FCLActivity() {
             }
             "inspect_runtime_environment" -> inspectRuntimeEnvironment()
             "inspect_launch_trace" -> inspectLaunchTrace()
+            "inspect_launch_settings" -> inspectCurrentLaunchSettings()
+            "propose_launch_settings" -> proposeLaunchSettings(args)
+            "propose_restore_launch_settings" -> {
+                val backup = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                    .getString(KEY_LAUNCH_SETTINGS_BACKUP, null)
+                if (backup.isNullOrBlank()) {
+                    JSONObject().put("ok", false).put("error", "没有可恢复的 SYN AI 启动设置备份。")
+                } else {
+                    val parsed = runCatching { JSONObject(backup) }.getOrNull()
+                    if (parsed == null) JSONObject().put("ok", false).put("error", "启动设置备份损坏。")
+                    else {
+                        pendingLaunchSettingsRestore = true
+                        JSONObject().put("ok", true).put("confirmation_required", true)
+                            .put("profile_name", parsed.optString("profile_name"))
+                            .put("version_id", parsed.optString("version_id"))
+                            .put("note", "只暂存回滚；不会修改设置，直到你在 SYN 原生确认框中批准。")
+                    }
+                }
+            }
             "list_local_mod_files" -> {
                 val raw = localModScanContext
                     ?: return JSONObject().put("ok", false).put("error", "本地模组清单尚未生成。")
