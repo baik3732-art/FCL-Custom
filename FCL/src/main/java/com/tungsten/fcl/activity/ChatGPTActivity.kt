@@ -74,19 +74,8 @@ class ChatGPTActivity : FCLActivity() {
     private var selectedAttachmentName: String? = null
     private var streamingBubble: TextView? = null
     private val streamingText = StringBuilder()
-    private val photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) setSelectedAttachment(uri)
-    }
-    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            try {
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: Exception) {
-                // Some providers do not grant persistable access; the selected URI is still readable now.
-            }
-            setSelectedAttachment(uri)
-        }
-    }
+    private lateinit var photoPicker: androidx.activity.result.ActivityResultLauncher<String>
+    private lateinit var filePicker: androidx.activity.result.ActivityResultLauncher<Array<String>>
     private val history = ArrayList<JSONObject>()
     private var busy = false
     private var pendingHandoffId: String? = null
@@ -98,6 +87,19 @@ class ChatGPTActivity : FCLActivity() {
         super.onCreate(savedInstanceState)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         deepThinkingEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_DEEP_THINKING, false)
+        photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) setSelectedAttachment(uri)
+        }
+        filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                try {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Exception) {
+                    // The current activity can still read the selected URI if persistence is unavailable.
+                }
+                setSelectedAttachment(uri)
+            }
+        }
         buildChatUi()
         restoreConversation()
         updateApiStatus()
