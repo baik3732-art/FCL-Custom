@@ -17,7 +17,7 @@ internal object SynDiagnosticLogUtils {
         """(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*"""
     )
     private val emailAddress = Regex(
-        """(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b"""
+        """(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"""
     )
     private val localAbsolutePath = Regex(
         """(?i)(?:/storage/emulated/\d+/|/sdcard/|/data/user/\d+/|/data/data/)[^\s"'<>]+"""
