@@ -7,7 +7,7 @@
 2. 流式解析同时组装 Tool Calling 的分段参数，资源搜索、版本查询、原生详情页和下载确认仍走 SYN 原有受限工具流程。
 3. 增加「＋」竖向功能菜单，默认收起；点击后在输入框上方展开，采用正常布局重新分配聊天区域，不使用覆盖消息的悬浮层。
 4. 菜单包含照片、文件、插件和深入思考。照片可发送为图像输入；文件支持常见文本格式，暂不支持任意二进制文档。
-5. 深入思考作为可记忆的开关，不再提供独立的双模式切换界面；标准模式不增加推理参数。
+5. 深入思考作为可记忆的开关，不再提供独立的双模式切换界面；标准模式不额外启用深度推理；DeepSeek 会显式关闭其默认思考模式。
 6. 对已识别模型发送对应推理参数：DeepSeek 使用 thinking + high reasoning effort；Qwen3/Qwen4/GLM-5 使用 enable_thinking；OpenAI o 系列和 GPT-5 使用 reasoning_effort=high。无法识别的模型会明确提示，不假装已启用。
 7. DeepSeek 流式响应的 reasoning_content 仅作为 API 工具轮次上下文保留，不显示为聊天内容。
 8. 图片附件最大 5 MiB，文本附件最大 1 MiB；对话持久化时不把图片 Base64 写入本地历史记录。
@@ -25,7 +25,7 @@
 2. Reassemble streamed tool-call fragments so resource search, version inspection, native detail handoff and download confirmation keep using SYN's allow-listed tools.
 3. Add a vertically stacked plus menu that is collapsed by default and expands above the composer in normal layout flow, resizing the transcript instead of covering messages.
 4. The menu provides photo, file, plugin/tool information and deep-thinking actions. Images are sent as image input; common text files are supported, not arbitrary binary documents.
-5. Deep thinking is a persistent toggle in the plus menu. The separate two-mode selector is not used; standard mode adds no reasoning parameter.
+5. Deep thinking is a persistent toggle in the plus menu. The separate two-mode selector is not used; standard mode does not enable extra reasoning; DeepSeek is explicitly set to non-thinking because its API otherwise defaults to thinking.
 6. Apply provider-specific thinking parameters for recognized model families; unknown model IDs are reported as unverified instead of falsely claiming deep thinking is active.
 7. Preserve DeepSeek reasoning metadata only for API tool-round context; never render it as chat text.
 8. Limit image attachments to 5 MiB and text attachments to 1 MiB; image Base64 is excluded from persisted local conversation history.
