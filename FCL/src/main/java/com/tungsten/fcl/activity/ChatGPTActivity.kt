@@ -847,7 +847,13 @@ class ChatGPTActivity : FCLActivity() {
             return
         }
         val folderName = preferences.getString(KEY_DIAGNOSTIC_TREE_NAME, "FCL") ?: "FCL"
-        showDiagnosticConsent(treeUri, folderName)
+        if (workModeEnabled) {
+            // The persisted SAF grant and the initial folder-purpose consent already exist.
+            // Work Mode reuses that authorization instead of interrupting every task.
+            runFailureAnalysis(treeUri)
+        } else {
+            showDiagnosticConsent(treeUri, folderName)
+        }
     }
 
     private fun persistDiagnosticFolder(treeUri: Uri) {
@@ -975,6 +981,9 @@ class ChatGPTActivity : FCLActivity() {
                 pendingModPermanentDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingModToggleActions.clear()
+                pendingDownloads.clear()
+                pendingHandoffId = null
+                pendingAgentConfirmation = false
                 pendingLaunchTestReason = null
                 statusView.text = "故障分析任务已停止；没有执行未确认的模组操作。"
             } catch (error: Exception) {
@@ -990,6 +999,9 @@ class ChatGPTActivity : FCLActivity() {
                 pendingModPermanentDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingModToggleActions.clear()
+                pendingDownloads.clear()
+                pendingHandoffId = null
+                pendingAgentConfirmation = false
                 pendingLaunchTestReason = null
                 pendingLaunchSettingsChange = null
                 pendingLaunchSettingsRestore = false
