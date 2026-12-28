@@ -84,8 +84,6 @@ class ChatGPTActivity : FCLActivity() {
     private var deepThinkingEnabled = false
     private var workModeEnabled = false
     private var activeWorkGrant = SynWorkModePolicy.Grant()
-    private var modeSwipeStartX = 0f
-    private var modeSwipeStartY = 0f
     private lateinit var normalModeTab: Button
     private lateinit var workModeTab: Button
     private lateinit var workPermissionsButton: Button
@@ -380,13 +378,14 @@ class ChatGPTActivity : FCLActivity() {
             setPadding(dp(2), 0, 0, dp(6))
         }
         root.addView(statusView)
-        workModeHintView = TextView(this).apply {
+        val workHint = TextView(this).apply {
             textSize = 11f
             setTextColor(Color.rgb(170, 205, 235))
             setPadding(dp(2), 0, 0, dp(5))
             visibility = View.GONE
         }
-        root.addView(workModeHintView)
+        workModeHintView = workHint
+        root.addView(workHint)
 
         scrollView = ScrollView(this).apply {
             isFillViewport = true
@@ -1387,9 +1386,15 @@ class ChatGPTActivity : FCLActivity() {
             SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.LAUNCH_SETTINGS)
         if (requestedRestoreSettings && !restoreLaunchSettings) blocked += "启动设置回滚：未预授权，跳过"
         val launchReason = requestedLaunchReason?.takeIf {
-            SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.LAUNCH_TEST)
+            SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.LAUNCH_TEST) && pendingDownloads.isEmpty()
         }
-        if (!requestedLaunchReason.isNullOrBlank() && launchReason == null) blocked += "Minecraft 启动验证：未预授权，跳过"
+        if (!requestedLaunchReason.isNullOrBlank() && launchReason == null) {
+            blocked += if (pendingDownloads.isNotEmpty()) {
+                "Minecraft 启动验证：本轮还有下载任务待提交；为避免下载完成前启动游戏，跳过启动验证"
+            } else {
+                "Minecraft 启动验证：未预授权，跳过"
+            }
+        }
 
         pendingModQuarantineActions.clear()
         pendingModDeleteActions.clear()
