@@ -36,7 +36,6 @@ import com.tungsten.fcl.ui.account.ApiSettingsDialog
 import com.tungsten.fcl.ui.download.DownloadUI
 import com.tungsten.fcl.ui.version.Versions
 import com.tungsten.fcl.game.SynLaunchTrace
-import com.tungsten.fcl.game.SynDiagnosticLaunchTestPolicy
 import com.mio.service.GameService
 import com.tungsten.fclcore.mod.RemoteMod
 import com.tungsten.fclcore.mod.RemoteModRepository
@@ -50,7 +49,6 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1270,10 +1268,13 @@ class ChatGPTActivity : FCLActivity() {
                             val main = runCatching { MainActivity.getInstance() }.getOrNull()
                             val profile = runCatching { Profiles.getSelectedProfile() }.getOrNull()
                             val version = runCatching { Profiles.getSelectedVersion() }.getOrNull()
-                            val testReport = runDiagnosticLaunchTest()
-                            addMessage("SYN AI 测试报告", testReport)
-                            history += JSONObject().put("role", "assistant").put("content", testReport)
-                            persistHistory()
+                            if (main != null && !main.isFinishing && !main.isDestroyed && profile != null && !version.isNullOrBlank()) {
+                                statusView.text = "正在通过 FCL 原生流程启动 $version…"
+                                SynLaunchTrace.markNextLaunchAsDiagnosticTest(applicationContext)
+                                Versions.launch(main, profile, version)
+                            } else {
+                                addMessage("SYN AI", "启动验证未执行：当前没有可用的主启动器界面、配置或游戏版本。")
+                            }
                         }
                     }
                 }
@@ -1550,66 +1551,17 @@ class ChatGPTActivity : FCLActivity() {
             if (!allSucceeded) {
                 appendWorkModeResult("启动验证已跳过：前置操作未全部成功或存在未授权步骤。")
             } else {
-                appendWorkModeResult(runDiagnosticLaunchTest())
-            }
-        }
-    }
-
-    /**
-     * Launch Minecraft through FCL, keep the foreground Agent alive, then wait for the
-     * actual game JVM exit callback. The game is not force-stopped on timeout or cancellation.
-     */
-    private suspend fun runDiagnosticLaunchTest(): String {
-        val main = runCatching { MainActivity.getInstance() }.getOrNull()
-        val profile = runCatching { Profiles.getSelectedProfile() }.getOrNull()
-        val version = runCatching { Profiles.getSelectedVersion() }.getOrNull()
-        if (main == null || main.isFinishing || main.isDestroyed || profile == null || version.isNullOrBlank()) {
-            return "启动验证未执行：当前没有可用的主启动器界面、配置或游戏版本。"
-        }
-
-        val testId = SynLaunchTrace.markNextLaunchAsDiagnosticTest(applicationContext)
-        try {
-            withContext(Dispatchers.Main.immediate) {
-                statusView.text = "正在通过 FCL 原生流程启动 $version…"
-                SynAgentRuntime.updateProgress(applicationContext, "Minecraft 启动测试：正在启动 $version")
-                Versions.launch(main, profile, version)
-            }
-
-            val started = withTimeoutOrNull(LAUNCH_TEST_START_TIMEOUT_MS) {
-                SynLaunchTrace.awaitDiagnosticGameStarted(testId)
-            } ?: false
-            if (!started) {
-                val launchResult = withTimeoutOrNull(1_000L) {
-                    SynLaunchTrace.awaitDiagnosticTestFinished(testId)
+                val main = runCatching { MainActivity.getInstance() }.getOrNull()
+                val profile = runCatching { Profiles.getSelectedProfile() }.getOrNull()
+                val version = runCatching { Profiles.getSelectedVersion() }.getOrNull()
+                if (main != null && !main.isFinishing && !main.isDestroyed && profile != null && !version.isNullOrBlank()) {
+                    statusView.text = "工作模式正在通过 FCL 原生流程启动 $version…"
+                    SynLaunchTrace.markNextLaunchAsDiagnosticTest(applicationContext)
+                    Versions.launch(main, profile, version)
+                } else {
+                    appendWorkModeResult("启动验证未执行：当前没有可用的主启动器界面、配置或游戏版本。")
                 }
-                SynLaunchTrace.cancelPendingDiagnosticTest(applicationContext, testId)
-                return "启动验证未进入 Minecraft 游戏会话。" +
-                    (launchResult?.let { " FCL 返回：$it。" } ?: " 启动阶段超过 8 分钟仍未收到游戏会话启动事件。") +
-                    " 没有强制结束任何进程。"
             }
-
-            statusView.text = "Minecraft 测试运行中 · 正常退出游戏后将自动返回 SYN"
-            SynAgentRuntime.updateProgress(
-                applicationContext,
-                "Minecraft 测试运行中 · 正常退出游戏后自动返回 SYN"
-            )
-
-            val exitResult = SynLaunchTrace.awaitDiagnosticTestFinished(testId)
-            return when {
-                SynDiagnosticLaunchTestPolicy.isSuccessfulExit(exitResult) ->
-                    "Minecraft 测试已结束：游戏 JVM 正常退出（exit code 0）。SYN 已保留 Agent 进程并返回 AI 工作区。"
-                SynDiagnosticLaunchTestPolicy.isGameJvmExit(exitResult) ->
-                    "Minecraft 测试已结束：游戏 JVM 异常退出（$exitResult）。SYN 已保留 Agent 进程并返回 AI 工作区，可以继续检查启动日志。"
-                else ->
-                    "Minecraft 测试未能正常完成：${exitResult ?: "没有收到游戏退出事件"}。SYN 没有强制结束游戏进程。"
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            return "Minecraft 启动测试流程出错：${error.message?.take(300) ?: error.javaClass.simpleName}"
-        } finally {
-            SynLaunchTrace.cancelPendingDiagnosticTest(applicationContext, testId)
-            SynLaunchTrace.releaseDiagnosticTest(testId)
         }
     }
 
@@ -4444,7 +4396,6 @@ class ChatGPTActivity : FCLActivity() {
     )
 
     companion object {
-        private const val LAUNCH_TEST_START_TIMEOUT_MS = 8L * 60L * 1000L
         private const val MAX_TOOL_ROUNDS = 5
         private const val MAX_TOOL_CALLS = 24
         private const val MAX_WORK_TOOL_ROUNDS = 12
