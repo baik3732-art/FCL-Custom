@@ -1,3 +1,43 @@
+## [1.3.11.0] - 2026-12-28
+
+### 中文
+
+#### SYN AI 工作模式
+1. 新增与普通聊天分离的“工作模式”板块，支持顶部切换和聊天区域左右滑动切换；两种模式分别保存对话记录。
+2. 工作模式复用 SYN 前台 Agent 服务，离开聊天页面后继续运行，并通过通知栏显示进度和停止入口。
+3. 工作模式单次任务最多执行 12 轮模型工具交互、64 次工具调用；达到预算后明确结束，不无限循环。
+4. 新增持久化的预授权面板：自动加入下载队列、模组启停/隔离/恢复、可恢复删除、永久删除、启动设置修改和启动验证分别授权，默认全部关闭。
+5. 任务开始时冻结授权快照；执行中不再逐项弹出确认框。授权范围内的操作自动执行，范围外的操作直接跳过并写入结果，不会在任务中途要求补授权。
+6. 永久删除仍需独立开启基础权限，并在工作模式授权时准确输入“永久删除”；授权后才可在任务内无弹窗执行。执行时仍复查文件 ID、规范路径、SHA-256、游戏运行状态和文件权限。
+7. 下载仅在明确授权后自动加入 SYN 原生下载队列；普通模式仍保留原来的下载确认框和文件操作确认框。
+8. 工作模式权限保存在本机，可随时通过“工作权限”撤销；任务开始后本轮授权快照不受 UI 切换影响。
+9. 增加独立策略类及单元测试；更新为 1.3.11.0 / versionCode 13110。
+
+#### 验证边界
+- 需要 GitHub Actions 编译和专项 JVM 测试通过。
+- 需要在 HONOR Android 15 真机验证模式切换、两套历史记录、后台持续运行、授权默认关闭/撤销、无授权操作跳过、下载自动入队、可逆模组操作及永久删除预授权。
+- Android 强制停止、系统回收、网络中断和厂商后台策略仍可能中断任务；持久化状态不代表正在进行的 HTTP 请求可自动续跑。
+- PR 继续保持 Draft，未经 CI 与真机验证不合并、不发布。
+
+### English
+
+#### SYN AI Work Mode
+1. Add a separate Work Mode workspace alongside ordinary chat, with top tabs and horizontal swipe switching. Each mode keeps its own conversation history.
+2. Reuse the SYN foreground Agent service so a task can continue after leaving the chat screen, with progress and a stop action in the notification.
+3. Bound each Work Mode task to 12 model/tool rounds and 64 tool calls; the agent reports when the budget is reached instead of looping indefinitely.
+4. Add persistent, granular pre-authorization for automatic download queue submission, mod toggle/quarantine/restore, recoverable deletion, permanent deletion, launch-setting changes and launch tests. All are OFF by default.
+5. Capture a permission snapshot at task start. No per-action confirmation dialogs appear during the task. Authorized actions execute automatically; actions outside the grant are skipped and reported without interrupting the task for new permission.
+6. Permanent deletion still requires its independent base permission and the exact phrase “永久删除” when granting Work Mode authorization. Execution rechecks file ID, canonical path, SHA-256, game-session state and file access.
+7. Downloads are automatically submitted to SYN's native queue only when explicitly authorized. Ordinary mode retains its existing confirmation dialogs.
+8. Work Mode grants are stored locally and can be revoked from the Work Permissions panel; an active task uses the snapshot captured at start.
+9. Add a dedicated policy and JVM tests. Bump to 1.3.11.0 / versionCode 13110.
+
+#### Validation boundaries
+- GitHub Actions compilation and focused JVM tests are required.
+- Validate mode switching, separate histories, background execution, default-off/revocable grants, denied-action skipping, auto-queue downloads, reversible mod operations and permanent-delete pre-authorization on HONOR Android 15.
+- Android force-stop, process reclamation, network loss and OEM background policies can still interrupt work; persisted task state does not mean an in-flight HTTP request resumes automatically.
+- Keep the PR in Draft until CI and device checks pass.
+
 ## [1.3.10.1] - 2026-12-28
 
 ### 中文
