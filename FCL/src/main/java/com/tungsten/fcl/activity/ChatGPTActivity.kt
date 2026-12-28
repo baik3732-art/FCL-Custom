@@ -3066,9 +3066,13 @@ class ChatGPTActivity : FCLActivity() {
                 requestMessages += JSONObject(toolMessage.toString())
             }
         }
-        return if (workMode) {
-            "工作任务已达到本轮安全预算（最多 $MAX_WORK_TOOL_ROUNDS 轮 / $MAX_WORK_TOOL_CALLS 次工具调用）。已保留过程记录；请根据执行结果安排下一项任务。"
-        } else "本轮工具调用次数已达到安全上限。我已经保留当前对话，你可以继续告诉我需要比较哪一项。"
+        if (workMode) {
+            throw IllegalStateException(
+                "工作任务已达到安全预算（最多 $MAX_WORK_TOOL_ROUNDS 轮 / $MAX_WORK_TOOL_CALLS 次工具调用）。" +
+                    "本轮未取得最终完成回复，已暂存的文件操作和下载不会自动执行。请拆分任务后重新提交。"
+            )
+        }
+        return "本轮工具调用次数已达到安全上限。我已经保留当前对话，你可以继续告诉我需要比较哪一项。"
     }
 
     private fun requestChatCompletion(
