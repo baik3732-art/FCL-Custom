@@ -1607,6 +1607,7 @@ class ChatGPTActivity : FCLActivity() {
         } catch (error: Exception) {
             return "Minecraft 启动测试流程出错：${error.message?.take(300) ?: error.javaClass.simpleName}"
         } finally {
+            SynLaunchTrace.cancelPendingDiagnosticTest(applicationContext, testId)
             SynLaunchTrace.releaseDiagnosticTest(testId)
         }
     }
@@ -4442,6 +4443,7 @@ class ChatGPTActivity : FCLActivity() {
     )
 
     companion object {
+        private const val LAUNCH_TEST_START_TIMEOUT_MS = 8L * 60L * 1000L
         private const val MAX_TOOL_ROUNDS = 5
         private const val MAX_TOOL_CALLS = 24
         private const val MAX_WORK_TOOL_ROUNDS = 12
