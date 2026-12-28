@@ -94,9 +94,11 @@ object SynLaunchTrace {
                 .remove(KEY_PENDING_DIAGNOSTIC_ID)
                 .apply()
         }
-        diagnosticWaiters[testId]?.let {
-            it.started.complete(false)
-            it.finished.complete("diagnostic_launch_not_started")
+        diagnosticWaiters[testId]?.let { waiter ->
+            if (!waiter.started.isCompleted) {
+                waiter.started.complete(false)
+                waiter.finished.complete("diagnostic_launch_not_started")
+            }
         }
     }
 
