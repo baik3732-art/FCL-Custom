@@ -1,0 +1,36 @@
+package com.tungsten.fcl.activity
+
+/**
+ * Explicit pre-authorized capabilities for SYN Work Mode.
+ *
+ * Grants are captured when a task starts. A task can only auto-execute actions covered by
+ * that snapshot; missing grants result in a skipped action, never an in-task permission prompt.
+ */
+internal object SynWorkModePolicy {
+    data class Grant(
+        val autoDownloads: Boolean = false,
+        val modManagement: Boolean = false,
+        val recoverableDelete: Boolean = false,
+        val permanentDelete: Boolean = false,
+        val launchSettings: Boolean = false,
+        val launchTest: Boolean = false
+    )
+
+    enum class Action {
+        DOWNLOAD,
+        MOD_MANAGEMENT,
+        RECOVERABLE_DELETE,
+        PERMANENT_DELETE,
+        LAUNCH_SETTINGS,
+        LAUNCH_TEST
+    }
+
+    fun allows(grant: Grant, action: Action): Boolean = when (action) {
+        Action.DOWNLOAD -> grant.autoDownloads
+        Action.MOD_MANAGEMENT -> grant.modManagement
+        Action.RECOVERABLE_DELETE -> grant.recoverableDelete
+        Action.PERMANENT_DELETE -> grant.permanentDelete
+        Action.LAUNCH_SETTINGS -> grant.launchSettings
+        Action.LAUNCH_TEST -> grant.launchTest
+    }
+}
