@@ -1,3 +1,35 @@
+## [1.3.11.1] - 2026-12-28
+
+### 中文
+
+#### SYN AI 启动测试返回闭环
+1. 普通模式和工作模式的启动验证现在等待 FCL 的 Minecraft 游戏会话启动事件，以及真实游戏 JVM 退出回调；不会在启动请求返回时误报测试完成。
+2. AI 测试期间暂时抑制 FCL“启动后自动退出启动器”的偏好，避免启动器和 Agent 在游戏测试开始时被提前关闭。
+3. Minecraft JVM 正常退出或异常退出时，测试路径记录实际退出码、关闭游戏 Activity，并保留 SYN 主进程，让后台 Agent 返回聊天页并写入测试报告。
+4. 普通游戏启动仍保留 FCL 原有退出处理；只有显式标记的诊断测试走保留启动器进程的分支。
+5. 新增启动测试结果策略及 JVM 单元测试，覆盖正常退出、非零退出和无关生命周期事件。
+6. 更新为 1.3.11.1 / versionCode 13111。
+
+#### 已知边界
+- 目前未找到 FCL 可安全、受支持地远程关闭 Minecraft 游戏 JVM 的 API。因此 Agent 不会注入按键、调用强制结束或杀进程；用户仍需从游戏内正常退出，随后 SYN 自动回到 AI 工作区并收取退出结果。
+- 游戏测试启动阶段等待上限为 8 分钟；如果没有收到 GameService 启动事件，会报告未能启动并清理测试标记。
+- 需要 GitHub Actions 编译、专项 JVM 测试和 HONOR Android 15 真机验证。PR 继续保持 Draft，不合并、不发布正式版。
+
+### English
+
+#### SYN AI launch-test return flow
+1. Normal and Work Mode launch tests now wait for the FCL Minecraft session-start event and the actual game-JVM exit callback instead of treating the launch request as a completed test.
+2. The launcher's “exit after launch” preference is suppressed only for diagnostic test sessions so the launcher and Agent are not closed before the test completes.
+3. On normal or non-zero JVM exit, the diagnostic path records the actual exit code, closes the game Activity and preserves the SYN process so the background Agent can return to the chat and write a test report.
+4. Ordinary game launches keep FCL's existing process-exit behavior; only explicitly marked diagnostic sessions use the launcher-preserving path.
+5. Add a pure launch-test outcome policy and JVM regression tests for successful exit, non-zero exit and unrelated lifecycle events.
+6. Bump to 1.3.11.1 / versionCode 13111.
+
+#### Known limits
+- No supported, safe API for remotely closing the Minecraft JVM was found in FCL. The Agent will not inject game key events or force-kill a process. The user must exit the game normally; SYN then returns to the AI workspace and receives the exit result.
+- The launch phase waits up to 8 minutes for the GameService start event. If none arrives, it reports that the test did not start and clears the pending marker.
+- GitHub Actions, focused JVM tests and HONOR Android 15 device validation are required. Keep the PR in Draft; do not merge or publish an unverified release.
+
 ## [1.3.11.0] - 2026-12-28
 
 ### 中文
