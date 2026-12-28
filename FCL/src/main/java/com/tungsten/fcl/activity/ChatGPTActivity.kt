@@ -4237,6 +4237,8 @@ class ChatGPTActivity : FCLActivity() {
         targets: List<AiDownloadTarget>,
         closeActivityWhenDone: Boolean
     ) {
+        val historyKeyAtSubmission = activeHistoryKey()
+        val reportModeIsWork = historyKeyAtSubmission == KEY_WORK_HISTORY
         try {
             val main = MainActivity.getInstance()
             val manager = main.uiManager
@@ -4271,9 +4273,19 @@ class ChatGPTActivity : FCLActivity() {
                         append("\n下载任务已交给 SYN 原生队列；实际完成状态以下载中心为准。")
                     }
                 }
-                history += JSONObject().put("role", "assistant").put("content", report)
-                persistHistory()
-                addMessage(if (workModeEnabled) "SYN AI · 工作模式" else "SYN AI", report)
+                val reportMessage = JSONObject().put("role", "assistant").put("content", report)
+                if (activeHistoryKey() == historyKeyAtSubmission) {
+                    history += reportMessage
+                    persistHistory()
+                    addMessage(if (reportModeIsWork) "SYN AI · 工作模式" else "SYN AI", report)
+                } else {
+                    val preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                    val stored = runCatching {
+                        JSONArray(preferences.getString(historyKeyAtSubmission, "[]") ?: "[]")
+                    }.getOrElse { JSONArray() }
+                    stored.put(reportMessage)
+                    preferences.edit().putString(historyKeyAtSubmission, stored.toString()).apply()
+                }
                 if (closeActivityWhenDone && submitted.isNotEmpty()) finish()
             }, if (closeActivityWhenDone) 450L else 250L)
         } catch (error: Exception) {
