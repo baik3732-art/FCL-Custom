@@ -44,6 +44,7 @@ import com.tungsten.fcl.BuildConfig;
 import com.tungsten.fcl.R;
 import com.tungsten.fcl.activity.JVMActivity;
 import com.tungsten.fcl.activity.JVMCrashActivity;
+import com.tungsten.fcl.game.SynLaunchTrace;
 import com.tungsten.fcl.control.data.ButtonStyles;
 import com.tungsten.fcl.control.data.ControlButtonData;
 import com.tungsten.fcl.control.data.ControlButtonStyle;
@@ -1138,6 +1139,19 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
 
     @Override
     public void onExit(int exitCode) {
+        if (SynLaunchTrace.isActiveDiagnosticTest()) {
+            // The game JVM has really exited. Close only the game Activity and keep the
+            // SYN process alive so the foreground Agent can receive the exit result.
+            SynLaunchTrace.finish(activity, "diagnostic_game_vm_exit_code_" + exitCode);
+            Logging.LOG.log(Level.INFO,
+                    "SYN AI diagnostic game JVM exited with code " + exitCode + "; preserving launcher process.");
+            activity.runOnUiThread(() -> {
+                if (!activity.isFinishing()) {
+                    activity.finish();
+                }
+            });
+            return;
+        }
         if (exitCode != 0 && fclBridge != null) {
             JVMCrashActivity.startCrashActivity(true, activity, exitCode, fclBridge.getLogPath());
             Logging.LOG.log(Level.INFO, "JVM crashed, start jvm crash activity to show errors now!");
