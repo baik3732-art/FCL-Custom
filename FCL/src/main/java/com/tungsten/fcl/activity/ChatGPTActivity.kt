@@ -302,10 +302,31 @@ class ChatGPTActivity : FCLActivity() {
     }
 
     private fun buildChatUi() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            setBackgroundColor(Color.rgb(18, 22, 29))
+        val root = object : LinearLayout(this) {
+            private var gestureStartX = 0f
+            private var gestureStartY = 0f
+
+            init {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                setBackgroundColor(Color.rgb(18, 22, 29))
+            }
+
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    gestureStartX = event.x
+                    gestureStartY = event.y
+                }
+                val handled = super.dispatchTouchEvent(event)
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    val dx = event.x - gestureStartX
+                    val dy = event.y - gestureStartY
+                    if (abs(dx) > dp(88) && abs(dx) > abs(dy) * 1.5f) {
+                        switchWorkMode(dx < 0f)
+                    }
+                }
+                return handled
+            }
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -373,17 +394,8 @@ class ChatGPTActivity : FCLActivity() {
             setPadding(0, dp(4), 0, dp(8))
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        modeSwipeStartX = event.x
-                        modeSwipeStartY = event.y
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        val dx = event.x - modeSwipeStartX
-                        val dy = event.y - modeSwipeStartY
-                        if (abs(dx) > dp(72) && abs(dx) > abs(dy) * 1.4f) {
-                            switchWorkMode(dx < 0f)
-                        }
-                    }
+                    MotionEvent.ACTION_DOWN -> Unit
+                    MotionEvent.ACTION_UP -> Unit
                 }
                 if (::plusMenu.isInitialized && plusMenu.visibility == View.VISIBLE) {
                     setPlusMenuExpanded(false)
@@ -801,7 +813,7 @@ class ChatGPTActivity : FCLActivity() {
                 "资源搜索：Modrinth / MC百科 / CurseForge",
                 "版本查询：Minecraft 版本与加载器",
                 "打开资源：交给 SYN 原生详情页",
-                "下载资源：必须经过 SYN 确认"
+                if (workModeEnabled) "下载资源：工作模式按预授权自动加入队列" else "下载资源：普通模式必须经过 SYN 确认"
             ), null)
             .setPositiveButton("完成", null)
             .show()
@@ -1379,8 +1391,7 @@ class ChatGPTActivity : FCLActivity() {
 
         val results = withContext(Dispatchers.IO) {
             val output = JSONArray()
-            val total = quarantine.size + deletions.size + permanentDeletes.size + toggles.size + restores.size +
-                (if (launchSettingsChange != null) 1 else 0) + (if (restoreLaunchSettings) 1 else 0)
+            val total = quarantine.size + deletions.size + toggles.size + restores.size
             var processed = 0
             var failed = false
             for ((id, reason) in quarantine) {
@@ -1440,6 +1451,11 @@ class ChatGPTActivity : FCLActivity() {
             }
             results.put(restoreResult)
             fileOperationsSucceeded = restoreResult.optBoolean("ok", false)
+        }
+        if (!fileOperationsSucceeded && (launchSettingsChange != null || restoreLaunchSettings)) {
+            results.put(JSONObject().put("ok", false)
+                .put("skipped", (if (launchSettingsChange != null) 1 else 0) + (if (restoreLaunchSettings) 1 else 0))
+                .put("error", "前置模组操作未全部成功，已跳过启动设置写入。"))
         }
         if (permanentDeletes.isNotEmpty()) {
             if (fileOperationsSucceeded) {
@@ -2500,9 +2516,12 @@ class ChatGPTActivity : FCLActivity() {
                 pendingModPermanentDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingModToggleActions.clear()
+                pendingDownloads.clear()
+                pendingHandoffId = null
                 pendingLaunchTestReason = null
                 pendingLaunchSettingsChange = null
                 pendingLaunchSettingsRestore = false
+                pendingAgentConfirmation = false
                 statusView.text = "当前 AI 任务已停止；没有执行未确认的模组操作。"
             } catch (error: Exception) {
                 val message = error.message?.take(500) ?: error.javaClass.simpleName
@@ -2512,7 +2531,11 @@ class ChatGPTActivity : FCLActivity() {
                 pendingHandoffId = null
                 finishStreamingBubble(streamingText.toString())
                 val visibleError = if (downloadRequests.isNotEmpty()) {
-                    "AI 后续回复遇到问题：" + message + "。已选定的文件仍可一次性批量确认下载。"
+                    if (taskIsWorkMode) {
+                        "工作任务未完整结束：" + message + "。已暂存的下载没有自动加入队列；请检查任务记录后重新提交。"
+                    } else {
+                        "AI 后续回复遇到问题：" + message + "。已选定的文件仍可一次性批量确认下载。"
+                    }
                 } else {
                     "请求失败：" + message
                 }
@@ -2531,11 +2554,7 @@ class ChatGPTActivity : FCLActivity() {
                 pendingAgentConfirmation = false
                 if (downloadRequests.isNotEmpty()) {
                     if (taskIsWorkMode) {
-                        if (SynWorkModePolicy.allows(taskWorkGrant, SynWorkModePolicy.Action.DOWNLOAD)) {
-                            confirmNativeDownloads(downloadRequests, autoApprove = true)
-                        } else {
-                            appendWorkModeResult("请求中断前已暂存下载，但工作模式没有自动下载授权；这些文件没有加入队列。")
-                        }
+                        appendWorkModeResult("请求未正常完成；虽然已暂存下载请求，但为避免执行未完成任务中的副作用，没有自动加入下载队列。请检查并重新提交。")
                     } else {
                         pendingNativeDownloadConfirmation = downloadRequests
                         showPendingAgentActionsIfReady()
@@ -2953,6 +2972,7 @@ class ChatGPTActivity : FCLActivity() {
                 append("，永久删除=").append(grant.permanentDelete)
                 append("，启动设置=").append(grant.launchSettings)
                 append("，启动验证=").append(grant.launchTest).append("。")
+                append("此模式下，任务开始前的授权替代原有每批原生确认框；SYN 会在模型返回后自动执行授权范围内的暂存动作，不再弹出逐项确认。")
                 append("未授权的操作不要调用相应提议工具；如果仍有必要，说明该动作已跳过，不要要求中途补授权。")
                 append("普通资源搜索和只读检查可以用于完成任务。不要把授权理解为任意文件访问；仍只能使用 SYN 暴露的工具和已授权的 Android 目录。")
             }
