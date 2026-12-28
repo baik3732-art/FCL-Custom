@@ -98,7 +98,7 @@ class ChatGPTActivity : FCLActivity() {
     private val agentModFileCache = ConcurrentHashMap<String, File>()
     private val pendingModQuarantineActions = LinkedHashMap<String, String>()
     private val pendingModDeleteActions = LinkedHashMap<String, String>()
-    private val pendingModPermanentDeleteActions = LinkedHashMap<String, Pair<String, String>>()
+    private val pendingModPermanentDeleteActions = LinkedHashMap<String, Triple<String, String, String>>()
     private val pendingModRestoreActions = LinkedHashSet<String>()
     private val pendingModToggleActions = LinkedHashMap<String, Pair<Boolean, String>>()
     private val pendingDownloads = LinkedHashMap<String, Pair<String, String>>()
@@ -804,9 +804,9 @@ class ChatGPTActivity : FCLActivity() {
             if (permanentDeletes.isNotEmpty()) {
                 append("⚠ 永久删除模组（不可恢复；直接从文件系统移除，不进入回收区）：\n")
                 permanentDeletes.forEach { (id, action) ->
-                    val file = agentModFileCache[id]
-                    append("• 模组：").append(file?.name ?: id).append('\n')
-                    append("  大小：").append(file?.length() ?: 0L).append(" bytes\n")
+                    val file = File(action.third)
+                    append("• 模组：").append(file.name.ifBlank { id }).append('\n')
+                    append("  大小：").append(file.length()).append(" bytes\n")
                     append("  原因：").append(action.first).append('\n')
                 }
                 append('\n')
@@ -946,7 +946,7 @@ class ChatGPTActivity : FCLActivity() {
                             var permanentlyProcessed = 0
                             for ((id, action) in permanentDeletes) {
                                 coroutineContext.ensureActive()
-                                val result = permanentlyDeleteModFile(id, action.first, action.second)
+                                val result = permanentlyDeleteModFile(id, action.first, action.second, action.third)
                                 results.put(result)
                                 permanentlyProcessed++
                                 if (!result.optBoolean("ok", false)) {
@@ -1011,10 +1011,10 @@ class ChatGPTActivity : FCLActivity() {
                         .setTitle("第二次确认：永久删除不可恢复")
                         .setMessage(buildString {
                             append("以下 ").append(permanentDeletes.size).append(" 个模组将被直接从文件系统移除，不会进入 SYN_AI_Quarantine，也无法通过 SYN 恢复：\n\n")
-                            permanentDeletes.forEach { (id, _) ->
-                                val file = agentModFileCache[id]
-                                append("• ").append(file?.name ?: id)
-                                    .append("（").append(file?.length() ?: 0L).append(" bytes）\n")
+                            permanentDeletes.forEach { (id, action) ->
+                                val file = File(action.third)
+                                append("• ").append(file.name.ifBlank { id })
+                                    .append("（").append(file.length()).append(" bytes）\n")
                             }
                             append("\n输入“永久删除”后才会执行。")
                         })
@@ -1185,7 +1185,7 @@ class ChatGPTActivity : FCLActivity() {
             .put("note", if (deleted) "模组已从 mods 目录移出并放入可恢复回收区；可使用 restore_quarantined_mod 恢复，未永久删除。" else "原模组已移出 mods 目录，备份保存在 SYN_AI_Quarantine；可使用 restore_quarantined_mod 回滚。")
     }
 
-    private fun permanentlyDeleteModFile(fileId: String, reason: String, expectedSha256: String): JSONObject {
+    private fun permanentlyDeleteModFile(fileId: String, reason: String, expectedSha256: String, expectedCanonicalPath: String): JSONObject {
         val permissionEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
             .getBoolean(KEY_ALLOW_AI_MOD_PERMANENT_DELETE, false)
         if (!permissionEnabled) {
@@ -1200,6 +1200,10 @@ class ChatGPTActivity : FCLActivity() {
             ?: return JSONObject().put("ok", false).put("file_id", fileId).put("error", "模组 file_id 已过期，请重新扫描。")
         val source = runCatching { cached.canonicalFile }.getOrNull()
             ?: return JSONObject().put("ok", false).put("file_id", fileId).put("error", "无法解析模组文件路径。")
+        if (source.canonicalPath != expectedCanonicalPath) {
+            return JSONObject().put("ok", false).put("file_id", fileId)
+                .put("error", "扫描清单中的文件路径已变化；为避免误删其他文件，已取消永久删除。")
+        }
         val modsDirectory = source.parentFile?.canonicalFile
         val policyError = SynPermanentDeletePolicy.rejection(
             permissionEnabled = permissionEnabled,
@@ -3322,11 +3326,12 @@ class ChatGPTActivity : FCLActivity() {
                                 results.put(JSONObject().put("ok", false).put("file_id", id).put("error", batchError))
                             } else {
                                 val stagedHash = runCatching { sha256(source) }.getOrNull()
-                                if (stagedHash == null) {
+                                val stagedPath = runCatching { source.canonicalPath }.getOrNull()
+                                if (stagedHash == null || stagedPath == null) {
                                     results.put(JSONObject().put("ok", false).put("file_id", id)
-                                        .put("error", "无法计算模组 SHA-256，不能安全暂存永久删除。"))
+                                        .put("error", "无法锁定模组路径或计算 SHA-256，不能安全暂存永久删除。"))
                                 } else {
-                                    pendingModPermanentDeleteActions[id] = Pair(reason, stagedHash)
+                                    pendingModPermanentDeleteActions[id] = Triple(reason, stagedHash, stagedPath)
                                     staged++
                                     results.put(JSONObject().put("ok", true).put("file_id", id).put("confirmation_required", true)
                                         .put("permanent", true).put("recoverable", false))
