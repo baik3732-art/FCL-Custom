@@ -2219,10 +2219,13 @@ class ChatGPTActivity : FCLActivity() {
         selectedAttachmentName = null
         refreshAttachmentUi()
         setPlusMenuExpanded(false)
+        val taskIsWorkMode = workModeEnabled
+        val taskWorkGrant = if (taskIsWorkMode) readWorkModeGrant() else SynWorkModePolicy.Grant()
+        activeWorkGrant = taskWorkGrant
         busy = true
         sendButton.isEnabled = false
-        statusView.text = if (attachmentUri != null) "正在读取附件…" else "正在准备本地模组清单…"
-        SynAgentRuntime.launch(this, "SYN AI 正在处理新请求") {
+        statusView.text = if (taskIsWorkMode) "工作模式正在拆解任务并准备工具…" else if (attachmentUri != null) "正在读取附件…" else "正在准备本地模组清单…"
+        SynAgentRuntime.launch(this, if (taskIsWorkMode) "工作模式：SYN AI 正在持续执行任务" else "SYN AI 正在处理新请求") {
             try {
                 val attachment = attachmentUri?.let { readSelectedAttachment(it) }
                 val displayMessage = buildString {
@@ -2239,18 +2242,26 @@ class ChatGPTActivity : FCLActivity() {
                 val scanContext = localModScanContext ?: localModScanTask?.await()
                     ?: JSONObject().put("scan_error", "本地扫描任务不可用。").toString()
                 localModScanContext = scanContext
-                statusView.text = if (deepThinkingEnabled) "SYN AI 正在深入分析…" else "SYN AI 正在生成…"
+                statusView.text = if (taskIsWorkMode) "工作模式正在持续执行工具步骤…" else if (deepThinkingEnabled) "SYN AI 正在深入分析…" else "SYN AI 正在生成…"
                 val answer = withContext(Dispatchers.IO) {
-                    runAgentTurn(scanContext) { delta -> appendStreamingChunk(delta) }
+                    runAgentTurn(scanContext, workMode = taskIsWorkMode) { delta -> appendStreamingChunk(delta) }
                 }
                 finishStreamingBubble(answer)
                 updateApiStatus()
-                confirmDiagnosticActionsIfRequested()
+                if (taskIsWorkMode) executeWorkModePendingActions(taskWorkGrant) else confirmDiagnosticActionsIfRequested()
                 val downloadRequests = pendingDownloads.values.toList()
                 pendingDownloads.clear()
                 if (downloadRequests.isNotEmpty()) {
-                    pendingNativeDownloadConfirmation = downloadRequests
-                    showPendingAgentActionsIfReady()
+                    if (taskIsWorkMode) {
+                        if (SynWorkModePolicy.allows(taskWorkGrant, SynWorkModePolicy.Action.DOWNLOAD)) {
+                            confirmNativeDownloads(downloadRequests, autoApprove = true)
+                        } else {
+                            appendWorkModeResult("下载任务未执行：当前工作模式没有预先授权自动加入下载队列。")
+                        }
+                    } else {
+                        pendingNativeDownloadConfirmation = downloadRequests
+                        showPendingAgentActionsIfReady()
+                    }
                 } else {
                     showPendingAgentActionsIfReady()
                 }
@@ -2291,13 +2302,22 @@ class ChatGPTActivity : FCLActivity() {
                 pendingLaunchSettingsRestore = false
                 pendingAgentConfirmation = false
                 if (downloadRequests.isNotEmpty()) {
-                    pendingNativeDownloadConfirmation = downloadRequests
-                    showPendingAgentActionsIfReady()
+                    if (taskIsWorkMode) {
+                        if (SynWorkModePolicy.allows(taskWorkGrant, SynWorkModePolicy.Action.DOWNLOAD)) {
+                            confirmNativeDownloads(downloadRequests, autoApprove = true)
+                        } else {
+                            appendWorkModeResult("请求中断前已暂存下载，但工作模式没有自动下载授权；这些文件没有加入队列。")
+                        }
+                    } else {
+                        pendingNativeDownloadConfirmation = downloadRequests
+                        showPendingAgentActionsIfReady()
+                    }
                 } else if (handoff != null) {
                     pendingHandoffId = handoff
                     showPendingAgentActionsIfReady()
                 }
             } finally {
+                activeWorkGrant = SynWorkModePolicy.Grant()
                 busy = false
                 sendButton.isEnabled = true
                 window.decorView.post { showPendingAgentActionsIfReady() }
@@ -2655,6 +2675,7 @@ class ChatGPTActivity : FCLActivity() {
         localScanContext: String? = null,
         diagnosticTreeUri: Uri? = null,
         diagnosticReport: String? = null,
+        workMode: Boolean = false,
         onContentChunk: (String) -> Unit
     ): String {
         val apiKey = ApiKeyStore.getApiKey(applicationContext)
@@ -2694,8 +2715,30 @@ class ChatGPTActivity : FCLActivity() {
             )
         }
 
+        if (workMode) {
+            val grant = activeWorkGrant
+            val authorizationSummary = buildString {
+                append("\\n\\n【SYN_WORK_MODE_PREAUTH】你正在工作模式中，当前任务权限已经在开始前冻结；任务执行期间不再询问用户。已授权：")
+                append("下载=").append(grant.autoDownloads)
+                append("，模组启停/隔离/恢复=").append(grant.modManagement)
+                append("，可恢复删除=").append(grant.recoverableDelete)
+                append("，永久删除=").append(grant.permanentDelete)
+                append("，启动设置=").append(grant.launchSettings)
+                append("，启动验证=").append(grant.launchTest).append("。")
+                append("未授权的操作不要调用相应提议工具；如果仍有必要，说明该动作已跳过，不要要求中途补授权。")
+                append("普通资源搜索和只读检查可以用于完成任务。不要把授权理解为任意文件访问；仍只能使用 SYN 暴露的工具和已授权的 Android 目录。")
+            }
+            val systemIndex = requestMessages.indexOfFirst { it.optString("role") == "system" }
+            if (systemIndex >= 0) {
+                val system = requestMessages[systemIndex]
+                system.put("content", system.optString("content") + authorizationSummary)
+            }
+        }
+
+        val maxToolRounds = if (workMode) MAX_WORK_TOOL_ROUNDS else MAX_TOOL_ROUNDS
+        val maxToolCalls = if (workMode) MAX_WORK_TOOL_CALLS else MAX_TOOL_CALLS
         var executedToolCalls = 0
-        repeat(MAX_TOOL_ROUNDS) {
+        repeat(maxToolRounds) {
             val response = requestChatCompletion(apiKey, model, requestMessages, onContentChunk)
             val choice = response.optJSONArray("choices")?.optJSONObject(0)
                 ?: throw IllegalStateException("API 返回内容缺少 choices。")
@@ -2737,7 +2780,7 @@ class ChatGPTActivity : FCLActivity() {
                 } catch (_: Exception) {
                     throw IllegalStateException("AI 工具参数不是有效 JSON：" + name)
                 }
-                val result = if (executedToolCalls >= MAX_TOOL_CALLS) {
+                val result = if (executedToolCalls >= maxToolCalls) {
                     JSONObject().put("ok", false).put("error", "本轮工具调用已达到安全上限，请缩小任务或分多轮进行。")
                 } else {
                     executedToolCalls++
@@ -2754,7 +2797,9 @@ class ChatGPTActivity : FCLActivity() {
                 requestMessages += JSONObject(toolMessage.toString())
             }
         }
-        return "本轮工具调用次数已达到安全上限。我已经保留当前对话，你可以继续告诉我需要比较哪一项。"
+        return if (workMode) {
+            "工作任务已达到本轮安全预算（最多 $MAX_WORK_TOOL_ROUNDS 轮 / $MAX_WORK_TOOL_CALLS 次工具调用）。已保留过程记录；请根据执行结果安排下一项任务。"
+        } else "本轮工具调用次数已达到安全上限。我已经保留当前对话，你可以继续告诉我需要比较哪一项。"
     }
 
     private fun requestChatCompletion(
