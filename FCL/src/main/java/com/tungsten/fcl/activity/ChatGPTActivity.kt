@@ -1284,6 +1284,230 @@ class ChatGPTActivity : FCLActivity() {
             .show()
     }
 
+    private fun appendWorkModeResult(message: String) {
+        addMessage("SYN AI · 工作模式", message)
+        history += JSONObject().put("role", "assistant").put("content", message)
+        persistHistory()
+    }
+
+    /**
+     * Execute only operations covered by the Work Mode grant captured before the task started.
+     * This runs inside the existing foreground Agent coroutine, so it never launches a second
+     * runtime task or opens per-action confirmation dialogs.
+     */
+    private suspend fun executeWorkModePendingActions(grant: SynWorkModePolicy.Grant) {
+        val requestedQuarantine = pendingModQuarantineActions.toMap()
+        val requestedDeletes = pendingModDeleteActions.toMap()
+        val requestedPermanentDeletes = pendingModPermanentDeleteActions.toMap()
+        val requestedRestores = pendingModRestoreActions.toList()
+        val requestedToggles = pendingModToggleActions.toMap()
+        val requestedLaunchSettings = pendingLaunchSettingsChange?.let { JSONObject(it.toString()) }
+        val requestedRestoreSettings = pendingLaunchSettingsRestore
+        val requestedLaunchReason = pendingLaunchTestReason
+
+        val nothingStaged = requestedQuarantine.isEmpty() && requestedDeletes.isEmpty() &&
+            requestedPermanentDeletes.isEmpty() && requestedRestores.isEmpty() && requestedToggles.isEmpty() &&
+            requestedLaunchSettings == null && !requestedRestoreSettings && requestedLaunchReason.isNullOrBlank()
+        if (nothingStaged) return
+
+        val preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val blocked = ArrayList<String>()
+        val quarantine = if (SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_MANAGEMENT)) {
+            requestedQuarantine
+        } else {
+            if (requestedQuarantine.isNotEmpty()) blocked += "隔离模组：未预授权模组管理，跳过 ${requestedQuarantine.size} 项"
+            emptyMap()
+        }
+        val toggles = if (SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_MANAGEMENT)) {
+            requestedToggles
+        } else {
+            if (requestedToggles.isNotEmpty()) blocked += "启用/停用模组：未预授权模组管理，跳过 ${requestedToggles.size} 项"
+            emptyMap()
+        }
+        val restores = if (SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_MANAGEMENT)) {
+            requestedRestores
+        } else {
+            if (requestedRestores.isNotEmpty()) blocked += "恢复模组：未预授权模组管理，跳过 ${requestedRestores.size} 项"
+            emptyList()
+        }
+        val recoverableDeleteAllowed =
+            SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.RECOVERABLE_DELETE) &&
+                preferences.getBoolean(KEY_ALLOW_AI_MOD_DELETE, false)
+        val deletions = if (recoverableDeleteAllowed) {
+            requestedDeletes
+        } else {
+            if (requestedDeletes.isNotEmpty()) blocked += "可恢复删除：工作模式或 Agent 基础权限未授权，跳过 ${requestedDeletes.size} 项"
+            emptyMap()
+        }
+        val permanentDeleteAllowed =
+            SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.PERMANENT_DELETE) &&
+                preferences.getBoolean(KEY_ALLOW_AI_MOD_PERMANENT_DELETE, false)
+        val permanentDeletes = if (permanentDeleteAllowed) {
+            requestedPermanentDeletes
+        } else {
+            if (requestedPermanentDeletes.isNotEmpty()) blocked += "永久删除：工作模式或独立 Agent 永久删除权限未授权，跳过 ${requestedPermanentDeletes.size} 项"
+            emptyMap()
+        }
+        val launchSettingsChange = if (
+            requestedLaunchSettings != null &&
+            SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.LAUNCH_SETTINGS)
+        ) requestedLaunchSettings else {
+            if (requestedLaunchSettings != null) blocked += "启动设置修改：未预授权，跳过"
+            null
+        }
+        val restoreLaunchSettings = requestedRestoreSettings &&
+            SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.LAUNCH_SETTINGS)
+        if (requestedRestoreSettings && !restoreLaunchSettings) blocked += "启动设置回滚：未预授权，跳过"
+        val launchReason = requestedLaunchReason?.takeIf {
+            SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.LAUNCH_TEST)
+        }
+        if (!requestedLaunchReason.isNullOrBlank() && launchReason == null) blocked += "Minecraft 启动验证：未预授权，跳过"
+
+        pendingModQuarantineActions.clear()
+        pendingModDeleteActions.clear()
+        pendingModPermanentDeleteActions.clear()
+        pendingModRestoreActions.clear()
+        pendingModToggleActions.clear()
+        pendingLaunchTestReason = null
+        pendingLaunchSettingsChange = null
+        pendingLaunchSettingsRestore = false
+        pendingAgentConfirmation = false
+
+        val results = withContext(Dispatchers.IO) {
+            val output = JSONArray()
+            val total = quarantine.size + deletions.size + permanentDeletes.size + toggles.size + restores.size +
+                (if (launchSettingsChange != null) 1 else 0) + (if (restoreLaunchSettings) 1 else 0)
+            var processed = 0
+            var failed = false
+            for ((id, reason) in quarantine) {
+                if (failed) break
+                coroutineContext.ensureActive()
+                val result = quarantineModFile(id, reason)
+                output.put(result)
+                processed++
+                if (!result.optBoolean("ok", false)) failed = true
+            }
+            for ((id, reason) in deletions) {
+                if (failed) break
+                coroutineContext.ensureActive()
+                val result = quarantineModFile(id, reason, deleted = true)
+                output.put(result)
+                processed++
+                if (!result.optBoolean("ok", false)) failed = true
+            }
+            for ((id, action) in toggles) {
+                if (failed) break
+                coroutineContext.ensureActive()
+                val result = setModEnabled(id, action.first, action.second)
+                output.put(result)
+                processed++
+                if (!result.optBoolean("ok", false)) failed = true
+            }
+            for (id in restores) {
+                if (failed) break
+                coroutineContext.ensureActive()
+                val result = restoreQuarantinedMod(id)
+                output.put(result)
+                processed++
+                if (!result.optBoolean("ok", false)) failed = true
+            }
+            if (failed && processed < total) {
+                output.put(JSONObject().put("ok", false).put("skipped", total - processed)
+                    .put("error", "一个操作失败，已安全停止剩余批次。"))
+            }
+            output
+        }
+
+        var fileOperationsSucceeded = (0 until results.length()).all {
+            results.optJSONObject(it)?.optBoolean("ok", false) == true
+        }
+        if (fileOperationsSucceeded && launchSettingsChange != null) {
+            coroutineContext.ensureActive()
+            val settingResult = withContext(Dispatchers.Main.immediate) {
+                applyLaunchSettingsChange(launchSettingsChange)
+            }
+            results.put(settingResult)
+            fileOperationsSucceeded = settingResult.optBoolean("ok", false)
+        }
+        if (fileOperationsSucceeded && restoreLaunchSettings) {
+            coroutineContext.ensureActive()
+            val restoreResult = withContext(Dispatchers.Main.immediate) {
+                restoreLaunchSettingsBackup()
+            }
+            results.put(restoreResult)
+            fileOperationsSucceeded = restoreResult.optBoolean("ok", false)
+        }
+        if (permanentDeletes.isNotEmpty()) {
+            if (fileOperationsSucceeded) {
+                var processedPermanent = 0
+                for ((id, action) in permanentDeletes) {
+                    coroutineContext.ensureActive()
+                    val result = permanentlyDeleteModFile(id, action.first, action.second, action.third)
+                    results.put(result)
+                    processedPermanent++
+                    if (!result.optBoolean("ok", false)) {
+                        fileOperationsSucceeded = false
+                        if (processedPermanent < permanentDeletes.size) {
+                            results.put(JSONObject().put("ok", false)
+                                .put("skipped", permanentDeletes.size - processedPermanent)
+                                .put("error", "一个永久删除失败，已停止剩余不可逆操作。"))
+                        }
+                        break
+                    }
+                }
+            } else {
+                results.put(JSONObject().put("ok", false).put("skipped", permanentDeletes.size)
+                    .put("error", "前序操作未全部成功，已跳过永久删除。"))
+            }
+        }
+        blocked.forEach { message ->
+            results.put(JSONObject().put("ok", false).put("skipped", true).put("reason", message))
+        }
+
+        val allSucceeded = blocked.isEmpty() && fileOperationsSucceeded &&
+            (0 until results.length()).all { results.optJSONObject(it)?.optBoolean("ok", false) == true }
+        if (quarantine.isNotEmpty() || deletions.isNotEmpty() || permanentDeletes.isNotEmpty() ||
+            toggles.isNotEmpty() || restores.isNotEmpty()
+        ) {
+            withContext(Dispatchers.Main.immediate) {
+                localModScanContext = null
+                startDefaultLocalModScan()
+            }
+        }
+        val summary = buildString {
+            append("工作模式自动执行报告（授权快照取自任务开始前）：\n")
+            append(results.toString())
+            if (blocked.isNotEmpty()) {
+                append("\n\n未执行的未授权动作：\n")
+                append(blocked.joinToString("\n"))
+            }
+            append("\n\n状态：").append(if (allSucceeded) "授权范围内的操作已完成" else "部分动作未执行或执行失败")
+        }
+        appendWorkModeResult(summary)
+        statusView.text = if (allSucceeded) {
+            "工作任务完成 · 授权操作已自动执行"
+        } else {
+            "工作任务完成 · 有未授权或失败步骤，已记录并跳过"
+        }
+
+        if (!launchReason.isNullOrBlank()) {
+            if (!allSucceeded) {
+                appendWorkModeResult("启动验证已跳过：前置操作未全部成功或存在未授权步骤。")
+            } else {
+                val main = runCatching { MainActivity.getInstance() }.getOrNull()
+                val profile = runCatching { Profiles.getSelectedProfile() }.getOrNull()
+                val version = runCatching { Profiles.getSelectedVersion() }.getOrNull()
+                if (main != null && !main.isFinishing && !main.isDestroyed && profile != null && !version.isNullOrBlank()) {
+                    statusView.text = "工作模式正在通过 FCL 原生流程启动 $version…"
+                    SynLaunchTrace.markNextLaunchAsDiagnosticTest(applicationContext)
+                    Versions.launch(main, profile, version)
+                } else {
+                    appendWorkModeResult("启动验证未执行：当前没有可用的主启动器界面、配置或游戏版本。")
+                }
+            }
+        }
+    }
+
     private fun repairBatchRejection(
         additionalBytes: Long,
         storageDirectory: File?,
