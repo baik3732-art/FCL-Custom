@@ -662,6 +662,138 @@ class ChatGPTActivity : FCLActivity() {
             .show()
     }
 
+    private fun readWorkModeGrant(): SynWorkModePolicy.Grant {
+        val preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        return SynWorkModePolicy.Grant(
+            autoDownloads = preferences.getBoolean(KEY_WORK_AUTO_DOWNLOADS, false),
+            modManagement = preferences.getBoolean(KEY_WORK_AUTO_MOD_MANAGEMENT, false),
+            recoverableDelete = preferences.getBoolean(KEY_WORK_AUTO_RECOVERABLE_DELETE, false),
+            permanentDelete = preferences.getBoolean(KEY_WORK_AUTO_PERMANENT_DELETE, false),
+            launchSettings = preferences.getBoolean(KEY_WORK_AUTO_LAUNCH_SETTINGS, false),
+            launchTest = preferences.getBoolean(KEY_WORK_AUTO_LAUNCH_TEST, false)
+        )
+    }
+
+    private fun showWorkModePermissions() {
+        val preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val allowDownloads = CheckBox(this).apply {
+            text = "允许自动加入 SYN 原生下载队列"
+            isChecked = preferences.getBoolean(KEY_WORK_AUTO_DOWNLOADS, false)
+            setTextColor(Color.WHITE)
+            textSize = 14f
+        }
+        val allowModManagement = CheckBox(this).apply {
+            text = "允许自动启用/停用、隔离和恢复模组"
+            isChecked = preferences.getBoolean(KEY_WORK_AUTO_MOD_MANAGEMENT, false)
+            setTextColor(Color.WHITE)
+            textSize = 14f
+        }
+        val allowRecoverableDelete = CheckBox(this).apply {
+            text = "允许自动删除模组（移入可恢复回收区）"
+            isChecked = preferences.getBoolean(KEY_WORK_AUTO_RECOVERABLE_DELETE, false)
+            setTextColor(Color.WHITE)
+            textSize = 14f
+        }
+        val allowPermanentDelete = CheckBox(this).apply {
+            text = "允许自动永久删除模组（不可恢复）"
+            isChecked = preferences.getBoolean(KEY_WORK_AUTO_PERMANENT_DELETE, false)
+            setTextColor(Color.rgb(255, 170, 150))
+            textSize = 14f
+        }
+        val allowLaunchSettings = CheckBox(this).apply {
+            text = "允许自动修改白名单启动设置"
+            isChecked = preferences.getBoolean(KEY_WORK_AUTO_LAUNCH_SETTINGS, false)
+            setTextColor(Color.WHITE)
+            textSize = 14f
+        }
+        val allowLaunchTest = CheckBox(this).apply {
+            text = "允许 AI 自动启动 Minecraft 进行验证"
+            isChecked = preferences.getBoolean(KEY_WORK_AUTO_LAUNCH_TEST, false)
+            setTextColor(Color.WHITE)
+            textSize = 14f
+        }
+        val permanentPhrase = EditText(this).apply {
+            hint = "首次授权永久删除时输入：永久删除"
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            visibility = if (allowPermanentDelete.isChecked) View.VISIBLE else View.GONE
+        }
+        allowPermanentDelete.setOnCheckedChangeListener { _, checked ->
+            permanentPhrase.visibility = if (checked) View.VISIBLE else View.GONE
+        }
+        val explanation = TextView(this).apply {
+            text = "工作模式会持续运行后台任务。这里的授权会保存在本机，直到你回来关闭；每个任务开始时会读取一份权限快照。执行过程中不再逐项弹窗：允许的操作自动执行，不允许的操作跳过并记录，不会中途打断你补授权。\n\n模组管理只作用于 SYN 已扫描的 mods 目录 JAR，并继续执行路径、哈希、游戏运行状态和批量大小检查。可恢复删除仍会移入 SYN_AI_Quarantine。\n\n永久删除是最高风险权限：必须同时在“Agent 权限”中开启永久删除基础权限，并在这里首次授权时输入“永久删除”。一旦授权，工作任务可自动永久移除符合条件的模组，不再逐项弹窗。请只在确实需要时开启。\n\n启动验证会实际启动当前选中的 Minecraft 配置；启动设置只允许修改 SYN 白名单项目。下载授权只会把文件提交给 SYN 原生下载队列，不代表已安装或游戏已启动。"
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(4), dp(10), dp(4), dp(8))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            addView(explanation)
+            addView(allowDownloads)
+            addView(allowModManagement)
+            addView(allowRecoverableDelete)
+            addView(allowPermanentDelete)
+            addView(permanentPhrase)
+            addView(allowLaunchSettings)
+            addView(allowLaunchTest)
+        }
+        val scroll = ScrollView(this).apply {
+            addView(content)
+            isFillViewport = false
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("工作模式 · 预先授权")
+            .setView(scroll)
+            .setNeutralButton("Agent 基础权限", null)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("保存授权", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                dialog.dismiss()
+                showAgentPermissions()
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val allowRecoverable = allowRecoverableDelete.isChecked
+                val allowPermanent = allowPermanentDelete.isChecked
+                if (allowRecoverable && !preferences.getBoolean(KEY_ALLOW_AI_MOD_DELETE, false)) {
+                    allowRecoverableDelete.error = "请先在 Agent 基础权限中开启可恢复删除"
+                    statusView.text = "可恢复删除的基础权限尚未开启。"
+                    return@setOnClickListener
+                }
+                if (allowPermanent && !preferences.getBoolean(KEY_ALLOW_AI_MOD_PERMANENT_DELETE, false)) {
+                    allowPermanentDelete.error = "请先在 Agent 基础权限中开启永久删除"
+                    statusView.text = "永久删除的基础权限尚未开启。"
+                    return@setOnClickListener
+                }
+                val wasPermanentGranted = preferences.getBoolean(KEY_WORK_AUTO_PERMANENT_DELETE, false)
+                if (allowPermanent && !wasPermanentGranted &&
+                    !SynPermanentDeletePolicy.acceptsConfirmation(permanentPhrase.text.toString())
+                ) {
+                    permanentPhrase.error = "必须准确输入“永久删除”以完成预授权"
+                    return@setOnClickListener
+                }
+                preferences.edit()
+                    .putBoolean(KEY_WORK_AUTO_DOWNLOADS, allowDownloads.isChecked)
+                    .putBoolean(KEY_WORK_AUTO_MOD_MANAGEMENT, allowModManagement.isChecked)
+                    .putBoolean(KEY_WORK_AUTO_RECOVERABLE_DELETE, allowRecoverable)
+                    .putBoolean(KEY_WORK_AUTO_PERMANENT_DELETE, allowPermanent)
+                    .putBoolean(KEY_WORK_AUTO_LAUNCH_SETTINGS, allowLaunchSettings.isChecked)
+                    .putBoolean(KEY_WORK_AUTO_LAUNCH_TEST, allowLaunchTest.isChecked)
+                    .putBoolean(KEY_WORK_AUTH_CONFIGURED, true)
+                    .apply()
+                activeWorkGrant = readWorkModeGrant()
+                dialog.dismiss()
+                statusView.text = "工作模式授权已保存。之后的任务会按已授权范围自动执行，未授权操作会跳过。"
+            }
+        }
+        dialog.show()
+    }
+
     private fun showAvailableTools() {
         AlertDialog.Builder(this)
             .setTitle("SYN AI 工具")
