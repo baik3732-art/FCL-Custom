@@ -1,3 +1,39 @@
+## [1.3.10.1] - 2026-12-28
+
+### 中文
+
+#### SYN AI 独立永久删除权限
+1. 新增独立的“允许 AI 永久删除模组”权限开关，默认关闭；与现有“允许 AI 删除模组（可恢复删除）”互不影响。
+2. 新增 `propose_mod_permanent_delete` 工具，仅在独立权限开启且本机模组扫描清单可用时提供；只能引用扫描生成的 file_id，目标必须是已扫描 `mods` 目录中的普通 JAR / `.jar.disabled` 文件。
+3. 永久删除提议只暂存文件 ID、理由和 SHA-256 快照，不会在 AI 工具调用阶段修改文件；若文件在确认前发生变化，执行阶段拒绝删除。
+4. 原生确认界面逐项列出永久删除文件；第一层确认整批操作，第二层必须准确输入“永久删除”。取消第二层会取消本批全部操作。
+5. 永久删除执行时再次检查独立权限、Minecraft 游戏运行状态、文件路径、读写权限、Android 共享存储权限及文件哈希；游戏运行时拒绝修改。
+6. 永久删除不移动到 `SYN_AI_Quarantine`，不建立可恢复备份；成功后写入本地审计记录并从扫描缓存移除。Android 普通文件删除不等同于闪存安全擦除。
+7. 永久删除使用单独策略类和单元测试；保留原有可恢复删除流程不变。
+8. 更新为 1.3.10.1 / versionCode 13101。
+
+#### 验证边界
+- 需要 GitHub Actions 编译和专项 JVM 测试通过。
+- 需要在 HONOR Android 15 真机验证：默认关闭、单独开启、双重确认、确认词错误/取消、文件哈希变化、权限关闭、游戏运行锁定和实际删除审计。
+- PR 保持 Draft；未经 CI 和真机验证，不合并、不发布正式版。
+
+### English
+
+#### Separate SYN AI permanent-delete permission
+1. Add a dedicated “Allow AI to permanently delete mods” switch, default OFF and independent of recoverable deletion.
+2. Add `propose_mod_permanent_delete`, exposed only when the separate permission is enabled and the local mod inventory is available. It accepts scanner-generated file IDs only and targets regular JAR / `.jar.disabled` files inside scanned `mods` directories.
+3. The proposal stages the file ID, reason and SHA-256 snapshot only. No file is changed during tool execution; a changed file is rejected at execution time.
+4. The native approval UI itemizes every permanent-delete target. The user must approve the batch, then type the exact phrase “永久删除”. Cancelling the second confirmation cancels the entire batch.
+5. Execution rechecks the permission, game-session lock, path, read/write access, Android shared-storage permission and SHA-256. Mutations are blocked while Minecraft is running.
+6. Permanent deletion does not enter `SYN_AI_Quarantine` and creates no recoverable backup. Successful removals are audited locally and removed from the inventory cache. Normal Android file deletion is not forensic secure erasure.
+7. Add a dedicated pure policy class and JVM tests while preserving the existing recoverable-delete flow.
+8. Bump to 1.3.10.1 / versionCode 13101.
+
+#### Validation boundary
+- GitHub Actions compilation and focused JVM tests must pass.
+- HONOR Android 15 device verification remains required for default-off, separate opt-in, double confirmation, wrong phrase/cancel, changed file hash, permission revocation, game-running lockout and audit behavior.
+- Keep the PR in Draft; do not merge or publish an unverified release.
+
 ## [1.3.10.0] - 2026-12-27
 
 ### 中文
