@@ -3014,7 +3014,7 @@ class ChatGPTActivity : FCLActivity() {
             }
 
             runOnUiThread {
-                statusView.text = "SYN AI 正在执行资源工具…"
+                statusView.text = if (workMode) "工作模式正在执行工具步骤…" else "SYN AI 正在执行资源工具…"
             }
             for (index in 0 until calls.length()) {
                 val call = calls.optJSONObject(index) ?: continue
@@ -3028,6 +3028,10 @@ class ChatGPTActivity : FCLActivity() {
                 } catch (_: Exception) {
                     throw IllegalStateException("AI 工具参数不是有效 JSON：" + name)
                 }
+                SynAgentRuntime.updateProgress(
+                    applicationContext,
+                    (if (workMode) "工作模式" else "SYN AI") + "正在调用工具：" + name
+                )
                 val result = if (executedToolCalls >= maxToolCalls) {
                     JSONObject().put("ok", false).put("error", "本轮工具调用已达到安全上限，请缩小任务或分多轮进行。")
                 } else {
@@ -4251,7 +4255,7 @@ class ChatGPTActivity : FCLActivity() {
             main.window.decorView.postDelayed({
                 try {
                     manager.downloadUI.getDownloadPage().openAiResult(entry.mod, entry.pageId)
-                    finish()
+                    if (!workModeEnabled) finish()
                 } catch (error: Exception) {
                     addMessage("SYN AI", "无法打开 SYN 原生详情页：" + (error.message ?: error.javaClass.simpleName))
                 }
