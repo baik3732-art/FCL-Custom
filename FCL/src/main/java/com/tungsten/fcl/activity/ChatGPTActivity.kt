@@ -913,6 +913,9 @@ class ChatGPTActivity : FCLActivity() {
             statusView.text = "已有 SYN AI 后台任务正在运行；请先等待或停止现有任务。"
             return
         }
+        val taskIsWorkMode = workModeEnabled
+        val taskWorkGrant = if (taskIsWorkMode) readWorkModeGrant() else SynWorkModePolicy.Grant()
+        activeWorkGrant = taskWorkGrant
         busy = true
         sendButton.isEnabled = false
         setPlusMenuExpanded(false)
@@ -944,7 +947,7 @@ class ChatGPTActivity : FCLActivity() {
                 diagnosticRescanCount = 0
                 statusView.text = "SYN AI 正在自主取证：可继续读取日志、配置和设备运行环境…"
                 val answer = withContext(Dispatchers.IO) {
-                    runAgentTurn(localMods, treeUri, diagnosticReport) { delta ->
+                    runAgentTurn(localMods, treeUri, diagnosticReport, workMode = taskIsWorkMode) { delta ->
                         appendStreamingChunk(delta)
                     }
                 }
@@ -952,7 +955,7 @@ class ChatGPTActivity : FCLActivity() {
                 history += JSONObject().put("role", "assistant").put("content", answer)
                 persistHistory()
                 statusView.text = "自主诊断完成 · 已生成证据链与受控修复建议"
-                confirmDiagnosticActionsIfRequested()
+                if (taskIsWorkMode) executeWorkModePendingActions(taskWorkGrant) else confirmDiagnosticActionsIfRequested()
             } catch (error: CancellationException) {
                 finishStreamingBubble(streamingText.toString())
                 pendingModQuarantineActions.clear()
@@ -980,6 +983,7 @@ class ChatGPTActivity : FCLActivity() {
                 pendingLaunchSettingsRestore = false
             } finally {
                 activeDiagnosticTreeUri = null
+                activeWorkGrant = SynWorkModePolicy.Grant()
                 busy = false
                 sendButton.isEnabled = true
                 window.decorView.post { showPendingAgentActionsIfReady() }
@@ -2942,7 +2946,7 @@ class ChatGPTActivity : FCLActivity() {
         if (workMode) {
             val grant = activeWorkGrant
             val authorizationSummary = buildString {
-                append("\\n\\n【SYN_WORK_MODE_PREAUTH】你正在工作模式中，当前任务权限已经在开始前冻结；任务执行期间不再询问用户。已授权：")
+                append("\n\n【SYN_WORK_MODE_PREAUTH】你正在工作模式中，当前任务权限已经在开始前冻结；任务执行期间不再询问用户。已授权：")
                 append("下载=").append(grant.autoDownloads)
                 append("，模组启停/隔离/恢复=").append(grant.modManagement)
                 append("，可恢复删除=").append(grant.recoverableDelete)
@@ -4301,6 +4305,8 @@ class ChatGPTActivity : FCLActivity() {
     companion object {
         private const val MAX_TOOL_ROUNDS = 5
         private const val MAX_TOOL_CALLS = 24
+        private const val MAX_WORK_TOOL_ROUNDS = 12
+        private const val MAX_WORK_TOOL_CALLS = 64
         private const val MAX_PENDING_DOWNLOADS = 12
         private const val MAX_PERSISTED_MESSAGES = 80
         private const val MAX_LOCAL_MODS_TO_ANALYZE = 200
@@ -4308,6 +4314,16 @@ class ChatGPTActivity : FCLActivity() {
         private const val MAX_DUPLICATE_HASH_BYTES = 256L * 1024L * 1024L
         private const val PREFS_NAME = "syn_ai_conversation"
         private const val KEY_HISTORY = "active_history"
+        private const val KEY_NORMAL_HISTORY = "normal_history"
+        private const val KEY_WORK_HISTORY = "work_history"
+        private const val KEY_ACTIVE_MODE = "active_mode_work"
+        private const val KEY_WORK_AUTH_CONFIGURED = "work_mode_authorization_configured"
+        private const val KEY_WORK_AUTO_DOWNLOADS = "work_auto_downloads"
+        private const val KEY_WORK_AUTO_MOD_MANAGEMENT = "work_auto_mod_management"
+        private const val KEY_WORK_AUTO_RECOVERABLE_DELETE = "work_auto_recoverable_delete"
+        private const val KEY_WORK_AUTO_PERMANENT_DELETE = "work_auto_permanent_delete"
+        private const val KEY_WORK_AUTO_LAUNCH_SETTINGS = "work_auto_launch_settings"
+        private const val KEY_WORK_AUTO_LAUNCH_TEST = "work_auto_launch_test"
         private const val KEY_DEEP_THINKING = "deep_thinking_enabled"
         private const val KEY_DIAGNOSTIC_TREE_URI = "diagnostic_tree_uri"
         private const val KEY_DIAGNOSTIC_TREE_NAME = "diagnostic_tree_name"
