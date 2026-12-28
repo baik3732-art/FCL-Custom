@@ -412,7 +412,8 @@ class LauncherHelper(
                 MainActivity.getInstance().mediaPlayer = null
                 MainActivity.getInstance().binding.videoView.stopPlayback()
             }
-            if (context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            if (!SynLaunchTrace.isActiveDiagnosticTest() &&
+                context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
                     .getBoolean("autoExitLauncher", false)
             ) {
                 FCLApp.getActivity()?.finish()
