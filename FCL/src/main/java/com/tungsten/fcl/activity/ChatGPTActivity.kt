@@ -86,6 +86,8 @@ class ChatGPTActivity : FCLActivity() {
     private var activeWorkGrant = SynWorkModePolicy.Grant()
     private lateinit var normalModeTab: Button
     private lateinit var workModeTab: Button
+    private var modeTabsView: View? = null
+    private var modeSwipeStartedOnTabs = false
     private lateinit var workPermissionsButton: Button
     private var workModeHintView: TextView? = null
     private var selectedAttachmentUri: Uri? = null
@@ -314,14 +316,18 @@ class ChatGPTActivity : FCLActivity() {
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                     gestureStartX = event.x
                     gestureStartY = event.y
+                    modeSwipeStartedOnTabs = modeTabsView?.let {
+                        event.y >= it.top.toFloat() && event.y <= it.bottom.toFloat()
+                    } == true
                 }
                 val handled = super.dispatchTouchEvent(event)
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
                     val dx = event.x - gestureStartX
                     val dy = event.y - gestureStartY
-                    if (abs(dx) > dp(88) && abs(dx) > abs(dy) * 1.5f) {
+                    if (modeSwipeStartedOnTabs && abs(dx) > dp(88) && abs(dx) > abs(dy) * 1.5f) {
                         switchWorkMode(dx < 0f)
                     }
+                    modeSwipeStartedOnTabs = false
                 }
                 return handled
             }
@@ -371,6 +377,7 @@ class ChatGPTActivity : FCLActivity() {
         modeTabs.addView(workModeTab, LinearLayout.LayoutParams(0, dp(40), 1f))
         modeTabs.addView(workPermissionsButton, LinearLayout.LayoutParams(dp(92), dp(40)))
         root.addView(modeTabs)
+        modeTabsView = modeTabs
 
         statusView = TextView(this).apply {
             textSize = 11f
@@ -603,7 +610,7 @@ class ChatGPTActivity : FCLActivity() {
             setPadding(dp(8), dp(12), dp(8), dp(12))
         }
         val explanation = TextView(this).apply {
-            text = "Agent 可管理本机已扫描模组：启用/停用、隔离、可恢复删除与恢复。可恢复删除会移入 SYN_AI_Quarantine 并保留 SHA-256 备份。\n\n永久删除是独立高风险权限，默认关闭；开启后仍须先确认普通操作批次，再输入“永久删除”进行第二次确认。永久删除直接移除文件，不进入回收区，SYN 无法恢复；这不是对闪存进行取证级安全擦除。\n\n所有文件修改仅限已扫描 mods 目录中的 JAR，Minecraft 运行期间禁止改动模组。文件访问仍受 Android 系统授权和应用沙箱限制；不开放 Root、Shell、世界存档、账号/API Key、任意配置写入或 JAR 二进制改写。"
+            text = "Agent 可管理本机已扫描模组：启用/停用、隔离、可恢复删除与恢复。可恢复删除会移入 SYN_AI_Quarantine 并保留 SHA-256 备份。\n\n永久删除是独立高风险权限，默认关闭。普通模式每批需要第二次确认；工作模式必须另行预授权并输入“永久删除”，之后仅对已授权任务自动执行。永久删除直接移除文件，不进入回收区，SYN 无法恢复；这不是对闪存进行取证级安全擦除。\n\n所有文件修改仅限已扫描 mods 目录中的 JAR，Minecraft 运行期间禁止改动模组。文件访问仍受 Android 系统授权和应用沙箱限制；不开放 Root、Shell、世界存档、账号/API Key、任意配置写入或 JAR 二进制改写。"
             textSize = 12f
             setTextColor(Color.LTGRAY)
             setPadding(dp(8), dp(4), dp(8), dp(12))
