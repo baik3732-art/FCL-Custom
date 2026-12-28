@@ -36,6 +36,7 @@ import com.tungsten.fcl.ui.account.ApiSettingsDialog
 import com.tungsten.fcl.ui.download.DownloadUI
 import com.tungsten.fcl.ui.version.Versions
 import com.tungsten.fcl.game.SynLaunchTrace
+import com.tungsten.fcl.game.SynDiagnosticLaunchTestPolicy
 import com.mio.service.GameService
 import com.tungsten.fclcore.mod.RemoteMod
 import com.tungsten.fclcore.mod.RemoteModRepository
@@ -1595,9 +1596,9 @@ class ChatGPTActivity : FCLActivity() {
 
             val exitResult = SynLaunchTrace.awaitDiagnosticTestFinished(testId)
             return when {
-                exitResult == "diagnostic_game_vm_exit_code_0" ->
+                SynDiagnosticLaunchTestPolicy.isSuccessfulExit(exitResult) ->
                     "Minecraft 测试已结束：游戏 JVM 正常退出（exit code 0）。SYN 已保留 Agent 进程并返回 AI 工作区。"
-                exitResult?.startsWith("diagnostic_game_vm_exit_code_") == true ->
+                SynDiagnosticLaunchTestPolicy.isGameJvmExit(exitResult) ->
                     "Minecraft 测试已结束：游戏 JVM 异常退出（$exitResult）。SYN 已保留 Agent 进程并返回 AI 工作区，可以继续检查启动日志。"
                 else ->
                     "Minecraft 测试未能正常完成：${exitResult ?: "没有收到游戏退出事件"}。SYN 没有强制结束游戏进程。"
