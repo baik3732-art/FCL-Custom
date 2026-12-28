@@ -98,7 +98,7 @@ class ChatGPTActivity : FCLActivity() {
     private val agentModFileCache = ConcurrentHashMap<String, File>()
     private val pendingModQuarantineActions = LinkedHashMap<String, String>()
     private val pendingModDeleteActions = LinkedHashMap<String, String>()
-    private val pendingModPermanentDeleteActions = LinkedHashMap<String, String>()
+    private val pendingModPermanentDeleteActions = LinkedHashMap<String, Pair<String, String>>()
     private val pendingModRestoreActions = LinkedHashSet<String>()
     private val pendingModToggleActions = LinkedHashMap<String, Pair<Boolean, String>>()
     private val pendingDownloads = LinkedHashMap<String, Pair<String, String>>()
@@ -801,11 +801,11 @@ class ChatGPTActivity : FCLActivity() {
             }
             if (permanentDeletes.isNotEmpty()) {
                 append("⚠ 永久删除模组（不可恢复；直接从文件系统移除，不进入回收区）：\n")
-                permanentDeletes.forEach { (id, reason) ->
+                permanentDeletes.forEach { (id, action) ->
                     val file = agentModFileCache[id]
                     append("• 模组：").append(file?.name ?: id).append('\n')
                     append("  大小：").append(file?.length() ?: 0L).append(" bytes\n")
-                    append("  原因：").append(reason).append('\n')
+                    append("  原因：").append(action.first).append('\n')
                 }
                 append('\n')
             }
@@ -941,9 +941,9 @@ class ChatGPTActivity : FCLActivity() {
                     }
                     if (permanentDeletes.isNotEmpty()) {
                         if (fileOperationsSucceeded) {
-                            for ((id, reason) in permanentDeletes) {
+                            for ((id, action) in permanentDeletes) {
                                 coroutineContext.ensureActive()
-                                val result = permanentlyDeleteModFile(id, reason)
+                                val result = permanentlyDeleteModFile(id, action.first, action.second)
                                 results.put(result)
                                 if (!result.optBoolean("ok", false)) {
                                     fileOperationsSucceeded = false
@@ -1000,7 +1000,7 @@ class ChatGPTActivity : FCLActivity() {
                         .setTitle("第二次确认：永久删除不可恢复")
                         .setMessage(buildString {
                             append("以下 ").append(permanentDeletes.size).append(" 个模组将被直接从文件系统移除，不会进入 SYN_AI_Quarantine，也无法通过 SYN 恢复：\n\n")
-                            permanentDeletes.forEach { (id, reason) ->
+                            permanentDeletes.forEach { (id, _) ->
                                 val file = agentModFileCache[id]
                                 append("• ").append(file?.name ?: id)
                                     .append("（").append(file?.length() ?: 0L).append(" bytes）\n")
@@ -1170,7 +1170,7 @@ class ChatGPTActivity : FCLActivity() {
             .put("note", if (deleted) "模组已从 mods 目录移出并放入可恢复回收区；可使用 restore_quarantined_mod 恢复，未永久删除。" else "原模组已移出 mods 目录，备份保存在 SYN_AI_Quarantine；可使用 restore_quarantined_mod 回滚。")
     }
 
-    private fun permanentlyDeleteModFile(fileId: String, reason: String): JSONObject {
+    private fun permanentlyDeleteModFile(fileId: String, reason: String, expectedSha256: String): JSONObject {
         val permissionEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
             .getBoolean(KEY_ALLOW_AI_MOD_PERMANENT_DELETE, false)
         if (!permissionEnabled) {
@@ -1213,6 +1213,10 @@ class ChatGPTActivity : FCLActivity() {
         }
         val originalHash = runCatching { sha256(source) }.getOrElse {
             return JSONObject().put("ok", false).put("file_id", fileId).put("error", "无法计算原文件 SHA-256；未执行删除。")
+        }
+        if (originalHash != expectedSha256) {
+            return JSONObject().put("ok", false).put("file_id", fileId)
+                .put("error", "模组文件自 AI 提出操作后发生变化；为避免误删新文件，已取消永久删除，请重新扫描。")
         }
         val auditBase = JSONObject()
             .put("action", "permanent_delete")
@@ -3152,7 +3156,7 @@ class ChatGPTActivity : FCLActivity() {
                         val error = when {
                             !valid -> "模组 file_id 不存在、已过期或不是已扫描 JAR。"
                             isEnabled == enabled -> "模组当前已经处于目标状态。"
-                            pendingModToggleActions.containsKey(id) || pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) -> "该模组已在本批次安排其他操作。"
+                            pendingModToggleActions.containsKey(id) || pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) || pendingModPermanentDeleteActions.containsKey(id) -> "该模组已在本批次安排其他操作。"
                             else -> repairBatchRejection(file?.length() ?: 0L, file?.parentFile)
                         }
                         if (error == null) {
@@ -3292,10 +3296,16 @@ class ChatGPTActivity : FCLActivity() {
                             if (batchError != null) {
                                 results.put(JSONObject().put("ok", false).put("file_id", id).put("error", batchError))
                             } else {
-                                pendingModPermanentDeleteActions[id] = reason
-                                staged++
-                                results.put(JSONObject().put("ok", true).put("file_id", id).put("confirmation_required", true)
-                                    .put("permanent", true).put("recoverable", false))
+                                val stagedHash = runCatching { sha256(source) }.getOrNull()
+                                if (stagedHash == null) {
+                                    results.put(JSONObject().put("ok", false).put("file_id", id)
+                                        .put("error", "无法计算模组 SHA-256，不能安全暂存永久删除。"))
+                                } else {
+                                    pendingModPermanentDeleteActions[id] = Pair(reason, stagedHash)
+                                    staged++
+                                    results.put(JSONObject().put("ok", true).put("file_id", id).put("confirmation_required", true)
+                                        .put("permanent", true).put("recoverable", false))
+                                }
                             }
                         } else {
                             results.put(JSONObject().put("ok", false).put("file_id", id)
