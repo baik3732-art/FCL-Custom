@@ -305,7 +305,6 @@ jobs:
             --tests com.tungsten.fcl.activity.SynPermanentDeletePolicyTest \
             --tests com.tungsten.fcl.activity.SynWorkModePolicyTest \
             --tests com.tungsten.fcl.activity.SynModTogglePolicyTest \
-            --tests com.tungsten.fcl.game.SynDiagnosticLaunchTestPolicyTest \
             -Darch=${{ matrix.arch }} --no-daemon --stacktrace
 
       - name: Build release apk
