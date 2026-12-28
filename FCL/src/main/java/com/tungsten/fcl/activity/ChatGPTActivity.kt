@@ -979,7 +979,20 @@ class ChatGPTActivity : FCLActivity() {
                 history += JSONObject().put("role", "assistant").put("content", answer)
                 persistHistory()
                 statusView.text = "自主诊断完成 · 已生成证据链与受控修复建议"
-                if (taskIsWorkMode) executeWorkModePendingActions(taskWorkGrant) else confirmDiagnosticActionsIfRequested()
+                if (taskIsWorkMode) {
+                    executeWorkModePendingActions(taskWorkGrant)
+                    val downloadRequests = pendingDownloads.values.toList()
+                    pendingDownloads.clear()
+                    if (downloadRequests.isNotEmpty()) {
+                        if (SynWorkModePolicy.allows(taskWorkGrant, SynWorkModePolicy.Action.DOWNLOAD)) {
+                            confirmNativeDownloads(downloadRequests, autoApprove = true)
+                        } else {
+                            appendWorkModeResult("故障分析暂存了下载请求，但工作模式未预授权自动下载；文件没有加入队列。")
+                        }
+                    }
+                } else {
+                    confirmDiagnosticActionsIfRequested()
+                }
             } catch (error: CancellationException) {
                 finishStreamingBubble(streamingText.toString())
                 pendingModQuarantineActions.clear()
