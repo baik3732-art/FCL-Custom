@@ -4129,7 +4129,10 @@ class ChatGPTActivity : FCLActivity() {
             .put("versions", versions)
     }
 
-    private fun confirmNativeDownloads(requests: List<Pair<String, String>>) {
+    private fun confirmNativeDownloads(
+        requests: List<Pair<String, String>>,
+        autoApprove: Boolean = false
+    ) {
         val targets = requests.mapNotNull { request ->
             val entry = SynAiResourceCache.get(request.first) ?: return@mapNotNull null
             val version = SynAiResourceCache.getVersion(request.first, request.second) ?: return@mapNotNull null
@@ -4138,7 +4141,12 @@ class ChatGPTActivity : FCLActivity() {
             AiDownloadTarget(entry, version, file.filename().orEmpty().replace('\\', '/').substringAfterLast('/'))
         }
         if (targets.isEmpty()) {
-            addMessage("SYN AI", "批量下载清单中的文件均已失效，请重新搜索并查询版本。")
+            val message = "批量下载清单中的文件均已失效，请重新搜索并查询版本。"
+            if (autoApprove) appendWorkModeResult(message) else addMessage("SYN AI", message)
+            return
+        }
+        if (autoApprove) {
+            submitNativeDownloads(targets, closeActivityWhenDone = false)
             return
         }
         val invalidCount = requests.size - targets.size
@@ -4152,53 +4160,61 @@ class ChatGPTActivity : FCLActivity() {
             .setTitle("批量确认下载（" + targets.size + " 个文件）")
             .setMessage(message + "\n\n确认后，所有有效文件将加入 SYN 原生下载队列。")
             .setPositiveButton("全部加入下载队列") { _, _ ->
-                try {
-                    val main = MainActivity.getInstance()
-                    val manager = main.uiManager
-                    manager.switchUI(manager.downloadUI)
-                    main.window.decorView.postDelayed({
-                        val submitted = ArrayList<String>()
-                        val failures = ArrayList<String>()
-                        targets.groupBy { it.entry.pageId }.forEach { (pageId, group) ->
-                            try {
-                                manager.downloadUI.showDownloadPage(pageId)
-                                val uniqueGroup = group.distinctBy { it.filename }
-                                val queuedNames = manager.downloadUI.downloadPage
-                                    .downloadAiVersionsBatch(uniqueGroup.map { it.version }, pageId)
-                                submitted.addAll(queuedNames)
-                                val queuedSet = queuedNames.toSet()
-                                failures.addAll(uniqueGroup.filterNot { queuedSet.contains(it.filename) }.map {
-                                    it.filename + "：文件名重复、文件已存在或任务参数无效"
-                                })
-                            } catch (error: Exception) {
-                                failures.addAll(group.map {
-                                    it.filename + "：" + (error.message ?: error.javaClass.simpleName)
-                                })
-                            }
-                        }
-                        val report = buildString {
-                            append("批量提交完成：成功加入 ").append(submitted.size).append(" 个文件。")
-                            if (failures.isNotEmpty()) {
-                                append("\n提交失败 ").append(failures.size).append(" 个：\n")
-                                append(failures.joinToString("\n"))
-                            }
-                            if (submitted.isNotEmpty()) {
-                                append("\n下载任务已交给 SYN 原生队列；实际完成状态以下载中心为准。")
-                            }
-                        }
-                        history += JSONObject().put("role", "assistant").put("content", report)
-                        persistHistory()
-                        addMessage("SYN AI", report)
-                        if (submitted.isNotEmpty()) finish()
-                    }, 450)
-                } catch (error: Exception) {
-                    addMessage("SYN AI", "无法连接 SYN 原生下载器：" + (error.message ?: error.javaClass.simpleName))
-                }
+                submitNativeDownloads(targets, closeActivityWhenDone = true)
             }
             .setNegativeButton("取消") { _, _ ->
                 addMessage("SYN AI", "已取消整批下载，没有提交任何文件。")
             }
             .show()
+    }
+
+    private fun submitNativeDownloads(
+        targets: List<AiDownloadTarget>,
+        closeActivityWhenDone: Boolean
+    ) {
+        try {
+            val main = MainActivity.getInstance()
+            val manager = main.uiManager
+            manager.switchUI(manager.downloadUI)
+            main.window.decorView.postDelayed({
+                val submitted = ArrayList<String>()
+                val failures = ArrayList<String>()
+                targets.groupBy { it.entry.pageId }.forEach { (pageId, group) ->
+                    try {
+                        manager.downloadUI.showDownloadPage(pageId)
+                        val uniqueGroup = group.distinctBy { it.filename }
+                        val queuedNames = manager.downloadUI.downloadPage
+                            .downloadAiVersionsBatch(uniqueGroup.map { it.version }, pageId)
+                        submitted.addAll(queuedNames)
+                        val queuedSet = queuedNames.toSet()
+                        failures.addAll(uniqueGroup.filterNot { queuedSet.contains(it.filename) }.map {
+                            it.filename + "：文件名重复、文件已存在或任务参数无效"
+                        })
+                    } catch (error: Exception) {
+                        failures.addAll(group.map {
+                            it.filename + "：" + (error.message ?: error.javaClass.simpleName)
+                        })
+                    }
+                }
+                val report = buildString {
+                    append("批量提交完成：成功加入 ").append(submitted.size).append(" 个文件。")
+                    if (failures.isNotEmpty()) {
+                        append("\n提交失败 ").append(failures.size).append(" 个：\n")
+                        append(failures.joinToString("\n"))
+                    }
+                    if (submitted.isNotEmpty()) {
+                        append("\n下载任务已交给 SYN 原生队列；实际完成状态以下载中心为准。")
+                    }
+                }
+                history += JSONObject().put("role", "assistant").put("content", report)
+                persistHistory()
+                addMessage(if (workModeEnabled) "SYN AI · 工作模式" else "SYN AI", report)
+                if (closeActivityWhenDone && submitted.isNotEmpty()) finish()
+            }, if (closeActivityWhenDone) 450L else 250L)
+        } catch (error: Exception) {
+            val message = "无法连接 SYN 原生下载器：" + (error.message ?: error.javaClass.simpleName)
+            if (closeActivityWhenDone) addMessage("SYN AI", message) else appendWorkModeResult(message)
+        }
     }
 
     private fun openNativeResource(resultId: String) {
