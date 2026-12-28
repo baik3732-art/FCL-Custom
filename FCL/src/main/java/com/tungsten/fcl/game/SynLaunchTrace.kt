@@ -24,6 +24,8 @@ import com.tungsten.fclauncher.utils.FCLPath
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Small, local-only launch timeline used by SYN's diagnostic agent.
@@ -36,6 +38,7 @@ object SynLaunchTrace {
     private const val PREFS_NAME = "syn_launch_trace"
     private const val KEY_PENDING_DIAGNOSTIC = "pending_diagnostic_launch"
     private const val KEY_PENDING_TIMESTAMP = "pending_diagnostic_timestamp"
+    private const val KEY_PENDING_DIAGNOSTIC_ID = "pending_diagnostic_id"
     private const val MAX_TRACE_BYTES = 256L * 1024L
     private const val MAX_RETAINED_LINES = 160
 
@@ -45,14 +48,61 @@ object SynLaunchTrace {
     private var activeVersion: String? = null
     @Volatile
     private var activeDiagnosticTest = false
+    @Volatile
+    private var activeDiagnosticTestId: String? = null
 
+    private data class DiagnosticWaiter(
+        val started: CompletableDeferred<Boolean> = CompletableDeferred(),
+        val finished: CompletableDeferred<String> = CompletableDeferred()
+    )
+
+    private val diagnosticWaiters = ConcurrentHashMap<String, DiagnosticWaiter>()
+
+    /**
+     * Mark exactly the next FCL launch as an AI test and return its correlation ID.
+     * The ID lets the foreground Agent wait for the matching game-session lifecycle.
+     */
     @Synchronized
-    fun markNextLaunchAsDiagnosticTest(context: Context) {
+    fun markNextLaunchAsDiagnosticTest(context: Context): String {
+        val id = UUID.randomUUID().toString().replace("-", "").take(16)
+        diagnosticWaiters[id] = DiagnosticWaiter()
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_PENDING_DIAGNOSTIC, true)
             .putLong(KEY_PENDING_TIMESTAMP, System.currentTimeMillis())
+            .putString(KEY_PENDING_DIAGNOSTIC_ID, id)
             .apply()
+        return id
     }
+
+    suspend fun awaitDiagnosticGameStarted(testId: String): Boolean =
+        diagnosticWaiters[testId]?.started?.await() ?: false
+
+    suspend fun awaitDiagnosticTestFinished(testId: String): String? =
+        diagnosticWaiters[testId]?.finished?.await()
+
+    fun releaseDiagnosticTest(testId: String) {
+        diagnosticWaiters.remove(testId)
+    }
+
+    @Synchronized
+    fun cancelPendingDiagnosticTest(context: Context, testId: String) {
+        val preferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (preferences.getString(KEY_PENDING_DIAGNOSTIC_ID, null) == testId) {
+            preferences.edit()
+                .remove(KEY_PENDING_DIAGNOSTIC)
+                .remove(KEY_PENDING_TIMESTAMP)
+                .remove(KEY_PENDING_DIAGNOSTIC_ID)
+                .apply()
+        }
+        diagnosticWaiters[testId]?.let {
+            it.started.complete(false)
+            it.finished.complete("diagnostic_launch_not_started")
+        }
+    }
+
+    @JvmStatic
+    fun isActiveDiagnosticTest(): Boolean =
+        activeDiagnosticTest && !activeDiagnosticTestId.isNullOrBlank()
 
     @Synchronized
     fun begin(context: Context, version: String) {
@@ -61,11 +111,15 @@ object SynLaunchTrace {
         }
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val pendingAt = prefs.getLong(KEY_PENDING_TIMESTAMP, 0L)
+        val pendingId = prefs.getString(KEY_PENDING_DIAGNOSTIC_ID, null)
         activeDiagnosticTest = prefs.getBoolean(KEY_PENDING_DIAGNOSTIC, false) &&
-            System.currentTimeMillis() - pendingAt in 0..(10 * 60 * 1000L)
+            System.currentTimeMillis() - pendingAt in 0..(10 * 60 * 1000L) &&
+            !pendingId.isNullOrBlank()
+        activeDiagnosticTestId = if (activeDiagnosticTest) pendingId else null
         prefs.edit()
             .remove(KEY_PENDING_DIAGNOSTIC)
             .remove(KEY_PENDING_TIMESTAMP)
+            .remove(KEY_PENDING_DIAGNOSTIC_ID)
             .apply()
         activeSessionId = UUID.randomUUID().toString().replace("-", "").take(12)
         activeVersion = version.take(80)
@@ -76,15 +130,28 @@ object SynLaunchTrace {
     fun record(context: Context, stage: String) {
         if (activeSessionId == null) return
         append(context, stage.take(80))
+        if (stage == "game_service_started") {
+            activeDiagnosticTestId?.let { id ->
+                diagnosticWaiters[id]?.started?.complete(true)
+            }
+        }
     }
 
     @Synchronized
     fun finish(context: Context, result: String) {
         if (activeSessionId == null) return
         append(context, "launch_$result".take(80))
+        val diagnosticId = activeDiagnosticTestId
         activeSessionId = null
         activeVersion = null
         activeDiagnosticTest = false
+        activeDiagnosticTestId = null
+        if (!diagnosticId.isNullOrBlank()) {
+            diagnosticWaiters[diagnosticId]?.let { waiter ->
+                waiter.started.complete(false)
+                waiter.finished.complete(result)
+            }
+        }
     }
 
     private fun append(context: Context, stage: String) {
