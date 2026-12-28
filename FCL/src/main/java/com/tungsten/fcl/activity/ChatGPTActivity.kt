@@ -740,6 +740,8 @@ class ChatGPTActivity : FCLActivity() {
                 persistHistory()
                 statusView.text = "故障分析未完成 · 请检查目录授权、API 设置和网络"
                 pendingModQuarantineActions.clear()
+                pendingModDeleteActions.clear()
+                pendingModPermanentDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingModToggleActions.clear()
                 pendingLaunchTestReason = null
@@ -997,6 +999,7 @@ class ChatGPTActivity : FCLActivity() {
                         setSingleLine(true)
                     }
                     val secondDialog = AlertDialog.Builder(this)
+                        .setCancelable(false)
                         .setTitle("第二次确认：永久删除不可恢复")
                         .setMessage(buildString {
                             append("以下 ").append(permanentDeletes.size).append(" 个模组将被直接从文件系统移除，不会进入 SYN_AI_Quarantine，也无法通过 SYN 恢复：\n\n")
@@ -1042,7 +1045,11 @@ class ChatGPTActivity : FCLActivity() {
             .show()
     }
 
-    private fun repairBatchRejection(additionalBytes: Long, storageDirectory: File?): String? {
+    private fun repairBatchRejection(
+        additionalBytes: Long,
+        storageDirectory: File?,
+        requiresAvailableSpace: Boolean = true
+    ): String? {
         var queuedBytes = 0L
         (pendingModQuarantineActions.keys + pendingModDeleteActions.keys + pendingModPermanentDeleteActions.keys).forEach { id ->
             queuedBytes = (queuedBytes + (agentModFileCache[id]?.length() ?: 0L)).coerceAtMost(Long.MAX_VALUE)
@@ -1064,7 +1071,7 @@ class ChatGPTActivity : FCLActivity() {
             pendingModQuarantineActions.size + pendingModDeleteActions.size + pendingModPermanentDeleteActions.size + pendingModRestoreActions.size + pendingModToggleActions.size,
             queuedBytes,
             additionalBytes,
-            storageDirectory?.usableSpace ?: 0L
+            if (requiresAvailableSpace) storageDirectory?.usableSpace ?: 0L else Long.MAX_VALUE
         )
     }
 
@@ -2010,6 +2017,7 @@ class ChatGPTActivity : FCLActivity() {
                 pendingModDeleteActions.clear()
                 pendingModPermanentDeleteActions.clear()
                 pendingModRestoreActions.clear()
+                pendingModToggleActions.clear()
                 pendingLaunchTestReason = null
                 pendingLaunchSettingsChange = null
                 pendingLaunchSettingsRestore = false
@@ -2030,6 +2038,15 @@ class ChatGPTActivity : FCLActivity() {
                 history += JSONObject().put("role", "assistant").put("content", visibleError)
                 persistHistory()
                 statusView.text = "请求未完整结束 · 请检查 API 设置和网络"
+                pendingModQuarantineActions.clear()
+                pendingModDeleteActions.clear()
+                pendingModPermanentDeleteActions.clear()
+                pendingModRestoreActions.clear()
+                pendingModToggleActions.clear()
+                pendingLaunchTestReason = null
+                pendingLaunchSettingsChange = null
+                pendingLaunchSettingsRestore = false
+                pendingAgentConfirmation = false
                 if (downloadRequests.isNotEmpty()) {
                     pendingNativeDownloadConfirmation = downloadRequests
                     showPendingAgentActionsIfReady()
@@ -3292,7 +3309,7 @@ class ChatGPTActivity : FCLActivity() {
                             else -> rejection
                         }
                         if (error == null && source != null) {
-                            val batchError = repairBatchRejection(source.length(), source.parentFile)
+                            val batchError = repairBatchRejection(source.length(), source.parentFile, requiresAvailableSpace = false)
                             if (batchError != null) {
                                 results.put(JSONObject().put("ok", false).put("file_id", id).put("error", batchError))
                             } else {
