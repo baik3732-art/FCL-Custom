@@ -205,7 +205,7 @@ class ChatGPTActivity : FCLActivity() {
                 "搜索后要根据真实结果比较名称、作者、平台和版本；需要核对文件时调用 list_mod_versions，并优先匹配用户的 Minecraft 版本与加载器。" +
                 "用户只是想查看项目时调用 open_resource_in_syn。用户明确要求下载时，先调用 list_mod_versions；版本不明确时先询问用户，不要擅自挑选；确认目标版本后调用 download_resource_file。" +
                 "同一轮可以连续调用 download_resource_file 提交多个已验证文件；SYN 会汇总成一个批量确认框，用户确认一次后全部加入原生下载队列，不要要求用户逐个点击。不得声称已下载或安装，除非启动器实际报告成功。" +
-                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。AI 可用 propose_mod_toggle 启用/停用已扫描 JAR（.jar.disabled 可逆），用 propose_mod_quarantine 隔离、propose_mod_delete 可恢复删除（仅在对应权限开启后）、propose_mod_permanent_delete 永久删除（仅在独立永久删除权限开启后，且必须经过二次确认）、propose_restore_mod 恢复。安装/更新必须先搜索真实项目、核对 Minecraft 版本与加载器、查询真实文件版本，再用 download_resource_file 交给 SYN 原生下载队列；替换旧模组时先向用户说明并把旧 JAR 纳入可恢复隔离批次。所有本机修改先暂存，再由用户一次确认整批执行；Minecraft 运行时禁止改动模组。禁止任意配置文件写入和 JAR 二进制改写。启动设置只允许通过白名单工具调整：自动内存/最大内存、已安装 Java、已注册渲染器、图形后端；禁止写入任意 JVM 参数。每次变更只影响当前选中版本，先备份并要求原生确认。缺少 Minecraft 版本或加载器时可以先问；也可以在版本未指定时搜索所有版本。用中文回答，简洁准确。" +
+                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。AI 可用 propose_mod_toggle 启用/停用已扫描 JAR（.jar.disabled 可逆），用 propose_mod_quarantine 隔离、propose_mod_delete 可恢复删除（仅在对应权限开启后）、propose_mod_permanent_delete 永久删除（只有用户明确要求“永久删除”或“不可恢复删除”，并且独立永久删除权限已开启时才能使用；普通的“删除”一律仍表示移入 SYN_AI_Quarantine 的可恢复删除；永久删除还必须经过二次确认）、propose_restore_mod 恢复。安装/更新必须先搜索真实项目、核对 Minecraft 版本与加载器、查询真实文件版本，再用 download_resource_file 交给 SYN 原生下载队列；替换旧模组时先向用户说明并把旧 JAR 纳入可恢复隔离批次。所有本机修改先暂存，再由用户一次确认整批执行；Minecraft 运行时禁止改动模组。禁止任意配置文件写入和 JAR 二进制改写。启动设置只允许通过白名单工具调整：自动内存/最大内存、已安装 Java、已注册渲染器、图形后端；禁止写入任意 JVM 参数。每次变更只影响当前选中版本，先备份并要求原生确认。缺少 Minecraft 版本或加载器时可以先问；也可以在版本未指定时搜索所有版本。用中文回答，简洁准确。" +
                 "特别注意：SYN 启动器本身可以在发送本轮请求前执行受限的本地模组清单扫描；这不是模型直接访问文件，也不需要 Tool Calling。若当前请求附带了标记为【SYN_LOCAL_MOD_SCAN】的系统上下文，其中 JSON 就是启动器刚刚实际扫描得到的结果。你必须读取 scan_status、profiles_found、mods_directories_found、jar_files_found、jar_files_included、unreadable_or_unrecognized、profile_diagnostics 和 mods 字段，并基于它们回答。绝不能声称 SYN 没有本地模组扫描能力，也不能让用户手动复制清单。若目录数或文件数为 0，应明确说这是扫描结果/路径发现问题，不能推断手机没有安装模组。若 scan_error 存在，说明扫描失败及其错误，不得伪造扫描结果。"
         )
 
@@ -943,12 +943,20 @@ class ChatGPTActivity : FCLActivity() {
                     }
                     if (permanentDeletes.isNotEmpty()) {
                         if (fileOperationsSucceeded) {
+                            var permanentlyProcessed = 0
                             for ((id, action) in permanentDeletes) {
                                 coroutineContext.ensureActive()
                                 val result = permanentlyDeleteModFile(id, action.first, action.second)
                                 results.put(result)
+                                permanentlyProcessed++
                                 if (!result.optBoolean("ok", false)) {
                                     fileOperationsSucceeded = false
+                                    if (permanentlyProcessed < permanentDeletes.size) {
+                                        results.put(JSONObject()
+                                            .put("ok", false)
+                                            .put("skipped", permanentDeletes.size - permanentlyProcessed)
+                                            .put("error", "一个永久删除失败，已安全停止剩余永久删除项目。"))
+                                    }
                                     break
                                 }
                             }
@@ -973,7 +981,7 @@ class ChatGPTActivity : FCLActivity() {
                     addMessage("SYN AI 修复执行结果", summary)
                     history += JSONObject().put("role", "assistant").put("content", "修复执行结果：$summary")
                     persistHistory()
-                    statusView.text = if (allSucceeded) "修复操作已完成；永久删除项目不会进入回收区。" else "部分修复操作未成功；请查看逐项执行结果。"
+                    statusView.text = if (allSucceeded) "已批准的修复操作已完成。" else "部分修复操作未成功；请查看逐项执行结果。"
 
                     if (!launchReason.isNullOrBlank()) {
                         if (!allSucceeded) {
@@ -2825,7 +2833,7 @@ class ChatGPTActivity : FCLActivity() {
             if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_ALLOW_AI_MOD_PERMANENT_DELETE, false)) {
                 tools.put(function(
                     "propose_mod_permanent_delete",
-                    "仅在用户单独开启“允许 AI 永久删除模组”权限后可用。提出对一个或多个真实扫描到的 mods 目录 JAR 执行不可恢复删除；不进入 SYN_AI_Quarantine。必须提供证据理由，且用户要在普通批次确认后再输入“永久删除”进行第二次原生确认。",
+                    "仅当用户明确要求永久删除且单独开启“允许 AI 永久删除模组”权限后可用。普通“删除”请求必须使用可恢复删除工具。此工具提出对一个或多个真实扫描到的 mods 目录 JAR 执行不可恢复删除；不进入 SYN_AI_Quarantine。必须提供证据理由，且用户要在普通批次确认后再输入“永久删除”进行第二次原生确认。",
                     JSONObject()
                         .put("file_id", stringProperty("单个已扫描模组 file_id"))
                         .put("file_ids", stringArrayProperty("待永久删除的已扫描模组 file_id 数组，最多 256 项"))
