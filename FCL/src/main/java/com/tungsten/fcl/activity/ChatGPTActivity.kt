@@ -13,6 +13,8 @@ import android.os.Bundle
 import android.os.Build
 import android.os.Environment
 import android.view.Gravity
+import android.view.MotionEvent
+import kotlin.math.abs
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -80,6 +82,14 @@ class ChatGPTActivity : FCLActivity() {
     private lateinit var attachmentPreview: TextView
     private lateinit var thinkingIndicator: TextView
     private var deepThinkingEnabled = false
+    private var workModeEnabled = false
+    private var activeWorkGrant = SynWorkModePolicy.Grant()
+    private var modeSwipeStartX = 0f
+    private var modeSwipeStartY = 0f
+    private lateinit var normalModeTab: Button
+    private lateinit var workModeTab: Button
+    private lateinit var workPermissionsButton: Button
+    private var workModeHintView: TextView? = null
     private var selectedAttachmentUri: Uri? = null
     private var selectedAttachmentName: String? = null
     private var streamingBubble: TextView? = null
@@ -143,6 +153,7 @@ class ChatGPTActivity : FCLActivity() {
         super.onCreate(savedInstanceState)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         deepThinkingEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_DEEP_THINKING, false)
+        workModeEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_ACTIVE_MODE, false)
         photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             if (uri != null) setSelectedAttachment(uri)
         }
@@ -213,7 +224,8 @@ class ChatGPTActivity : FCLActivity() {
         history.clear()
         history += systemMessage()
         var restoredMessages = 0
-        val saved = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(KEY_HISTORY, null)
+        val saved = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(activeHistoryKey(), null)
+            ?: if (!workModeEnabled) getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(KEY_HISTORY, null) else null
         if (!saved.isNullOrBlank()) {
             try {
                 val array = JSONArray(saved)
@@ -243,7 +255,9 @@ class ChatGPTActivity : FCLActivity() {
             }
         }
         if (restoredMessages == 0) {
-            val welcome = "你好！我是 SYN AI。你可以直接聊天、查找 Minecraft 资源、比较文件版本，也可以让我发起下载；提交前会由 SYN 弹出确认框。"
+            val welcome = if (workModeEnabled) {
+                "你已进入 SYN AI 工作模式。请描述一个明确目标，我会拆分步骤、调用可用工具并持续推进。已授权范围内的下载和本机操作会自动执行；未授权操作会跳过并在结果中说明。工作任务会显示后台通知，也可以随时停止。"
+            } else "你好！我是 SYN AI。你可以直接聊天、查找 Minecraft 资源、比较文件版本，也可以让我发起下载；提交前会由 SYN 弹出确认框。"
             history += JSONObject().put("role", "assistant").put("content", welcome)
             addMessage("SYN AI", welcome)
         }
@@ -280,7 +294,7 @@ class ChatGPTActivity : FCLActivity() {
             }
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                 .edit()
-                .putString(KEY_HISTORY, array.toString())
+                .putString(activeHistoryKey(), array.toString())
                 .apply()
         } catch (_: Exception) {
             // A storage failure must not interrupt an AI request or a native download.
@@ -314,18 +328,63 @@ class ChatGPTActivity : FCLActivity() {
         header.addView(apiButton)
         root.addView(header)
 
+        val modeTabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(4))
+        }
+        normalModeTab = Button(this).apply {
+            text = "普通模式"
+            minHeight = dp(38)
+            setOnClickListener { switchWorkMode(false) }
+        }
+        workModeTab = Button(this).apply {
+            text = "工作模式"
+            minHeight = dp(38)
+            setOnClickListener { switchWorkMode(true) }
+        }
+        workPermissionsButton = Button(this).apply {
+            text = "工作权限"
+            minHeight = dp(38)
+            setOnClickListener { showWorkModePermissions() }
+        }
+        modeTabs.addView(normalModeTab, LinearLayout.LayoutParams(0, dp(40), 1f))
+        modeTabs.addView(workModeTab, LinearLayout.LayoutParams(0, dp(40), 1f))
+        modeTabs.addView(workPermissionsButton, LinearLayout.LayoutParams(dp(92), dp(40)))
+        root.addView(modeTabs)
+
         statusView = TextView(this).apply {
             textSize = 11f
             setTextColor(Color.LTGRAY)
             setPadding(dp(2), 0, 0, dp(6))
         }
         root.addView(statusView)
+        workModeHintView = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.rgb(170, 205, 235))
+            setPadding(dp(2), 0, 0, dp(5))
+            visibility = View.GONE
+        }
+        root.addView(workModeHintView)
 
         scrollView = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
             setPadding(0, dp(4), 0, dp(8))
-            setOnTouchListener { _, _ ->
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        modeSwipeStartX = event.x
+                        modeSwipeStartY = event.y
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val dx = event.x - modeSwipeStartX
+                        val dy = event.y - modeSwipeStartY
+                        if (abs(dx) > dp(72) && abs(dx) > abs(dy) * 1.4f) {
+                            switchWorkMode(dx < 0f)
+                        }
+                    }
+                }
                 if (::plusMenu.isInitialized && plusMenu.visibility == View.VISIBLE) {
                     setPlusMenuExpanded(false)
                 }
@@ -435,6 +494,46 @@ class ChatGPTActivity : FCLActivity() {
         setContentView(root)
         refreshThinkingUi()
         refreshAttachmentUi()
+        refreshWorkModeUi()
+    }
+
+    private fun activeHistoryKey(): String = if (workModeEnabled) KEY_WORK_HISTORY else KEY_NORMAL_HISTORY
+
+    private fun switchWorkMode(enabled: Boolean) {
+        if (workModeEnabled == enabled) return
+        if (busy || SynAgentRuntime.isActive()) {
+            statusView.text = "当前任务正在执行；请等任务结束后再切换工作区。任务不会因切换页面而中断。"
+            return
+        }
+        persistHistory()
+        workModeEnabled = enabled
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putBoolean(KEY_ACTIVE_MODE, enabled).apply()
+        history.clear()
+        transcript.removeAllViews()
+        restoreConversation()
+        refreshWorkModeUi()
+        statusView.text = if (enabled) "已进入工作模式 · 任务可在后台持续运行" else "已返回普通模式 · 普通聊天和资源查询"
+        if (enabled && !getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_WORK_AUTH_CONFIGURED, false)) {
+            showWorkModePermissions()
+        }
+    }
+
+    private fun refreshWorkModeUi() {
+        if (!::normalModeTab.isInitialized) return
+        normalModeTab.background = rounded(
+            if (workModeEnabled) Color.rgb(39, 46, 57) else Color.rgb(42, 94, 145), dp(10)
+        )
+        workModeTab.background = rounded(
+            if (workModeEnabled) Color.rgb(42, 94, 145) else Color.rgb(39, 46, 57), dp(10)
+        )
+        normalModeTab.setTextColor(Color.WHITE)
+        workModeTab.setTextColor(Color.WHITE)
+        workPermissionsButton.visibility = if (workModeEnabled) View.VISIBLE else View.GONE
+        workModeHintView?.visibility = if (workModeEnabled) View.VISIBLE else View.GONE
+        workModeHintView?.text = if (workModeEnabled) {
+            "工作模式 · 后台长任务 · 仅自动执行预先授权的操作，未授权步骤会跳过，不在任务中途弹窗。"
+        } else ""
+        composer.hint = if (workModeEnabled) "描述目标，让 SYN AI 按预授权范围持续执行……" else "输入消息……"
     }
 
     private fun addMenuAction(title: String, symbol: String, action: () -> Unit) {
