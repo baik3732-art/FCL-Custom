@@ -98,6 +98,7 @@ class ChatGPTActivity : FCLActivity() {
     private val agentModFileCache = ConcurrentHashMap<String, File>()
     private val pendingModQuarantineActions = LinkedHashMap<String, String>()
     private val pendingModDeleteActions = LinkedHashMap<String, String>()
+    private val pendingModPermanentDeleteActions = LinkedHashMap<String, String>()
     private val pendingModRestoreActions = LinkedHashSet<String>()
     private val pendingModToggleActions = LinkedHashMap<String, Pair<Boolean, String>>()
     private val pendingDownloads = LinkedHashMap<String, Pair<String, String>>()
@@ -204,7 +205,7 @@ class ChatGPTActivity : FCLActivity() {
                 "搜索后要根据真实结果比较名称、作者、平台和版本；需要核对文件时调用 list_mod_versions，并优先匹配用户的 Minecraft 版本与加载器。" +
                 "用户只是想查看项目时调用 open_resource_in_syn。用户明确要求下载时，先调用 list_mod_versions；版本不明确时先询问用户，不要擅自挑选；确认目标版本后调用 download_resource_file。" +
                 "同一轮可以连续调用 download_resource_file 提交多个已验证文件；SYN 会汇总成一个批量确认框，用户确认一次后全部加入原生下载队列，不要要求用户逐个点击。不得声称已下载或安装，除非启动器实际报告成功。" +
-                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。AI 可用 propose_mod_toggle 启用/停用已扫描 JAR（.jar.disabled 可逆），用 propose_mod_quarantine 隔离、propose_mod_delete 可恢复删除（仅在用户开启删除权限后）、propose_restore_mod 恢复。安装/更新必须先搜索真实项目、核对 Minecraft 版本与加载器、查询真实文件版本，再用 download_resource_file 交给 SYN 原生下载队列；替换旧模组时先向用户说明并把旧 JAR 纳入可恢复隔离批次。所有本机修改先暂存，再由用户一次确认整批执行；Minecraft 运行时禁止改动模组。禁止任意配置文件写入和 JAR 二进制改写。启动设置只允许通过白名单工具调整：自动内存/最大内存、已安装 Java、已注册渲染器、图形后端；禁止写入任意 JVM 参数。每次变更只影响当前选中版本，先备份并要求原生确认。缺少 Minecraft 版本或加载器时可以先问；也可以在版本未指定时搜索所有版本。用中文回答，简洁准确。" +
+                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。AI 可用 propose_mod_toggle 启用/停用已扫描 JAR（.jar.disabled 可逆），用 propose_mod_quarantine 隔离、propose_mod_delete 可恢复删除（仅在对应权限开启后）、propose_mod_permanent_delete 永久删除（仅在独立永久删除权限开启后，且必须经过二次确认）、propose_restore_mod 恢复。安装/更新必须先搜索真实项目、核对 Minecraft 版本与加载器、查询真实文件版本，再用 download_resource_file 交给 SYN 原生下载队列；替换旧模组时先向用户说明并把旧 JAR 纳入可恢复隔离批次。所有本机修改先暂存，再由用户一次确认整批执行；Minecraft 运行时禁止改动模组。禁止任意配置文件写入和 JAR 二进制改写。启动设置只允许通过白名单工具调整：自动内存/最大内存、已安装 Java、已注册渲染器、图形后端；禁止写入任意 JVM 参数。每次变更只影响当前选中版本，先备份并要求原生确认。缺少 Minecraft 版本或加载器时可以先问；也可以在版本未指定时搜索所有版本。用中文回答，简洁准确。" +
                 "特别注意：SYN 启动器本身可以在发送本轮请求前执行受限的本地模组清单扫描；这不是模型直接访问文件，也不需要 Tool Calling。若当前请求附带了标记为【SYN_LOCAL_MOD_SCAN】的系统上下文，其中 JSON 就是启动器刚刚实际扫描得到的结果。你必须读取 scan_status、profiles_found、mods_directories_found、jar_files_found、jar_files_included、unreadable_or_unrecognized、profile_diagnostics 和 mods 字段，并基于它们回答。绝不能声称 SYN 没有本地模组扫描能力，也不能让用户手动复制清单。若目录数或文件数为 0，应明确说这是扫描结果/路径发现问题，不能推断手机没有安装模组。若 scan_error 存在，说明扫描失败及其错误，不得伪造扫描结果。"
         )
 
@@ -484,8 +485,15 @@ class ChatGPTActivity : FCLActivity() {
             isChecked = preferences.getBoolean(KEY_ALLOW_AI_MOD_DELETE, false)
             setPadding(dp(8), dp(12), dp(8), dp(12))
         }
+        val allowPermanentDelete = CheckBox(this).apply {
+            text = "允许 AI 永久删除模组（不可恢复）"
+            textSize = 14f
+            setTextColor(Color.rgb(255, 170, 150))
+            isChecked = preferences.getBoolean(KEY_ALLOW_AI_MOD_PERMANENT_DELETE, false)
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+        }
         val explanation = TextView(this).apply {
-            text = "Agent 可管理本机已扫描模组：启用/停用（.jar.disabled）、隔离、可恢复删除与恢复；也可通过 SYN 原生资源仓库搜索、验证版本并加入安装/更新下载队列。所有修改先列出完整清单，再由你一次确认整批执行。开启删除后，删除仍只移入 SYN_AI_Quarantine，保留 SHA-256 备份，不会永久抹除。\n\n文件访问权限只覆盖 Android 允许访问的共享存储与用户明确授权的 FCL 文件夹；不能突破其他应用私有目录或 Root 沙箱。Minecraft 运行期间禁止改动模组。配置文件任意写入和 JAR 二进制改写不开放。"
+            text = "Agent 可管理本机已扫描模组：启用/停用、隔离、可恢复删除与恢复。可恢复删除会移入 SYN_AI_Quarantine 并保留 SHA-256 备份。\n\n永久删除是独立高风险权限，默认关闭；开启后仍须先确认普通操作批次，再输入“永久删除”进行第二次确认。永久删除直接移除文件，不进入回收区，SYN 无法恢复；这不是对闪存进行取证级安全擦除。\n\n所有文件修改仅限已扫描 mods 目录中的 JAR，Minecraft 运行期间禁止改动模组。文件访问仍受 Android 系统授权和应用沙箱限制；不开放 Root、Shell、世界存档、账号/API Key、任意配置写入或 JAR 二进制改写。"
             textSize = 12f
             setTextColor(Color.LTGRAY)
             setPadding(dp(8), dp(4), dp(8), dp(12))
@@ -494,6 +502,7 @@ class ChatGPTActivity : FCLActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(4), dp(12), dp(4))
             addView(allowDelete)
+            addView(allowPermanentDelete)
             addView(explanation)
             addView(Button(this@ChatGPTActivity).apply {
                 text = "通知权限设置"
@@ -542,11 +551,13 @@ class ChatGPTActivity : FCLActivity() {
             }
             .setNegativeButton("取消", null)
             .setPositiveButton("保存") { _, _ ->
-                preferences.edit().putBoolean(KEY_ALLOW_AI_MOD_DELETE, allowDelete.isChecked).apply()
-                statusView.text = if (allowDelete.isChecked) {
-                    "Agent 删除权限已开启：只允许可恢复删除已扫描模组 JAR，仍需逐批确认。"
-                } else {
-                    "Agent 删除权限已关闭；隔离和恢复功能不受影响。"
+                preferences.edit()
+                    .putBoolean(KEY_ALLOW_AI_MOD_DELETE, allowDelete.isChecked)
+                    .putBoolean(KEY_ALLOW_AI_MOD_PERMANENT_DELETE, allowPermanentDelete.isChecked)
+                    .apply()
+                statusView.text = buildString {
+                    append(if (allowDelete.isChecked) "可恢复删除权限已开启。" else "可恢复删除权限已关闭。")
+                    append(if (allowPermanentDelete.isChecked) "永久删除权限已开启，但每批仍需输入确认词。" else "永久删除权限已关闭。")
                 }
             }
             .show()
@@ -715,6 +726,7 @@ class ChatGPTActivity : FCLActivity() {
                 finishStreamingBubble(streamingText.toString())
                 pendingModQuarantineActions.clear()
                 pendingModDeleteActions.clear()
+                pendingModPermanentDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingModToggleActions.clear()
                 pendingLaunchTestReason = null
@@ -750,12 +762,13 @@ class ChatGPTActivity : FCLActivity() {
         }
         val quarantine = pendingModQuarantineActions.toMap()
         val deletions = pendingModDeleteActions.toMap()
+        val permanentDeletes = pendingModPermanentDeleteActions.toMap()
         val restores = pendingModRestoreActions.toList()
         val toggles = pendingModToggleActions.toMap()
         val launchReason = pendingLaunchTestReason
         val launchSettingsChange = pendingLaunchSettingsChange?.let { JSONObject(it.toString()) }
         val restoreLaunchSettings = pendingLaunchSettingsRestore
-        if (quarantine.isEmpty() && deletions.isEmpty() && restores.isEmpty() && toggles.isEmpty() &&
+        if (quarantine.isEmpty() && deletions.isEmpty() && permanentDeletes.isEmpty() && restores.isEmpty() && toggles.isEmpty() &&
             launchReason.isNullOrBlank() && launchSettingsChange == null && !restoreLaunchSettings
         ) return
 
@@ -783,6 +796,16 @@ class ChatGPTActivity : FCLActivity() {
                     append("  大小：").append(file?.length() ?: 0L).append(" bytes\n")
                     append("  原因：").append(reason).append('\n')
                     append("  回收区：").append(backupDirectory).append('\n')
+                }
+                append('\n')
+            }
+            if (permanentDeletes.isNotEmpty()) {
+                append("⚠ 永久删除模组（不可恢复；直接从文件系统移除，不进入回收区）：\n")
+                permanentDeletes.forEach { (id, reason) ->
+                    val file = agentModFileCache[id]
+                    append("• 模组：").append(file?.name ?: id).append('\n')
+                    append("  大小：").append(file?.length() ?: 0L).append(" bytes\n")
+                    append("  原因：").append(reason).append('\n')
                 }
                 append('\n')
             }
@@ -819,7 +842,7 @@ class ChatGPTActivity : FCLActivity() {
                 append("启动验证：").append(launchReason).append("\n\n")
                 append("将使用 FCL 原生启动流程启动当前选中的 Minecraft 配置。")
             }
-            append("\n\n只有点击“确认执行”才会进行上述操作。模组文件会先备份并校验；不会触碰世界存档、账号、API Key 或启动器核心文件。")
+            append("\n\n点击“确认执行”后，若本批含永久删除，还必须输入“永久删除”完成第二次确认。隔离和可恢复删除会先备份并校验；永久删除不备份且无法通过 SYN 恢复。不会触碰世界存档、账号、API Key 或启动器核心文件。")
         }
 
         AlertDialog.Builder(this)
@@ -828,6 +851,7 @@ class ChatGPTActivity : FCLActivity() {
             .setNegativeButton("取消全部操作") { _, _ ->
                 pendingModQuarantineActions.clear()
                 pendingModDeleteActions.clear()
+                pendingModPermanentDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingModToggleActions.clear()
                 pendingLaunchTestReason = null
@@ -837,8 +861,10 @@ class ChatGPTActivity : FCLActivity() {
                 statusView.text = "已取消本轮修复与启动验证。"
             }
             .setPositiveButton("确认执行") { _, _ ->
+                val executeApprovedActions: () -> Unit = {
                 pendingModQuarantineActions.clear()
                 pendingModDeleteActions.clear()
+                pendingModPermanentDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingModToggleActions.clear()
                 pendingLaunchTestReason = null
@@ -913,11 +939,29 @@ class ChatGPTActivity : FCLActivity() {
                         results.put(restoreResult)
                         fileOperationsSucceeded = restoreResult.optBoolean("ok", false)
                     }
+                    if (permanentDeletes.isNotEmpty()) {
+                        if (fileOperationsSucceeded) {
+                            for ((id, reason) in permanentDeletes) {
+                                coroutineContext.ensureActive()
+                                val result = permanentlyDeleteModFile(id, reason)
+                                results.put(result)
+                                if (!result.optBoolean("ok", false)) {
+                                    fileOperationsSucceeded = false
+                                    break
+                                }
+                            }
+                        } else {
+                            results.put(JSONObject()
+                                .put("ok", false)
+                                .put("skipped", permanentDeletes.size)
+                                .put("error", "此前操作未全部成功，已跳过永久删除；没有永久移除这些文件。"))
+                        }
+                    }
                     val allSucceeded = fileOperationsSucceeded &&
                         (0 until results.length()).all {
                             results.optJSONObject(it)?.optBoolean("ok", false) == true
                         }
-                    if (quarantine.isNotEmpty() || deletions.isNotEmpty() || toggles.isNotEmpty() || restores.isNotEmpty()) {
+                    if (quarantine.isNotEmpty() || deletions.isNotEmpty() || permanentDeletes.isNotEmpty() || toggles.isNotEmpty() || restores.isNotEmpty()) {
                         withContext(Dispatchers.Main.immediate) {
                             localModScanContext = null
                             startDefaultLocalModScan()
@@ -927,7 +971,7 @@ class ChatGPTActivity : FCLActivity() {
                     addMessage("SYN AI 修复执行结果", summary)
                     history += JSONObject().put("role", "assistant").put("content", "修复执行结果：$summary")
                     persistHistory()
-                    statusView.text = if (allSucceeded) "修复操作已完成并记录备份。" else "部分修复操作未成功；原文件已尽可能保留，请查看执行结果。"
+                    statusView.text = if (allSucceeded) "修复操作已完成；永久删除项目不会进入回收区。" else "部分修复操作未成功；请查看逐项执行结果。"
 
                     if (!launchReason.isNullOrBlank()) {
                         if (!allSucceeded) {
@@ -946,13 +990,61 @@ class ChatGPTActivity : FCLActivity() {
                         }
                     }
                 }
+                }
+                if (permanentDeletes.isNotEmpty()) {
+                    val confirmationInput = EditText(this).apply {
+                        hint = "输入：永久删除"
+                        setSingleLine(true)
+                    }
+                    val secondDialog = AlertDialog.Builder(this)
+                        .setTitle("第二次确认：永久删除不可恢复")
+                        .setMessage(buildString {
+                            append("以下 ").append(permanentDeletes.size).append(" 个模组将被直接从文件系统移除，不会进入 SYN_AI_Quarantine，也无法通过 SYN 恢复：\n\n")
+                            permanentDeletes.forEach { (id, reason) ->
+                                val file = agentModFileCache[id]
+                                append("• ").append(file?.name ?: id)
+                                    .append("（").append(file?.length() ?: 0L).append(" bytes）\n")
+                            }
+                            append("\n输入“永久删除”后才会执行。")
+                        })
+                        .setView(confirmationInput)
+                        .setNegativeButton("取消全部操作", null)
+                        .setPositiveButton("确认永久删除", null)
+                        .create()
+                    secondDialog.setOnShowListener {
+                        secondDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                            if (SynPermanentDeletePolicy.acceptsConfirmation(confirmationInput.text.toString())) {
+                                secondDialog.dismiss()
+                                executeApprovedActions()
+                            } else {
+                                confirmationInput.error = "请准确输入“永久删除”"
+                            }
+                        }
+                        secondDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+                            secondDialog.dismiss()
+                            pendingModQuarantineActions.clear()
+                            pendingModDeleteActions.clear()
+                            pendingModPermanentDeleteActions.clear()
+                            pendingModRestoreActions.clear()
+                            pendingModToggleActions.clear()
+                            pendingLaunchTestReason = null
+                            pendingLaunchSettingsChange = null
+                            pendingLaunchSettingsRestore = false
+                            pendingAgentConfirmation = false
+                            statusView.text = "已取消本批全部修复和永久删除操作。"
+                        }
+                    }
+                    secondDialog.show()
+                } else {
+                    executeApprovedActions()
+                }
             }
             .show()
     }
 
     private fun repairBatchRejection(additionalBytes: Long, storageDirectory: File?): String? {
         var queuedBytes = 0L
-        (pendingModQuarantineActions.keys + pendingModDeleteActions.keys).forEach { id ->
+        (pendingModQuarantineActions.keys + pendingModDeleteActions.keys + pendingModPermanentDeleteActions.keys).forEach { id ->
             queuedBytes = (queuedBytes + (agentModFileCache[id]?.length() ?: 0L)).coerceAtMost(Long.MAX_VALUE)
         }
         pendingModToggleActions.keys.forEach { id ->
@@ -969,7 +1061,7 @@ class ChatGPTActivity : FCLActivity() {
             }
         }
         return SynAgentBatchPolicy.rejection(
-            pendingModQuarantineActions.size + pendingModDeleteActions.size + pendingModRestoreActions.size + pendingModToggleActions.size,
+            pendingModQuarantineActions.size + pendingModDeleteActions.size + pendingModPermanentDeleteActions.size + pendingModRestoreActions.size + pendingModToggleActions.size,
             queuedBytes,
             additionalBytes,
             storageDirectory?.usableSpace ?: 0L
@@ -1076,6 +1168,87 @@ class ChatGPTActivity : FCLActivity() {
             .put("sha256", originalHash)
             .put("backup_verified", true)
             .put("note", if (deleted) "模组已从 mods 目录移出并放入可恢复回收区；可使用 restore_quarantined_mod 恢复，未永久删除。" else "原模组已移出 mods 目录，备份保存在 SYN_AI_Quarantine；可使用 restore_quarantined_mod 回滚。")
+    }
+
+    private fun permanentlyDeleteModFile(fileId: String, reason: String): JSONObject {
+        val permissionEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            .getBoolean(KEY_ALLOW_AI_MOD_PERMANENT_DELETE, false)
+        if (!permissionEnabled) {
+            return JSONObject().put("ok", false).put("file_id", fileId)
+                .put("error", "永久删除权限已关闭；没有执行任何文件操作。")
+        }
+        if (GameService.isRunning()) {
+            return JSONObject().put("ok", false).put("file_id", fileId)
+                .put("error", "Minecraft 游戏会话仍在运行，拒绝永久删除。")
+        }
+        val cached = agentModFileCache[fileId]
+            ?: return JSONObject().put("ok", false).put("file_id", fileId).put("error", "模组 file_id 已过期，请重新扫描。")
+        val source = runCatching { cached.canonicalFile }.getOrNull()
+            ?: return JSONObject().put("ok", false).put("file_id", fileId).put("error", "无法解析模组文件路径。")
+        val modsDirectory = source.parentFile?.canonicalFile
+        val policyError = SynPermanentDeletePolicy.rejection(
+            permissionEnabled = permissionEnabled,
+            gameRunning = GameService.isRunning(),
+            fileWasScanned = cached == agentModFileCache[fileId],
+            regularFile = source.isFile,
+            recognizedModJar = source.name.endsWith(".jar", true) || source.name.endsWith(".jar.disabled", true),
+            inModsDirectory = modsDirectory?.let {
+                it.name == "mods" && it.isDirectory && source.parentFile?.canonicalFile == it
+            } == true,
+            readable = source.canRead(),
+            writable = source.canWrite() && modsDirectory?.canWrite() == true
+        )
+        if (policyError != null) {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", policyError)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            source.path.startsWith(Environment.getExternalStorageDirectory().canonicalPath) &&
+            !Environment.isExternalStorageManager()) {
+            return JSONObject().put("ok", false).put("file_id", fileId)
+                .put("error", "共享存储永久删除需要 Android“所有文件访问权限”。")
+        }
+        val byteCount = source.length()
+        if (byteCount > MAX_QUARANTINE_FILE_BYTES) {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "模组文件超过 256 MiB 的单文件操作上限。")
+        }
+        val originalHash = runCatching { sha256(source) }.getOrElse {
+            return JSONObject().put("ok", false).put("file_id", fileId).put("error", "无法计算原文件 SHA-256；未执行删除。")
+        }
+        val auditBase = JSONObject()
+            .put("action", "permanent_delete")
+            .put("file_id", fileId)
+            .put("filename", source.name)
+            .put("original_path", source.absolutePath)
+            .put("size_bytes", byteCount)
+            .put("sha256", originalHash)
+            .put("reason", reason.take(500))
+            .put("recoverable", false)
+        if (!writeRepairAudit(JSONObject(auditBase.toString()).put("status", "pending"))) {
+            return JSONObject().put("ok", false).put("file_id", fileId)
+                .put("error", "无法写入永久删除审计记录；为避免无记录的不可恢复操作，已拒绝删除。")
+        }
+        val removed = runCatching { source.delete() }.getOrDefault(false)
+        if (!removed || source.exists()) {
+            writeRepairAudit(JSONObject(auditBase.toString()).put("status", "failed"))
+            return JSONObject().put("ok", false).put("file_id", fileId)
+                .put("error", "Android 文件系统未能移除该模组；文件仍保留或状态未确认。")
+        }
+        agentModFileCache.remove(fileId)
+        val auditFinalized = writeRepairAudit(JSONObject(auditBase.toString()).put("status", "completed"))
+        return JSONObject()
+            .put("ok", true)
+            .put("file_id", fileId)
+            .put("filename", source.name)
+            .put("size_bytes", byteCount)
+            .put("sha256", originalHash)
+            .put("permanent", true)
+            .put("recoverable", false)
+            .put("audit_finalized", auditFinalized)
+            .put("note", if (auditFinalized) {
+                "模组文件已从文件系统永久移除，未进入 SYN_AI_Quarantine，SYN 无法恢复。Android 普通文件删除不等同于闪存安全擦除。"
+            } else {
+                "模组文件已从文件系统移除且无法通过 SYN 恢复，但最终审计状态写入失败；此前已写入 pending 审计记录。"
+            })
     }
 
     private fun setModEnabled(fileId: String, enabled: Boolean, reason: String): JSONObject {
@@ -1213,10 +1386,12 @@ class ChatGPTActivity : FCLActivity() {
         return JSONObject().put("ok", true).put("filename", original.name).put("sha256", expectedHash).put("restored", true)
     }
 
-    private fun writeRepairAudit(entry: JSONObject) {
-        runCatching {
-            File(filesDir, "syn_ai_repair_audit.jsonl").appendText(entry.put("timestamp", System.currentTimeMillis()).toString() + "\n")
-        }
+    private fun writeRepairAudit(entry: JSONObject): Boolean {
+        return runCatching {
+            File(filesDir, "syn_ai_repair_audit.jsonl")
+                .appendText(entry.put("timestamp", System.currentTimeMillis()).toString() + "\n")
+            true
+        }.getOrDefault(false)
     }
 
     private data class DiagnosticCandidate(
@@ -1829,6 +2004,7 @@ class ChatGPTActivity : FCLActivity() {
                 finishStreamingBubble(streamingText.toString())
                 pendingModQuarantineActions.clear()
                 pendingModDeleteActions.clear()
+                pendingModPermanentDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingLaunchTestReason = null
                 pendingLaunchSettingsChange = null
@@ -2625,6 +2801,17 @@ class ChatGPTActivity : FCLActivity() {
                     JSONArray().put("reason")
                 ))
             }
+            if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_ALLOW_AI_MOD_PERMANENT_DELETE, false)) {
+                tools.put(function(
+                    "propose_mod_permanent_delete",
+                    "仅在用户单独开启“允许 AI 永久删除模组”权限后可用。提出对一个或多个真实扫描到的 mods 目录 JAR 执行不可恢复删除；不进入 SYN_AI_Quarantine。必须提供证据理由，且用户要在普通批次确认后再输入“永久删除”进行第二次原生确认。",
+                    JSONObject()
+                        .put("file_id", stringProperty("单个已扫描模组 file_id"))
+                        .put("file_ids", stringArrayProperty("待永久删除的已扫描模组 file_id 数组，最多 256 项"))
+                        .put("reason", stringProperty("基于日志/兼容性证据说明不可恢复删除原因")),
+                    JSONArray().put("reason")
+                ))
+            }
             tools.put(function(
                 "list_quarantine_backups",
                 "列出此前由 SYN AI 隔离或可恢复删除的模组备份，以便回滚。",
@@ -2997,7 +3184,7 @@ class ChatGPTActivity : FCLActivity() {
                         val result = when {
                             file == null || !file.isFile ->
                                 JSONObject().put("ok", false).put("file_id", id).put("error", "模组 file_id 不存在或已过期。")
-                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) || pendingModToggleActions.containsKey(id) ->
+                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) || pendingModPermanentDeleteActions.containsKey(id) || pendingModToggleActions.containsKey(id) ->
                                 JSONObject().put("ok", true).put("file_id", id).put("duplicate", true)
                             repairBatchRejection(file.length(), file.parentFile) != null ->
                                 JSONObject().put("ok", false).put("file_id", id)
@@ -3037,7 +3224,7 @@ class ChatGPTActivity : FCLActivity() {
                         val result = when {
                             file == null || !file.isFile ->
                                 JSONObject().put("ok", false).put("file_id", id).put("error", "模组 file_id 不存在或已过期。")
-                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) || pendingModToggleActions.containsKey(id) ->
+                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) || pendingModPermanentDeleteActions.containsKey(id) || pendingModToggleActions.containsKey(id) ->
                                 JSONObject().put("ok", true).put("file_id", id).put("duplicate", true)
                             rejection != null ->
                                 JSONObject().put("ok", false).put("file_id", id).put("error", rejection)
@@ -3053,6 +3240,72 @@ class ChatGPTActivity : FCLActivity() {
                         .put("staged", staged).put("items", results)
                         .put("confirmation_required", staged > 0)
                         .put("note", "已暂存可恢复删除；JAR 会移入 SYN_AI_Quarantine，尚未修改，仍需整批确认。")
+                }
+            }
+            "propose_mod_permanent_delete" -> {
+                val ids = args.optJSONArray("file_ids") ?: JSONArray().apply {
+                    args.optString("file_id").trim().takeIf { it.isNotBlank() }?.let { put(it) }
+                }
+                val reason = args.optString("reason").trim().take(500)
+                val permissionEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                    .getBoolean(KEY_ALLOW_AI_MOD_PERMANENT_DELETE, false)
+                if (!permissionEnabled) {
+                    JSONObject().put("ok", false).put("error", "用户尚未开启独立的“允许 AI 永久删除模组”权限。")
+                } else if (GameService.isRunning()) {
+                    JSONObject().put("ok", false).put("error", "Minecraft 游戏会话仍在运行，拒绝暂存永久删除。")
+                } else if (ids.length() == 0 || reason.isBlank()) {
+                    JSONObject().put("ok", false).put("error", "必须提供 file_id/file_ids 和基于证据的永久删除理由。")
+                } else {
+                    val results = JSONArray()
+                    var staged = 0
+                    for (i in 0 until ids.length().coerceAtMost(256)) {
+                        val id = ids.optString(i).trim()
+                        val cached = agentModFileCache[id]
+                        val source = cached?.let { runCatching { it.canonicalFile }.getOrNull() }
+                        val modsDirectory = source?.parentFile?.let { runCatching { it.canonicalFile }.getOrNull() }
+                        val rejection = if (source == null) {
+                            "模组 file_id 不存在或已过期。"
+                        } else {
+                            SynPermanentDeletePolicy.rejection(
+                                permissionEnabled = permissionEnabled,
+                                gameRunning = GameService.isRunning(),
+                                fileWasScanned = cached != null,
+                                regularFile = source.isFile,
+                                recognizedModJar = source.name.endsWith(".jar", true) || source.name.endsWith(".jar.disabled", true),
+                                inModsDirectory = modsDirectory?.let {
+                                    it.name == "mods" && it.isDirectory && source.parentFile?.canonicalFile == it
+                                } == true,
+                                readable = source.canRead(),
+                                writable = source.canWrite() && modsDirectory?.canWrite() == true
+                            ) ?: if (source.length() > MAX_QUARANTINE_FILE_BYTES) {
+                                "模组文件超过 256 MiB 的单文件操作上限。"
+                            } else null
+                        }
+                        val error = when {
+                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) ||
+                                pendingModPermanentDeleteActions.containsKey(id) || pendingModToggleActions.containsKey(id) ->
+                                "该模组已在本批次安排其他操作。"
+                            else -> rejection
+                        }
+                        if (error == null && source != null) {
+                            val batchError = repairBatchRejection(source.length(), source.parentFile)
+                            if (batchError != null) {
+                                results.put(JSONObject().put("ok", false).put("file_id", id).put("error", batchError))
+                            } else {
+                                pendingModPermanentDeleteActions[id] = reason
+                                staged++
+                                results.put(JSONObject().put("ok", true).put("file_id", id).put("confirmation_required", true)
+                                    .put("permanent", true).put("recoverable", false))
+                            }
+                        } else {
+                            results.put(JSONObject().put("ok", false).put("file_id", id)
+                                .put("error", error ?: "模组文件当前不可用。"))
+                        }
+                    }
+                    JSONObject().put("ok", staged > 0 || results.length() > 0)
+                        .put("staged", staged).put("items", results)
+                        .put("confirmation_required", staged > 0)
+                        .put("note", "已暂存永久删除；文件尚未改动。若确认，将不备份并直接从文件系统移除，无法通过 SYN 恢复；需要第二次输入确认词。")
                 }
             }
             "list_quarantine_backups" -> listQuarantineBackups()
@@ -3520,6 +3773,7 @@ class ChatGPTActivity : FCLActivity() {
         private const val KEY_DIAGNOSTIC_TREE_NAME = "diagnostic_tree_name"
         private const val KEY_QUARANTINE_INDEX = "syn_ai_quarantine_index"
         private const val KEY_ALLOW_AI_MOD_DELETE = "allow_ai_mod_delete"
+        private const val KEY_ALLOW_AI_MOD_PERMANENT_DELETE = "allow_ai_mod_permanent_delete"
         private const val KEY_LAUNCH_SETTINGS_BACKUP = "last_ai_launch_settings_backup"
         private const val MAX_PENDING_REPAIRS = 256
         private const val MAX_PENDING_REPAIR_TOTAL_BYTES = 2L * 1024L * 1024L * 1024L
