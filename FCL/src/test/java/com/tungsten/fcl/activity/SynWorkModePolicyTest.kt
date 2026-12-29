@@ -38,4 +38,22 @@ class SynWorkModePolicyTest {
         assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.RECOVERABLE_DELETE))
         assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_MANAGEMENT))
     }
+
+    @Test
+    fun continuousExecutionPresetAllowsRoutineActionsButNotHighRiskActions() {
+        val grant = SynWorkModePolicy.continuousExecutionGrant(allowRecoverableDelete = false)
+        assertTrue(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.DOWNLOAD))
+        assertTrue(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_MANAGEMENT))
+        assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.RECOVERABLE_DELETE))
+        assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.PERMANENT_DELETE))
+        assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.LAUNCH_SETTINGS))
+        assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.LAUNCH_TEST))
+    }
+
+    @Test
+    fun continuousExecutionCanIncludeRecoverableDeleteOnlyWhenBasePermissionIsGranted() {
+        val grant = SynWorkModePolicy.continuousExecutionGrant(allowRecoverableDelete = true)
+        assertTrue(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.RECOVERABLE_DELETE))
+        assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.PERMANENT_DELETE))
+    }
 }
