@@ -7,11 +7,6 @@ package com.tungsten.fcl.activity
  * validate the scanned file identity, current permissions, path and file hash.
  */
 internal object SynPermanentDeletePolicy {
-    const val CONFIRMATION_PHRASE = "永久删除"
-
-    fun acceptsConfirmation(input: String): Boolean =
-        input.trim() == CONFIRMATION_PHRASE
-
     fun rejection(
         permissionEnabled: Boolean,
         gameRunning: Boolean,
