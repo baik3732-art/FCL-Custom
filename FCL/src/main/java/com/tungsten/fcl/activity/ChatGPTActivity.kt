@@ -84,6 +84,7 @@ class ChatGPTActivity : FCLActivity() {
     private var deepThinkingEnabled = false
     private var workModeEnabled = false
     private var activeWorkGrant = SynWorkModePolicy.Grant()
+    private lateinit var continuousExecutionSwitch: CheckBox
     private lateinit var normalModeTab: Button
     private lateinit var workModeTab: Button
     private var modeTabsView: View? = null
@@ -384,7 +385,52 @@ class ChatGPTActivity : FCLActivity() {
             setTextColor(Color.LTGRAY)
             setPadding(dp(2), 0, 0, dp(6))
         }
-        root.addView(statusView)
+        continuousExecutionSwitch = CheckBox(this).apply {
+            text = "连续执行"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            isChecked = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(KEY_CONTINUOUS_EXECUTION, false)
+            contentDescription = "自动执行已授权的普通操作，不再逐项弹出确认"
+            setOnClickListener {
+                if (isChecked) {
+                    // Require one explicit opt-in before future ordinary-mode turns can auto-run.
+                    isChecked = false
+                    AlertDialog.Builder(this@ChatGPTActivity)
+                        .setTitle("开启连续执行？")
+                        .setMessage(
+                            "开启后，普通模式任务完成时会自动提交已选定的下载，并自动执行常规模组操作：启用/停用、隔离、恢复。\n\n" +
+                                "只有在 Agent 基础权限已开启时，才会自动执行可恢复删除（移入 SYN_AI_Quarantine）。\n\n" +
+                                "永久删除、修改启动设置和启动 Minecraft 不会自动执行，仍需你单独确认。未授权、目标不明确或执行失败的步骤会跳过并在结果中说明。\n\n" +
+                                "每个任务仍有 12 轮模型交互 / 64 次工具调用上限；这不是无限循环。当前任务开始后会固定权限快照，关闭开关只影响下一轮任务。"
+                        )
+                        .setNegativeButton("取消") { _, _ -> isChecked = false }
+                        .setPositiveButton("开启连续执行") { _, _ ->
+                            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                                .putBoolean(KEY_CONTINUOUS_EXECUTION, true)
+                                .apply()
+                            isChecked = true
+                            statusView.text = "连续执行已开启 · 已授权的常规操作会自动执行，高风险操作仍需确认"
+                        }
+                        .setOnCancelListener { isChecked = false }
+                        .show()
+                } else {
+                    getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                        .putBoolean(KEY_CONTINUOUS_EXECUTION, false)
+                        .apply()
+                    statusView.text = "连续执行已关闭 · 普通模式恢复逐批确认"
+                }
+            }
+        }
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        statusRow.addView(statusView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        statusRow.addView(continuousExecutionSwitch, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)
+        ))
+        root.addView(statusRow)
         val workHint = TextView(this).apply {
             textSize = 11f
             setTextColor(Color.rgb(170, 205, 235))
@@ -547,6 +593,7 @@ class ChatGPTActivity : FCLActivity() {
         normalModeTab.setTextColor(Color.WHITE)
         workModeTab.setTextColor(Color.WHITE)
         workPermissionsButton.visibility = if (workModeEnabled) View.VISIBLE else View.GONE
+        continuousExecutionSwitch.visibility = if (workModeEnabled) View.GONE else View.VISIBLE
         workModeHintView?.visibility = if (workModeEnabled) View.VISIBLE else View.GONE
         workModeHintView?.text = if (workModeEnabled) {
             "工作模式 · 后台长任务 · 仅自动执行预先授权的操作，未授权步骤会跳过，不在任务中途弹窗。"
@@ -610,7 +657,7 @@ class ChatGPTActivity : FCLActivity() {
             setPadding(dp(8), dp(12), dp(8), dp(12))
         }
         val explanation = TextView(this).apply {
-            text = "Agent 可管理本机已扫描模组：启用/停用、隔离、可恢复删除与恢复。可恢复删除会移入 SYN_AI_Quarantine 并保留 SHA-256 备份。\n\n永久删除是独立高风险权限，默认关闭。普通模式每批需要第二次确认；工作模式必须另行预授权并输入“永久删除”，之后仅对已授权任务自动执行。永久删除直接移除文件，不进入回收区，SYN 无法恢复；这不是对闪存进行取证级安全擦除。\n\n所有文件修改仅限已扫描 mods 目录中的 JAR，Minecraft 运行期间禁止改动模组。文件访问仍受 Android 系统授权和应用沙箱限制；不开放 Root、Shell、世界存档、账号/API Key、任意配置写入或 JAR 二进制改写。"
+            text = "Agent 可管理本机已扫描模组：启用/停用、隔离、可恢复删除与恢复。可恢复删除会移入 SYN_AI_Quarantine 并保留 SHA-256 备份。\n\n永久删除是独立高风险权限，默认关闭。普通模式默认逐批确认；开启“连续执行”只会自动执行常规授权操作，永久删除始终不会被这个开关自动批准。工作模式的永久删除还必须单独开启基础权限并勾选工作模式授权。永久删除直接移除文件，不进入回收区，SYN 无法恢复；这不是对闪存进行取证级安全擦除。\n\n所有文件修改仅限已扫描 mods 目录中的 JAR，Minecraft 运行期间禁止改动模组。文件访问仍受 Android 系统授权和应用沙箱限制；不开放 Root、Shell、世界存档、账号/API Key、任意配置写入或 JAR 二进制改写。"
             textSize = 12f
             setTextColor(Color.LTGRAY)
             setPadding(dp(8), dp(4), dp(8), dp(12))
@@ -674,7 +721,7 @@ class ChatGPTActivity : FCLActivity() {
                     .apply()
                 statusView.text = buildString {
                     append(if (allowDelete.isChecked) "可恢复删除权限已开启。" else "可恢复删除权限已关闭。")
-                    append(if (allowPermanentDelete.isChecked) "永久删除权限已开启，但每批仍需输入确认词。" else "永久删除权限已关闭。")
+                    append(if (allowPermanentDelete.isChecked) "永久删除权限已开启；普通模式仍逐批二次确认，工作模式还需单独勾选授权。" else "永久删除权限已关闭。")
                 }
             }
             .show()
@@ -733,7 +780,7 @@ class ChatGPTActivity : FCLActivity() {
         // Permanent deletion is deliberately a separate, explicit checkbox grant.
         // It still requires the independent Agent-level permanent-delete permission.
         val explanation = TextView(this).apply {
-            text = "工作模式会持续运行后台任务。这里的授权会保存在本机，直到你回来关闭；每个任务开始时会读取一份权限快照。执行过程中不再逐项弹窗：允许的操作自动执行，不允许的操作跳过并记录，不会中途打断你补授权。\n\n模组管理只作用于 SYN 已扫描的 mods 目录 JAR，并继续执行路径、哈希、游戏运行状态和批量大小检查。可恢复删除仍会移入 SYN_AI_Quarantine。\n\n永久删除是最高风险权限：必须同时在“Agent 权限”中开启永久删除基础权限，并在这里首次授权时输入“永久删除”。一旦授权，工作任务可自动永久移除符合条件的模组，不再逐项弹窗。请只在确实需要时开启。\n\n启动验证会实际启动当前选中的 Minecraft 配置；启动设置只允许修改 SYN 白名单项目。下载授权只会把文件提交给 SYN 原生下载队列，不代表已安装或游戏已启动。"
+            text = "工作模式会持续运行后台任务。这里的授权会保存在本机，直到你回来关闭；每个任务开始时会读取一份权限快照。执行过程中不再逐项弹窗：允许的操作自动执行，不允许的操作跳过并记录，不会中途打断你补授权。\n\n模组管理只作用于 SYN 已扫描的 mods 目录 JAR，并继续执行路径、哈希、游戏运行状态和批量大小检查。可恢复删除仍会移入 SYN_AI_Quarantine。\n\n永久删除是最高风险权限：必须同时在“Agent 权限”中开启永久删除基础权限，并在这里明确勾选。只有工作模式任务授权快照同时允许时才会执行；普通模式的连续执行开关不会授予永久删除。\n\n启动验证会实际启动当前选中的 Minecraft 配置；启动设置只允许修改 SYN 白名单项目。下载授权只会把文件提交给 SYN 原生下载队列，不代表已安装或游戏已启动。"
             textSize = 12f
             setTextColor(Color.LTGRAY)
             setPadding(dp(4), dp(10), dp(4), dp(8))
@@ -921,7 +968,15 @@ preferences.edit()
             return
         }
         val taskIsWorkMode = workModeEnabled
-        val taskWorkGrant = if (taskIsWorkMode) readWorkModeGrant() else SynWorkModePolicy.Grant()
+        val taskContinuousExecution = !taskIsWorkMode &&
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_CONTINUOUS_EXECUTION, false)
+        val taskWorkGrant = when {
+            taskIsWorkMode -> readWorkModeGrant()
+            taskContinuousExecution -> SynWorkModePolicy.continuousExecutionGrant(
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_ALLOW_AI_MOD_DELETE, false)
+            )
+            else -> SynWorkModePolicy.Grant()
+        }
         activeWorkGrant = taskWorkGrant
         busy = true
         sendButton.isEnabled = false
@@ -954,7 +1009,7 @@ preferences.edit()
                 diagnosticRescanCount = 0
                 statusView.text = "SYN AI 正在自主取证：可继续读取日志、配置和设备运行环境…"
                 val answer = withContext(Dispatchers.IO) {
-                    runAgentTurn(localMods, treeUri, diagnosticReport, workMode = taskIsWorkMode) { delta ->
+                    runAgentTurn(localMods, treeUri, diagnosticReport, workMode = taskIsWorkMode || taskContinuousExecution) { delta ->
                         appendStreamingChunk(delta)
                     }
                 }
@@ -962,15 +1017,15 @@ preferences.edit()
                 history += JSONObject().put("role", "assistant").put("content", answer)
                 persistHistory()
                 statusView.text = "自主诊断完成 · 已生成证据链与受控修复建议"
-                if (taskIsWorkMode) {
-                    executeWorkModePendingActions(taskWorkGrant)
+                if (taskIsWorkMode || taskContinuousExecution) {
+                    executePreauthorizedPendingActions(taskWorkGrant)
                     val downloadRequests = pendingDownloads.values.toList()
                     pendingDownloads.clear()
                     if (downloadRequests.isNotEmpty()) {
                         if (SynWorkModePolicy.allows(taskWorkGrant, SynWorkModePolicy.Action.DOWNLOAD)) {
                             confirmNativeDownloads(downloadRequests, autoApprove = true)
                         } else {
-                            appendWorkModeResult("故障分析暂存了下载请求，但工作模式未预授权自动下载；文件没有加入队列。")
+                            appendAutomaticExecutionResult("故障分析暂存了下载请求，但当前任务未授权自动加入下载队列；文件没有加入队列。")
                         }
                     }
                 } else {
@@ -1314,8 +1369,8 @@ preferences.edit()
             .show()
     }
 
-    private fun appendWorkModeResult(message: String) {
-        addMessage("SYN AI · 工作模式", message)
+    private fun appendAutomaticExecutionResult(message: String) {
+        addMessage(if (workModeEnabled) "SYN AI · 工作模式" else "SYN AI · 连续执行", message)
         history += JSONObject().put("role", "assistant").put("content", message)
         persistHistory()
     }
@@ -1325,7 +1380,7 @@ preferences.edit()
      * This runs inside the existing foreground Agent coroutine, so it never launches a second
      * runtime task or opens per-action confirmation dialogs.
      */
-    private suspend fun executeWorkModePendingActions(grant: SynWorkModePolicy.Grant) {
+    private suspend fun executePreauthorizedPendingActions(grant: SynWorkModePolicy.Grant) {
         val requestedQuarantine = pendingModQuarantineActions.toMap()
         val requestedDeletes = pendingModDeleteActions.toMap()
         val requestedPermanentDeletes = pendingModPermanentDeleteActions.toMap()
@@ -1515,7 +1570,7 @@ preferences.edit()
             }
         }
         val summary = buildString {
-            append("工作模式自动执行报告（授权快照取自任务开始前）：\n")
+            append(if (workModeEnabled) "工作模式自动执行报告（授权快照取自任务开始前）：\n" else "连续执行报告（授权快照取自任务开始前）：\n")
             append(results.toString())
             if (blocked.isNotEmpty()) {
                 append("\n\n未执行的未授权动作：\n")
@@ -1523,16 +1578,18 @@ preferences.edit()
             }
             append("\n\n状态：").append(if (allSucceeded) "授权范围内的操作已完成" else "部分动作未执行或执行失败")
         }
-        appendWorkModeResult(summary)
-        statusView.text = if (allSucceeded) {
-            "工作任务完成 · 授权操作已自动执行"
+        appendAutomaticExecutionResult(summary)
+        statusView.text = if (workModeEnabled) {
+            if (allSucceeded) "工作任务完成 · 授权操作已自动执行"
+            else "工作任务完成 · 有未授权或失败步骤，已记录并跳过"
         } else {
-            "工作任务完成 · 有未授权或失败步骤，已记录并跳过"
+            if (allSucceeded) "连续执行完成 · 已授权操作已自动执行"
+            else "连续执行完成 · 有未授权或失败步骤，已记录并跳过"
         }
 
         if (!launchReason.isNullOrBlank()) {
             if (!allSucceeded) {
-                appendWorkModeResult("启动验证已跳过：前置操作未全部成功或存在未授权步骤。")
+                appendAutomaticExecutionResult("启动验证已跳过：前置操作未全部成功或存在未授权步骤。")
             } else {
                 val main = runCatching { MainActivity.getInstance() }.getOrNull()
                 val profile = runCatching { Profiles.getSelectedProfile() }.getOrNull()
@@ -1542,7 +1599,7 @@ preferences.edit()
                     SynLaunchTrace.markNextLaunchAsDiagnosticTest(applicationContext)
                     Versions.launch(main, profile, version)
                 } else {
-                    appendWorkModeResult("启动验证未执行：当前没有可用的主启动器界面、配置或游戏版本。")
+                    appendAutomaticExecutionResult("启动验证未执行：当前没有可用的主启动器界面、配置或游戏版本。")
                 }
             }
         }
@@ -2484,12 +2541,20 @@ preferences.edit()
         refreshAttachmentUi()
         setPlusMenuExpanded(false)
         val taskIsWorkMode = workModeEnabled
-        val taskWorkGrant = if (taskIsWorkMode) readWorkModeGrant() else SynWorkModePolicy.Grant()
+        val taskContinuousExecution = !taskIsWorkMode &&
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_CONTINUOUS_EXECUTION, false)
+        val taskWorkGrant = when {
+            taskIsWorkMode -> readWorkModeGrant()
+            taskContinuousExecution -> SynWorkModePolicy.continuousExecutionGrant(
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_ALLOW_AI_MOD_DELETE, false)
+            )
+            else -> SynWorkModePolicy.Grant()
+        }
         activeWorkGrant = taskWorkGrant
         busy = true
         sendButton.isEnabled = false
-        statusView.text = if (taskIsWorkMode) "工作模式正在拆解任务并准备工具…" else if (attachmentUri != null) "正在读取附件…" else "正在准备本地模组清单…"
-        SynAgentRuntime.launch(this, if (taskIsWorkMode) "工作模式：SYN AI 正在持续执行任务" else "SYN AI 正在处理新请求") {
+        statusView.text = if (taskIsWorkMode) "工作模式正在拆解任务并准备工具…" else if (taskContinuousExecution) "连续执行正在拆解任务并准备工具…" else if (attachmentUri != null) "正在读取附件…" else "正在准备本地模组清单…" 
+        SynAgentRuntime.launch(this, if (taskIsWorkMode) "工作模式：SYN AI 正在持续执行任务" else if (taskContinuousExecution) "连续执行：SYN AI 正在持续推进任务" else "SYN AI 正在处理新请求") {
             try {
                 val attachment = attachmentUri?.let { readSelectedAttachment(it) }
                 val displayMessage = buildString {
@@ -2506,21 +2571,21 @@ preferences.edit()
                 val scanContext = localModScanContext ?: localModScanTask?.await()
                     ?: JSONObject().put("scan_error", "本地扫描任务不可用。").toString()
                 localModScanContext = scanContext
-                statusView.text = if (taskIsWorkMode) "工作模式正在持续执行工具步骤…" else if (deepThinkingEnabled) "SYN AI 正在深入分析…" else "SYN AI 正在生成…"
+                statusView.text = if (taskIsWorkMode) "工作模式正在持续执行工具步骤…" else if (taskContinuousExecution) "连续执行正在持续推进工具步骤…" else if (deepThinkingEnabled) "SYN AI 正在深入分析…" else "SYN AI 正在生成…"
                 val answer = withContext(Dispatchers.IO) {
-                    runAgentTurn(scanContext, workMode = taskIsWorkMode) { delta -> appendStreamingChunk(delta) }
+                    runAgentTurn(scanContext, workMode = taskIsWorkMode || taskContinuousExecution) { delta -> appendStreamingChunk(delta) }
                 }
                 finishStreamingBubble(answer)
                 updateApiStatus()
-                if (taskIsWorkMode) executeWorkModePendingActions(taskWorkGrant) else confirmDiagnosticActionsIfRequested()
+                if (taskIsWorkMode || taskContinuousExecution) executePreauthorizedPendingActions(taskWorkGrant) else confirmDiagnosticActionsIfRequested()
                 val downloadRequests = pendingDownloads.values.toList()
                 pendingDownloads.clear()
                 if (downloadRequests.isNotEmpty()) {
-                    if (taskIsWorkMode) {
+                    if (taskIsWorkMode || taskContinuousExecution) {
                         if (SynWorkModePolicy.allows(taskWorkGrant, SynWorkModePolicy.Action.DOWNLOAD)) {
                             confirmNativeDownloads(downloadRequests, autoApprove = true)
                         } else {
-                            appendWorkModeResult("下载任务未执行：当前工作模式没有预先授权自动加入下载队列。")
+                            appendAutomaticExecutionResult("下载任务未执行：当前任务没有预先授权自动加入下载队列。")
                         }
                     } else {
                         pendingNativeDownloadConfirmation = downloadRequests
@@ -2551,8 +2616,8 @@ preferences.edit()
                 pendingHandoffId = null
                 finishStreamingBubble(streamingText.toString())
                 val visibleError = if (downloadRequests.isNotEmpty()) {
-                    if (taskIsWorkMode) {
-                        "工作任务未完整结束：" + message + "。已暂存的下载没有自动加入队列；请检查任务记录后重新提交。"
+                    if (taskIsWorkMode || taskContinuousExecution) {
+                        "自主执行任务未完整结束：" + message + "。已暂存的下载没有自动加入队列；请检查任务记录后重新提交。"
                     } else {
                         "AI 后续回复遇到问题：" + message + "。已选定的文件仍可一次性批量确认下载。"
                     }
@@ -2574,7 +2639,7 @@ preferences.edit()
                 pendingAgentConfirmation = false
                 if (downloadRequests.isNotEmpty()) {
                     if (taskIsWorkMode) {
-                        appendWorkModeResult("请求未正常完成；虽然已暂存下载请求，但为避免执行未完成任务中的副作用，没有自动加入下载队列。请检查并重新提交。")
+                        appendAutomaticExecutionResult("请求未正常完成；虽然已暂存下载请求，但为避免执行未完成任务中的副作用，没有自动加入下载队列。请检查并重新提交。")
                     } else {
                         pendingNativeDownloadConfirmation = downloadRequests
                         showPendingAgentActionsIfReady()
@@ -2984,17 +3049,21 @@ preferences.edit()
 
         if (workMode) {
             val grant = activeWorkGrant
+            val modeLabel = if (workModeEnabled) "工作模式" else "普通模式连续执行"
             val authorizationSummary = buildString {
-                append("\n\n【SYN_WORK_MODE_PREAUTH】你正在工作模式中，当前任务权限已经在开始前冻结；任务执行期间不再询问用户。已授权：")
+                append("\n\n【SYN_AUTOMATION_PREAUTH】你正在").append(modeLabel)
+                    .append("中，当前任务权限已在开始前冻结，执行期间不要逐项询问或等待用户确认。已授权：")
                 append("下载=").append(grant.autoDownloads)
                 append("，模组启停/隔离/恢复=").append(grant.modManagement)
                 append("，可恢复删除=").append(grant.recoverableDelete)
                 append("，永久删除=").append(grant.permanentDelete)
                 append("，启动设置=").append(grant.launchSettings)
                 append("，启动验证=").append(grant.launchTest).append("。")
-                append("此模式下，任务开始前的授权替代原有每批原生确认框；SYN 会在模型返回后自动执行授权范围内的暂存动作，不再弹出逐项确认。")
-                append("未授权的操作不要调用相应提议工具；如果仍有必要，说明该动作已跳过，不要要求中途补授权。")
+                append("SYN 会在模型返回最终结果后自动执行授权范围内的暂存动作，不再弹出逐项确认。")
+                append("未授权的操作不要调用相应提议工具；如果该操作确有必要，将其标记为未授权并继续其他独立步骤，不要要求中途补授权。")
+                append("尽量不要提出非必要的中途澄清问题；能安全推断的细节使用保守默认。绝不能猜测资源目标、游戏版本、加载器或具体文件身份。关键选择缺失时，将该项列为待用户确认，继续完成其他独立工作，最后统一汇总。")
                 append("普通资源搜索和只读检查可以用于完成任务。不要把授权理解为任意文件访问；仍只能使用 SYN 暴露的工具和已授权的 Android 目录。")
+                append("本轮仍受安全预算限制；达到上限、API 失败或任务取消时必须失败关闭，不得执行未完成请求留下的暂存操作。")
             }
             val systemIndex = requestMessages.indexOfFirst { it.optString("role") == "system" }
             if (systemIndex >= 0) {
@@ -3316,7 +3385,7 @@ preferences.edit()
         )
         val download = function(
             "download_resource_file",
-            "用户明确要求下载时使用。先调用 list_mod_versions，选择一个实际存在文件 URL 的版本，再调用此工具；同一轮可多次调用以组成批量任务，SYN 最后只显示一次批量确认。",
+            "用户明确要求下载时使用。先调用 list_mod_versions，选择一个实际存在文件 URL 的版本，再调用此工具；同一轮可多次调用以组成批量任务。普通模式逐批确认；工作模式或连续执行模式按任务开始时冻结的下载授权自动提交。",
             JSONObject()
                 .put("result_id", stringProperty("search_mods 返回的资源 ID"))
                 .put("version_id", stringProperty("list_mod_versions 返回的可下载版本 ID")),
@@ -3358,7 +3427,7 @@ preferences.edit()
             ))
             tools.put(function(
                 "propose_mod_toggle",
-                "根据用户要求启用或停用已扫描的 JAR 模组。停用为 .jar.disabled，启用时恢复 .jar；文件内容不变。支持批量操作，必须经整批原生确认，游戏运行时拒绝。",
+                "根据用户要求启用或停用已扫描的 JAR 模组。停用为 .jar.disabled，启用时恢复 .jar；文件内容不变。支持批量操作。普通模式整批原生确认；工作模式或连续执行模式按任务开始时冻结的授权自动执行，游戏运行时拒绝。",
                 JSONObject()
                     .put("file_id", stringProperty("单个已扫描模组 file_id；兼容参数"))
                     .put("file_ids", stringArrayProperty("模组 file_id 数组，最多 256 项"))
@@ -3368,7 +3437,7 @@ preferences.edit()
             ))
             tools.put(function(
                 "propose_mod_quarantine",
-                "根据明确的诊断证据，提出隔离一个或多个已扫描模组 JAR。支持 file_ids 数组批量操作；只暂存操作，诊断/对话结束后由 SYN 显示整批原生确认框，确认后先备份并校验 SHA-256。",
+                "根据明确的诊断证据，提出隔离一个或多个已扫描模组 JAR。支持 file_ids 数组批量操作；只暂存操作。普通模式由 SYN 整批确认；工作模式或连续执行模式按预先授权自动执行，执行前仍备份并校验 SHA-256。",
                 JSONObject()
                     .put("file_id", stringProperty("单个模组 file_id；单文件兼容参数"))
                     .put("file_ids", stringArrayProperty("要隔离的已扫描模组 file_id 数组，最多 256 项"))
@@ -3378,7 +3447,7 @@ preferences.edit()
             if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_ALLOW_AI_MOD_DELETE, false)) {
                 tools.put(function(
                     "propose_mod_delete",
-                    "仅在用户已开启“允许 AI 删除模组”后可用。根据诊断证据提出可恢复删除一个或多个已扫描模组 JAR；文件只移入 SYN_AI_Quarantine，用户仍须在 SYN 原生确认框中批准整批操作。",
+                    "仅在用户已开启“允许 AI 删除模组”后可用。根据诊断证据提出可恢复删除一个或多个已扫描模组 JAR；文件只移入 SYN_AI_Quarantine。普通模式需原生整批确认；工作模式或连续执行模式还必须有对应任务授权。",
                     JSONObject()
                         .put("file_id", stringProperty("单个已扫描模组 file_id"))
                         .put("file_ids", stringArrayProperty("待可恢复删除的已扫描模组 file_id 数组，最多 256 项"))
@@ -3389,7 +3458,7 @@ preferences.edit()
             if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_ALLOW_AI_MOD_PERMANENT_DELETE, false)) {
                 tools.put(function(
                     "propose_mod_permanent_delete",
-                    "仅当用户明确要求永久删除且单独开启“允许 AI 永久删除模组”权限后可用。普通“删除”请求必须使用可恢复删除工具。此工具提出对一个或多个真实扫描到的 mods 目录 JAR 执行不可恢复删除；不进入 SYN_AI_Quarantine。必须提供证据理由，且用户要在普通批次确认后再输入“永久删除”进行第二次原生确认。",
+                    "仅当用户明确要求永久删除且单独开启“允许 AI 永久删除模组”权限后可用。普通“删除”请求必须使用可恢复删除工具。此工具只提出对真实扫描到的 mods 目录 JAR 执行不可恢复删除，不进入 SYN_AI_Quarantine。普通模式必须经过批次确认和“永久删除”二次确认；工作模式还必须有独立预授权；普通模式连续执行开关永远不会授予永久删除。",
                     JSONObject()
                         .put("file_id", stringProperty("单个已扫描模组 file_id"))
                         .put("file_ids", stringArrayProperty("待永久删除的已扫描模组 file_id 数组，最多 256 项"))
@@ -3405,7 +3474,7 @@ preferences.edit()
             ))
             tools.put(function(
                 "propose_restore_mod",
-                "提出恢复一个或多个隔离备份。支持 backup_ids 数组批量操作；只暂存操作，用户仍须在 SYN 原生确认框中批准整批恢复。",
+                "提出恢复一个或多个隔离备份。支持 backup_ids 数组批量操作；只暂存操作。普通模式由 SYN 原生整批确认；工作模式或连续执行模式按任务开始时冻结的授权执行。",
                 JSONObject()
                     .put("backup_id", stringProperty("单个备份 ID；兼容参数"))
                     .put("backup_ids", stringArrayProperty("要恢复的备份 ID 数组，最多 256 项")),
@@ -4190,7 +4259,7 @@ preferences.edit()
         }
         if (targets.isEmpty()) {
             val message = "批量下载清单中的文件均已失效，请重新搜索并查询版本。"
-            if (autoApprove) appendWorkModeResult(message) else addMessage("SYN AI", message)
+            if (autoApprove) appendAutomaticExecutionResult(message) else addMessage("SYN AI", message)
             return
         }
         if (autoApprove) {
@@ -4273,7 +4342,7 @@ preferences.edit()
             }, if (closeActivityWhenDone) 450L else 250L)
         } catch (error: Exception) {
             val message = "无法连接 SYN 原生下载器：" + (error.message ?: error.javaClass.simpleName)
-            if (closeActivityWhenDone) addMessage("SYN AI", message) else appendWorkModeResult(message)
+            if (closeActivityWhenDone) addMessage("SYN AI", message) else appendAutomaticExecutionResult(message)
         }
     }
 
@@ -4394,6 +4463,7 @@ preferences.edit()
         private const val KEY_WORK_HISTORY = "work_history"
         private const val KEY_ACTIVE_MODE = "active_mode_work"
         private const val KEY_WORK_AUTH_CONFIGURED = "work_mode_authorization_configured"
+        private const val KEY_CONTINUOUS_EXECUTION = "continuous_execution_enabled"
         private const val KEY_WORK_AUTO_DOWNLOADS = "work_auto_downloads"
         private const val KEY_WORK_AUTO_MOD_MANAGEMENT = "work_auto_mod_management"
         private const val KEY_WORK_AUTO_RECOVERABLE_DELETE = "work_auto_recoverable_delete"
