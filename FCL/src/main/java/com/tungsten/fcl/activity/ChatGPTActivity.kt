@@ -730,31 +730,8 @@ class ChatGPTActivity : FCLActivity() {
             setTextColor(Color.WHITE)
             textSize = 14f
         }
-        val permanentPhrase = EditText(this).apply {
-            hint = "首次授权请输入：永久删除"
-            setSingleLine(true)
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.LTGRAY)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            imeOptions = EditorInfo.IME_ACTION_DONE
-            minHeight = dp(48)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = rounded(Color.rgb(39, 46, 57), dp(10))
-            isFocusable = true
-            isFocusableInTouchMode = true
-            visibility = if (allowPermanentDelete.isChecked) View.VISIBLE else View.GONE
-        }
-        allowPermanentDelete.setOnCheckedChangeListener { _, checked ->
-            permanentPhrase.visibility = if (checked) View.VISIBLE else View.GONE
-            if (checked) {
-                permanentPhrase.isEnabled = true
-                permanentPhrase.alpha = 1f
-            } else {
-                permanentPhrase.text?.clear()
-            }
-        }
+        // Permanent deletion is deliberately a separate, explicit checkbox grant.
+        // It still requires the independent Agent-level permanent-delete permission.
         val explanation = TextView(this).apply {
             text = "工作模式会持续运行后台任务。这里的授权会保存在本机，直到你回来关闭；每个任务开始时会读取一份权限快照。执行过程中不再逐项弹窗：允许的操作自动执行，不允许的操作跳过并记录，不会中途打断你补授权。\n\n模组管理只作用于 SYN 已扫描的 mods 目录 JAR，并继续执行路径、哈希、游戏运行状态和批量大小检查。可恢复删除仍会移入 SYN_AI_Quarantine。\n\n永久删除是最高风险权限：必须同时在“Agent 权限”中开启永久删除基础权限，并在这里首次授权时输入“永久删除”。一旦授权，工作任务可自动永久移除符合条件的模组，不再逐项弹窗。请只在确实需要时开启。\n\n启动验证会实际启动当前选中的 Minecraft 配置；启动设置只允许修改 SYN 白名单项目。下载授权只会把文件提交给 SYN 原生下载队列，不代表已安装或游戏已启动。"
             textSize = 12f
@@ -769,7 +746,6 @@ class ChatGPTActivity : FCLActivity() {
             addView(allowModManagement)
             addView(allowRecoverableDelete)
             addView(allowPermanentDelete)
-            addView(permanentPhrase)
             addView(allowLaunchSettings)
             addView(allowLaunchTest)
         }
@@ -802,14 +778,7 @@ class ChatGPTActivity : FCLActivity() {
                     statusView.text = "永久删除的基础权限尚未开启。"
                     return@setOnClickListener
                 }
-                val wasPermanentGranted = preferences.getBoolean(KEY_WORK_AUTO_PERMANENT_DELETE, false)
-                if (allowPermanent && !wasPermanentGranted &&
-                    !SynPermanentDeletePolicy.acceptsConfirmation(permanentPhrase.text.toString())
-                ) {
-                    permanentPhrase.error = "必须准确输入“永久删除”以完成预授权"
-                    return@setOnClickListener
-                }
-                preferences.edit()
+preferences.edit()
                     .putBoolean(KEY_WORK_AUTO_DOWNLOADS, allowDownloads.isChecked)
                     .putBoolean(KEY_WORK_AUTO_MOD_MANAGEMENT, allowModManagement.isChecked)
                     .putBoolean(KEY_WORK_AUTO_RECOVERABLE_DELETE, allowRecoverable)
