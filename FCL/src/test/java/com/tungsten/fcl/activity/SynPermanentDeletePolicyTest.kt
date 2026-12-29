@@ -1,6 +1,7 @@
 package com.tungsten.fcl.activity
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -47,6 +48,13 @@ class SynPermanentDeletePolicyTest {
     fun targetMustBeReadableAndWritable() {
         assertEquals("当前没有该文件的读写权限。", allowed(readable = false))
         assertEquals("当前没有该文件的读写权限。", allowed(writable = false))
+    }
+
+    @Test
+    fun acceptsExplicitPerBatchConfirmationPhrase() {
+        assertTrue(SynPermanentDeletePolicy.acceptsConfirmation("永久删除"))
+        assertTrue(SynPermanentDeletePolicy.acceptsConfirmation("  永久删除  "))
+        assertFalse(SynPermanentDeletePolicy.acceptsConfirmation("删除"))
     }
 
     @Test
