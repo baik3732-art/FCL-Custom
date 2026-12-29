@@ -69,7 +69,8 @@ import java.util.zip.ZipFile
  *
  * The model can call only typed, allow-listed launcher tools. Diagnostic text is read from a
  * user-authorized FCL tree and redacted locally; mod files are exposed as opaque IDs, never as
- * raw paths or JAR bytes. File mutations are staged and require a native user confirmation.
+ * raw paths or JAR bytes. Mutations require a native batch confirmation unless the user has
+ * explicitly enabled a bounded automatic-execution mode for that action.
  */
 class ChatGPTActivity : FCLActivity() {
     private lateinit var transcript: LinearLayout
