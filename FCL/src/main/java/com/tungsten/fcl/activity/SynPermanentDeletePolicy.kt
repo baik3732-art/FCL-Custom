@@ -7,6 +7,10 @@ package com.tungsten.fcl.activity
  * validate the scanned file identity, current permissions, path and file hash.
  */
 internal object SynPermanentDeletePolicy {
+    // Retained for the separate per-batch confirmation used by ordinary mode.
+    fun acceptsConfirmation(input: String): Boolean =
+        input.trim() == "永久删除"
+
     fun rejection(
         permissionEnabled: Boolean,
         gameRunning: Boolean,
