@@ -33,4 +33,17 @@ internal object SynWorkModePolicy {
         Action.LAUNCH_SETTINGS -> grant.launchSettings
         Action.LAUNCH_TEST -> grant.launchTest
     }
+
+    /**
+     * One-switch preset for ordinary continuous execution. It covers routine, bounded actions
+     * only; irreversible deletion and actions that launch or reconfigure the game stay excluded.
+     */
+    fun continuousExecutionGrant(allowRecoverableDelete: Boolean): Grant = Grant(
+        autoDownloads = true,
+        modManagement = true,
+        recoverableDelete = allowRecoverableDelete,
+        permanentDelete = false,
+        launchSettings = false,
+        launchTest = false
+    )
 }
