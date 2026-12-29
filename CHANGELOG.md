@@ -1,3 +1,33 @@
+## [1.3.11.2] - 2026-12-29
+
+### 中文
+- 普通模式新增默认关闭的“连续执行”开关；用户主动开启后，后续普通模式任务按任务开始时冻结的授权快照自动推进，不再逐项弹出常规确认。
+- 连续执行可自动提交用户明确要求且已核对的下载，并自动执行已扫描模组的启用/停用、隔离、恢复；只有 Agent 基础可恢复删除权限已开启时，才会自动执行移入 SYN_AI_Quarantine 的可恢复删除。
+- 连续执行不会自动永久删除模组、修改启动设置或启动 Minecraft；这些高风险操作仍需单独授权/确认。
+- 对目标、版本、加载器等关键选择缺失的步骤不擅自猜测；将其标记为待确认并继续其他独立步骤，最后汇总。
+- 保留每任务最多 12 轮模型交互、64 次工具调用；API 失败、取消或达到预算时失败关闭，未完成的暂存操作不会自动执行。
+- 修复永久删除回归测试缺少 assertTrue 导入；更新至 1.3.11.2 / versionCode 13112。
+
+### 验证边界
+- 必须通过 GitHub Actions 编译及专项 JVM 测试。
+- 需要在 HONOR Android 15 真机验证开关默认关闭、开启确认、设置持久化、下载自动入队、模组可逆操作、权限不足时跳过、关闭后恢复普通逐批确认。
+- PR 继续保持 Draft，真机验证前不合并、不发布。
+
+### English
+- Add an OFF-by-default “Continuous execution” switch to ordinary mode. After explicit opt-in, each subsequent task uses a permission snapshot captured at task start and skips routine per-action confirmation dialogs.
+- Automatically submit explicitly requested and version-validated downloads, and perform scanned-mod enable/disable, quarantine and restore. Recoverable deletion is automatic only when the separate Agent-level recoverable-delete permission is already enabled.
+- The switch never grants permanent deletion, launch-setting changes or Minecraft launch tests.
+- Never guess critical targets, game versions or loaders. Mark unresolved steps for user review, continue independent work and summarize blockers at the end.
+- Keep the 12-round / 64-tool-call task budget. API failure, cancellation or budget exhaustion fails closed; staged operations from an incomplete task are not auto-executed.
+- Fix the missing assertTrue import in the permanent-delete regression test. Bump to 1.3.11.2 / versionCode 13112.
+
+### Validation boundary
+- GitHub Actions compilation and focused JVM tests must pass.
+- Verify the default-off state, opt-in confirmation, persistence, automatic downloads, reversible mod operations, permission-denied skips and restored ordinary batch confirmations on HONOR Android 15.
+- Keep this PR in Draft; do not merge or publish before device validation.
+
+---
+
 ## [1.3.11.1] - 2026-12-29
 
 ### 中文
