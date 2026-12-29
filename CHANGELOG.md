@@ -1,3 +1,21 @@
+## [1.3.11.1] - 2026-12-29
+
+### 中文
+- 简化工作模式永久删除预授权：移除输入确认短语，改为明确勾选；仍要求单独开启 Agent 基础永久删除权限。
+- 保留永久删除执行时的文件身份、规范路径、SHA-256、游戏运行状态及读写权限检查；永久删除仍不可恢复。
+- 更新版本号至 1.3.11.1 / versionCode 13111。
+
+### 验证边界
+- 需要 GitHub Actions 编译与专项 JVM 测试通过，并在 HONOR Android 15 真机检查授权界面。
+- PR 继续保持 Draft，未经真机验证不合并、不发布。
+
+### English
+- Simplify Work Mode permanent-delete pre-authorization: remove the typed confirmation phrase and use an explicit checkbox, while retaining the separate Agent-level permanent-delete permission.
+- Keep execution-time checks for file identity, canonical path, SHA-256, game-session state, and read/write access. Permanent deletion remains irreversible.
+- Bump version to 1.3.11.1 / versionCode 13111.
+
+---
+
 ## [1.3.11.0] - 2026-12-28
 
 ### 中文
