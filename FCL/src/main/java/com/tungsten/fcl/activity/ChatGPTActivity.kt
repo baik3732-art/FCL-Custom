@@ -1043,6 +1043,8 @@ preferences.edit()
                 pendingHandoffId = null
                 pendingAgentConfirmation = false
                 pendingLaunchTestReason = null
+                pendingLaunchSettingsChange = null
+                pendingLaunchSettingsRestore = false
                 statusView.text = "故障分析任务已停止；没有执行未确认的模组操作。"
             } catch (error: Exception) {
                 val message = error.message?.take(500) ?: error.javaClass.simpleName
