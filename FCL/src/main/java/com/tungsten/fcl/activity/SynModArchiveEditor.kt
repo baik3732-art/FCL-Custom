@@ -47,7 +47,7 @@ internal object SynModArchiveEditor {
         if (!supportedRoot) return false
 
         val extension = normalized.substringAfterLast('.', "")
-        return extension in setOf("json", "mcmeta", "properties", "lang", "txt")
+        return extension in setOf("json", "mcmeta", "properties", "lang", "txt", "toml", "cfg", "ini", "yaml", "yml")
     }
 
     fun listEditableEntries(archive: File): List<EntryInfo> {
