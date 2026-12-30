@@ -315,7 +315,7 @@ class SynMinecraftBotService : Service() {
             .replace(Regex("§."), "")
             .trim()
             .take(240)
-        if (cleaned.isBlank()) return false
+        if (cleaned.isBlank() || cleaned.startsWith("/")) return false
         return runCatching {
             current.send(
                 ServerboundChatPacket(
@@ -527,6 +527,7 @@ class SynMinecraftBotService : Service() {
                 .put("port", prefs.getInt(KEY_PORT, 25565))
                 .put("account_name", prefs.getString(KEY_USERNAME, ""))
                 .put("display_name", prefs.getString(KEY_DISPLAY_NAME, ""))
+                .put("offline_mode_confirmed", prefs.getBoolean(KEY_OFFLINE_CONFIRMED, false))
                 .put("active", prefs.getBoolean(KEY_ACTIVE, false))
                 .put("updated_at", prefs.getLong(KEY_UPDATED, 0L))
         }
