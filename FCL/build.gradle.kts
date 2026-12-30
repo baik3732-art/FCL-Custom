@@ -299,6 +299,8 @@ dependencies {
     implementation(project(":Terracotta"))
     // Experimental FCL Renderer X native GLES backend
     implementation(project(":FCLRendererX"))
+    implementation("org.geysermc.mcprotocollib:protocol:26.3-4")
+    implementation("net.kyori:adventure-text-serializer-plain:5.2.0")
     implementation(libs.commons.io)
     implementation(libs.jelf)
     implementation(libs.nanohttpd)
