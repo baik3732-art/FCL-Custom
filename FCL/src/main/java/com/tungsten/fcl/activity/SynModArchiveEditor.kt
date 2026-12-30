@@ -31,7 +31,7 @@ internal object SynModArchiveEditor {
 
     fun isEditableEntry(path: String): Boolean {
         if (path.isBlank() || path.length > 512 || path.startsWith("/") ||
-            path.contains('\\\\') || path.contains(':') || path.any { it == '\u0000' }) return false
+            path.contains('\\') || path.contains(':') || path.any { it == '\u0000' }) return false
         val parts = path.split('/')
         if (parts.any { it.isBlank() || it == "." || it == ".." }) return false
         val normalized = path.lowercase(Locale.ROOT)
