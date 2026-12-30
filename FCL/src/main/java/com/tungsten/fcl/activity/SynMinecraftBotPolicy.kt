@@ -10,7 +10,7 @@ import java.util.ArrayDeque
  * confirms that the target server is configured with online-mode=false. It never treats
  * an offline username as a way to bypass online authentication.
  */
-internal object SynMinecraftBotPolicy {
+object SynMinecraftBotPolicy {
     data class ConnectionConfig(
         val host: String,
         val port: Int,
