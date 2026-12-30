@@ -59,7 +59,7 @@ class SynMinecraftBotService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val plainText = PlainTextComponentSerializer.plainText()
     private val connecting = AtomicBoolean(false)
-    private val requestBudget = SynMinecraftBotPolicy.RequestBudget()
+    private val requestBudgetLock = Any()
     private val playerContexts = LinkedHashMap<String, MutableList<JSONObject>>()
     @Volatile private var clientSession: ClientSession? = null
     @Volatile private var stopRequested = false
@@ -100,6 +100,7 @@ class SynMinecraftBotService : Service() {
                 updateState("stopping", "正在断开服务器连接…")
                 runCatching { clientSession?.disconnect("由 SYN 用户停止机器人") }
                 clientSession = null
+                updateState("stopped", "机器人已停止")
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
             }
@@ -133,8 +134,9 @@ class SynMinecraftBotService : Service() {
         scope.launch {
             try {
                 val protocol = MinecraftProtocol(config.username)
+                val socketHost = config.host.trim().removePrefix("[").removeSuffix("]")
                 val nextSession = ClientNetworkSessionFactory.factory()
-                    .setRemoteSocketAddress(InetSocketAddress(config.host.trim(), config.port))
+                    .setRemoteSocketAddress(InetSocketAddress(socketHost, config.port))
                     .setProtocol(protocol)
                     .create()
                 nextSession.setFlag(MinecraftConstants.SESSION_SERVICE_KEY, SessionService())
@@ -239,7 +241,35 @@ class SynMinecraftBotService : Service() {
     }
 
     private fun answerPlayer(player: String, prompt: String) {
-        if (!requestBudget.tryAcquire(System.currentTimeMillis())) {
+
+    /**
+     * Persist the rolling request timestamps so restarting the service cannot reset the
+     * hourly model-call limit. Only timestamps are retained; ordinary chat text is not used
+     * by the budget.
+     */
+    private fun acquirePersistentRequestBudget(nowMillis: Long): Boolean = synchronized(requestBudgetLock) {
+        val prefs = preferences()
+        val stored = runCatching { JSONArray(prefs.getString(KEY_AI_REQUEST_TIMES, "[]")) }
+            .getOrDefault(JSONArray())
+        val recent = ArrayList<Long>()
+        for (index in 0 until stored.length()) {
+            val timestamp = stored.optLong(index, -1L)
+            if (timestamp > 0L && nowMillis >= timestamp &&
+                nowMillis - timestamp < 60L * 60L * 1000L
+            ) recent += timestamp
+        }
+        recent.sort()
+        if (recent.size >= MAX_AI_REQUESTS_PER_HOUR) return@synchronized false
+        if (recent.isNotEmpty() && nowMillis - recent.last() < AI_REQUEST_COOLDOWN_MS) {
+            return@synchronized false
+        }
+        recent += nowMillis
+        val updated = JSONArray()
+        recent.forEach(updated::put)
+        prefs.edit().putString(KEY_AI_REQUEST_TIMES, updated.toString()).commit()
+    }
+
+        if (!acquirePersistentRequestBudget(System.currentTimeMillis())) {
             sendChatInternal("$player，提问太频繁了，请稍后再试。")
             return
         }
@@ -471,7 +501,10 @@ class SynMinecraftBotService : Service() {
         private const val KEY_LABEL = "label"
         private const val KEY_UPDATED = "updated_at"
         private const val KEY_CHAT = "chat"
+        private const val KEY_AI_REQUEST_TIMES = "ai_request_timestamps"
         private const val MAX_CHAT_MESSAGES = 80
+        private const val MAX_AI_REQUESTS_PER_HOUR = 24
+        private const val AI_REQUEST_COOLDOWN_MS = 5_000L
 
         private const val CHANNEL_ID = "syn_minecraft_bot"
         private const val NOTIFICATION_ID = 1326
