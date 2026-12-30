@@ -7,6 +7,7 @@
 
 ### 验证边界
 - 需要 GitHub Actions 通过编译、专项 JVM 测试和 Debug APK 构建。
+- Build 工作流改为在同一次 Actions 运行中编译、验证并传递 Terracotta 原生库，不再引用会过期的固定 artifact run ID。
 - 仍需在 HONOR Android 15 真机确认横屏菜单覆盖范围、触摸滚动、输入法弹出时的布局和各入口点击行为。
 
 ### English
