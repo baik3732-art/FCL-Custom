@@ -8,7 +8,6 @@ import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
-import java.util.Collections
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -53,8 +52,7 @@ internal object SynModArchiveEditor {
     fun listEditableEntries(archive: File): List<EntryInfo> {
         validateArchiveFile(archive)
         ZipFile(archive).use { zip ->
-            val entries = Collections.list(zip.entries())
-            require(entries.size <= MAX_ENTRIES) { "JAR 条目数量超过安全上限。" }
+            val entries = readEntries(zip)
             require(!hasSignatureFiles(entries.map { it.name })) {
                 "该 JAR 包含数字签名；修改内容会使签名失效，已拒绝编辑。"
             }
@@ -71,7 +69,7 @@ internal object SynModArchiveEditor {
         validateArchiveFile(archive)
         require(isEditableEntry(entryPath)) { "目标不是允许读取的模组文本资源。" }
         ZipFile(archive).use { zip ->
-            val matches = Collections.list(zip.entries()).filter { it.name == entryPath && !it.isDirectory }
+            val matches = readEntries(zip).filter { it.name == entryPath && !it.isDirectory }
             require(matches.size == 1) { "目标资源不存在或在 JAR 中出现重复条目。" }
             val entry = matches.single()
             require(entry.size in 0..MAX_TEXT_BYTES.toLong()) { "目标文本资源超过 256 KiB。" }
@@ -103,8 +101,7 @@ internal object SynModArchiveEditor {
         }
 
         ZipFile(archive).use { zip ->
-            val entries = Collections.list(zip.entries())
-            require(entries.size <= MAX_ENTRIES) { "JAR 条目数量超过安全上限。" }
+            val entries = readEntries(zip)
             require(!hasSignatureFiles(entries.map { it.name })) {
                 "该 JAR 包含数字签名；修改内容会使签名失效，已拒绝编辑。"
             }
@@ -156,6 +153,16 @@ internal object SynModArchiveEditor {
         // Re-open the result before the caller is allowed to replace the original file.
         val verified = readTextEntry(temporaryArchive, entryPath)
         require(verified == replacementText) { "修改后 JAR 的目标资源校验失败。" }
+    }
+
+    private fun readEntries(zip: ZipFile): List<ZipEntry> {
+        val result = ArrayList<ZipEntry>()
+        val entries = zip.entries()
+        while (entries.hasMoreElements()) {
+            require(result.size < MAX_ENTRIES) { "JAR 条目数量超过安全上限。" }
+            result += entries.nextElement()
+        }
+        return result
     }
 
     private fun validateArchiveFile(archive: File) {
