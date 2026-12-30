@@ -45,6 +45,46 @@ class SynModArchiveManagerTest {
     }
 
     @Test
+    fun backsUpAndRestoresSeveralEntriesAsOneJarOperation() {
+        val root = createTempDirectory()
+        val mods = File(root, "instance/mods")
+        assertTrue(mods.mkdirs())
+        val jar = File(mods, "example.jar")
+        ZipOutputStream(jar.outputStream().buffered()).use { zip ->
+            zip.putNextEntry(ZipEntry("assets/example/lang/en_us.json"))
+            zip.write("{\"old\":\"value\"}".toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("data/example/recipes/test.json"))
+            zip.write("{\"type\":\"old\"}".toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+
+        val manager = SynModArchiveManager(File(root, "app-private"))
+        val originalHash = sha256(jar)
+        val edited = manager.applyEdits(
+            source = jar,
+            expectedCanonicalPath = jar.canonicalPath,
+            expectedSha256 = originalHash,
+            replacements = linkedMapOf(
+                "assets/example/lang/en_us.json" to "{\"new\":\"value\"}",
+                "data/example/recipes/test.json" to "{\"type\":\"new\"}"
+            ),
+            reason = "Batch resource edit",
+            gameRunning = false
+        )
+        assertTrue(edited.toString(), edited.optBoolean("ok"))
+        assertEquals(2, edited.getJSONArray("entry_paths").length())
+        val backupId = edited.getString("backup_id")
+        assertEquals("{\"new\":\"value\"}", SynModArchiveEditor.readTextEntry(jar, "assets/example/lang/en_us.json"))
+        assertEquals("{\"type\":\"new\"}", SynModArchiveEditor.readTextEntry(jar, "data/example/recipes/test.json"))
+
+        val restored = manager.restoreBackup(backupId, gameRunning = false)
+        assertTrue(restored.toString(), restored.optBoolean("ok"))
+        assertEquals(originalHash, sha256(jar))
+        root.deleteRecursively()
+    }
+
+    @Test
     fun refusesAStaleArchiveAndLeavesItUntouched() {
         val root = createTempDirectory()
         val mods = File(root, "instance/mods")
