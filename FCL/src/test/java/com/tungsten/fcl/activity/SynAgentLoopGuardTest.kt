@@ -23,6 +23,14 @@ class SynAgentLoopGuardTest {
     }
 
     @Test
+    fun changedToolResultsCountAsProgress() {
+        val guard = SynAgentLoopGuard()
+        assertFalse(guard.recordRound(listOf("search:{}:{\"count\":1}")))
+        assertFalse(guard.recordRound(listOf("search:{}:{\"count\":2}")))
+        assertFalse(guard.recordRound(listOf("search:{}:{\"count\":3}")))
+    }
+
+    @Test
     fun callOrderDoesNotHideAnIdenticalRound() {
         val guard = SynAgentLoopGuard()
         assertFalse(guard.recordRound(listOf("a:{}","b:{}")))
