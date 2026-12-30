@@ -242,33 +242,6 @@ class SynMinecraftBotService : Service() {
 
     private fun answerPlayer(player: String, prompt: String) {
 
-    /**
-     * Persist the rolling request timestamps so restarting the service cannot reset the
-     * hourly model-call limit. Only timestamps are retained; ordinary chat text is not used
-     * by the budget.
-     */
-    private fun acquirePersistentRequestBudget(nowMillis: Long): Boolean = synchronized(requestBudgetLock) {
-        val prefs = preferences()
-        val stored = runCatching { JSONArray(prefs.getString(KEY_AI_REQUEST_TIMES, "[]")) }
-            .getOrDefault(JSONArray())
-        val recent = ArrayList<Long>()
-        for (index in 0 until stored.length()) {
-            val timestamp = stored.optLong(index, -1L)
-            if (timestamp > 0L && nowMillis >= timestamp &&
-                nowMillis - timestamp < 60L * 60L * 1000L
-            ) recent += timestamp
-        }
-        recent.sort()
-        if (recent.size >= MAX_AI_REQUESTS_PER_HOUR) return@synchronized false
-        if (recent.isNotEmpty() && nowMillis - recent.last() < AI_REQUEST_COOLDOWN_MS) {
-            return@synchronized false
-        }
-        recent += nowMillis
-        val updated = JSONArray()
-        recent.forEach(updated::put)
-        prefs.edit().putString(KEY_AI_REQUEST_TIMES, updated.toString()).commit()
-    }
-
         if (!acquirePersistentRequestBudget(System.currentTimeMillis())) {
             sendChatInternal("$player，提问太频繁了，请稍后再试。")
             return
@@ -301,6 +274,33 @@ class SynMinecraftBotService : Service() {
             }
             sendChatInternal("$player：$reply")
         }
+    }
+
+    /**
+     * Persist the rolling request timestamps so restarting the service cannot reset the
+     * hourly model-call limit. Only timestamps are retained; ordinary chat text is not used
+     * by the budget.
+     */
+    private fun acquirePersistentRequestBudget(nowMillis: Long): Boolean = synchronized(requestBudgetLock) {
+        val prefs = preferences()
+        val stored = runCatching { JSONArray(prefs.getString(KEY_AI_REQUEST_TIMES, "[]")) }
+            .getOrDefault(JSONArray())
+        val recent = ArrayList<Long>()
+        for (index in 0 until stored.length()) {
+            val timestamp = stored.optLong(index, -1L)
+            if (timestamp > 0L && nowMillis >= timestamp &&
+                nowMillis - timestamp < 60L * 60L * 1000L
+            ) recent += timestamp
+        }
+        recent.sort()
+        if (recent.size >= MAX_AI_REQUESTS_PER_HOUR) return@synchronized false
+        if (recent.isNotEmpty() && nowMillis - recent.last() < AI_REQUEST_COOLDOWN_MS) {
+            return@synchronized false
+        }
+        recent += nowMillis
+        val updated = JSONArray()
+        recent.forEach(updated::put)
+        prefs.edit().putString(KEY_AI_REQUEST_TIMES, updated.toString()).commit()
     }
 
     private fun requestAiReply(apiKey: String, model: String, messages: JSONArray): String {
