@@ -86,7 +86,17 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
 
         if (!backupDirectory.exists() && !backupDirectory.mkdirs()) return failure("无法创建应用私有模组备份目录。")
         if (!backupDirectory.isDirectory || !backupDirectory.canWrite()) return failure("应用私有备份目录不可写。")
-        if (backupDirectory.usableSpace < canonical.length() * 2L) return failure("应用私有空间不足，无法同时保存原始备份和临时文件。")
+        if (backupDirectory.usableSpace < canonical.length()) {
+            return failure("应用私有空间不足，无法保存完整原始 JAR 备份。")
+        }
+        val estimatedExpandedBytes = runCatching {
+            SynModArchiveEditor.estimateExpandedBytes(canonical)
+        }.getOrElse {
+            return failure(it.message ?: "无法安全估算修改后 JAR 的临时空间。")
+        }
+        if (modsDirectory.usableSpace < estimatedExpandedBytes) {
+            return failure("模组目录所在存储空间不足，无法安全生成修改后的临时 JAR。")
+        }
 
         val currentIndex = readIndex()
         if (currentIndex.length() >= MAX_BACKUPS) return failure("模组编辑备份达到 $MAX_BACKUPS 项上限；请先恢复或清理旧备份。")
