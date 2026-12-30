@@ -2711,7 +2711,11 @@ preferences.edit()
                 localModScanContext = scanContext
                 statusView.text = if (taskIsWorkMode) "工作模式正在持续执行工具步骤…" else if (taskContinuousExecution) "连续执行正在持续推进工具步骤…" else if (deepThinkingEnabled) "SYN AI 正在深入分析…" else "SYN AI 正在生成…"
                 val answer = withContext(Dispatchers.IO) {
-                    runAgentTurn(scanContext, workMode = taskIsWorkMode || taskContinuousExecution) { delta -> appendStreamingChunk(delta) }
+                    runAgentTurn(
+                        scanContext,
+                        workMode = taskIsWorkMode || taskContinuousExecution,
+                        unboundedWorkMode = taskIsWorkMode
+                    ) { delta -> appendStreamingChunk(delta) }
                 }
                 finishStreamingBubble(answer)
                 updateApiStatus()
@@ -3159,6 +3163,7 @@ preferences.edit()
         diagnosticTreeUri: Uri? = null,
         diagnosticReport: String? = null,
         workMode: Boolean = false,
+        unboundedWorkMode: Boolean = false,
         onContentChunk: (String) -> Unit
     ): String {
         val apiKey = ApiKeyStore.getApiKey(applicationContext)
@@ -3214,7 +3219,7 @@ preferences.edit()
                 append("未授权的操作不要调用相应提议工具；如果该操作确有必要，将其标记为未授权并继续其他独立步骤，不要要求中途补授权。")
                 append("尽量不要提出非必要的中途澄清问题；能安全推断的细节使用保守默认。绝不能猜测资源目标、游戏版本、加载器或具体文件身份。关键选择缺失时，将该项列为待用户确认，继续完成其他独立工作，最后统一汇总。")
                 append("普通资源搜索和只读检查可以用于完成任务。不要把授权理解为任意文件访问；仍只能使用 SYN 暴露的工具和已授权的 Android 目录。")
-                append("本轮仍受安全预算限制；达到上限、API 失败或任务取消时必须失败关闭，不得执行未完成请求留下的暂存操作。")
+                append("工作模式不设置固定的总工具调用轮数或次数上限；API 服务商的 Token、上下文窗口、速率和余额限制仍然有效。若完全相同的工具调用轮次连续重复且没有进展，SYN 会停止循环并报告原因。API 失败或任务取消时必须失败关闭，不得执行未完成请求留下的暂存操作。")
             }
             val systemIndex = requestMessages.indexOfFirst { it.optString("role") == "system" }
             if (systemIndex >= 0) {
@@ -3223,10 +3228,11 @@ preferences.edit()
             }
         }
 
-        val maxToolRounds = if (workMode) MAX_WORK_TOOL_ROUNDS else MAX_TOOL_ROUNDS
-        val maxToolCalls = if (workMode) MAX_WORK_TOOL_CALLS else MAX_TOOL_CALLS
         var executedToolCalls = 0
-        repeat(maxToolRounds) {
+        var executedToolRounds = 0
+        val loopGuard = SynAgentLoopGuard()
+        while (unboundedWorkMode || executedToolRounds < MAX_TOOL_ROUNDS) {
+            executedToolRounds++
             val response = requestChatCompletion(apiKey, model, requestMessages, onContentChunk)
             val choice = response.optJSONArray("choices")?.optJSONObject(0)
                 ?: throw IllegalStateException("API 返回内容缺少 choices。")
@@ -3256,6 +3262,7 @@ preferences.edit()
             runOnUiThread {
                 statusView.text = if (workMode) "工作模式正在执行工具步骤…" else "SYN AI 正在执行资源工具…"
             }
+            val roundSignatures = ArrayList<String>()
             for (index in 0 until calls.length()) {
                 val call = calls.optJSONObject(index) ?: continue
                 val callId = call.optString("id")
@@ -3272,12 +3279,13 @@ preferences.edit()
                     applicationContext,
                     (if (workMode) "工作模式" else "SYN AI") + "正在调用工具：" + name
                 )
-                val result = if (executedToolCalls >= maxToolCalls) {
-                    JSONObject().put("ok", false).put("error", "本轮工具调用已达到安全上限，请缩小任务或分多轮进行。")
+                val result = if (!unboundedWorkMode && executedToolCalls >= MAX_TOOL_CALLS) {
+                    JSONObject().put("ok", false).put("error", "普通模式本轮工具调用已达到交互上限；可继续发送下一条消息。")
                 } else {
                     executedToolCalls++
                     executeTool(name, arguments)
                 }
+                roundSignatures += "$name:${arguments}"
                 val toolMessage = JSONObject()
                     .put("role", "tool")
                     .put("tool_call_id", callId)
@@ -3288,14 +3296,13 @@ preferences.edit()
                 }
                 requestMessages += JSONObject(toolMessage.toString())
             }
+            if (unboundedWorkMode && loopGuard.recordRound(roundSignatures)) {
+                throw IllegalStateException(
+                    "检测到模型连续重复完全相同的工具调用轮次，且没有取得进展。为避免空转和额外费用，已停止本轮工作；未完成的暂存操作不会自动执行。"
+                )
+            }
         }
-        if (workMode) {
-            throw IllegalStateException(
-                "工作任务已达到安全预算（最多 $MAX_WORK_TOOL_ROUNDS 轮 / $MAX_WORK_TOOL_CALLS 次工具调用）。" +
-                    "本轮未取得最终完成回复，已暂存的文件操作和下载不会自动执行。请拆分任务后重新提交。"
-            )
-        }
-        return "本轮工具调用次数已达到安全上限。我已经保留当前对话，你可以继续告诉我需要比较哪一项。"
+        return "普通模式本轮工具交互已达到上限（$MAX_TOOL_ROUNDS 轮 / $MAX_TOOL_CALLS 次工具调用）。当前对话已保留，可以继续发送下一条消息。"
     }
 
     private fun requestChatCompletion(
@@ -4776,8 +4783,6 @@ preferences.edit()
     companion object {
         private const val MAX_TOOL_ROUNDS = 5
         private const val MAX_TOOL_CALLS = 24
-        private const val MAX_WORK_TOOL_ROUNDS = 12
-        private const val MAX_WORK_TOOL_CALLS = 64
         private const val MAX_PENDING_DOWNLOADS = 12
         private const val MAX_PERSISTED_MESSAGES = 80
         private const val MAX_LOCAL_MODS_TO_ANALYZE = 200
