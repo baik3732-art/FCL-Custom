@@ -94,8 +94,9 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
         }.getOrElse {
             return failure(it.message ?: "无法安全估算修改后 JAR 的临时空间。")
         }
-        if (modsDirectory.usableSpace < estimatedExpandedBytes) {
-            return failure("模组目录所在存储空间不足，无法安全生成修改后的临时 JAR。")
+        val requiredModDirectorySpace = canonical.length() + estimatedExpandedBytes
+        if (modsDirectory.usableSpace < requiredModDirectorySpace) {
+            return failure("模组目录所在存储空间不足；为保留原始 JAR、备份和修改后的临时归档，需要更多可用空间。")
         }
 
         val currentIndex = readIndex()
