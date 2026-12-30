@@ -58,6 +58,7 @@ jobs:
             --tests com.tungsten.fcl.activity.SynModArchiveManagerTest \
             --tests com.tungsten.fcl.activity.SynAgentLoopGuardTest \
             --tests com.tungsten.fcl.activity.SynModTogglePolicyTest \
+            --tests com.tungsten.fcl.activity.SynMinecraftBotPolicyTest \
             --no-daemon --stacktrace
       - if: failure() && github.event_name == 'pull_request'
         name: Setup reviewdog
