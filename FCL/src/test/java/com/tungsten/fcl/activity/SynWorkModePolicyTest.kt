@@ -18,6 +18,7 @@ class SynWorkModePolicyTest {
         val grant = SynWorkModePolicy.Grant(
             autoDownloads = true,
             modManagement = true,
+            modArchiveEditing = true,
             recoverableDelete = false,
             permanentDelete = false,
             launchSettings = false,
