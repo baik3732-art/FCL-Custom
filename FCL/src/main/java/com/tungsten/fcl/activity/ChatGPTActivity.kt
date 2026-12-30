@@ -736,7 +736,8 @@ class ChatGPTActivity : FCLActivity() {
         val preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         return SynWorkModePolicy.Grant(
             autoDownloads = preferences.getBoolean(KEY_WORK_AUTO_DOWNLOADS, false),
-            modManagement = preferences.getBoolean(KEY_WORK_AUTO_MOD_MANAGEMENT, true),
+            modManagement = preferences.getBoolean(KEY_WORK_AUTO_MOD_MANAGEMENT, false),
+            modArchiveEditing = preferences.getBoolean(KEY_WORK_AUTO_MOD_ARCHIVE_EDIT, true),
             recoverableDelete = preferences.getBoolean(KEY_WORK_AUTO_RECOVERABLE_DELETE, false),
             permanentDelete = preferences.getBoolean(KEY_WORK_AUTO_PERMANENT_DELETE, false),
             launchSettings = preferences.getBoolean(KEY_WORK_AUTO_LAUNCH_SETTINGS, false),
@@ -754,7 +755,13 @@ class ChatGPTActivity : FCLActivity() {
         }
         val allowModManagement = CheckBox(this).apply {
             text = "允许自动启用/停用、隔离和恢复模组"
-            isChecked = preferences.getBoolean(KEY_WORK_AUTO_MOD_MANAGEMENT, true)
+            isChecked = preferences.getBoolean(KEY_WORK_AUTO_MOD_MANAGEMENT, false)
+            setTextColor(Color.WHITE)
+            textSize = 14f
+        }
+        val allowModArchiveEditing = CheckBox(this).apply {
+            text = "允许 AI 自动修改已扫描模组内容"
+            isChecked = preferences.getBoolean(KEY_WORK_AUTO_MOD_ARCHIVE_EDIT, true)
             setTextColor(Color.WHITE)
             textSize = 14f
         }
@@ -796,6 +803,7 @@ class ChatGPTActivity : FCLActivity() {
             addView(explanation)
             addView(allowDownloads)
             addView(allowModManagement)
+            addView(allowModArchiveEditing)
             addView(allowRecoverableDelete)
             addView(allowPermanentDelete)
             addView(allowLaunchSettings)
@@ -833,6 +841,7 @@ class ChatGPTActivity : FCLActivity() {
 preferences.edit()
                     .putBoolean(KEY_WORK_AUTO_DOWNLOADS, allowDownloads.isChecked)
                     .putBoolean(KEY_WORK_AUTO_MOD_MANAGEMENT, allowModManagement.isChecked)
+                    .putBoolean(KEY_WORK_AUTO_MOD_ARCHIVE_EDIT, allowModArchiveEditing.isChecked)
                     .putBoolean(KEY_WORK_AUTO_RECOVERABLE_DELETE, allowRecoverable)
                     .putBoolean(KEY_WORK_AUTO_PERMANENT_DELETE, allowPermanent)
                     .putBoolean(KEY_WORK_AUTO_LAUNCH_SETTINGS, allowLaunchSettings.isChecked)
@@ -4797,6 +4806,7 @@ preferences.edit()
         private const val KEY_CONTINUOUS_EXECUTION = "continuous_execution_enabled"
         private const val KEY_WORK_AUTO_DOWNLOADS = "work_auto_downloads"
         private const val KEY_WORK_AUTO_MOD_MANAGEMENT = "work_auto_mod_management"
+        private const val KEY_WORK_AUTO_MOD_ARCHIVE_EDIT = "work_auto_mod_archive_edit"
         private const val KEY_WORK_AUTO_RECOVERABLE_DELETE = "work_auto_recoverable_delete"
         private const val KEY_WORK_AUTO_PERMANENT_DELETE = "work_auto_permanent_delete"
         private const val KEY_WORK_AUTO_LAUNCH_SETTINGS = "work_auto_launch_settings"
