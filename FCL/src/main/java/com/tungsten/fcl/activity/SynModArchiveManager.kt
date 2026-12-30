@@ -23,6 +23,22 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
         replacementText: String,
         reason: String,
         gameRunning: Boolean
+    ): JSONObject = applyEdits(
+        source = source,
+        expectedCanonicalPath = expectedCanonicalPath,
+        expectedSha256 = expectedSha256,
+        replacements = mapOf(entryPath to replacementText),
+        reason = reason,
+        gameRunning = gameRunning
+    )
+
+    fun applyEdits(
+        source: File,
+        expectedCanonicalPath: String,
+        expectedSha256: String,
+        replacements: Map<String, String>,
+        reason: String,
+        gameRunning: Boolean
     ): JSONObject {
         if (gameRunning) return failure("Minecraft 仍在运行，拒绝修改模组。")
         val canonical = runCatching { source.canonicalFile }.getOrNull()
@@ -41,8 +57,11 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
         if (canonical.length() !in 1..SynModArchiveEditor.MAX_ARCHIVE_BYTES) {
             return failure("模组 JAR 为空或超过 256 MiB 安全上限。")
         }
+        if (replacements.isEmpty() || replacements.size > SynModArchiveEditor.MAX_EDIT_ENTRIES) {
+            return failure("每个 JAR 一次最多修改 ${SynModArchiveEditor.MAX_EDIT_ENTRIES} 个文本资源。")
+        }
         try {
-            SynModArchiveEditor.validateReplacementText(entryPath, replacementText)
+            replacements.forEach { (path, text) -> SynModArchiveEditor.validateReplacementText(path, text) }
         } catch (error: Exception) {
             return failure(error.message ?: "修改内容未通过安全校验。")
         }
@@ -51,12 +70,17 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
         }
         if (originalHash != expectedSha256) return failure("模组文件在 AI 提出修改后已发生变化，请重新扫描后再试。")
 
-        val oldText = runCatching { SynModArchiveEditor.readTextEntry(canonical, entryPath) }.getOrElse {
-            return failure(it.message ?: "无法读取目标资源。")
+        val oldTexts = LinkedHashMap<String, String>()
+        try {
+            replacements.keys.forEach { path ->
+                oldTexts[path] = SynModArchiveEditor.readTextEntry(canonical, path)
+            }
+        } catch (error: Exception) {
+            return failure(error.message ?: "无法读取目标资源。")
         }
-        if (oldText == replacementText) {
+        if (oldTexts.all { (path, oldText) -> replacements[path] == oldText }) {
             return JSONObject().put("ok", true).put("unchanged", true)
-                .put("filename", canonical.name).put("entry_path", entryPath)
+                .put("filename", canonical.name).put("entry_paths", JSONArray(replacements.keys))
                 .put("note", "目标资源内容没有变化，没有重写 JAR。")
         }
 
@@ -75,7 +99,7 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
             .put("action", "mod_archive_edit")
             .put("status", "pending")
             .put("filename", canonical.name)
-            .put("entry_path", entryPath)
+            .put("entry_paths", JSONArray(replacements.keys))
             .put("sha256_before", originalHash)
             .put("reason", reason.take(500))
             .put("backup_id", backupId)
@@ -86,7 +110,7 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
             require(sha256(backup) == originalHash) { "原始模组备份 SHA-256 校验失败。" }
             require(appendAudit(pendingAudit)) { "无法写入编辑审计记录；没有修改模组。" }
 
-            SynModArchiveEditor.rewriteTextEntry(canonical, temporary, entryPath, replacementText)
+            SynModArchiveEditor.rewriteTextEntries(canonical, temporary, replacements)
             val temporaryHash = sha256(temporary)
             require(temporaryHash.isNotBlank()) { "无法校验修改后的 JAR。" }
             require(sha256(canonical) == originalHash) {
@@ -99,16 +123,16 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
                 throw IllegalStateException("无法将修改后的 JAR 放回原位置；已尝试恢复原文件。")
             }
             val updatedHash = sha256(canonical)
-            require(updatedHash == temporaryHash &&
-                SynModArchiveEditor.readTextEntry(canonical, entryPath) == replacementText
-            ) { "替换后 JAR 校验失败。" }
+            require(updatedHash == temporaryHash && replacements.all { (path, text) ->
+                SynModArchiveEditor.readTextEntry(canonical, path) == text
+            }) { "替换后 JAR 校验失败。" }
 
             val record = JSONObject()
                 .put("backup_id", backupId)
                 .put("backup_path", backup.canonicalPath)
                 .put("original_path", canonical.canonicalPath)
                 .put("filename", canonical.name)
-                .put("entry_path", entryPath)
+                .put("entry_paths", JSONArray(replacements.keys))
                 .put("original_sha256", originalHash)
                 .put("updated_sha256", updatedHash)
                 .put("created_at", System.currentTimeMillis())
@@ -132,12 +156,12 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
                 .put("ok", true)
                 .put("backup_id", backupId)
                 .put("filename", canonical.name)
-                .put("entry_path", entryPath)
+                .put("entry_paths", JSONArray(replacements.keys))
                 .put("sha256_before", originalHash)
                 .put("sha256_after", updatedHash)
                 .put("backup_verified", true)
                 .put("audit_finalized", auditFinalized)
-                .put("note", "已修改模组文本资源；原始 JAR 已备份到 SYN 应用私有备份区，可用 restore_mod_archive_edit_backup 回滚。")
+                .put("note", "已修改 ${replacements.size} 个模组文本资源；原始 JAR 已备份到 SYN 应用私有备份区，可用 restore_mod_archive_edit_backup 回滚。")
         } catch (error: Exception) {
             temporary.delete()
             val rollbackSucceeded = if (swap.exists()) {
