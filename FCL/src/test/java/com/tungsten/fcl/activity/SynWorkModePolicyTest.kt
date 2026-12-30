@@ -25,6 +25,7 @@ class SynWorkModePolicyTest {
         )
         assertTrue(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.DOWNLOAD))
         assertTrue(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_MANAGEMENT))
+        assertTrue(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_ARCHIVE_EDIT))
         assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.RECOVERABLE_DELETE))
         assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.PERMANENT_DELETE))
         assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.LAUNCH_SETTINGS))
@@ -37,6 +38,16 @@ class SynWorkModePolicyTest {
         assertTrue(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.PERMANENT_DELETE))
         assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.RECOVERABLE_DELETE))
         assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_MANAGEMENT))
+        assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_ARCHIVE_EDIT))
+    }
+
+    @Test
+    fun workModeCanGrantModArchiveEditingWithoutGrantingOtherModOperations() {
+        val grant = SynWorkModePolicy.Grant(modArchiveEditing = true)
+        assertTrue(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_ARCHIVE_EDIT))
+        assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_MANAGEMENT))
+        assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.RECOVERABLE_DELETE))
+        assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.PERMANENT_DELETE))
     }
 
     @Test
