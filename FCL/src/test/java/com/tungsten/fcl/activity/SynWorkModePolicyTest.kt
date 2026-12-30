@@ -56,6 +56,7 @@ class SynWorkModePolicyTest {
         val grant = SynWorkModePolicy.continuousExecutionGrant(allowRecoverableDelete = false)
         assertTrue(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.DOWNLOAD))
         assertTrue(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_MANAGEMENT))
+        assertTrue(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_ARCHIVE_EDIT))
         assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.RECOVERABLE_DELETE))
         assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.PERMANENT_DELETE))
         assertFalse(SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.LAUNCH_SETTINGS))
