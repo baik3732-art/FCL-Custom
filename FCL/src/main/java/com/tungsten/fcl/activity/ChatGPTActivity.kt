@@ -792,7 +792,7 @@ class ChatGPTActivity : FCLActivity() {
         // Permanent deletion is deliberately a separate, explicit checkbox grant.
         // It still requires the independent Agent-level permanent-delete permission.
         val explanation = TextView(this).apply {
-            text = "工作模式会持续运行后台任务。这里的授权会保存在本机，直到你回来关闭；每个任务开始时会读取一份权限快照。执行过程中不再逐项弹窗：允许的操作自动执行，不允许的操作跳过并记录，不会中途打断你补授权。\n\n模组管理只作用于 SYN 已扫描的 mods 目录 JAR，并继续执行路径、哈希、游戏运行状态和批量大小检查。可恢复删除仍会移入 SYN_AI_Quarantine。\n\n永久删除是最高风险权限：必须同时在“Agent 权限”中开启永久删除基础权限，并在这里明确勾选。只有工作模式任务授权快照同时允许时才会执行；普通模式的连续执行开关不会授予永久删除。\n\n启动验证会实际启动当前选中的 Minecraft 配置；启动设置只允许修改 SYN 白名单项目。下载授权只会把文件提交给 SYN 原生下载队列，不代表已安装或游戏已启动。"
+            text = "工作模式会持续运行后台任务。这里的授权会保存在本机，直到你回来关闭；每个任务开始时会读取一份权限快照。执行过程中不再逐项弹窗：允许的操作自动执行，不允许的操作跳过并记录，不会中途打断你补授权。默认开启已扫描模组的安全文本资源编辑授权，可随时在此关闭。\n\n模组管理只作用于 SYN 已扫描的 mods 目录 JAR，并继续执行路径、哈希、游戏运行状态和批量大小检查。可恢复删除仍会移入 SYN_AI_Quarantine。\n\n永久删除是最高风险权限：必须同时在“Agent 权限”中开启永久删除基础权限，并在这里明确勾选。只有工作模式任务授权快照同时允许时才会执行；普通模式的连续执行开关不会授予永久删除。\n\n启动验证会实际启动当前选中的 Minecraft 配置；启动设置只允许修改 SYN 白名单项目。下载授权只会把文件提交给 SYN 原生下载队列，不代表已安装或游戏已启动。"
             textSize = 12f
             setTextColor(Color.LTGRAY)
             setPadding(dp(4), dp(10), dp(4), dp(8))
@@ -1516,13 +1516,13 @@ preferences.edit()
             if (requestedRestores.isNotEmpty()) blocked += "恢复模组：未预授权模组管理，跳过 ${requestedRestores.size} 项"
             emptyList()
         }
-        val archiveEdits = if (SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_MANAGEMENT)) {
+        val archiveEdits = if (SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_ARCHIVE_EDIT)) {
             requestedArchiveEdits
         } else {
             if (requestedArchiveEdits.isNotEmpty()) blocked += "JAR 文本资源修改：未预授权模组管理，跳过 ${requestedArchiveEdits.size} 项"
             emptyMap()
         }
-        val archiveRestores = if (SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_MANAGEMENT)) {
+        val archiveRestores = if (SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_ARCHIVE_EDIT)) {
             requestedArchiveRestores
         } else {
             if (requestedArchiveRestores.isNotEmpty()) blocked += "JAR 编辑备份恢复：未预授权模组管理，跳过 ${requestedArchiveRestores.size} 项"
@@ -4056,7 +4056,7 @@ preferences.edit()
                                 .put("original_content", currentText)
                                 .put("replacement_content", content)
                                 .put("sha256_snapshot", currentHash),
-                            SynWorkModePolicy.Action.MOD_MANAGEMENT,
+                            SynWorkModePolicy.Action.MOD_ARCHIVE_EDIT,
                             "已暂存 JAR 文本资源修改；普通模式需要在 SYN 原生批次确认后执行。"
                         )
                     }.getOrElse {
@@ -4079,7 +4079,7 @@ preferences.edit()
                         pendingModArchiveRestoreActions.add(backupId)
                         addStagedExecutionStatus(
                             JSONObject().put("ok", true).put("backup_id", backupId),
-                            SynWorkModePolicy.Action.MOD_MANAGEMENT,
+                            SynWorkModePolicy.Action.MOD_ARCHIVE_EDIT,
                             "已暂存恢复原始模组 JAR；普通模式需要在 SYN 原生批次确认后执行。"
                         )
                     }
