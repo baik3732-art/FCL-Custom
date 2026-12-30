@@ -80,6 +80,8 @@ class ChatGPTActivity : FCLActivity() {
     private lateinit var statusView: TextView
     private lateinit var plusButton: Button
     private lateinit var plusMenu: LinearLayout
+    private lateinit var plusMenuScroll: ScrollView
+    private lateinit var chatOverlay: android.widget.FrameLayout
     private lateinit var attachmentPreview: TextView
     private lateinit var thinkingIndicator: TextView
     private var deepThinkingEnabled = false
@@ -454,7 +456,7 @@ class ChatGPTActivity : FCLActivity() {
                     MotionEvent.ACTION_DOWN -> Unit
                     MotionEvent.ACTION_UP -> Unit
                 }
-                if (::plusMenu.isInitialized && plusMenu.visibility == View.VISIBLE) {
+                if (::plusMenuScroll.isInitialized && plusMenuScroll.visibility == View.VISIBLE) {
                     setPlusMenuExpanded(false)
                 }
                 false
@@ -479,9 +481,8 @@ class ChatGPTActivity : FCLActivity() {
         }
         plusMenu = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
+            visibility = View.VISIBLE
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            elevation = dp(6).toFloat()
             background = rounded(Color.rgb(31, 38, 49), dp(14))
         }
         addMenuAction("照片", "▧") { photoPicker.launch("image/*") }
@@ -490,11 +491,6 @@ class ChatGPTActivity : FCLActivity() {
         addMenuAction("深入思考", "✧") { toggleDeepThinking() }
         addMenuAction("故障分析", "⚕") { startFailureAnalysis() }
         addMenuAction("Agent 权限", "⚙") { showAgentPermissions() }
-        composerArea.addView(
-            plusMenu,
-            LinearLayout.LayoutParams(dp(204), LinearLayout.LayoutParams.WRAP_CONTENT)
-        )
-
         thinkingIndicator = TextView(this).apply {
             textSize = 11f
             setTextColor(Color.rgb(190, 160, 235))
@@ -522,7 +518,7 @@ class ChatGPTActivity : FCLActivity() {
             minWidth = dp(44)
             minHeight = dp(48)
             setPadding(0, 0, 0, 0)
-            setOnClickListener { setPlusMenuExpanded(plusMenu.visibility != View.VISIBLE) }
+            setOnClickListener { setPlusMenuExpanded(plusMenuScroll.visibility != View.VISIBLE) }
         }
         composerRow.addView(plusButton, LinearLayout.LayoutParams(dp(48), dp(48)))
         composer = EditText(this).apply {
@@ -540,7 +536,7 @@ class ChatGPTActivity : FCLActivity() {
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = rounded(Color.rgb(39, 46, 57), dp(12))
             setOnFocusChangeListener { _, hasFocus ->
-                if (hasFocus && plusMenu.visibility == View.VISIBLE) setPlusMenuExpanded(false)
+                if (hasFocus && plusMenuScroll.visibility == View.VISIBLE) setPlusMenuExpanded(false)
             }
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_SEND) {
@@ -560,7 +556,44 @@ class ChatGPTActivity : FCLActivity() {
         composerRow.addView(sendButton, sendParams)
         composerArea.addView(composerRow)
         root.addView(composerArea)
-        setContentView(root)
+
+        // Keep the action menu outside the composer column so it never pushes
+        // the transcript or gets clipped by the available bottom-area height.
+        plusMenuScroll = ScrollView(this).apply {
+            visibility = View.GONE
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(4))
+            elevation = dp(24).toFloat()
+            addView(
+                plusMenu,
+                ScrollView.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+        chatOverlay = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(18, 22, 29))
+            addView(
+                root,
+                android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            addView(
+                plusMenuScroll,
+                android.widget.FrameLayout.LayoutParams(
+                    dp(204),
+                    dp(0),
+                    Gravity.TOP or Gravity.START
+                )
+            )
+        }
+        setContentView(chatOverlay)
         refreshThinkingUi()
         refreshAttachmentUi()
         refreshWorkModeUi()
@@ -640,9 +673,54 @@ class ChatGPTActivity : FCLActivity() {
     }
 
     private fun setPlusMenuExpanded(expanded: Boolean) {
-        if (!::plusMenu.isInitialized) return
-        plusMenu.visibility = if (expanded) View.VISIBLE else View.GONE
+        if (!::plusMenuScroll.isInitialized) return
+        plusMenuScroll.visibility = if (expanded) View.VISIBLE else View.GONE
         plusButton.text = if (expanded) "×" else "+"
+        if (expanded) {
+            plusMenuScroll.scrollTo(0, 0)
+            chatOverlay.post { updatePlusMenuBounds() }
+        }
+    }
+
+    private fun updatePlusMenuBounds() {
+        if (!::plusMenuScroll.isInitialized ||
+            plusMenuScroll.visibility != View.VISIBLE ||
+            !::chatOverlay.isInitialized ||
+            chatOverlay.width <= 0 ||
+            plusButton.height <= 0
+        ) return
+
+        val menuWidth = dp(204).coerceAtMost((chatOverlay.width - dp(8)).coerceAtLeast(dp(1)))
+        plusMenu.measure(
+            View.MeasureSpec.makeMeasureSpec(menuWidth, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val desiredHeight = plusMenu.measuredHeight
+        val anchorLocation = IntArray(2)
+        val overlayLocation = IntArray(2)
+        plusButton.getLocationOnScreen(anchorLocation)
+        chatOverlay.getLocationOnScreen(overlayLocation)
+
+        val anchorTop = anchorLocation[1] - overlayLocation[1]
+        val anchorLeft = anchorLocation[0] - overlayLocation[0]
+        val safeTop = dp(4)
+        val availableHeight = (anchorTop - safeTop).coerceAtLeast(1)
+        val menuHeight = desiredHeight.coerceAtMost(availableHeight)
+        val left = anchorLeft.coerceIn(
+            dp(4),
+            (chatOverlay.width - menuWidth - dp(4)).coerceAtLeast(dp(4))
+        )
+        val top = (anchorTop - menuHeight).coerceAtLeast(safeTop)
+
+        plusMenuScroll.layoutParams = android.widget.FrameLayout.LayoutParams(
+            menuWidth,
+            menuHeight,
+            Gravity.TOP or Gravity.START
+        ).apply {
+            leftMargin = left
+            topMargin = top
+        }
+        plusMenuScroll.bringToFront()
     }
 
     private fun showAgentPermissions() {
@@ -4769,7 +4847,7 @@ preferences.edit()
     }
 
     override fun onBackPressed() {
-        if (::plusMenu.isInitialized && plusMenu.visibility == View.VISIBLE) {
+        if (::plusMenuScroll.isInitialized && plusMenuScroll.visibility == View.VISIBLE) {
             setPlusMenuExpanded(false)
             return
         }
