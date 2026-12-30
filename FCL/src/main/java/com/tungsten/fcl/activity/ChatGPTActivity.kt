@@ -3041,6 +3041,18 @@ preferences.edit()
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    /** Resolve a model-visible ID only through the current local scan; never accept a model path. */
+    private fun resolveScannedModFile(fileId: String): File? {
+        val scanned = agentModFileCache[fileId] ?: return null
+        val canonical = runCatching { scanned.canonicalFile }.getOrNull() ?: return null
+        val modsDirectory = canonical.parentFile ?: return null
+        if (!canonical.isFile || modsDirectory.name != "mods" ||
+            runCatching { modsDirectory.canonicalFile == modsDirectory }.getOrDefault(false).not() ||
+            !SynModTogglePolicy.isRecognizedModFile(canonical.name)
+        ) return null
+        return canonical
+    }
+
     private suspend fun runAgentTurn(
         localScanContext: String? = null,
         diagnosticTreeUri: Uri? = null,
@@ -3864,6 +3876,98 @@ preferences.edit()
                     .put("has_more", end < allMods.length())
                     .put("mods", mods)
             }
+            "list_mod_archive_entries" -> {
+                val fileId = args.optString("file_id").trim()
+                val source = resolveScannedModFile(fileId)
+                    ?: return JSONObject().put("ok", false).put("error", "file_id 不存在、已过期或不属于扫描到的 mods 目录 JAR。")
+                runCatching {
+                    val entries = JSONArray()
+                    SynModArchiveEditor.listEditableEntries(source).forEach { entry ->
+                        entries.put(JSONObject().put("path", entry.path).put("size_bytes", entry.sizeBytes))
+                    }
+                    JSONObject().put("ok", true).put("file_id", fileId)
+                        .put("filename", source.name).put("entries", entries)
+                        .put("count", entries.length())
+                        .put("note", "仅列出允许安全编辑的文本资源；没有读取 class 或任意二进制内容。")
+                }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "无法列出模组文本资源。") }
+            }
+            "read_mod_archive_entry" -> {
+                val fileId = args.optString("file_id").trim()
+                val entryPath = args.optString("entry_path")
+                val source = resolveScannedModFile(fileId)
+                    ?: return JSONObject().put("ok", false).put("error", "file_id 不存在、已过期或不属于扫描到的 mods 目录 JAR。")
+                runCatching { SynModArchiveEditor.readTextEntry(source, entryPath) }
+                    .fold(
+                        onSuccess = { content -> JSONObject().put("ok", true).put("file_id", fileId)
+                            .put("filename", source.name).put("entry_path", entryPath).put("content", content) },
+                        onFailure = { JSONObject().put("ok", false).put("error", it.message ?: "读取模组资源失败。") }
+                    )
+            }
+            "propose_mod_archive_edit" -> {
+                val fileId = args.optString("file_id").trim()
+                val entryPath = args.optString("entry_path")
+                val content = args.optString("content")
+                val reason = args.optString("reason").trim().take(500)
+                val source = resolveScannedModFile(fileId)
+                val conflict = pendingModQuarantineActions.containsKey(fileId) ||
+                    pendingModDeleteActions.containsKey(fileId) ||
+                    pendingModPermanentDeleteActions.containsKey(fileId) ||
+                    pendingModToggleActions.containsKey(fileId) ||
+                    pendingModArchiveEdits.containsKey(fileId)
+                when {
+                    source == null -> JSONObject().put("ok", false).put("error", "file_id 不存在、已过期或不属于扫描到的 mods 目录 JAR。")
+                    GameService.isRunning() -> JSONObject().put("ok", false).put("error", "Minecraft 正在运行，不能修改模组。")
+                    conflict -> JSONObject().put("ok", false).put("error", "该模组已有其他待执行操作；请先完成当前批次。")
+                    reason.isBlank() -> JSONObject().put("ok", false).put("error", "必须说明本次模组修改的原因。")
+                    else -> runCatching {
+                        SynModArchiveEditor.validateReplacementText(entryPath, content)
+                        val currentText = SynModArchiveEditor.readTextEntry(source, entryPath)
+                        val currentHash = sha256(source)
+                        val canonicalPath = source.canonicalPath
+                        pendingModArchiveEdits[fileId] = PendingModArchiveEdit(
+                            fileId = fileId,
+                            entryPath = entryPath,
+                            replacementText = content,
+                            reason = reason,
+                            expectedSha256 = currentHash,
+                            expectedCanonicalPath = canonicalPath,
+                            originalText = currentText
+                        )
+                        addStagedExecutionStatus(
+                            JSONObject().put("ok", true).put("file_id", fileId)
+                                .put("filename", source.name).put("entry_path", entryPath)
+                                .put("original_content", currentText)
+                                .put("replacement_content", content)
+                                .put("sha256_snapshot", currentHash),
+                            SynWorkModePolicy.Action.MOD_MANAGEMENT,
+                            "已暂存 JAR 文本资源修改；普通模式需要在 SYN 原生批次确认后执行。"
+                        )
+                    }.getOrElse {
+                        JSONObject().put("ok", false).put("error", it.message ?: "无法暂存模组修改。")
+                    }
+                }
+            }
+            "list_mod_archive_edit_backups" -> modArchiveManager.listBackups()
+            "propose_restore_mod_archive_edit_backup" -> {
+                val backupId = args.optString("backup_id").trim()
+                val available = modArchiveManager.listBackups().optJSONArray("backups") ?: JSONArray()
+                val exists = (0 until available.length()).any {
+                    available.optJSONObject(it)?.optString("backup_id") == backupId
+                }
+                when {
+                    backupId.isBlank() || !exists -> JSONObject().put("ok", false).put("error", "该备份不存在或校验失败。")
+                    GameService.isRunning() -> JSONObject().put("ok", false).put("error", "Minecraft 正在运行，不能回滚模组。")
+                    pendingModArchiveRestoreActions.contains(backupId) -> JSONObject().put("ok", true).put("duplicate", true)
+                    else -> {
+                        pendingModArchiveRestoreActions.add(backupId)
+                        addStagedExecutionStatus(
+                            JSONObject().put("ok", true).put("backup_id", backupId),
+                            SynWorkModePolicy.Action.MOD_MANAGEMENT,
+                            "已暂存恢复原始模组 JAR；普通模式需要在 SYN 原生批次确认后执行。"
+                        )
+                    }
+                }
+            }
             "propose_mod_toggle" -> {
                 val ids = args.optJSONArray("file_ids") ?: JSONArray().apply {
                     args.optString("file_id").trim().takeIf { it.isNotBlank() }?.let { put(it) }
@@ -4556,6 +4660,16 @@ preferences.edit()
         val repository: RemoteModRepository,
         val pageId: Int,
         val source: String
+    )
+
+    private data class PendingModArchiveEdit(
+        val fileId: String,
+        val entryPath: String,
+        val replacementText: String,
+        val reason: String,
+        val expectedSha256: String,
+        val expectedCanonicalPath: String,
+        val originalText: String
     )
 
     companion object {
