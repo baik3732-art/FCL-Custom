@@ -1166,9 +1166,11 @@ preferences.edit()
                 append("JAR 内部文本资源修改（执行前备份整个原始 JAR，失败回滚）：\\n")
                 archiveEdits.values.forEach { edit ->
                     val file = agentModFileCache[edit.fileId]
-                    append("• ").append(file?.name ?: edit.fileId).append(" / ").append(edit.entryPath).append('\\n')
-                    append("  原内容：").append(edit.originalText.take(180)).append('\\n')
-                    append("  新内容：").append(edit.replacementText.take(180)).append('\\n')
+                    edit.replacements.forEach { (entryPath, replacementText) ->
+                        append("• ").append(file?.name ?: edit.fileId).append(" / ").append(entryPath).append('\\n')
+                        append("  原内容：").append(edit.originalTexts[entryPath].orEmpty().take(180)).append('\\n')
+                        append("  新内容：").append(replacementText.take(180)).append('\\n')
+                    }
                     append("  原因：").append(edit.reason).append('\\n')
                 }
                 append('\\n')
@@ -1278,12 +1280,11 @@ preferences.edit()
                             val result = if (source == null) {
                                 JSONObject().put("ok", false).put("file_id", id).put("error", "模组文件已不可用或扫描 ID 已过期。")
                             } else {
-                                modArchiveManager.applyEdit(
+                                modArchiveManager.applyEdits(
                                     source = source,
                                     expectedCanonicalPath = edit.expectedCanonicalPath,
                                     expectedSha256 = edit.expectedSha256,
-                                    entryPath = edit.entryPath,
-                                    replacementText = edit.replacementText,
+                                    replacements = edit.replacements,
                                     reason = edit.reason,
                                     gameRunning = GameService.isRunning()
                                 )
@@ -1624,12 +1625,11 @@ preferences.edit()
                 val result = if (source == null) {
                     JSONObject().put("ok", false).put("file_id", id).put("error", "模组文件已不可用或扫描 ID 已过期。")
                 } else {
-                    modArchiveManager.applyEdit(
+                    modArchiveManager.applyEdits(
                         source = source,
                         expectedCanonicalPath = edit.expectedCanonicalPath,
                         expectedSha256 = edit.expectedSha256,
-                        entryPath = edit.entryPath,
-                        replacementText = edit.replacementText,
+                        replacements = edit.replacements,
                         reason = edit.reason,
                         gameRunning = GameService.isRunning()
                     )
@@ -4815,12 +4815,11 @@ preferences.edit()
 
     private data class PendingModArchiveEdit(
         val fileId: String,
-        val entryPath: String,
-        val replacementText: String,
+        val replacements: LinkedHashMap<String, String>,
         val reason: String,
         val expectedSha256: String,
         val expectedCanonicalPath: String,
-        val originalText: String
+        val originalTexts: LinkedHashMap<String, String>
     )
 
     companion object {
