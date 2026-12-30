@@ -27,7 +27,7 @@ class SynModArchiveManagerTest {
             entryPath = "assets/example/lang/en_us.json",
             replacementText = "{\"new\":\"value\"}",
             reason = "Regression test",
-            gameRunning = false
+            isGameRunning = { false }
         )
 
         assertTrue(edited.toString(), edited.optBoolean("ok"))
@@ -36,7 +36,7 @@ class SynModArchiveManagerTest {
         val backupId = edited.getString("backup_id")
         assertEquals(1, manager.listBackups().getJSONArray("backups").length())
 
-        val restored = manager.restoreBackup(backupId, gameRunning = false)
+        val restored = manager.restoreBackup(backupId, isGameRunning = { false })
         assertTrue(restored.toString(), restored.optBoolean("ok"))
         assertEquals(before, sha256(jar))
         assertEquals("{\"old\":\"value\"}", SynModArchiveEditor.readTextEntry(jar, "assets/example/lang/en_us.json"))
@@ -70,7 +70,7 @@ class SynModArchiveManagerTest {
                 "data/example/recipes/test.json" to "{\"type\":\"new\"}"
             ),
             reason = "Batch resource edit",
-            gameRunning = false
+            isGameRunning = { false }
         )
         assertTrue(edited.toString(), edited.optBoolean("ok"))
         assertEquals(2, edited.getJSONArray("entry_paths").length())
@@ -78,7 +78,7 @@ class SynModArchiveManagerTest {
         assertEquals("{\"new\":\"value\"}", SynModArchiveEditor.readTextEntry(jar, "assets/example/lang/en_us.json"))
         assertEquals("{\"type\":\"new\"}", SynModArchiveEditor.readTextEntry(jar, "data/example/recipes/test.json"))
 
-        val restored = manager.restoreBackup(backupId, gameRunning = false)
+        val restored = manager.restoreBackup(backupId, isGameRunning = { false })
         assertTrue(restored.toString(), restored.optBoolean("ok"))
         assertEquals(originalHash, sha256(jar))
         root.deleteRecursively()
@@ -103,7 +103,7 @@ class SynModArchiveManagerTest {
             entryPath = "assets/example/lang/en_us.json",
             replacementText = "{\"new\":\"value\"}",
             reason = "Stale snapshot",
-            gameRunning = false
+            isGameRunning = { false }
         )
 
         assertFalse(result.optBoolean("ok"))
@@ -120,7 +120,7 @@ class SynModArchiveManagerTest {
         createArchive(jar, "{}")
         val result = SynModArchiveManager(File(root, "app-private")).applyEdit(
             jar, jar.canonicalPath, sha256(jar),
-            "assets/example/lang/en_us.json", "{}", "test", true
+            "assets/example/lang/en_us.json", "{}", "test", { true }
         )
         assertFalse(result.optBoolean("ok"))
         root.deleteRecursively()
