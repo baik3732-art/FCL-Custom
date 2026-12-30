@@ -3615,13 +3615,21 @@ preferences.edit()
             ))
             tools.put(function(
                 "propose_mod_archive_edit",
-                "修改已扫描 JAR 内一个受支持的 JSON、语言、properties、TOML、CFG、INI、YAML 或文本资源。每个已扫描 JAR 每个任务暂存一个资源编辑；只暂存完整替换文本。普通模式会显示原生批次确认，工作模式按任务开始时独立的模组内部编辑授权自动执行。执行前 SYN 会备份整个原始 JAR、校验 SHA-256、验证重写结果并保留回滚备份。不能修改 class、脚本、签名 JAR 或加载器元数据。",
+                "在一个已扫描 JAR 内批量修改多个受支持的 JSON、语言、properties、TOML、CFG、INI、YAML 或文本资源。entries 最多 32 项，每项提供 list_mod_archive_entries 返回的精确路径和完整替换文本。普通模式会显示原生批次确认，工作模式按任务开始时独立的模组内部编辑授权自动执行。执行前 SYN 会备份整个原始 JAR、校验 SHA-256、验证所有重写结果并保留整包回滚备份。不能修改 class、脚本、签名 JAR 或加载器元数据。",
                 JSONObject()
                     .put("file_id", stringProperty("已扫描模组 file_id"))
-                    .put("entry_path", stringProperty("list_mod_archive_entries 返回的精确资源路径"))
-                    .put("content", stringProperty("完整替换文本内容"))
+                    .put("entries", JSONObject()
+                        .put("type", "array")
+                        .put("description", "要替换的资源列表，最多 32 项；每项只允许 path 和 content")
+                        .put("maxItems", SynModArchiveEditor.MAX_EDIT_ENTRIES)
+                        .put("items", JSONObject()
+                            .put("type", "object")
+                            .put("properties", JSONObject()
+                                .put("path", stringProperty("已列出资源的精确路径"))
+                                .put("content", stringProperty("完整替换文本")))
+                            .put("required", JSONArray().put("path").put("content"))))
                     .put("reason", stringProperty("说明修改目标和证据")),
-                JSONArray().put("file_id").put("entry_path").put("content").put("reason")
+                JSONArray().put("file_id").put("entries").put("reason")
             ))
             tools.put(function(
                 "list_mod_archive_edit_backups",
