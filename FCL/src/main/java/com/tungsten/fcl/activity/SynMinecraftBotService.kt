@@ -299,7 +299,7 @@ class SynMinecraftBotService : Service() {
         }
         recent += nowMillis
         val updated = JSONArray()
-        recent.forEach(updated::put)
+        recent.forEach { timestamp -> updated.put(timestamp) }
         prefs.edit().putString(KEY_AI_REQUEST_TIMES, updated.toString()).commit()
     }
 
