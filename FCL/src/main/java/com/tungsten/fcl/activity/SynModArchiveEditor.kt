@@ -80,6 +80,13 @@ internal object SynModArchiveEditor {
         }
     }
 
+    fun validateReplacementText(entryPath: String, replacementText: String) {
+        require(isEditableEntry(entryPath)) { "目标不是允许修改的模组文本资源。" }
+        val replacement = replacementText.toByteArray(StandardCharsets.UTF_8)
+        require(replacement.size <= MAX_TEXT_BYTES) { "修改内容超过 256 KiB。" }
+        validateText(entryPath, replacement)
+    }
+
     /** Writes a complete replacement archive to [temporaryArchive]; it never mutates [archive]. */
     fun rewriteTextEntry(
         archive: File,
@@ -90,8 +97,7 @@ internal object SynModArchiveEditor {
         validateArchiveFile(archive)
         require(isEditableEntry(entryPath)) { "目标不是允许修改的模组文本资源。" }
         val replacement = replacementText.toByteArray(StandardCharsets.UTF_8)
-        require(replacement.size <= MAX_TEXT_BYTES) { "修改内容超过 256 KiB。" }
-        validateText(entryPath, replacement)
+        validateReplacementText(entryPath, replacementText)
         require(temporaryArchive.canonicalFile.parentFile == archive.canonicalFile.parentFile) {
             "临时文件必须与原 JAR 位于同一目录，以便安全替换。"
         }
