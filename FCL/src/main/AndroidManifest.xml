@@ -157,6 +157,11 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
         <service
+            android:name=".activity.SynMinecraftBotService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+        <service
             android:name=".activity.SynAgentService"
             android:enabled="true"
             android:exported="false"
