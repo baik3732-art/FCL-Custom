@@ -25,6 +25,7 @@ internal object SynModArchiveEditor {
     const val MAX_ENTRIES = 20_000
     const val MAX_TOTAL_EXPANDED_BYTES = 512L * 1024L * 1024L
     const val MAX_LIST_RESULTS = 500
+    const val MAX_EDIT_ENTRIES = 32
 
     data class EntryInfo(val path: String, val sizeBytes: Long)
 
@@ -85,17 +86,25 @@ internal object SynModArchiveEditor {
         validateText(entryPath, replacement)
     }
 
-    /** Writes a complete replacement archive to [temporaryArchive]; it never mutates [archive]. */
+    /** Writes one or more text replacements to a new archive; it never mutates [archive]. */
     fun rewriteTextEntry(
         archive: File,
         temporaryArchive: File,
         entryPath: String,
         replacementText: String
+    ) = rewriteTextEntries(archive, temporaryArchive, mapOf(entryPath to replacementText))
+
+    fun rewriteTextEntries(
+        archive: File,
+        temporaryArchive: File,
+        replacements: Map<String, String>
     ) {
         validateArchiveFile(archive)
-        require(isEditableEntry(entryPath)) { "目标不是允许修改的模组文本资源。" }
-        val replacement = replacementText.toByteArray(StandardCharsets.UTF_8)
-        validateReplacementText(entryPath, replacementText)
+        require(replacements.isNotEmpty() && replacements.size <= MAX_EDIT_ENTRIES) {
+            "每个 JAR 一次最多修改 $MAX_EDIT_ENTRIES 个文本资源。"
+        }
+        replacements.forEach { (path, text) -> validateReplacementText(path, text) }
+        val replacementBytes = replacements.mapValues { it.value.toByteArray(StandardCharsets.UTF_8) }
         require(temporaryArchive.canonicalFile.parentFile == archive.canonicalFile.parentFile) {
             "临时文件必须与原 JAR 位于同一目录，以便安全替换。"
         }
@@ -105,12 +114,14 @@ internal object SynModArchiveEditor {
             require(!hasSignatureFiles(entries.map { it.name })) {
                 "该 JAR 包含数字签名；修改内容会使签名失效，已拒绝编辑。"
             }
-            val matching = entries.count { it.name == entryPath && !it.isDirectory }
-            require(matching == 1) { "目标资源不存在或在 JAR 中出现重复条目。" }
+            replacements.keys.forEach { entryPath ->
+                val matching = entries.count { it.name == entryPath && !it.isDirectory }
+                require(matching == 1) { "目标资源不存在或在 JAR 中出现重复条目：$entryPath" }
+            }
 
             temporaryArchive.delete()
             var expandedBytes = 0L
-            var replaced = false
+            val replaced = HashSet<String>()
             ZipOutputStream(BufferedOutputStream(FileOutputStream(temporaryArchive))).use { output ->
                 val buffer = ByteArray(32 * 1024)
                 for (entry in entries) {
@@ -122,10 +133,11 @@ internal object SynModArchiveEditor {
                         output.closeEntry()
                         continue
                     }
-                    if (entry.name == entryPath) {
-                        output.write(replacement)
-                        expandedBytes += replacement.size
-                        replaced = true
+                    val replacementBytesForEntry = replacementBytes[entry.name]
+                    if (replacementBytesForEntry != null) {
+                        output.write(replacementBytesForEntry)
+                        expandedBytes += replacementBytesForEntry.size
+                        replaced += entry.name
                     } else {
                         zip.getInputStream(entry).use { input ->
                             while (true) {
@@ -145,14 +157,16 @@ internal object SynModArchiveEditor {
                     output.closeEntry()
                 }
             }
-            require(replaced && temporaryArchive.isFile && temporaryArchive.length() > 0L) {
+            require(replaced == replacements.keys && temporaryArchive.isFile && temporaryArchive.length() > 0L) {
                 "未能生成完整的修改后 JAR。"
             }
         }
 
-        // Re-open the result before the caller is allowed to replace the original file.
-        val verified = readTextEntry(temporaryArchive, entryPath)
-        require(verified == replacementText) { "修改后 JAR 的目标资源校验失败。" }
+        // Re-open every changed entry before the caller is allowed to replace the original file.
+        replacements.forEach { (entryPath, expectedText) ->
+            val verified = readTextEntry(temporaryArchive, entryPath)
+            require(verified == expectedText) { "修改后 JAR 的目标资源校验失败：$entryPath" }
+        }
     }
 
     private fun readEntries(zip: ZipFile): List<ZipEntry> {
