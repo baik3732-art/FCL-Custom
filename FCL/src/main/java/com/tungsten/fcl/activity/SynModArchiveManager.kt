@@ -1,6 +1,5 @@
 package com.tungsten.fcl.activity
 
-import com.mio.service.GameService
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -138,12 +137,18 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
                 .put("note", "已修改模组文本资源；原始 JAR 已备份到 SYN 应用私有备份区，可用 restore_mod_archive_edit_backup 回滚。")
         } catch (error: Exception) {
             temporary.delete()
-            if (swap.exists() && !canonical.exists()) swap.renameTo(canonical)
-            if (backup.exists() && canonical.exists()) backup.delete()
+            val rollbackSucceeded = if (swap.exists()) {
+                if (canonical.exists()) canonical.delete()
+                swap.renameTo(canonical)
+            } else {
+                true
+            }
+            if (backup.exists() && rollbackSucceeded && canonical.exists()) backup.delete()
             appendAudit(JSONObject(pendingAudit.toString())
-                .put("status", "failed")
+                .put("status", if (rollbackSucceeded) "failed_rolled_back" else "rollback_failed_backup_retained")
                 .put("error", error.message?.take(180) ?: error.javaClass.simpleName))
-            return failure(error.message ?: error.javaClass.simpleName)
+            val message = error.message ?: error.javaClass.simpleName
+            return failure(if (rollbackSucceeded) message else "$message；自动回滚失败，原始 JAR/备份文件仍保留，请不要手动删除临时文件。")
         }
     }
 
@@ -228,7 +233,10 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
                 .put("note", if (saved) "已将模组 JAR 恢复到该备份对应的原始状态。" else "文件已恢复，但备份索引未能更新；备份仍保留，重复回滚请求可安全识别已恢复状态。")
         } catch (error: Exception) {
             temporary.delete()
-            if (swap.exists() && !canonical.exists()) swap.renameTo(canonical)
+            if (swap.exists()) {
+                if (canonical.exists()) canonical.delete()
+                swap.renameTo(canonical)
+            }
             return failure(error.message ?: error.javaClass.simpleName)
         }
     }
@@ -259,11 +267,16 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
         }.getOrDefault(false)
     }
 
-    private fun appendAudit(record: JSONObject): Boolean = runCatching {
-        if (!backupDirectory.exists() && !backupDirectory.mkdirs()) return false
-        auditFile.appendText(record.toString() + "\n", Charsets.UTF_8)
-        true
-    }.getOrDefault(false)
+    private fun appendAudit(record: JSONObject): Boolean {
+        return runCatching {
+            if (!backupDirectory.exists() && !backupDirectory.mkdirs()) {
+                false
+            } else {
+                auditFile.appendText(record.toString() + "\n", Charsets.UTF_8)
+                true
+            }
+        }.getOrDefault(false)
+    }
 
     private fun isInsideBackupDirectory(file: File): Boolean = runCatching {
         file.canonicalFile.parentFile == backupDirectory.canonicalFile
