@@ -3615,7 +3615,7 @@ preferences.edit()
             ))
             tools.put(function(
                 "propose_mod_archive_edit",
-                "修改已扫描 JAR 内一个受支持的 JSON、语言、properties 或文本资源。只暂存修改；普通模式会显示原生批次确认，工作模式按任务开始时的模组管理授权自动执行。执行前 SYN 会备份整个原始 JAR、校验 SHA-256、验证重写结果并保留回滚备份。不能修改 class、脚本、签名 JAR 或加载器元数据。",
+                "修改已扫描 JAR 内一个受支持的 JSON、语言、properties、TOML、CFG、INI、YAML 或文本资源。每个已扫描 JAR 每个任务暂存一个资源编辑；只暂存完整替换文本。普通模式会显示原生批次确认，工作模式按任务开始时独立的模组内部编辑授权自动执行。执行前 SYN 会备份整个原始 JAR、校验 SHA-256、验证重写结果并保留回滚备份。不能修改 class、脚本、签名 JAR 或加载器元数据。",
                 JSONObject()
                     .put("file_id", stringProperty("已扫描模组 file_id"))
                     .put("entry_path", stringProperty("list_mod_archive_entries 返回的精确资源路径"))
