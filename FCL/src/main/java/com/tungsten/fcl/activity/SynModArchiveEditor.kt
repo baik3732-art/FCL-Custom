@@ -1,11 +1,9 @@
 package com.tungsten.fcl.activity
 
 import com.google.gson.JsonParser
-import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
@@ -101,7 +99,7 @@ internal object SynModArchiveEditor {
         ZipFile(archive).use { zip ->
             val entries = Collections.list(zip.entries())
             require(entries.size <= MAX_ENTRIES) { "JAR 条目数量超过安全上限。" }
-            require(!hasSignatureFiles(entries.map { it.name }) {
+            require(!hasSignatureFiles(entries.map { it.name })) {
                 "该 JAR 包含数字签名；修改内容会使签名失效，已拒绝编辑。"
             }
             val matching = entries.count { it.name == entryPath && !it.isDirectory }
