@@ -66,6 +66,25 @@ internal object SynModArchiveEditor {
         }
     }
 
+    fun estimateExpandedBytes(archive: File): Long {
+        validateArchiveFile(archive)
+        ZipFile(archive).use { zip ->
+            val entries = readEntries(zip)
+            require(!hasSignatureFiles(entries.map { it.name })) {
+                "该 JAR 包含数字签名；修改内容会使签名失效，已拒绝编辑。"
+            }
+            var total = 0L
+            entries.filterNot { it.isDirectory }.forEach { entry ->
+                require(entry.size >= 0L) { "JAR 条目缺少可靠的解压大小，拒绝估算写入空间。" }
+                total += entry.size
+                require(total <= MAX_TOTAL_EXPANDED_BYTES) {
+                    "JAR 解压后数据总量超过安全上限。"
+                }
+            }
+            return total
+        }
+    }
+
     fun readTextEntry(archive: File, entryPath: String): String {
         validateArchiveFile(archive)
         require(isEditableEntry(entryPath)) { "目标不是允许读取的模组文本资源。" }
