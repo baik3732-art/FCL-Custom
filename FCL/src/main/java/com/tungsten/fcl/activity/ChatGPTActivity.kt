@@ -1905,7 +1905,7 @@ preferences.edit()
         val modsDirectory = source.parentFile?.canonicalFile
         val policyError = SynPermanentDeletePolicy.rejection(
             permissionEnabled = permissionEnabled,
-            isGameRunning = { GameService.isRunning() },
+            gameRunning = GameService.isRunning(),
             fileWasScanned = cached == agentModFileCache[fileId],
             regularFile = source.isFile,
             recognizedModJar = source.name.endsWith(".jar", true) || source.name.endsWith(".jar.disabled", true),
@@ -4277,7 +4277,7 @@ preferences.edit()
                         } else {
                             SynPermanentDeletePolicy.rejection(
                                 permissionEnabled = permissionEnabled,
-                                isGameRunning = { GameService.isRunning() },
+                                gameRunning = GameService.isRunning(),
                                 fileWasScanned = cached != null,
                                 regularFile = source.isFile,
                                 recognizedModJar = source.name.endsWith(".jar", true) || source.name.endsWith(".jar.disabled", true),
