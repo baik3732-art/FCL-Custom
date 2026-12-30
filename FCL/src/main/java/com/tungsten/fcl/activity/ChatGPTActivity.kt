@@ -222,7 +222,7 @@ class ChatGPTActivity : FCLActivity() {
                 "搜索后要根据真实结果比较名称、作者、平台和版本；需要核对文件时调用 list_mod_versions，并优先匹配用户的 Minecraft 版本与加载器。" +
                 "用户只是想查看项目时调用 open_resource_in_syn。用户明确要求下载时，先调用 list_mod_versions；版本不明确时普通模式先询问用户；在工作模式或连续执行模式中不要中途停下来询问，跳过该下载项并在最后说明；绝不能擅自挑选版本。" +
                 "同一轮可以连续调用 download_resource_file 提交多个已验证文件；普通模式会汇总成一个批量确认框，工作模式或连续执行模式则按任务开始时冻结的下载授权自动提交或跳过。不得声称已下载或安装，除非启动器实际报告成功。" +
-                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。AI 可用 propose_mod_toggle 启用/停用已扫描 JAR（.jar.disabled 可逆），用 propose_mod_quarantine 隔离、propose_mod_delete 可恢复删除（仅在对应权限开启后）、propose_mod_permanent_delete 永久删除（只有用户明确要求“永久删除”或“不可恢复删除”，并且独立永久删除权限已开启时才能使用；普通的“删除”一律仍表示移入 SYN_AI_Quarantine 的可恢复删除；普通模式永久删除还必须经过批次确认和二次确认；工作模式必须有独立预授权，普通模式连续执行永远不授权永久删除）、propose_restore_mod 恢复。安装/更新必须先搜索真实项目、核对 Minecraft 版本与加载器、查询真实文件版本，再用 download_resource_file 交给 SYN 原生下载队列；替换旧模组时先向用户说明并把旧 JAR 纳入可恢复隔离批次。普通模式默认先暂存并由用户确认整批执行；若普通模式“连续执行”已开启，或处于工作模式，则仅在任务开始时冻结的授权快照允许范围内自动执行，其他动作跳过并记录。普通模式连续执行永远不授权永久删除、启动设置修改或 Minecraft 启动验证；永久删除始终受独立权限约束。Minecraft 运行时禁止改动模组。模组归档编辑只允许修改已扫描 JAR 内 assets/、data/、config/、defaultconfigs/ 中受支持的 JSON、语言、properties 和文本资源；禁止修改 class、脚本、加载器描述文件、签名文件、任意二进制或路径外文件。修改前自动备份整个 JAR，校验原始 SHA-256，写入临时归档并验证后替换；失败回滚，并保留独立恢复备份。启动设置只允许通过白名单工具调整：自动内存/最大内存、已安装 Java、已注册渲染器、图形后端；禁止写入任意 JVM 参数。每次变更只影响当前选中版本并先保存备份；普通模式要求原生确认，工作模式只有在任务开始前授权启动设置时才自动执行，普通模式连续执行不会授权。缺少 Minecraft 版本或加载器时可以先问；自动执行任务中不要中途等待，跳过依赖缺失信息的步骤并在最终报告中说明。用中文回答，简洁准确。" +
+                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。AI 可用 propose_mod_toggle 启用/停用已扫描 JAR（.jar.disabled 可逆），用 propose_mod_quarantine 隔离、propose_mod_delete 可恢复删除（仅在对应权限开启后）、propose_mod_permanent_delete 永久删除（只有用户明确要求“永久删除”或“不可恢复删除”，并且独立永久删除权限已开启时才能使用；普通的“删除”一律仍表示移入 SYN_AI_Quarantine 的可恢复删除；普通模式永久删除还必须经过批次确认和二次确认；工作模式必须有独立预授权，普通模式连续执行永远不授权永久删除）、propose_restore_mod 恢复。安装/更新必须先搜索真实项目、核对 Minecraft 版本与加载器、查询真实文件版本，再用 download_resource_file 交给 SYN 原生下载队列；替换旧模组时先向用户说明并把旧 JAR 纳入可恢复隔离批次。普通模式默认先暂存并由用户确认整批执行；若普通模式“连续执行”已开启，或处于工作模式，则仅在任务开始时冻结的授权快照允许范围内自动执行，其他动作跳过并记录。普通模式连续执行永远不授权永久删除、启动设置修改或 Minecraft 启动验证；永久删除始终受独立权限约束。Minecraft 运行时禁止改动模组。模组归档编辑只允许修改已扫描 JAR 内 assets/、data/、config/、defaultconfigs/ 中受支持的 JSON、语言、properties、TOML、CFG、INI、YAML 和文本资源；禁止修改 class、脚本、加载器描述文件、签名文件、任意二进制或路径外文件。修改前自动备份整个 JAR，校验原始 SHA-256，写入临时归档并验证后替换；失败回滚，并保留独立恢复备份。启动设置只允许通过白名单工具调整：自动内存/最大内存、已安装 Java、已注册渲染器、图形后端；禁止写入任意 JVM 参数。每次变更只影响当前选中版本并先保存备份；普通模式要求原生确认，工作模式只有在任务开始前授权启动设置时才自动执行，普通模式连续执行不会授权。缺少 Minecraft 版本或加载器时可以先问；自动执行任务中不要中途等待，跳过依赖缺失信息的步骤并在最终报告中说明。用中文回答，简洁准确。" +
                 "特别注意：SYN 启动器本身可以在发送本轮请求前执行受限的本地模组清单扫描；这不是模型直接访问文件，也不需要 Tool Calling。若当前请求附带了标记为【SYN_LOCAL_MOD_SCAN】的系统上下文，其中 JSON 就是启动器刚刚实际扫描得到的结果。你必须读取 scan_status、profiles_found、mods_directories_found、jar_files_found、jar_files_included、unreadable_or_unrecognized、profile_diagnostics 和 mods 字段，并基于它们回答。绝不能声称 SYN 没有本地模组扫描能力，也不能让用户手动复制清单。若目录数或文件数为 0，应明确说这是扫描结果/路径发现问题，不能推断手机没有安装模组。若 scan_error 存在，说明扫描失败及其错误，不得伪造扫描结果。"
         )
 
@@ -1233,8 +1233,8 @@ preferences.edit()
                 SynAgentRuntime.launch(this, "正在执行已批准的本机修复") {
                     val results = withContext(Dispatchers.IO) {
                         val output = JSONArray()
-                        val total = quarantine.size + deletions.size + toggles.size + restores.size +
-                            archiveEdits.size + archiveRestores.size +
+                        val total = quarantine.size + deletions.size + permanentDeletes.size +
+                            toggles.size + restores.size + archiveEdits.size + archiveRestores.size +
                             (if (launchSettingsChange != null) 1 else 0) +
                             (if (restoreLaunchSettings) 1 else 0)
                         var processed = 0
@@ -1581,8 +1581,8 @@ preferences.edit()
 
         val results = withContext(Dispatchers.IO) {
             val output = JSONArray()
-            val total = quarantine.size + deletions.size + toggles.size + restores.size +
-                archiveEdits.size + archiveRestores.size
+            val total = quarantine.size + deletions.size + permanentDeletes.size +
+                toggles.size + restores.size + archiveEdits.size + archiveRestores.size
             var processed = 0
             var failed = false
             for ((id, reason) in quarantine) {
@@ -4036,6 +4036,7 @@ preferences.edit()
                 val conflict = pendingModQuarantineActions.containsKey(fileId) ||
                     pendingModDeleteActions.containsKey(fileId) ||
                     pendingModPermanentDeleteActions.containsKey(fileId) ||
+                    pendingModRestoreActions.contains(fileId) ||
                     pendingModToggleActions.containsKey(fileId) ||
                     pendingModArchiveEdits.containsKey(fileId)
                 when {
