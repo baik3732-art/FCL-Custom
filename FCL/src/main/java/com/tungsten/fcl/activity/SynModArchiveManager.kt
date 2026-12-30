@@ -38,7 +38,7 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
         expectedSha256: String,
         replacements: Map<String, String>,
         reason: String,
-        gameRunning: Boolean
+        isGameRunning: () -> Boolean
     ): JSONObject {
         if (isGameRunning()) return failure("Minecraft 仍在运行，拒绝修改模组。")
         val canonical = runCatching { source.canonicalFile }.getOrNull()
@@ -213,7 +213,7 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
         return JSONObject().put("ok", true).put("backups", entries)
     }
 
-    fun restoreBackup(backupId: String, gameRunning: Boolean): JSONObject {
+    fun restoreBackup(backupId: String, isGameRunning: () -> Boolean): JSONObject {
         if (isGameRunning()) return failure("Minecraft 仍在运行，拒绝回滚模组。")
         val index = readIndex()
         val recordIndex = (0 until index.length()).firstOrNull {
