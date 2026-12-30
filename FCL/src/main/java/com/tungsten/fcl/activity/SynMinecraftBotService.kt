@@ -127,6 +127,7 @@ class SynMinecraftBotService : Service() {
     }
 
     private fun startConnection(config: SynMinecraftBotPolicy.ConnectionConfig) {
+        if (clientSession?.isConnected == true) return
         if (!connecting.compareAndSet(false, true)) return
         updateState("connecting", "正在连接 ${config.host}:${config.port}（Java 26.3）")
         scope.launch {
