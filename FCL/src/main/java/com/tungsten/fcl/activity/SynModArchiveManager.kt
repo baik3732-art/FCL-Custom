@@ -89,6 +89,9 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
             SynModArchiveEditor.rewriteTextEntry(canonical, temporary, entryPath, replacementText)
             val temporaryHash = sha256(temporary)
             require(temporaryHash.isNotBlank()) { "无法校验修改后的 JAR。" }
+            require(sha256(canonical) == originalHash) {
+                "模组在生成临时 JAR 时发生变化，拒绝覆盖外部修改。"
+            }
 
             require(canonical.renameTo(swap)) { "无法安全暂存原始 JAR，未覆盖原文件。" }
             if (!temporary.renameTo(canonical)) {
@@ -209,6 +212,9 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
         try {
             backup.copyTo(temporary, overwrite = false)
             require(sha256(temporary) == expectedOriginal) { "恢复临时文件校验失败。" }
+            require(sha256(canonical) == expectedUpdated) {
+                "模组在恢复过程中发生变化，拒绝覆盖外部修改。"
+            }
             require(canonical.renameTo(swap)) { "无法安全暂存当前 JAR。" }
             if (!temporary.renameTo(canonical)) {
                 swap.renameTo(canonical)
