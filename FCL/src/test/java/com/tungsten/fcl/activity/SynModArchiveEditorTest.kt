@@ -53,6 +53,32 @@ class SynModArchiveEditorTest {
     }
 
     @Test
+    fun rewritesMultipleResourcesInOneAtomicArchive() {
+        val directory = createTempDirectory()
+        val source = File(directory, "multi.jar")
+        val output = File(directory, "multi.tmp")
+        createArchive(source, mapOf(
+            "assets/example/lang/en_us.json" to "{\"old\":\"value\"}",
+            "data/example/recipes/test.json" to "{\"type\":\"old\"}"
+        ))
+
+        SynModArchiveEditor.rewriteTextEntries(
+            source,
+            output,
+            linkedMapOf(
+                "assets/example/lang/en_us.json" to "{\"new\":\"value\"}",
+                "data/example/recipes/test.json" to "{\"type\":\"new\"}"
+            )
+        )
+
+        assertEquals("{\"old\":\"value\"}", SynModArchiveEditor.readTextEntry(source, "assets/example/lang/en_us.json"))
+        assertEquals("{\"type\":\"old\"}", SynModArchiveEditor.readTextEntry(source, "data/example/recipes/test.json"))
+        assertEquals("{\"new\":\"value\"}", SynModArchiveEditor.readTextEntry(output, "assets/example/lang/en_us.json"))
+        assertEquals("{\"type\":\"new\"}", SynModArchiveEditor.readTextEntry(output, "data/example/recipes/test.json"))
+        directory.deleteRecursively()
+    }
+
+    @Test
     fun rejectsInvalidJsonAndSignedJars() {
         val directory = createTempDirectory()
         val source = File(directory, "signed.jar")
