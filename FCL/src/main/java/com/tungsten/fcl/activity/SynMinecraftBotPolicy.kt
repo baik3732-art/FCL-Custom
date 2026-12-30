@@ -80,7 +80,9 @@ internal object SynMinecraftBotPolicy {
         for (name in names) {
             val prefix = "@$name"
             if (text.startsWith(prefix, ignoreCase = true)) {
-                val remainder = text.substring(prefix.length).trimStart(' ', '，', ',', ':', '：')
+                val boundary = text.getOrNull(prefix.length)
+                if (boundary != null && boundary !in charArrayOf(' ', '，', ',', ':', '：', '、')) continue
+                val remainder = text.substring(prefix.length).trimStart(' ', '，', ',', ':', '：', '、')
                 return remainder.takeIf { it.isNotBlank() }
             }
         }
