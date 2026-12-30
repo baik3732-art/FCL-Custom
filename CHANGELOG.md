@@ -1,3 +1,39 @@
+## [1.3.11.3] - 2026-12-30
+
+### 中文
+- 将普通模式与工作模式统一到同一 AI 核心和不分组工具注册表；工具列表现在从实际注册表动态展示，不再用独立的“插件工具组”入口。
+- 两种模式共用深入思考设置，默认开启；界面只展示计划、关键依据、执行进度和结果，不展示模型内部私有思维链。模型推理参数与 Tool Calling 是否可用仍取决于所选模型和 API 中转服务。
+- 移除工作模式本地固定的 12 轮 / 64 次工具调用预算。工作模式持续执行，只有检测到连续重复完全相同的工具调用轮次且结果没有变化时才停止；普通模式保留原有交互上限。API 服务商的 Token、上下文窗口、速率和余额限制仍然适用。
+- 工作模式新增默认开启、独立可关闭的“模组内部文本编辑”授权，不再依赖启用/停用、隔离等模组管理授权。
+- 新增已扫描 JAR 的文本资源读取、列出、修改和备份恢复工具。当前仅支持 assets、data、config、defaultconfigs 下受限的 JSON、语言、properties、mcmeta 和文本文件；拒绝签名 JAR、class、脚本、加载器描述文件、路径穿越和任意二进制修改。
+- 每次内部编辑前备份完整原始 JAR 至 SYN 应用私有目录，校验 SHA-256，先生成并验证临时 JAR 再替换；保留审计记录和独立恢复工具。若文件在暂存后发生变化或游戏正在运行，则拒绝修改。
+- 普通模式将内部编辑纳入 SYN 原生整批确认；工作模式按任务开始时冻结的独立编辑授权自动执行。永久删除仍然需要 Agent 基础权限与工作模式独立预授权，不受新编辑权限影响。
+- 更新专项 JVM 测试，覆盖归档路径白名单、JSON 校验、签名 JAR 拒绝、备份/回滚和无进展循环检测；版本更新至 1.3.11.3 / versionCode 13113。
+
+### 验证边界
+- GitHub Actions 需要通过编译和新增专项 JVM 测试。
+- 仍需在 HONOR Android 15 真机验证实际 SAF/文件读写权限、JAR 重写兼容性、备份恢复、后台执行和 API 中转站 Tool Calling / 推理参数行为。
+- 当前编辑器不修改 Java/Kotlin 字节码、脚本，也不负责重新编译 JAR；这些仍属于后续阶段。
+- PR 继续保持 Draft，真机验证前不合并、不发布。
+
+### English
+- Unify Normal and Work modes on one AI core and one ungrouped tool registry. The tools UI now reflects the live registry rather than a separate plugin-tool group.
+- Share deep-thinking configuration across both modes and enable it by default. The UI shows concise plans, key rationale, progress and results, not private chain-of-thought. Actual reasoning parameters and tool calling remain dependent on the selected model and API gateway.
+- Remove the local fixed 12-round / 64-call budget from Work Mode. It continues until the model completes or an identical no-progress tool-call round repeats; Normal Mode keeps its existing interaction limits. Provider token, context, rate and credit limits still apply.
+- Add a separate default-enabled Work Mode grant for editing scanned mod contents; it does not depend on the existing enable/disable/quarantine grant.
+- Add tools to list, read, edit and restore text resources inside scanned JARs. The allowlist is limited to JSON, language, properties, mcmeta and text resources under assets, data, config and defaultconfigs. Signed JARs, class files, scripts, loader descriptors, traversal paths and arbitrary binary edits are rejected.
+- Back up the complete original JAR in app-private storage, verify SHA-256, rewrite and validate a temporary archive before replacement, and keep an audit record plus a restore tool. Stale file snapshots and edits while Minecraft is running are rejected.
+- Normal Mode includes edits in its native confirmation batch. Work Mode executes them using the separate edit grant captured at task start. Permanent deletion remains independently protected by both the Agent-level permission and Work Mode pre-authorization.
+- Add focused JVM tests for archive allowlists, JSON validation, signed-JAR rejection, backup/restore and no-progress loop detection. Bump to 1.3.11.3 / versionCode 13113.
+
+### Validation boundary
+- GitHub Actions compilation and the new focused JVM tests must pass.
+- HONOR Android 15 device validation is still required for SAF/file access, JAR rewrite compatibility, backup/restore, background execution, and actual API gateway tool-calling/reasoning behavior.
+- This editor does not modify Java/Kotlin bytecode or scripts and does not rebuild compiled JARs; those remain future work.
+- Keep this PR in Draft; do not merge or publish before device validation.
+
+---
+
 ## [1.3.11.2] - 2026-12-29
 
 ### 中文
