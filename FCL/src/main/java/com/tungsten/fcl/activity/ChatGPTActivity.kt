@@ -1163,22 +1163,22 @@ preferences.edit()
                 append('\n')
             }
             if (archiveEdits.isNotEmpty()) {
-                append("JAR 内部文本资源修改（执行前备份整个原始 JAR，失败回滚）：\\n")
+                append("JAR 内部文本资源修改（执行前备份整个原始 JAR，失败回滚）：\n")
                 archiveEdits.values.forEach { edit ->
                     val file = agentModFileCache[edit.fileId]
                     edit.replacements.forEach { (entryPath, replacementText) ->
-                        append("• ").append(file?.name ?: edit.fileId).append(" / ").append(entryPath).append('\\n')
-                        append("  原内容：").append(edit.originalTexts[entryPath].orEmpty().take(180)).append('\\n')
-                        append("  新内容：").append(replacementText.take(180)).append('\\n')
+                        append("• ").append(file?.name ?: edit.fileId).append(" / ").append(entryPath).append('\n')
+                        append("  原内容：").append(edit.originalTexts[entryPath].orEmpty().take(180)).append('\n')
+                        append("  新内容：").append(replacementText.take(180)).append('\n')
                     }
-                    append("  原因：").append(edit.reason).append('\\n')
+                    append("  原因：").append(edit.reason).append('\n')
                 }
-                append('\\n')
+                append('\n')
             }
             if (archiveRestores.isNotEmpty()) {
-                append("恢复 JAR 内部编辑前的原始备份：\\n")
-                archiveRestores.forEach { append("• 备份 ID：").append(it).append('\\n') }
-                append('\\n')
+                append("恢复 JAR 内部编辑前的原始备份：\n")
+                archiveRestores.forEach { append("• 备份 ID：").append(it).append('\n') }
+                append('\n')
             }
             if (launchSettingsChange != null) {
                 val changes = launchSettingsChange.optJSONObject("settings") ?: JSONObject()
