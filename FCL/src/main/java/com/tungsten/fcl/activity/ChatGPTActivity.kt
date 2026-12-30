@@ -491,6 +491,7 @@ class ChatGPTActivity : FCLActivity() {
         addMenuAction("深入思考", "✧") { toggleDeepThinking() }
         addMenuAction("故障分析", "⚕") { startFailureAnalysis() }
         addMenuAction("Agent 权限", "⚙") { showAgentPermissions() }
+        addMenuAction("服务器机器人", "◉") { showMinecraftBotDialog() }
         thinkingIndicator = TextView(this).apply {
             textSize = 11f
             setTextColor(Color.rgb(190, 160, 235))
@@ -948,6 +949,154 @@ preferences.edit()
             .show()
     }
 
+
+
+    /**
+     * Opens the Minecraft server bot controls. The bot exists only inside Work Mode;
+     * connection is a user action and cannot be initiated autonomously by the model.
+     */
+    private fun showMinecraftBotDialog() {
+        if (!workModeEnabled) {
+            statusView.text = "服务器机器人属于工作模式功能，请先切换到工作模式。"
+            return
+        }
+
+        val current = SynMinecraftBotService.status(this)
+        val active = current.optBoolean("active", false)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(6), dp(14), dp(4))
+        }
+        fun field(hintText: String, value: String = ""): EditText {
+            return EditText(this).apply {
+                hint = hintText
+                setSingleLine(true)
+                textSize = 14f
+                setText(value)
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+                background = rounded(Color.rgb(39, 46, 57), dp(8))
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.LTGRAY)
+            }.also { view ->
+                content.addView(view, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
+                ).apply { bottomMargin = dp(7) })
+            }
+        }
+
+        val host = field("服务器地址（域名 / IP）", current.optString("server"))
+        val port = field("端口", current.optInt("port", 25565).toString())
+        val username = field("机器人离线账户名（英文 3–16 位）", current.optString("account_name").ifBlank { "SYN_Bot" })
+        val nickname = field("显示昵称（可由玩家第一次命名）", current.optString("display_name"))
+        val offlineConfirmed = CheckBox(this).apply {
+            text = "我确认该服务器由管理员明确设置为 online-mode=false"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            isChecked = current.optBoolean("offline_mode_confirmed", false)
+        }
+        content.addView(offlineConfirmed)
+
+        val warning = TextView(this).apply {
+            text = "当前原型仅支持 Minecraft Java 26.3 与离线认证私服。正版 online-mode 服务器尚未接入独立 Microsoft 账号认证；不要用离线账号尝试绕过验证。"
+            textSize = 11f
+            setTextColor(Color.rgb(235, 190, 125))
+            setPadding(0, dp(5), 0, dp(7))
+        }
+        content.addView(warning)
+
+        val statusText = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.rgb(170, 210, 240))
+            setPadding(0, dp(4), 0, dp(5))
+        }
+        content.addView(statusText)
+        val chatLog = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = rounded(Color.rgb(28, 34, 44), dp(8))
+        }
+        content.addView(chatLog, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(112)
+        ))
+
+        val chatInput = field("机器人在线时发送服务器聊天消息")
+        val sendChatButton = Button(this).apply { text = "发送消息" }
+        content.addView(sendChatButton)
+
+        fun refreshBotPanel() {
+            val snapshot = SynMinecraftBotService.status(this)
+            statusText.text = "状态：${snapshot.optString("state")} · ${snapshot.optString("label")}"
+            val messages = SynMinecraftBotService.recentChat(this, 12).optJSONArray("messages")
+            val lines = ArrayList<String>()
+            if (messages != null) {
+                for (i in 0 until messages.length()) {
+                    val item = messages.optJSONObject(i) ?: continue
+                    lines += "${item.optString("sender")}: ${item.optString("message")}"
+                }
+            }
+            chatLog.text = lines.joinToString("\n").ifBlank { "暂无服务器聊天记录" }
+        }
+        refreshBotPanel()
+
+        sendChatButton.setOnClickListener {
+            val message = chatInput.text?.toString()?.trim().orEmpty()
+            if (message.isBlank()) return@setOnClickListener
+            if (SynMinecraftBotService.sendChat(this, message)) {
+                chatInput.setText("")
+                statusText.text = "聊天消息已提交到机器人会话。"
+                chatLog.postDelayed({ refreshBotPanel() }, 350)
+            } else {
+                statusText.text = "机器人尚未连接，暂时不能发送消息。"
+            }
+        }
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            addView(content)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("SYN AI · Minecraft 服务器机器人")
+            .setView(scroll)
+            .setNegativeButton("关闭", null)
+            .setNeutralButton(if (active) "断开连接" else "刷新", null)
+            .setPositiveButton(if (active) "刷新状态" else "连接服务器", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (active) {
+                    refreshBotPanel()
+                    statusView.text = "机器人状态已刷新。"
+                } else {
+                    val parsedPort = port.text?.toString()?.trim()?.toIntOrNull() ?: -1
+                    val config = SynMinecraftBotPolicy.ConnectionConfig(
+                        host = host.text?.toString().orEmpty(),
+                        port = parsedPort,
+                        username = username.text?.toString()?.trim().orEmpty(),
+                        displayName = nickname.text?.toString()?.trim().orEmpty(),
+                        serverOfflineModeConfirmed = offlineConfirmed.isChecked
+                    )
+                    val error = SynMinecraftBotService.connect(this, config)
+                    if (error != null) {
+                        statusText.text = error
+                        return@setOnClickListener
+                    }
+                    statusText.text = "连接请求已提交。可关闭此窗口，机器人会在后台继续连接。"
+                    statusView.text = "SYN Minecraft 机器人正在后台连接服务器。"
+                }
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                if (active) {
+                    SynMinecraftBotService.disconnect(this)
+                    statusView.text = "已向后台机器人发送断开请求。"
+                    statusText.text = "正在断开连接……"
+                } else {
+                    refreshBotPanel()
+                }
+            }
+        }
+        dialog.show()
+    }
 
     private fun startFailureAnalysis() {
         if (busy) {
@@ -3818,6 +3967,33 @@ preferences.edit()
             JSONObject(),
             JSONArray()
         ))
+
+        if (workModeEnabled) {
+            tools.put(function(
+                "minecraft_bot_status",
+                "读取 SYN 后台 Minecraft 机器人的连接状态、服务器、账户昵称和运行状态；仅工作模式可用。",
+                JSONObject(),
+                JSONArray()
+            ))
+            tools.put(function(
+                "minecraft_bot_recent_chat",
+                "读取 SYN 本地保存的最近服务器聊天记录。不会额外调用模型或上传全部公共聊天。",
+                JSONObject().put("limit", integerProperty("最多返回 1–30 条，默认 20")),
+                JSONArray()
+            ))
+            tools.put(function(
+                "minecraft_bot_send_chat",
+                "让已连接的 SYN 机器人向 Minecraft 服务器发送一条聊天消息。只能发送文字，不可执行命令、管理服务器或操作其他玩家。",
+                JSONObject().put("message", stringProperty("要发送的普通聊天文字，不能以斜杠开头")),
+                JSONArray().put("message")
+            ))
+            tools.put(function(
+                "minecraft_bot_disconnect",
+                "断开并停止 SYN Minecraft 机器人后台会话。",
+                JSONObject(),
+                JSONArray()
+            ))
+        }
         return tools
     }
 
@@ -4021,6 +4197,34 @@ preferences.edit()
 
     private suspend fun executeTool(name: String, args: JSONObject): JSONObject {
         return when (name) {
+
+            "minecraft_bot_status" -> {
+                if (!workModeEnabled) JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
+                else SynMinecraftBotService.status(this).put("ok", true)
+            }
+            "minecraft_bot_recent_chat" -> {
+                if (!workModeEnabled) JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
+                else SynMinecraftBotService.recentChat(this, args.optInt("limit", 20).coerceIn(1, 30))
+            }
+            "minecraft_bot_send_chat" -> {
+                if (!workModeEnabled) {
+                    JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
+                } else {
+                    val message = args.optString("message").trim()
+                    if (message.isBlank() || message.startsWith("/")) {
+                        JSONObject().put("ok", false).put("error", "只允许发送非空普通聊天文字，禁止斜杠服务器命令。")
+                    } else JSONObject()
+                        .put("ok", SynMinecraftBotService.sendChat(this, message))
+                        .put("message", if (SynMinecraftBotService.sendChat(this, message)) "已发送" else "机器人尚未连接")
+                }
+            }
+            "minecraft_bot_disconnect" -> {
+                if (!workModeEnabled) JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
+                else {
+                    SynMinecraftBotService.disconnect(this)
+                    JSONObject().put("ok", true).put("status", "disconnect_requested")
+                }
+            }
             "inspect_fcl_logs" -> {
                 val tree = activeDiagnosticTreeUri
                     ?: return JSONObject().put("ok", false).put("error", "尚未授权 FCL 文件夹。")
