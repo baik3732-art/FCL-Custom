@@ -1,0 +1,543 @@
+package com.tungsten.fcl.activity
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.tungsten.fcl.ui.account.ApiKeyStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.geysermc.mcprotocollib.auth.SessionService
+import org.geysermc.mcprotocollib.network.ClientSession
+import org.geysermc.mcprotocollib.network.Session
+import org.geysermc.mcprotocollib.network.event.session.ConnectedEvent
+import org.geysermc.mcprotocollib.network.event.session.DisconnectedEvent
+import org.geysermc.mcprotocollib.network.event.session.SessionAdapter
+import org.geysermc.mcprotocollib.network.factory.ClientNetworkSessionFactory
+import org.geysermc.mcprotocollib.network.packet.Packet
+import org.geysermc.mcprotocollib.protocol.MinecraftConstants
+import org.geysermc.mcprotocollib.protocol.MinecraftProtocol
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundLoginPacket
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundPlayerChatPacket
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundSystemChatPacket
+import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.ServerboundChatPacket
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.InetSocketAddress
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.util.BitSet
+import java.util.concurrent.ThreadLocalRandom
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.min
+
+/**
+ * Long-lived Minecraft Java server session owned by SYN Work Mode.
+ *
+ * The bot is an independent player session; it never takes control of the user's game account.
+ * This first runtime supports the Java 26.3 protocol and offline-mode private servers only.
+ * A Microsoft-authenticated server requires a separate account flow and is intentionally rejected.
+ */
+class SynMinecraftBotService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val plainText = PlainTextComponentSerializer.plainText()
+    private val connecting = AtomicBoolean(false)
+    private val requestBudget = SynMinecraftBotPolicy.RequestBudget()
+    private val playerContexts = LinkedHashMap<String, MutableList<JSONObject>>()
+    @Volatile private var clientSession: ClientSession? = null
+    @Volatile private var stopRequested = false
+    @Volatile private var retryCount = 0
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_CONNECT -> {
+                stopRequested = false
+                val config = configFrom(intent)
+                val error = config?.let(SynMinecraftBotPolicy::validate)
+                    ?: if (config == null) "机器人连接配置不完整。" else null
+                if (error != null) {
+                    updateState("error", error)
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                saveConfig(config!!)
+                startAsForeground("正在连接 Minecraft 服务器…")
+                startConnection(config)
+            }
+            ACTION_SEND_CHAT -> {
+                startAsForeground("SYN 服务器机器人正在运行")
+                val message = intent.getStringExtra(EXTRA_MESSAGE).orEmpty()
+                val sent = sendChatInternal(message)
+                if (!sent) updateNotification("当前未处于可聊天状态")
+            }
+            ACTION_DISCONNECT -> {
+                stopRequested = true
+                preferences().edit().putBoolean(KEY_ACTIVE, false).apply()
+                updateState("stopping", "正在断开服务器连接…")
+                runCatching { clientSession?.disconnect("由 SYN 用户停止机器人") }
+                clientSession = null
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
+            else -> {
+                val config = readConfig()
+                val active = preferences().getBoolean(KEY_ACTIVE, false)
+                if (active && config != null) {
+                    stopRequested = false
+                    startAsForeground("正在恢复 Minecraft 服务器连接…")
+                    startConnection(config)
+                } else {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun startAsForeground(label: String) {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        } else 0
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(label), type)
+    }
+
+    private fun startConnection(config: SynMinecraftBotPolicy.ConnectionConfig) {
+        if (!connecting.compareAndSet(false, true)) return
+        updateState("connecting", "正在连接 ${config.host}:${config.port}（Java 26.3）")
+        scope.launch {
+            try {
+                val protocol = MinecraftProtocol(config.username)
+                val nextSession = ClientNetworkSessionFactory.factory()
+                    .setRemoteSocketAddress(InetSocketAddress(config.host.trim(), config.port))
+                    .setProtocol(protocol)
+                    .create()
+                nextSession.setFlag(MinecraftConstants.SESSION_SERVICE_KEY, SessionService())
+                clientSession = nextSession
+                nextSession.addListener(object : SessionAdapter() {
+                    override fun connected(event: ConnectedEvent) {
+                        connecting.set(false)
+                        updateState("transport_connected", "网络已连接，正在完成 Minecraft 登录…")
+                    }
+
+                    override fun packetReceived(session: Session, packet: Packet) {
+                        when (packet) {
+                            is ClientboundLoginPacket -> {
+                                retryCount = 0
+                                updateState("connected", "已加入服务器：${config.host}:${config.port}")
+                                sendChatInternal(
+                                    "我是 SYN 机器人。输入 !syn help 查看命令；输入 !syn name 昵称 可以给我起名。"
+                                )
+                            }
+                            is ClientboundPlayerChatPacket -> {
+                                val sender = plainText.serialize(packet.name).ifBlank { packet.sender.toString() }
+                                handlePlayerChat(sender, packet.content)
+                            }
+                            is ClientboundSystemChatPacket -> {
+                                val message = plainText.serialize(packet.content)
+                                if (message.isNotBlank()) appendChat("服务器", message)
+                            }
+                        }
+                    }
+
+                    override fun disconnected(event: DisconnectedEvent) {
+                        connecting.set(false)
+                        clientSession = null
+                        val reason = event.reason?.toString()?.take(240).orEmpty()
+                        if (stopRequested || !preferences().getBoolean(KEY_ACTIVE, false)) {
+                            updateState("stopped", "机器人已停止")
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelf()
+                        } else {
+                            updateState("reconnecting", reason.ifBlank { "服务器连接中断，准备自动重连…" })
+                            scheduleReconnect(config)
+                        }
+                    }
+                })
+                nextSession.connect()
+            } catch (error: Throwable) {
+                connecting.set(false)
+                clientSession = null
+                if (error is CancellationException) throw error
+                val message = error.message ?: error.javaClass.simpleName
+                updateState("reconnecting", message.take(240))
+                scheduleReconnect(config)
+            }
+        }
+    }
+
+    private fun scheduleReconnect(config: SynMinecraftBotPolicy.ConnectionConfig) {
+        if (stopRequested || !preferences().getBoolean(KEY_ACTIVE, false)) return
+        retryCount = (retryCount + 1).coerceAtMost(10)
+        val delaySeconds = min(60L, 2L shl min(retryCount - 1, 5))
+        updateNotification("服务器连接中断 · ${delaySeconds} 秒后自动重连")
+        scope.launch {
+            delay(delaySeconds * 1000L)
+            if (!stopRequested && preferences().getBoolean(KEY_ACTIVE, false)) {
+                startConnection(config)
+            }
+        }
+    }
+
+    private fun handlePlayerChat(player: String, message: String) {
+        appendChat(player, message)
+        val trimmed = message.trim()
+
+        if (trimmed.equals("!syn help", ignoreCase = true)) {
+            sendChatInternal("命令：!syn help；!syn status；!syn name 昵称；!syn ask 问题；也可 @机器人昵称 提问。")
+            return
+        }
+        if (trimmed.equals("!syn status", ignoreCase = true)) {
+            sendChatInternal("我当前处于服务器会话中，后台由 SYN 2IR 工作模式管理。")
+            return
+        }
+        if (trimmed.startsWith("!syn name ", ignoreCase = true)) {
+            val proposed = trimmed.substring("!syn name ".length).trim()
+            val current = preferences().getString(KEY_DISPLAY_NAME, "").orEmpty()
+            if (current.isNotBlank()) {
+                sendChatInternal("我已经有名字了，叫 $current。需要改名请在 SYN 机器人设置里调整。")
+            } else if (!SynMinecraftBotPolicy.isValidDisplayName(proposed)) {
+                sendChatInternal("这个名字无效，请使用 1–24 个字符，不能包含控制字符。")
+            } else {
+                preferences().edit().putString(KEY_DISPLAY_NAME, proposed).apply()
+                appendChat("SYN", "玩家 $player 为机器人命名为：$proposed")
+                sendChatInternal("谢谢你，之后请叫我 $proposed。")
+                updateNotification("已命名：$proposed · 正在服务器中")
+            }
+            return
+        }
+
+        val config = readConfig() ?: return
+        val prompt = SynMinecraftBotPolicy.extractAddressedPrompt(config.username, currentDisplayName(), trimmed)
+            ?: return
+        answerPlayer(player, prompt)
+    }
+
+    private fun answerPlayer(player: String, prompt: String) {
+        if (!requestBudget.tryAcquire(System.currentTimeMillis())) {
+            sendChatInternal("$player，提问太频繁了，请稍后再试。")
+            return
+        }
+        val model = ApiKeyStore.getDefaultModel(this)?.trim().orEmpty()
+        val apiKey = runCatching { ApiKeyStore.getApiKey(this) }.getOrNull().orEmpty()
+        if (apiKey.isBlank() || model.isBlank()) {
+            sendChatInternal("$player，SYN 尚未配置可用的 AI API 模型。")
+            return
+        }
+
+        val messages = synchronized(playerContexts) {
+            val context = playerContexts.getOrPut(player) { ArrayList() }
+            context.add(JSONObject().put("role", "user").put("content", prompt.take(500)))
+            while (context.size > 8) context.removeAt(0)
+            JSONArray().put(
+                JSONObject().put("role", "system").put(
+                    "content",
+                    "你是一个在 Minecraft Java 服务器中活动的 SYN 机器人。用中文简短回答，通常不超过 2 句。你不能执行服务器命令、不能声称拥有 OP 权限、不能承诺已经完成游戏内操作。只回答被点名的问题，不要泄露 API 凭据或设备信息。"
+                )
+            ).also { array -> context.forEach { array.put(JSONObject(it.toString())) } }
+        }
+
+        scope.launch {
+            val reply = runCatching { requestAiReply(apiKey, model, messages) }
+                .getOrElse { "我暂时无法回答，请稍后再问。" }
+            synchronized(playerContexts) {
+                playerContexts[player]?.add(JSONObject().put("role", "assistant").put("content", reply))
+                while ((playerContexts[player]?.size ?: 0) > 8) playerContexts[player]?.removeAt(0)
+            }
+            sendChatInternal("$player：$reply")
+        }
+    }
+
+    private fun requestAiReply(apiKey: String, model: String, messages: JSONArray): String {
+        val connection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/chat/completions")
+            .openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 12_000
+        connection.readTimeout = 30_000
+        connection.doOutput = true
+        connection.useCaches = false
+        connection.setRequestProperty("Authorization", "Bearer $apiKey")
+        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        connection.setRequestProperty("Accept", "application/json")
+        try {
+            val body = JSONObject()
+                .put("model", model)
+                .put("messages", messages)
+                .put("max_tokens", 128)
+            connection.outputStream.use { output ->
+                output.write(body.toString().toByteArray(StandardCharsets.UTF_8))
+                output.flush()
+            }
+            val status = connection.responseCode
+            if (status !in 200..299) throw IllegalStateException("AI API HTTP $status")
+            val response = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            if (response.length > 512 * 1024) throw IllegalStateException("AI response too large")
+            val content = JSONObject(response).optJSONArray("choices")
+                ?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+            val cleaned = content.replace(Regex("[\\r\\n\\t]+"), " ")
+                .replace(Regex("§."), "")
+                .trim()
+            if (cleaned.isBlank()) throw IllegalStateException("AI returned an empty response")
+            return cleaned.take(170)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun sendChatInternal(message: String): Boolean {
+        val current = clientSession ?: return false
+        if (!current.isConnected) return false
+        val cleaned = message.replace(Regex("[\\r\\n]+"), " ")
+            .replace(Regex("§."), "")
+            .trim()
+            .take(240)
+        if (cleaned.isBlank()) return false
+        return runCatching {
+            current.send(
+                ServerboundChatPacket(
+                    cleaned,
+                    Instant.now().toEpochMilli(),
+                    ThreadLocalRandom.current().nextLong(),
+                    null,
+                    0,
+                    BitSet(),
+                    0
+                )
+            )
+            appendChat(currentDisplayName().ifBlank { "SYN" }, cleaned)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun currentDisplayName(): String =
+        preferences().getString(KEY_DISPLAY_NAME, "").orEmpty().ifBlank {
+            preferences().getString(KEY_USERNAME, "SYN_Bot").orEmpty()
+        }
+
+    private fun appendChat(sender: String, message: String) {
+        if (message.isBlank()) return
+        val prefs = preferences()
+        val old = runCatching { JSONArray(prefs.getString(KEY_CHAT, "[]")) }.getOrDefault(JSONArray())
+        val next = JSONArray()
+        val start = (old.length() - MAX_CHAT_MESSAGES + 1).coerceAtLeast(0)
+        for (index in start until old.length()) old.optJSONObject(index)?.let { next.put(it) }
+        next.put(
+            JSONObject()
+                .put("timestamp", System.currentTimeMillis())
+                .put("sender", sender.take(48))
+                .put("message", message.take(500))
+        )
+        prefs.edit().putString(KEY_CHAT, next.toString()).apply()
+    }
+
+    private fun updateState(state: String, label: String) {
+        preferences().edit()
+            .putString(KEY_STATE, state)
+            .putString(KEY_LABEL, label.take(180))
+            .putLong(KEY_UPDATED, System.currentTimeMillis())
+            .apply()
+        updateNotification(label)
+    }
+
+    private fun updateNotification(label: String) {
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIFICATION_ID, buildNotification(label))
+        }
+    }
+
+    private fun buildNotification(label: String): Notification {
+        val openIntent = Intent(this, ChatGPTActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val openPending = PendingIntent.getActivity(
+            this, 0, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopIntent = Intent(this, SynMinecraftBotService::class.java).apply { action = ACTION_DISCONNECT }
+        val stopPending = PendingIntent.getService(
+            this, 4, stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle("SYN Minecraft 机器人")
+            .setContentText(label.take(120))
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$label\n离开 SYN AI 页面后会继续尝试保持服务器会话。系统强制停止或厂商省电策略仍可能中断。"))
+            .setContentIntent(openPending)
+            .addAction(android.R.drawable.ic_media_pause, "停止机器人", stopPending)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "SYN Minecraft 机器人", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "显示 SYN AI 工作模式中的 Minecraft 服务器机器人状态"
+                setShowBadge(false)
+            }
+        )
+    }
+
+    private fun configFrom(intent: Intent): SynMinecraftBotPolicy.ConnectionConfig? {
+        val host = intent.getStringExtra(EXTRA_HOST) ?: return null
+        val port = intent.getIntExtra(EXTRA_PORT, 25565)
+        val username = intent.getStringExtra(EXTRA_USERNAME) ?: return null
+        return SynMinecraftBotPolicy.ConnectionConfig(
+            host = host,
+            port = port,
+            username = username,
+            displayName = intent.getStringExtra(EXTRA_DISPLAY_NAME).orEmpty(),
+            serverOfflineModeConfirmed = intent.getBooleanExtra(EXTRA_OFFLINE_CONFIRMED, false)
+        )
+    }
+
+    private fun saveConfig(config: SynMinecraftBotPolicy.ConnectionConfig) {
+        preferences().edit()
+            .putString(KEY_HOST, config.host.trim())
+            .putInt(KEY_PORT, config.port)
+            .putString(KEY_USERNAME, config.username.trim())
+            .putString(KEY_DISPLAY_NAME, config.displayName.trim())
+            .putBoolean(KEY_OFFLINE_CONFIRMED, config.serverOfflineModeConfirmed)
+            .putBoolean(KEY_ACTIVE, true)
+            .putString(KEY_STATE, "connecting")
+            .apply()
+    }
+
+    private fun readConfig(): SynMinecraftBotPolicy.ConnectionConfig? {
+        val prefs = preferences()
+        val host = prefs.getString(KEY_HOST, null) ?: return null
+        val username = prefs.getString(KEY_USERNAME, null) ?: return null
+        return SynMinecraftBotPolicy.ConnectionConfig(
+            host,
+            prefs.getInt(KEY_PORT, 25565),
+            username,
+            prefs.getString(KEY_DISPLAY_NAME, "").orEmpty(),
+            prefs.getBoolean(KEY_OFFLINE_CONFIRMED, false)
+        )
+    }
+
+    private fun preferences() = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    override fun onDestroy() {
+        stopRequested = true
+        connecting.set(false)
+        runCatching { clientSession?.disconnect("SYN 机器人服务已停止") }
+        clientSession = null
+        scope.coroutineContext.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "syn_minecraft_bot"
+        private const val KEY_ACTIVE = "active"
+        private const val KEY_HOST = "host"
+        private const val KEY_PORT = "port"
+        private const val KEY_USERNAME = "username"
+        private const val KEY_DISPLAY_NAME = "display_name"
+        private const val KEY_OFFLINE_CONFIRMED = "offline_mode_confirmed"
+        private const val KEY_STATE = "state"
+        private const val KEY_LABEL = "label"
+        private const val KEY_UPDATED = "updated_at"
+        private const val KEY_CHAT = "chat"
+        private const val MAX_CHAT_MESSAGES = 80
+
+        private const val CHANNEL_ID = "syn_minecraft_bot"
+        private const val NOTIFICATION_ID = 1326
+        private const val ACTION_CONNECT = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_CONNECT"
+        private const val ACTION_SEND_CHAT = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_CHAT"
+        private const val ACTION_DISCONNECT = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_DISCONNECT"
+        private const val EXTRA_HOST = "host"
+        private const val EXTRA_PORT = "port"
+        private const val EXTRA_USERNAME = "username"
+        private const val EXTRA_DISPLAY_NAME = "display_name"
+        private const val EXTRA_OFFLINE_CONFIRMED = "offline_confirmed"
+        private const val EXTRA_MESSAGE = "message"
+
+        fun connect(context: Context, config: SynMinecraftBotPolicy.ConnectionConfig): String? {
+            val error = SynMinecraftBotPolicy.validate(config)
+            if (error != null) return error
+            val intent = Intent(context, SynMinecraftBotService::class.java).apply {
+                action = ACTION_CONNECT
+                putExtra(EXTRA_HOST, config.host)
+                putExtra(EXTRA_PORT, config.port)
+                putExtra(EXTRA_USERNAME, config.username)
+                putExtra(EXTRA_DISPLAY_NAME, config.displayName)
+                putExtra(EXTRA_OFFLINE_CONFIRMED, config.serverOfflineModeConfirmed)
+            }
+            ContextCompat.startForegroundService(context, intent)
+            return null
+        }
+
+        fun disconnect(context: Context) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, SynMinecraftBotService::class.java).setAction(ACTION_DISCONNECT)
+            )
+        }
+
+        fun sendChat(context: Context, message: String): Boolean {
+            val state = status(context).optString("state")
+            if (state != "connected") return false
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, SynMinecraftBotService::class.java)
+                    .setAction(ACTION_SEND_CHAT)
+                    .putExtra(EXTRA_MESSAGE, message)
+            )
+            return true
+        }
+
+        fun status(context: Context): JSONObject {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return JSONObject()
+                .put("state", prefs.getString(KEY_STATE, "stopped"))
+                .put("label", prefs.getString(KEY_LABEL, "机器人尚未启动"))
+                .put("server", prefs.getString(KEY_HOST, ""))
+                .put("port", prefs.getInt(KEY_PORT, 25565))
+                .put("account_name", prefs.getString(KEY_USERNAME, ""))
+                .put("display_name", prefs.getString(KEY_DISPLAY_NAME, ""))
+                .put("active", prefs.getBoolean(KEY_ACTIVE, false))
+                .put("updated_at", prefs.getLong(KEY_UPDATED, 0L))
+        }
+
+        fun recentChat(context: Context, limit: Int = 30): JSONObject {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val all = runCatching { JSONArray(prefs.getString(KEY_CHAT, "[]")) }.getOrDefault(JSONArray())
+            val bounded = limit.coerceIn(1, 80)
+            val start = (all.length() - bounded).coerceAtLeast(0)
+            val entries = JSONArray()
+            for (index in start until all.length()) all.optJSONObject(index)?.let { entries.put(it) }
+            return JSONObject().put("ok", true).put("total_stored", all.length()).put("messages", entries)
+        }
+    }
+}
