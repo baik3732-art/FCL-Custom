@@ -3464,6 +3464,42 @@ preferences.edit()
                 JSONArray()
             ))
             tools.put(function(
+                "list_mod_archive_entries",
+                "列出指定已扫描 JAR 内允许安全编辑的文本资源；只列出 assets、data、config、defaultconfigs 下受支持的文件，不读取 class 或二进制内容。",
+                JSONObject().put("file_id", stringProperty("list_local_mod_files 返回的真实 file_id")),
+                JSONArray().put("file_id")
+            ))
+            tools.put(function(
+                "read_mod_archive_entry",
+                "读取一个已扫描 JAR 内明确的受支持文本资源，用于审查当前内容。文件大小和路径受本地白名单限制。",
+                JSONObject()
+                    .put("file_id", stringProperty("已扫描模组 file_id"))
+                    .put("entry_path", stringProperty("list_mod_archive_entries 返回的精确资源路径")),
+                JSONArray().put("file_id").put("entry_path")
+            ))
+            tools.put(function(
+                "propose_mod_archive_edit",
+                "修改已扫描 JAR 内一个受支持的 JSON、语言、properties 或文本资源。只暂存修改；普通模式会显示原生批次确认，工作模式按任务开始时的模组管理授权自动执行。执行前 SYN 会备份整个原始 JAR、校验 SHA-256、验证重写结果并保留回滚备份。不能修改 class、脚本、签名 JAR 或加载器元数据。",
+                JSONObject()
+                    .put("file_id", stringProperty("已扫描模组 file_id"))
+                    .put("entry_path", stringProperty("list_mod_archive_entries 返回的精确资源路径"))
+                    .put("content", stringProperty("完整替换文本内容"))
+                    .put("reason", stringProperty("说明修改目标和证据")),
+                JSONArray().put("file_id").put("entry_path").put("content").put("reason")
+            ))
+            tools.put(function(
+                "list_mod_archive_edit_backups",
+                "列出由 SYN AI 创建、可恢复的原始模组 JAR 编辑备份。",
+                JSONObject(),
+                JSONArray()
+            ))
+            tools.put(function(
+                "propose_restore_mod_archive_edit_backup",
+                "提出恢复一次 JAR 内部文本编辑之前的完整原始模组备份。普通模式需要原生确认；工作模式按模组管理授权执行。若当前 JAR 已被其他操作修改，SYN 会拒绝覆盖。",
+                JSONObject().put("backup_id", stringProperty("list_mod_archive_edit_backups 返回的备份 ID")),
+                JSONArray().put("backup_id")
+            ))
+            tools.put(function(
                 "propose_mod_toggle",
                 "根据用户要求启用或停用已扫描的 JAR 模组。停用为 .jar.disabled，启用时恢复 .jar；文件内容不变。支持批量操作。普通模式整批原生确认；工作模式或连续执行模式按任务开始时冻结的授权自动执行，游戏运行时拒绝。",
                 JSONObject()
