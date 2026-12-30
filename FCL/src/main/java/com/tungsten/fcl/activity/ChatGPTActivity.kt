@@ -3326,7 +3326,8 @@ preferences.edit()
         messages: List<JSONObject>,
         onContentChunk: (String) -> Unit,
         streamEnabled: Boolean = true,
-        toolsEnabled: Boolean = true
+        toolsEnabled: Boolean = true,
+        thinkingOptionsEnabled: Boolean = deepThinkingEnabled
     ): JSONObject {
         val connection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/chat/completions")
             .openConnection() as HttpURLConnection
@@ -3346,9 +3347,9 @@ preferences.edit()
             .put("model", model)
             .put("messages", messageArray)
         if (streamEnabled) body.put("stream", true)
-        if (deepThinkingEnabled) {
+        if (deepThinkingEnabled && thinkingOptionsEnabled) {
             applyDeepThinkingOptions(body, model)
-        } else if (model.contains("deepseek", ignoreCase = true)) {
+        } else if (!deepThinkingEnabled && model.contains("deepseek", ignoreCase = true)) {
             // DeepSeek defaults to thinking mode when both controls are omitted; keep standard mode explicit.
             body.put("thinking", JSONObject().put("type", "disabled"))
                 .put("reasoning_effort", "none")
@@ -3388,11 +3389,12 @@ preferences.edit()
                     (lower.contains("stream") || lower.contains("unsupported parameter") || lower.contains("unknown parameter"))
                 if (streamUnsupported) {
                     connection.disconnect()
-                    return requestChatCompletion(apiKey, model, messages, onContentChunk, false, toolsEnabled)
+                    return requestChatCompletion(apiKey, model, messages, onContentChunk, false, toolsEnabled, thinkingOptionsEnabled)
                 }
-                if (status == 400 && deepThinkingEnabled &&
+                if (status == 400 && deepThinkingEnabled && thinkingOptionsEnabled &&
                     (lower.contains("reasoning_effort") || lower.contains("thinking") || lower.contains("enable_thinking"))) {
-                    throw IllegalStateException("当前模型或中转站不支持已选择的深入思考参数。请关闭深入思考，或在 API 设置中换用明确支持推理模式的模型。")
+                    connection.disconnect()
+                    return requestChatCompletion(apiKey, model, messages, onContentChunk, streamEnabled, toolsEnabled, false)
                 }
                 if (status == 400 && detail.isNullOrBlank() && toolsEnabled) {
                     throw IllegalStateException("模型可能不支持 Tool Calling（HTTP 400），请在 API 设置中更换支持工具调用的模型。")
@@ -3485,6 +3487,8 @@ preferences.edit()
 
     private fun applyDeepThinkingOptions(body: JSONObject, model: String) {
         val id = model.lowercase()
+        // Do not block chat for an unrecognized gateway model. The shared system prompt still
+        // requests careful reasoning; native provider parameters are added only for known families.
         when {
             id.contains("deepseek") -> body
                 .put("thinking", JSONObject().put("type", "enabled"))
@@ -3493,9 +3497,6 @@ preferences.edit()
                 body.put("enable_thinking", true)
             id.startsWith("o1") || id.startsWith("o3") || id.startsWith("o4") ||
                 id.contains("gpt-5") -> body.put("reasoning_effort", "high")
-            else -> throw IllegalStateException(
-                "当前模型名称无法确认支持深入思考。为避免开关无效，本轮未发送请求；请使用支持 reasoning_effort、DeepSeek thinking 或 Qwen3 thinking 的模型。"
-            )
         }
     }
 
