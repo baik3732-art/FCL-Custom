@@ -1422,12 +1422,15 @@ preferences.edit()
         val requestedPermanentDeletes = pendingModPermanentDeleteActions.toMap()
         val requestedRestores = pendingModRestoreActions.toList()
         val requestedToggles = pendingModToggleActions.toMap()
+        val requestedArchiveEdits = pendingModArchiveEdits.toMap()
+        val requestedArchiveRestores = pendingModArchiveRestoreActions.toList()
         val requestedLaunchSettings = pendingLaunchSettingsChange?.let { JSONObject(it.toString()) }
         val requestedRestoreSettings = pendingLaunchSettingsRestore
         val requestedLaunchReason = pendingLaunchTestReason
 
         val nothingStaged = requestedQuarantine.isEmpty() && requestedDeletes.isEmpty() &&
             requestedPermanentDeletes.isEmpty() && requestedRestores.isEmpty() && requestedToggles.isEmpty() &&
+            requestedArchiveEdits.isEmpty() && requestedArchiveRestores.isEmpty() &&
             requestedLaunchSettings == null && !requestedRestoreSettings && requestedLaunchReason.isNullOrBlank()
         if (nothingStaged) return
 
@@ -1449,6 +1452,18 @@ preferences.edit()
             requestedRestores
         } else {
             if (requestedRestores.isNotEmpty()) blocked += "恢复模组：未预授权模组管理，跳过 ${requestedRestores.size} 项"
+            emptyList()
+        }
+        val archiveEdits = if (SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_MANAGEMENT)) {
+            requestedArchiveEdits
+        } else {
+            if (requestedArchiveEdits.isNotEmpty()) blocked += "JAR 文本资源修改：未预授权模组管理，跳过 ${requestedArchiveEdits.size} 项"
+            emptyMap()
+        }
+        val archiveRestores = if (SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_MANAGEMENT)) {
+            requestedArchiveRestores
+        } else {
+            if (requestedArchiveRestores.isNotEmpty()) blocked += "JAR 编辑备份恢复：未预授权模组管理，跳过 ${requestedArchiveRestores.size} 项"
             emptyList()
         }
         val recoverableDeleteAllowed =
@@ -1495,6 +1510,8 @@ preferences.edit()
         pendingModPermanentDeleteActions.clear()
         pendingModRestoreActions.clear()
         pendingModToggleActions.clear()
+        pendingModArchiveEdits.clear()
+        pendingModArchiveRestoreActions.clear()
         pendingLaunchTestReason = null
         pendingLaunchSettingsChange = null
         pendingLaunchSettingsRestore = false
@@ -1502,7 +1519,8 @@ preferences.edit()
 
         val results = withContext(Dispatchers.IO) {
             val output = JSONArray()
-            val total = quarantine.size + deletions.size + toggles.size + restores.size
+            val total = quarantine.size + deletions.size + toggles.size + restores.size +
+                archiveEdits.size + archiveRestores.size
             var processed = 0
             var failed = false
             for ((id, reason) in quarantine) {
@@ -1533,6 +1551,35 @@ preferences.edit()
                 if (failed) break
                 coroutineContext.ensureActive()
                 val result = restoreQuarantinedMod(id)
+                output.put(result)
+                processed++
+                if (!result.optBoolean("ok", false)) failed = true
+            }
+            for ((id, edit) in archiveEdits) {
+                if (failed) break
+                coroutineContext.ensureActive()
+                val source = resolveScannedModFile(id)
+                val result = if (source == null) {
+                    JSONObject().put("ok", false).put("file_id", id).put("error", "模组文件已不可用或扫描 ID 已过期。")
+                } else {
+                    modArchiveManager.applyEdit(
+                        source = source,
+                        expectedCanonicalPath = edit.expectedCanonicalPath,
+                        expectedSha256 = edit.expectedSha256,
+                        entryPath = edit.entryPath,
+                        replacementText = edit.replacementText,
+                        reason = edit.reason,
+                        gameRunning = GameService.isRunning()
+                    )
+                }
+                output.put(result)
+                processed++
+                if (!result.optBoolean("ok", false)) failed = true
+            }
+            for (backupId in archiveRestores) {
+                if (failed) break
+                coroutineContext.ensureActive()
+                val result = modArchiveManager.restoreBackup(backupId, gameRunning = GameService.isRunning())
                 output.put(result)
                 processed++
                 if (!result.optBoolean("ok", false)) failed = true
@@ -1598,7 +1645,8 @@ preferences.edit()
         val allSucceeded = blocked.isEmpty() && fileOperationsSucceeded &&
             (0 until results.length()).all { results.optJSONObject(it)?.optBoolean("ok", false) == true }
         if (quarantine.isNotEmpty() || deletions.isNotEmpty() || permanentDeletes.isNotEmpty() ||
-            toggles.isNotEmpty() || restores.isNotEmpty()
+            toggles.isNotEmpty() || restores.isNotEmpty() ||
+            archiveEdits.isNotEmpty() || archiveRestores.isNotEmpty()
         ) {
             withContext(Dispatchers.Main.immediate) {
                 localModScanContext = null
