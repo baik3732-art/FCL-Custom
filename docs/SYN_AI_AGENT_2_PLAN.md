@@ -1,5 +1,22 @@
 # SYN AI Agent — Phase 1 implementation notes
 
+## Unified ChatGPT-like Agent and safe mod editing (1.3.11.3)
+
+- Normal and Work modes share the same AI system prompt, live tool registry and deep-thinking setting. Tool definitions are not separated into mode-specific groups.
+- Deep thinking is enabled by default for both modes. Provider reasoning metadata is retained for later turns but is not rendered as raw chain-of-thought; the assistant should surface a concise plan, key rationale, progress and results.
+- Work Mode no longer has a fixed local tool-round or tool-call ceiling. It continues until the model returns a final answer, the user stops the job, an API/platform limit interrupts the request, or the no-progress loop guard detects three consecutive identical tool-call rounds with identical tool results. Normal Mode keeps its existing local interaction budget.
+- Work Mode has a separate default-enabled permission for editing text resources inside scanned mod JARs. The existing mod-management grant (enable/disable/quarantine/restore) and deletion permissions remain independent.
+- The editor only accepts entries under `assets/`, `data/`, `config/` and `defaultconfigs/` with JSON, mcmeta, properties, lang or txt extensions. It rejects signed JARs, class files, scripts, loader metadata, unsafe paths, oversized entries and archives outside the stated bounds.
+- A proposal is tied to an on-device scanned file ID, canonical path and SHA-256 captured before execution. The editor backs up the complete original JAR in app-private storage, writes a temporary archive next to the source, verifies the rewritten resource and SHA-256, then swaps the archive into place. A restore tool only restores when the current file still matches the exact hash created by the edit; unrelated changes are not overwritten.
+- Normal Mode includes edits and restore requests in the native confirmation batch. Work Mode performs them automatically only when the dedicated archive-edit grant was included in the task-start permission snapshot.
+- The tool list screen now renders the live, ungrouped registry rather than a hard-coded subset.
+
+### Known limits
+- This stage edits non-executable text resources inside scanned JARs only. It does not modify `.class` bytecode, Java/Kotlin sources, scripts, nested archives or arbitrary configuration paths, and it does not compile/rebuild a mod.
+- Deep-thinking parameters and Tool Calling still depend on the selected provider/model and gateway implementation. The launcher cannot add unsupported server-side model features.
+- No Android device validation is claimed by source changes or CI alone. HONOR Android 15 testing is still required for actual file permissions, archive compatibility, rollback, foreground execution and gateway behaviour.
+
+
 ## Implemented in PR #30 follow-up (1.3.9.9)
 
 - Chat requests, diagnostics and user-approved repairs now run from a process-scoped task owner and a same-process Android foreground service rather than ChatGPTActivity's lifecycleScope.
