@@ -1,5 +1,8 @@
 # SYN AI Agent — implementation status (2026-12-27)
 
+> **Superseded for the 1.3.11.3 Agent phase (2026-12-30):** This file records the earlier 1.3.9.x bounded assistant design and is retained as historical implementation context. Its old 4-round / 6-call and other planned limits are not the current Work Mode target. Use [SYN_AI_AGENT_2_PLAN.md](SYN_AI_AGENT_2_PLAN.md) and PR #30 for the current unified ChatGPT-like Agent direction: one ungrouped tool registry, shared reasoning configuration, no fixed Work Mode tool-call budget, and reversible multi-resource mod JAR editing (up to 32 text entries per JAR operation). Provider and Android OS limits still apply.
+
+
 > Latest implementation: version 1.3.9.2 / versionCode 1392 on PR #29. The native AI chat now streams assistant text, reassembles streamed tool calls, offers a collapsed vertical plus menu, supports image/common-text attachments, and exposes a persistent deep-thinking toggle. Provider-specific thinking parameters are only sent for recognized model families. Actual Xishu gateway/model compatibility and HONOR Android 15 device validation remain outstanding until tested.
 
 ## Implemented in the current branch
