@@ -1,5 +1,6 @@
 package com.tungsten.fcl.activity
 
+import com.mio.service.GameService
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -21,15 +22,16 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
         expectedSha256: String,
         entryPath: String,
         replacementText: String,
-        reason: String
+        reason: String,
+        gameRunning: Boolean
     ): JSONObject {
-        if (GameService.isRunning()) return failure("Minecraft 仍在运行，拒绝修改模组。")
+        if (gameRunning) return failure("Minecraft 仍在运行，拒绝修改模组。")
         val canonical = runCatching { source.canonicalFile }.getOrNull()
             ?: return failure("无法解析模组文件路径。")
         val modsDirectory = canonical.parentFile
         if (canonical.canonicalPath != expectedCanonicalPath ||
             !canonical.isFile ||
-            modsDirectory?.name != "mods" ||
+            modsDirectory == null || modsDirectory.name != "mods" ||
             modsDirectory.canonicalFile != modsDirectory ||
             !canonical.name.endsWith(".jar", true) &&
                 !canonical.name.endsWith(".jar.disabled", true)
@@ -165,8 +167,8 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
         return JSONObject().put("ok", true).put("backups", entries)
     }
 
-    fun restoreBackup(backupId: String): JSONObject {
-        if (GameService.isRunning()) return failure("Minecraft 仍在运行，拒绝回滚模组。")
+    fun restoreBackup(backupId: String, gameRunning: Boolean): JSONObject {
+        if (gameRunning) return failure("Minecraft 仍在运行，拒绝回滚模组。")
         val index = readIndex()
         val recordIndex = (0 until index.length()).firstOrNull {
             index.optJSONObject(it)?.optString("backup_id") == backupId
@@ -178,7 +180,7 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
             ?: return failure("原始模组路径无法解析。")
         val modsDirectory = canonical.parentFile
         if (!isInsideBackupDirectory(backup) || !backup.isFile ||
-            modsDirectory?.name != "mods" || !canonical.name.endsWith(".jar", true) &&
+            modsDirectory == null || modsDirectory.name != "mods" || !canonical.name.endsWith(".jar", true) &&
                 !canonical.name.endsWith(".jar.disabled", true)
         ) return failure("备份或原始模组路径校验失败。")
         val expectedOriginal = record.optString("original_sha256")
