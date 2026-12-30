@@ -1520,13 +1520,13 @@ preferences.edit()
         val archiveEdits = if (SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_ARCHIVE_EDIT)) {
             requestedArchiveEdits
         } else {
-            if (requestedArchiveEdits.isNotEmpty()) blocked += "JAR 文本资源修改：未预授权模组管理，跳过 ${requestedArchiveEdits.size} 项"
+            if (requestedArchiveEdits.isNotEmpty()) blocked += "JAR 文本资源修改：未预授权模组内部编辑，跳过 ${requestedArchiveEdits.size} 项"
             emptyMap()
         }
         val archiveRestores = if (SynWorkModePolicy.allows(grant, SynWorkModePolicy.Action.MOD_ARCHIVE_EDIT)) {
             requestedArchiveRestores
         } else {
-            if (requestedArchiveRestores.isNotEmpty()) blocked += "JAR 编辑备份恢复：未预授权模组管理，跳过 ${requestedArchiveRestores.size} 项"
+            if (requestedArchiveRestores.isNotEmpty()) blocked += "JAR 编辑备份恢复：未预授权模组内部编辑，跳过 ${requestedArchiveRestores.size} 项"
             emptyList()
         }
         val recoverableDeleteAllowed =
@@ -4062,6 +4062,9 @@ preferences.edit()
                         for (index in 0 until requestedEntries.length()) {
                             val item = requestedEntries.optJSONObject(index)
                                 ?: throw IllegalArgumentException("entries[$index] 必须是对象。")
+                            require(item.has("path") && item.has("content")) {
+                                "entries[$index] 必须同时包含 path 和 content。"
+                            }
                             val entryPath = item.optString("path")
                             val replacementText = item.optString("content")
                             require(!replacements.containsKey(entryPath)) { "同一资源路径不能重复出现在本批次：$entryPath" }
