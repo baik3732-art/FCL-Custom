@@ -114,6 +114,9 @@ class ChatGPTActivity : FCLActivity() {
     private val pendingModPermanentDeleteActions = LinkedHashMap<String, Triple<String, String, String>>()
     private val pendingModRestoreActions = LinkedHashSet<String>()
     private val pendingModToggleActions = LinkedHashMap<String, Pair<Boolean, String>>()
+    private val pendingModArchiveEdits = LinkedHashMap<String, PendingModArchiveEdit>()
+    private val pendingModArchiveRestoreActions = LinkedHashSet<String>()
+    private val modArchiveManager by lazy { SynModArchiveManager(filesDir) }
     private val pendingDownloads = LinkedHashMap<String, Pair<String, String>>()
     @Volatile private var localModScanContext: String? = null
     private var localModScanTask: Deferred<String>? = null
@@ -213,13 +216,13 @@ class ChatGPTActivity : FCLActivity() {
         .put("role", "system")
         .put(
             "content",
-            "你是 SYN 启动器内的 Minecraft 资源助手。你可以自然地多轮对话，并且只能通过提供的受限工具操作资源。" +
+            "你是 SYN 2IR 内的 ChatGPT-like Agent。普通模式和工作模式共用同一个 AI 核心、同一个不分组工具池；你需要理解上下文、制定多步骤计划、自主选择和组合工具、检查操作结果。向用户展示简明计划、关键判断依据、执行进度和结果，不输出内部私有思维链。" +
                 "当用户要查找模组、整合包、资源包、光影或世界时，调用 search_mods，不要假装已经搜索。" +
                 "模组聚合搜索必须遵循 SYN 现有优先级：Modrinth → MC百科已验证可安装的作者关联项目 → CurseForge 兜底；其他资源类型遵循 SYN 已有的 Modrinth 优先、CurseForge 兜底规则，不要并行绕过搜索链。" +
                 "搜索后要根据真实结果比较名称、作者、平台和版本；需要核对文件时调用 list_mod_versions，并优先匹配用户的 Minecraft 版本与加载器。" +
                 "用户只是想查看项目时调用 open_resource_in_syn。用户明确要求下载时，先调用 list_mod_versions；版本不明确时普通模式先询问用户；在工作模式或连续执行模式中不要中途停下来询问，跳过该下载项并在最后说明；绝不能擅自挑选版本。" +
                 "同一轮可以连续调用 download_resource_file 提交多个已验证文件；普通模式会汇总成一个批量确认框，工作模式或连续执行模式则按任务开始时冻结的下载授权自动提交或跳过。不得声称已下载或安装，除非启动器实际报告成功。" +
-                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。AI 可用 propose_mod_toggle 启用/停用已扫描 JAR（.jar.disabled 可逆），用 propose_mod_quarantine 隔离、propose_mod_delete 可恢复删除（仅在对应权限开启后）、propose_mod_permanent_delete 永久删除（只有用户明确要求“永久删除”或“不可恢复删除”，并且独立永久删除权限已开启时才能使用；普通的“删除”一律仍表示移入 SYN_AI_Quarantine 的可恢复删除；普通模式永久删除还必须经过批次确认和二次确认；工作模式必须有独立预授权，普通模式连续执行永远不授权永久删除）、propose_restore_mod 恢复。安装/更新必须先搜索真实项目、核对 Minecraft 版本与加载器、查询真实文件版本，再用 download_resource_file 交给 SYN 原生下载队列；替换旧模组时先向用户说明并把旧 JAR 纳入可恢复隔离批次。普通模式默认先暂存并由用户确认整批执行；若普通模式“连续执行”已开启，或处于工作模式，则仅在任务开始时冻结的授权快照允许范围内自动执行，其他动作跳过并记录。普通模式连续执行永远不授权永久删除、启动设置修改或 Minecraft 启动验证；永久删除始终受独立权限约束。Minecraft 运行时禁止改动模组。禁止任意配置文件写入和 JAR 二进制改写。启动设置只允许通过白名单工具调整：自动内存/最大内存、已安装 Java、已注册渲染器、图形后端；禁止写入任意 JVM 参数。每次变更只影响当前选中版本并先保存备份；普通模式要求原生确认，工作模式只有在任务开始前授权启动设置时才自动执行，普通模式连续执行不会授权。缺少 Minecraft 版本或加载器时可以先问；自动执行任务中不要中途等待，跳过依赖缺失信息的步骤并在最终报告中说明。用中文回答，简洁准确。" +
+                "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。AI 可用 propose_mod_toggle 启用/停用已扫描 JAR（.jar.disabled 可逆），用 propose_mod_quarantine 隔离、propose_mod_delete 可恢复删除（仅在对应权限开启后）、propose_mod_permanent_delete 永久删除（只有用户明确要求“永久删除”或“不可恢复删除”，并且独立永久删除权限已开启时才能使用；普通的“删除”一律仍表示移入 SYN_AI_Quarantine 的可恢复删除；普通模式永久删除还必须经过批次确认和二次确认；工作模式必须有独立预授权，普通模式连续执行永远不授权永久删除）、propose_restore_mod 恢复。安装/更新必须先搜索真实项目、核对 Minecraft 版本与加载器、查询真实文件版本，再用 download_resource_file 交给 SYN 原生下载队列；替换旧模组时先向用户说明并把旧 JAR 纳入可恢复隔离批次。普通模式默认先暂存并由用户确认整批执行；若普通模式“连续执行”已开启，或处于工作模式，则仅在任务开始时冻结的授权快照允许范围内自动执行，其他动作跳过并记录。普通模式连续执行永远不授权永久删除、启动设置修改或 Minecraft 启动验证；永久删除始终受独立权限约束。Minecraft 运行时禁止改动模组。模组归档编辑只允许修改已扫描 JAR 内 assets/、data/、config/、defaultconfigs/ 中受支持的 JSON、语言、properties 和文本资源；禁止修改 class、脚本、加载器描述文件、签名文件、任意二进制或路径外文件。修改前自动备份整个 JAR，校验原始 SHA-256，写入临时归档并验证后替换；失败回滚，并保留独立恢复备份。启动设置只允许通过白名单工具调整：自动内存/最大内存、已安装 Java、已注册渲染器、图形后端；禁止写入任意 JVM 参数。每次变更只影响当前选中版本并先保存备份；普通模式要求原生确认，工作模式只有在任务开始前授权启动设置时才自动执行，普通模式连续执行不会授权。缺少 Minecraft 版本或加载器时可以先问；自动执行任务中不要中途等待，跳过依赖缺失信息的步骤并在最终报告中说明。用中文回答，简洁准确。" +
                 "特别注意：SYN 启动器本身可以在发送本轮请求前执行受限的本地模组清单扫描；这不是模型直接访问文件，也不需要 Tool Calling。若当前请求附带了标记为【SYN_LOCAL_MOD_SCAN】的系统上下文，其中 JSON 就是启动器刚刚实际扫描得到的结果。你必须读取 scan_status、profiles_found、mods_directories_found、jar_files_found、jar_files_included、unreadable_or_unrecognized、profile_diagnostics 和 mods 字段，并基于它们回答。绝不能声称 SYN 没有本地模组扫描能力，也不能让用户手动复制清单。若目录数或文件数为 0，应明确说这是扫描结果/路径发现问题，不能推断手机没有安装模组。若 scan_error 存在，说明扫描失败及其错误，不得伪造扫描结果。"
         )
 
@@ -404,7 +407,7 @@ class ChatGPTActivity : FCLActivity() {
                             "开启后，普通模式任务完成时会自动提交已选定的下载，并自动执行常规模组操作：启用/停用、隔离、恢复。\n\n" +
                                 "只有在 Agent 基础权限已开启时，才会自动执行可恢复删除（移入 SYN_AI_Quarantine）。\n\n" +
                                 "永久删除、修改启动设置和启动 Minecraft 不会自动执行，仍需你单独确认。未授权、目标不明确或执行失败的步骤会跳过并在结果中说明。\n\n" +
-                                "每个任务仍有 12 轮模型交互 / 64 次工具调用上限；这不是无限循环。当前任务开始后会固定权限快照，关闭开关只影响下一轮任务。"
+                                "工作模式不设置固定的总工具调用轮数或次数上限；检测到完全相同的工具调用轮次连续重复且没有进展时才停止循环。当前任务开始后会固定权限快照，关闭开关只影响下一轮任务。"
                         )
                         .setNegativeButton("取消") { _, _ -> isChecked = false }
                         .setPositiveButton("开启连续执行") { _, _ ->
@@ -483,7 +486,7 @@ class ChatGPTActivity : FCLActivity() {
         }
         addMenuAction("照片", "▧") { photoPicker.launch("image/*") }
         addMenuAction("文件", "▤") { filePicker.launch(arrayOf("*/*")) }
-        addMenuAction("插件", "⌘") { showAvailableTools() }
+        addMenuAction("工具", "⌘") { showAvailableTools() }
         addMenuAction("深入思考", "✧") { toggleDeepThinking() }
         addMenuAction("故障分析", "⚕") { startFailureAnalysis() }
         addMenuAction("Agent 权限", "⚙") { showAgentPermissions() }
@@ -598,7 +601,7 @@ class ChatGPTActivity : FCLActivity() {
         continuousExecutionSwitch.visibility = if (workModeEnabled) View.GONE else View.VISIBLE
         workModeHintView?.visibility = if (workModeEnabled) View.VISIBLE else View.GONE
         workModeHintView?.text = if (workModeEnabled) {
-            "工作模式 · 后台长任务 · 仅自动执行预先授权的操作，未授权步骤会跳过，不在任务中途弹窗。"
+            "工作模式 · 后台长任务 · 默认允许修改已扫描模组的安全文本资源；下载、删除和其他高风险动作仍按独立授权执行。"
         } else ""
         composer.hint = if (workModeEnabled) "描述目标，让 SYN AI 按预授权范围持续执行……" else "输入消息……"
     }
@@ -733,7 +736,7 @@ class ChatGPTActivity : FCLActivity() {
         val preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         return SynWorkModePolicy.Grant(
             autoDownloads = preferences.getBoolean(KEY_WORK_AUTO_DOWNLOADS, false),
-            modManagement = preferences.getBoolean(KEY_WORK_AUTO_MOD_MANAGEMENT, false),
+            modManagement = preferences.getBoolean(KEY_WORK_AUTO_MOD_MANAGEMENT, true),
             recoverableDelete = preferences.getBoolean(KEY_WORK_AUTO_RECOVERABLE_DELETE, false),
             permanentDelete = preferences.getBoolean(KEY_WORK_AUTO_PERMANENT_DELETE, false),
             launchSettings = preferences.getBoolean(KEY_WORK_AUTO_LAUNCH_SETTINGS, false),
@@ -751,7 +754,7 @@ class ChatGPTActivity : FCLActivity() {
         }
         val allowModManagement = CheckBox(this).apply {
             text = "允许自动启用/停用、隔离和恢复模组"
-            isChecked = preferences.getBoolean(KEY_WORK_AUTO_MOD_MANAGEMENT, false)
+            isChecked = preferences.getBoolean(KEY_WORK_AUTO_MOD_MANAGEMENT, true)
             setTextColor(Color.WHITE)
             textSize = 14f
         }
@@ -845,14 +848,15 @@ preferences.edit()
     }
 
     private fun showAvailableTools() {
+        val registry = toolDefinitions()
+        val labels = ArrayList<String>()
+        for (index in 0 until registry.length()) {
+            val function = registry.optJSONObject(index)?.optJSONObject("function") ?: continue
+            labels += function.optString("name") + " · " + function.optString("description").take(100)
+        }
         AlertDialog.Builder(this)
-            .setTitle("SYN AI 工具")
-            .setItems(arrayOf(
-                "资源搜索：Modrinth / MC百科 / CurseForge",
-                "版本查询：Minecraft 版本与加载器",
-                "打开资源：交给 SYN 原生详情页",
-                if (workModeEnabled) "下载资源：工作模式按预授权自动加入队列" else "下载资源：普通模式必须经过 SYN 确认"
-            ), null)
+            .setTitle("SYN AI 统一工具池 · 不分组")
+            .setItems(labels.toTypedArray(), null)
             .setPositiveButton("完成", null)
             .show()
     }
