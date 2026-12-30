@@ -4037,8 +4037,6 @@ preferences.edit()
             }
             "propose_mod_archive_edit" -> {
                 val fileId = args.optString("file_id").trim()
-                val entryPath = args.optString("entry_path")
-                val content = args.optString("content")
                 val reason = args.optString("reason").trim().take(500)
                 val source = resolveScannedModFile(fileId)
                 val conflict = pendingModQuarantineActions.containsKey(fileId) ||
@@ -4047,33 +4045,53 @@ preferences.edit()
                     pendingModRestoreActions.contains(fileId) ||
                     pendingModToggleActions.containsKey(fileId) ||
                     pendingModArchiveEdits.containsKey(fileId)
+                val requestedEntries = args.optJSONArray("entries") ?: JSONArray().apply {
+                    val oldPath = args.optString("entry_path").takeIf { it.isNotBlank() }
+                    if (oldPath != null) put(JSONObject().put("path", oldPath).put("content", args.optString("content")))
+                }
                 when {
                     source == null -> JSONObject().put("ok", false).put("error", "file_id 不存在、已过期或不属于扫描到的 mods 目录 JAR。")
                     GameService.isRunning() -> JSONObject().put("ok", false).put("error", "Minecraft 正在运行，不能修改模组。")
                     conflict -> JSONObject().put("ok", false).put("error", "该模组已有其他待执行操作；请先完成当前批次。")
                     reason.isBlank() -> JSONObject().put("ok", false).put("error", "必须说明本次模组修改的原因。")
+                    requestedEntries.length() == 0 || requestedEntries.length() > SynModArchiveEditor.MAX_EDIT_ENTRIES ->
+                        JSONObject().put("ok", false).put("error", "必须提供 1 到 ${SynModArchiveEditor.MAX_EDIT_ENTRIES} 个资源修改项。")
                     else -> runCatching {
-                        SynModArchiveEditor.validateReplacementText(entryPath, content)
-                        val currentText = SynModArchiveEditor.readTextEntry(source, entryPath)
+                        val replacements = LinkedHashMap<String, String>()
+                        val originals = LinkedHashMap<String, String>()
+                        for (index in 0 until requestedEntries.length()) {
+                            val item = requestedEntries.optJSONObject(index)
+                                ?: throw IllegalArgumentException("entries[$index] 必须是对象。")
+                            val entryPath = item.optString("path")
+                            val replacementText = item.optString("content")
+                            require(!replacements.containsKey(entryPath)) { "同一资源路径不能重复出现在本批次：$entryPath" }
+                            SynModArchiveEditor.validateReplacementText(entryPath, replacementText)
+                            originals[entryPath] = SynModArchiveEditor.readTextEntry(source, entryPath)
+                            replacements[entryPath] = replacementText
+                        }
                         val currentHash = sha256(source)
                         val canonicalPath = source.canonicalPath
                         pendingModArchiveEdits[fileId] = PendingModArchiveEdit(
                             fileId = fileId,
-                            entryPath = entryPath,
-                            replacementText = content,
+                            replacements = replacements,
                             reason = reason,
                             expectedSha256 = currentHash,
                             expectedCanonicalPath = canonicalPath,
-                            originalText = currentText
+                            originalTexts = originals
                         )
+                        val entriesSummary = JSONArray()
+                        replacements.forEach { (entryPath, replacementText) ->
+                            entriesSummary.put(JSONObject()
+                                .put("path", entryPath)
+                                .put("original_preview", originals[entryPath].orEmpty().take(180))
+                                .put("replacement_preview", replacementText.take(180)))
+                        }
                         addStagedExecutionStatus(
                             JSONObject().put("ok", true).put("file_id", fileId)
-                                .put("filename", source.name).put("entry_path", entryPath)
-                                .put("original_content", currentText)
-                                .put("replacement_content", content)
-                                .put("sha256_snapshot", currentHash),
+                                .put("filename", source.name).put("entry_count", replacements.size)
+                                .put("entries", entriesSummary).put("sha256_snapshot", currentHash),
                             SynWorkModePolicy.Action.MOD_ARCHIVE_EDIT,
-                            "已暂存 JAR 文本资源修改；普通模式需要在 SYN 原生批次确认后执行。"
+                            "已暂存 ${replacements.size} 个 JAR 文本资源修改；普通模式需要在 SYN 原生批次确认后执行。"
                         )
                     }.getOrElse {
                         JSONObject().put("ok", false).put("error", it.message ?: "无法暂存模组修改。")
