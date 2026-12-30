@@ -158,7 +158,7 @@ class ChatGPTActivity : FCLActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        deepThinkingEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_DEEP_THINKING, false)
+        deepThinkingEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_DEEP_THINKING, true)
         workModeEnabled = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(KEY_ACTIVE_MODE, false)
         photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             if (uri != null) setSelectedAttachment(uri)
@@ -2752,6 +2752,8 @@ preferences.edit()
                 pendingModPermanentDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingModToggleActions.clear()
+                pendingModArchiveEdits.clear()
+                pendingModArchiveRestoreActions.clear()
                 pendingDownloads.clear()
                 pendingHandoffId = null
                 pendingLaunchTestReason = null
@@ -2784,6 +2786,8 @@ preferences.edit()
                 pendingModPermanentDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingModToggleActions.clear()
+                pendingModArchiveEdits.clear()
+                pendingModArchiveRestoreActions.clear()
                 pendingLaunchTestReason = null
                 pendingLaunchSettingsChange = null
                 pendingLaunchSettingsRestore = false
@@ -3220,6 +3224,7 @@ preferences.edit()
                     .append("中，当前任务权限已在开始前冻结，执行期间不要逐项询问或等待用户确认。已授权：")
                 append("下载=").append(grant.autoDownloads)
                 append("，模组启停/隔离/恢复=").append(grant.modManagement)
+                append("，模组内部文本编辑=").append(grant.modArchiveEditing)
                 append("，可恢复删除=").append(grant.recoverableDelete)
                 append("，永久删除=").append(grant.permanentDelete)
                 append("，启动设置=").append(grant.launchSettings)
@@ -3227,7 +3232,8 @@ preferences.edit()
                 append("SYN 会在模型返回最终结果后自动执行授权范围内的暂存动作，不再弹出逐项确认。")
                 append("未授权的操作不要调用相应提议工具；如果该操作确有必要，将其标记为未授权并继续其他独立步骤，不要要求中途补授权。")
                 append("尽量不要提出非必要的中途澄清问题；能安全推断的细节使用保守默认。绝不能猜测资源目标、游戏版本、加载器或具体文件身份。关键选择缺失时，将该项列为待用户确认，继续完成其他独立工作，最后统一汇总。")
-                append("普通资源搜索和只读检查可以用于完成任务。不要把授权理解为任意文件访问；仍只能使用 SYN 暴露的工具和已授权的 Android 目录。")
+                append("普通资源搜索和只读检查可以用于完成任务。模组编辑必须先用 list_mod_archive_entries 确认目标，再用 read_mod_archive_entry 读取原文，最后使用 propose_mod_archive_edit 暂存完整替换文本。需要回滚时先使用 list_mod_archive_edit_backups，再提出恢复请求。")
+                append("普通模式与工作模式共用统一工具定义，不创建工具组；不要把授权理解为任意文件访问，仍只能操作 SYN 扫描到的 JAR 和已授权 Android 目录。")
                 append("工作模式不设置固定的总工具调用轮数或次数上限；API 服务商的 Token、上下文窗口、速率和余额限制仍然有效。若完全相同的工具调用轮次连续重复且没有进展，SYN 会停止循环并报告原因。API 失败或任务取消时必须失败关闭，不得执行未完成请求留下的暂存操作。")
             }
             val systemIndex = requestMessages.indexOfFirst { it.optString("role") == "system" }
@@ -4106,7 +4112,7 @@ preferences.edit()
                         val error = when {
                             !valid -> "模组 file_id 不存在、已过期或不是已扫描 JAR。"
                             isEnabled == enabled -> "模组当前已经处于目标状态。"
-                            pendingModToggleActions.containsKey(id) || pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) || pendingModPermanentDeleteActions.containsKey(id) -> "该模组已在本批次安排其他操作。"
+                            pendingModToggleActions.containsKey(id) || pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) || pendingModPermanentDeleteActions.containsKey(id) || pendingModArchiveEdits.containsKey(id) -> "该模组已在本批次安排其他操作。"
                             else -> repairBatchRejection(file?.length() ?: 0L, file?.parentFile)
                         }
                         if (error == null) {
@@ -4144,7 +4150,7 @@ preferences.edit()
                         val result = when {
                             file == null || !file.isFile ->
                                 JSONObject().put("ok", false).put("file_id", id).put("error", "模组 file_id 不存在或已过期。")
-                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) || pendingModPermanentDeleteActions.containsKey(id) || pendingModToggleActions.containsKey(id) ->
+                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) || pendingModPermanentDeleteActions.containsKey(id) || pendingModToggleActions.containsKey(id) || pendingModArchiveEdits.containsKey(id) ->
                                 JSONObject().put("ok", true).put("file_id", id).put("duplicate", true)
                             repairBatchRejection(file.length(), file.parentFile) != null ->
                                 JSONObject().put("ok", false).put("file_id", id)
@@ -4190,7 +4196,7 @@ preferences.edit()
                         val result = when {
                             file == null || !file.isFile ->
                                 JSONObject().put("ok", false).put("file_id", id).put("error", "模组 file_id 不存在或已过期。")
-                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) || pendingModPermanentDeleteActions.containsKey(id) || pendingModToggleActions.containsKey(id) ->
+                            pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) || pendingModPermanentDeleteActions.containsKey(id) || pendingModToggleActions.containsKey(id) || pendingModArchiveEdits.containsKey(id) ->
                                 JSONObject().put("ok", true).put("file_id", id).put("duplicate", true)
                             rejection != null ->
                                 JSONObject().put("ok", false).put("file_id", id).put("error", rejection)
@@ -4255,7 +4261,7 @@ preferences.edit()
                         }
                         val error = when {
                             pendingModQuarantineActions.containsKey(id) || pendingModDeleteActions.containsKey(id) ||
-                                pendingModPermanentDeleteActions.containsKey(id) || pendingModToggleActions.containsKey(id) ->
+                                pendingModPermanentDeleteActions.containsKey(id) || pendingModToggleActions.containsKey(id) || pendingModArchiveEdits.containsKey(id) ->
                                 "该模组已在本批次安排其他操作。"
                             else -> rejection
                         }
