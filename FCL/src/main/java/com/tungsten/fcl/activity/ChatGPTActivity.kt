@@ -1093,11 +1093,13 @@ preferences.edit()
         val permanentDeletes = pendingModPermanentDeleteActions.toMap()
         val restores = pendingModRestoreActions.toList()
         val toggles = pendingModToggleActions.toMap()
+        val archiveEdits = pendingModArchiveEdits.toMap()
+        val archiveRestores = pendingModArchiveRestoreActions.toList()
         val launchReason = pendingLaunchTestReason
         val launchSettingsChange = pendingLaunchSettingsChange?.let { JSONObject(it.toString()) }
         val restoreLaunchSettings = pendingLaunchSettingsRestore
         if (quarantine.isEmpty() && deletions.isEmpty() && permanentDeletes.isEmpty() && restores.isEmpty() && toggles.isEmpty() &&
-            launchReason.isNullOrBlank() && launchSettingsChange == null && !restoreLaunchSettings
+            archiveEdits.isEmpty() && archiveRestores.isEmpty() && launchReason.isNullOrBlank() && launchSettingsChange == null && !restoreLaunchSettings
         ) return
 
         val message = buildString {
@@ -1151,6 +1153,22 @@ preferences.edit()
                 restores.forEach { append("• 备份 ID：").append(it).append('\n') }
                 append('\n')
             }
+            if (archiveEdits.isNotEmpty()) {
+                append("JAR 内部文本资源修改（执行前备份整个原始 JAR，失败回滚）：\\n")
+                archiveEdits.values.forEach { edit ->
+                    val file = agentModFileCache[edit.fileId]
+                    append("• ").append(file?.name ?: edit.fileId).append(" / ").append(edit.entryPath).append('\\n')
+                    append("  原内容：").append(edit.originalText.take(180)).append('\\n')
+                    append("  新内容：").append(edit.replacementText.take(180)).append('\\n')
+                    append("  原因：").append(edit.reason).append('\\n')
+                }
+                append('\\n')
+            }
+            if (archiveRestores.isNotEmpty()) {
+                append("恢复 JAR 内部编辑前的原始备份：\\n")
+                archiveRestores.forEach { append("• 备份 ID：").append(it).append('\\n') }
+                append('\\n')
+            }
             if (launchSettingsChange != null) {
                 val changes = launchSettingsChange.optJSONObject("settings") ?: JSONObject()
                 append("修改当前实例/版本的 FCL 启动设置：\n")
@@ -1182,6 +1200,8 @@ preferences.edit()
                 pendingModPermanentDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingModToggleActions.clear()
+                pendingModArchiveEdits.clear()
+                pendingModArchiveRestoreActions.clear()
                 pendingLaunchTestReason = null
                 pendingLaunchSettingsChange = null
                 pendingLaunchSettingsRestore = false
@@ -1195,6 +1215,8 @@ preferences.edit()
                 pendingModPermanentDeleteActions.clear()
                 pendingModRestoreActions.clear()
                 pendingModToggleActions.clear()
+                pendingModArchiveEdits.clear()
+                pendingModArchiveRestoreActions.clear()
                 pendingLaunchTestReason = null
                 pendingLaunchSettingsChange = null
                 pendingLaunchSettingsRestore = false
@@ -1203,6 +1225,7 @@ preferences.edit()
                     val results = withContext(Dispatchers.IO) {
                         val output = JSONArray()
                         val total = quarantine.size + deletions.size + toggles.size + restores.size +
+                            archiveEdits.size + archiveRestores.size +
                             (if (launchSettingsChange != null) 1 else 0) +
                             (if (restoreLaunchSettings) 1 else 0)
                         var processed = 0
@@ -1235,6 +1258,35 @@ preferences.edit()
                             if (failed) break
                             coroutineContext.ensureActive()
                             val result = restoreQuarantinedMod(id)
+                            output.put(result)
+                            processed++
+                            if (!result.optBoolean("ok", false)) failed = true
+                        }
+                        for ((id, edit) in archiveEdits) {
+                            if (failed) break
+                            coroutineContext.ensureActive()
+                            val source = resolveScannedModFile(id)
+                            val result = if (source == null) {
+                                JSONObject().put("ok", false).put("file_id", id).put("error", "模组文件已不可用或扫描 ID 已过期。")
+                            } else {
+                                modArchiveManager.applyEdit(
+                                    source = source,
+                                    expectedCanonicalPath = edit.expectedCanonicalPath,
+                                    expectedSha256 = edit.expectedSha256,
+                                    entryPath = edit.entryPath,
+                                    replacementText = edit.replacementText,
+                                    reason = edit.reason,
+                                    gameRunning = GameService.isRunning()
+                                )
+                            }
+                            output.put(result)
+                            processed++
+                            if (!result.optBoolean("ok", false)) failed = true
+                        }
+                        for (backupId in archiveRestores) {
+                            if (failed) break
+                            coroutineContext.ensureActive()
+                            val result = modArchiveManager.restoreBackup(backupId, gameRunning = GameService.isRunning())
                             output.put(result)
                             processed++
                             if (!result.optBoolean("ok", false)) failed = true
@@ -1297,7 +1349,8 @@ preferences.edit()
                         (0 until results.length()).all {
                             results.optJSONObject(it)?.optBoolean("ok", false) == true
                         }
-                    if (quarantine.isNotEmpty() || deletions.isNotEmpty() || permanentDeletes.isNotEmpty() || toggles.isNotEmpty() || restores.isNotEmpty()) {
+                    if (quarantine.isNotEmpty() || deletions.isNotEmpty() || permanentDeletes.isNotEmpty() || toggles.isNotEmpty() || restores.isNotEmpty() ||
+                        archiveEdits.isNotEmpty() || archiveRestores.isNotEmpty()) {
                         withContext(Dispatchers.Main.immediate) {
                             localModScanContext = null
                             startDefaultLocalModScan()
