@@ -10,6 +10,7 @@ internal object SynWorkModePolicy {
     data class Grant(
         val autoDownloads: Boolean = false,
         val modManagement: Boolean = false,
+        val modArchiveEditing: Boolean = false,
         val recoverableDelete: Boolean = false,
         val permanentDelete: Boolean = false,
         val launchSettings: Boolean = false,
@@ -19,6 +20,7 @@ internal object SynWorkModePolicy {
     enum class Action {
         DOWNLOAD,
         MOD_MANAGEMENT,
+        MOD_ARCHIVE_EDIT,
         RECOVERABLE_DELETE,
         PERMANENT_DELETE,
         LAUNCH_SETTINGS,
@@ -28,6 +30,7 @@ internal object SynWorkModePolicy {
     fun allows(grant: Grant, action: Action): Boolean = when (action) {
         Action.DOWNLOAD -> grant.autoDownloads
         Action.MOD_MANAGEMENT -> grant.modManagement
+        Action.MOD_ARCHIVE_EDIT -> grant.modArchiveEditing
         Action.RECOVERABLE_DELETE -> grant.recoverableDelete
         Action.PERMANENT_DELETE -> grant.permanentDelete
         Action.LAUNCH_SETTINGS -> grant.launchSettings
@@ -38,9 +41,13 @@ internal object SynWorkModePolicy {
      * One-switch preset for ordinary continuous execution. It covers routine, bounded actions
      * only; irreversible deletion and actions that launch or reconfigure the game stay excluded.
      */
-    fun continuousExecutionGrant(allowRecoverableDelete: Boolean): Grant = Grant(
+    fun continuousExecutionGrant(
+        allowRecoverableDelete: Boolean,
+        allowModArchiveEditing: Boolean = true
+    ): Grant = Grant(
         autoDownloads = true,
         modManagement = true,
+        modArchiveEditing = allowModArchiveEditing,
         recoverableDelete = allowRecoverableDelete,
         permanentDelete = false,
         launchSettings = false,
