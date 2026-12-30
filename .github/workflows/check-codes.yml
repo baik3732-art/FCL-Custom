@@ -49,6 +49,15 @@ jobs:
             --tests com.tungsten.fclcore.util.LoggingRedactionTest \
             --tests com.tungsten.fclcore.util.StringUtilsTest \
             --tests com.tungsten.fcl.setting.MenuSettingPerformanceProfileTest \
+            --tests com.tungsten.fcl.activity.SynLocalModScanIntentTest \
+            --tests com.tungsten.fcl.activity.SynDiagnosticLogUtilsTest \
+            --tests com.tungsten.fcl.activity.SynAgentBatchPolicyTest \
+            --tests com.tungsten.fcl.activity.SynPermanentDeletePolicyTest \
+            --tests com.tungsten.fcl.activity.SynWorkModePolicyTest \
+            --tests com.tungsten.fcl.activity.SynModArchiveEditorTest \
+            --tests com.tungsten.fcl.activity.SynModArchiveManagerTest \
+            --tests com.tungsten.fcl.activity.SynAgentLoopGuardTest \
+            --tests com.tungsten.fcl.activity.SynModTogglePolicyTest \
             --no-daemon --stacktrace
       - if: failure() && github.event_name == 'pull_request'
         name: Setup reviewdog
