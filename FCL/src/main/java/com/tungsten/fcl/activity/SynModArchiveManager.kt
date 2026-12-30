@@ -22,14 +22,14 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
         entryPath: String,
         replacementText: String,
         reason: String,
-        gameRunning: Boolean
+        isGameRunning: () -> Boolean
     ): JSONObject = applyEdits(
         source = source,
         expectedCanonicalPath = expectedCanonicalPath,
         expectedSha256 = expectedSha256,
         replacements = mapOf(entryPath to replacementText),
         reason = reason,
-        gameRunning = gameRunning
+        isGameRunning = isGameRunning
     )
 
     fun applyEdits(
@@ -40,7 +40,7 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
         reason: String,
         gameRunning: Boolean
     ): JSONObject {
-        if (gameRunning) return failure("Minecraft 仍在运行，拒绝修改模组。")
+        if (isGameRunning()) return failure("Minecraft 仍在运行，拒绝修改模组。")
         val canonical = runCatching { source.canonicalFile }.getOrNull()
             ?: return failure("无法解析模组文件路径。")
         val modsDirectory = canonical.parentFile
@@ -127,6 +127,9 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
             require(sha256(canonical) == originalHash) {
                 "模组在生成临时 JAR 时发生变化，拒绝覆盖外部修改。"
             }
+            require(!isGameRunning()) {
+                "Minecraft 在 JAR 替换前启动，已取消本次模组修改。"
+            }
 
             require(canonical.renameTo(swap)) { "无法安全暂存原始 JAR，未覆盖原文件。" }
             if (!temporary.renameTo(canonical)) {
@@ -211,7 +214,7 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
     }
 
     fun restoreBackup(backupId: String, gameRunning: Boolean): JSONObject {
-        if (gameRunning) return failure("Minecraft 仍在运行，拒绝回滚模组。")
+        if (isGameRunning()) return failure("Minecraft 仍在运行，拒绝回滚模组。")
         val index = readIndex()
         val recordIndex = (0 until index.length()).firstOrNull {
             index.optJSONObject(it)?.optString("backup_id") == backupId
@@ -249,6 +252,9 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
             require(sha256(temporary) == expectedOriginal) { "恢复临时文件校验失败。" }
             require(sha256(canonical) == expectedUpdated) {
                 "模组在恢复过程中发生变化，拒绝覆盖外部修改。"
+            }
+            require(!isGameRunning()) {
+                "Minecraft 在备份恢复前启动，已取消本次模组恢复。"
             }
             require(canonical.renameTo(swap)) { "无法安全暂存当前 JAR。" }
             if (!temporary.renameTo(canonical)) {
