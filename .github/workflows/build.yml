@@ -304,6 +304,9 @@ jobs:
             --tests com.tungsten.fcl.activity.SynAgentBatchPolicyTest \
             --tests com.tungsten.fcl.activity.SynPermanentDeletePolicyTest \
             --tests com.tungsten.fcl.activity.SynWorkModePolicyTest \
+            --tests com.tungsten.fcl.activity.SynModArchiveEditorTest \
+            --tests com.tungsten.fcl.activity.SynModArchiveManagerTest \
+            --tests com.tungsten.fcl.activity.SynAgentLoopGuardTest \
             --tests com.tungsten.fcl.activity.SynModTogglePolicyTest \
             -Darch=${{ matrix.arch }} --no-daemon --stacktrace
 
