@@ -1286,7 +1286,7 @@ preferences.edit()
                                     expectedSha256 = edit.expectedSha256,
                                     replacements = edit.replacements,
                                     reason = edit.reason,
-                                    gameRunning = GameService.isRunning()
+                                    isGameRunning = { GameService.isRunning() }
                                 )
                             }
                             output.put(result)
@@ -1631,7 +1631,7 @@ preferences.edit()
                         expectedSha256 = edit.expectedSha256,
                         replacements = edit.replacements,
                         reason = edit.reason,
-                        gameRunning = GameService.isRunning()
+                        isGameRunning = { GameService.isRunning() }
                     )
                 }
                 output.put(result)
