@@ -1,3 +1,19 @@
+## [1.3.11.4] - 2026-12-30
+
+### 中文
+- 修复 SYN AI「+」功能菜单在横屏和小屏设备上被屏幕底部裁切的问题。
+- 菜单改为独立覆盖层，从输入框上方的「+」按钮向上展开，空间不足时允许覆盖模式切换区域，不再挤压聊天记录区域。
+- 菜单高度按当前窗口和输入框位置动态计算；可用高度不足时，菜单内部支持纵向滚动，照片、文件、工具、深入思考、故障分析和 Agent 权限入口均保留。
+
+### 验证边界
+- 需要 GitHub Actions 通过编译、专项 JVM 测试和 Debug APK 构建。
+- 仍需在 HONOR Android 15 真机确认横屏菜单覆盖范围、触摸滚动、输入法弹出时的布局和各入口点击行为。
+
+### English
+- Fix the SYN AI plus menu being clipped at the bottom on landscape and short screens.
+- Render the menu as an independent overlay that expands upward from the composer and may cover the mode tabs when necessary, without shrinking the conversation viewport.
+- Compute its bounds from the current window; enable vertical scrolling inside the menu when the available height is insufficient.
+
 ## [1.3.11.3] - 2026-12-30
 
 ### 中文
