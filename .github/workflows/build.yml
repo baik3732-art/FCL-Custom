@@ -306,6 +306,7 @@ jobs:
             --tests com.tungsten.fcl.activity.SynModArchiveManagerTest \
             --tests com.tungsten.fcl.activity.SynAgentLoopGuardTest \
             --tests com.tungsten.fcl.activity.SynModTogglePolicyTest \
+            --tests com.tungsten.fcl.activity.SynMinecraftBotPolicyTest \
             -Darch=${{ matrix.arch }} --no-daemon --stacktrace
 
       - name: Build release apk
