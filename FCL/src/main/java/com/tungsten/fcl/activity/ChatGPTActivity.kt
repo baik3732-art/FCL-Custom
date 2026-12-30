@@ -95,6 +95,7 @@ class ChatGPTActivity : FCLActivity() {
     private var modeSwipeStartedOnTabs = false
     private lateinit var workPermissionsButton: Button
     private var workModeHintView: TextView? = null
+    private var minecraftBotMenuItem: View? = null
     private var selectedAttachmentUri: Uri? = null
     private var selectedAttachmentName: String? = null
     private var streamingBubble: TextView? = null
@@ -492,7 +493,7 @@ class ChatGPTActivity : FCLActivity() {
         addMenuAction("深入思考", "✧") { toggleDeepThinking() }
         addMenuAction("故障分析", "⚕") { startFailureAnalysis() }
         addMenuAction("Agent 权限", "⚙") { showAgentPermissions() }
-        addMenuAction("服务器机器人", "◉") { showMinecraftBotDialog() }
+        minecraftBotMenuItem = addMenuAction("服务器机器人", "◉") { showMinecraftBotDialog() }
         thinkingIndicator = TextView(this).apply {
             textSize = 11f
             setTextColor(Color.rgb(190, 160, 235))
@@ -633,6 +634,7 @@ class ChatGPTActivity : FCLActivity() {
         normalModeTab.setTextColor(Color.WHITE)
         workModeTab.setTextColor(Color.WHITE)
         workPermissionsButton.visibility = if (workModeEnabled) View.VISIBLE else View.GONE
+        minecraftBotMenuItem?.visibility = if (workModeEnabled) View.VISIBLE else View.GONE
         continuousExecutionSwitch.visibility = if (workModeEnabled) View.GONE else View.VISIBLE
         workModeHintView?.visibility = if (workModeEnabled) View.VISIBLE else View.GONE
         workModeHintView?.text = if (workModeEnabled) {
@@ -641,7 +643,7 @@ class ChatGPTActivity : FCLActivity() {
         composer.hint = if (workModeEnabled) "描述目标，让 SYN AI 按预授权范围持续执行……" else "输入消息……"
     }
 
-    private fun addMenuAction(title: String, symbol: String, action: () -> Unit) {
+    private fun addMenuAction(title: String, symbol: String, action: () -> Unit): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -672,6 +674,7 @@ class ChatGPTActivity : FCLActivity() {
             row,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42))
         )
+        return row
     }
 
     private fun setPlusMenuExpanded(expanded: Boolean) {
