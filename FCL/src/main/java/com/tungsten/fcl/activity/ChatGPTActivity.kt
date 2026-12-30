@@ -3300,7 +3300,7 @@ preferences.edit()
                     executedToolCalls++
                     executeTool(name, arguments)
                 }
-                roundSignatures += "$name:${arguments}"
+                roundSignatures += "$name:${arguments}:${result}"
                 val toolMessage = JSONObject()
                     .put("role", "tool")
                     .put("tool_call_id", callId)
