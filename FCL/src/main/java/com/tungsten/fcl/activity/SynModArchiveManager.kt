@@ -190,7 +190,7 @@ internal class SynModArchiveManager(private val appFilesDir: File) {
                 JSONObject()
                     .put("backup_id", record.optString("backup_id"))
                     .put("filename", record.optString("filename"))
-                    .put("entry_path", record.optString("entry_path"))
+                    .put("entry_paths", record.optJSONArray("entry_paths") ?: JSONArray())
                     .put("created_at", record.optLong("created_at"))
                     .put("reason", record.optString("reason"))
                     .put("backup_verified", sha256Safe(backup) == record.optString("original_sha256"))
