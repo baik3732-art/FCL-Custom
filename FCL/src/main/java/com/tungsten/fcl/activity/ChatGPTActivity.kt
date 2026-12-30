@@ -1296,7 +1296,7 @@ preferences.edit()
                         for (backupId in archiveRestores) {
                             if (failed) break
                             coroutineContext.ensureActive()
-                            val result = modArchiveManager.restoreBackup(backupId, gameRunning = GameService.isRunning())
+                            val result = modArchiveManager.restoreBackup(backupId, isGameRunning = { GameService.isRunning() })
                             output.put(result)
                             processed++
                             if (!result.optBoolean("ok", false)) failed = true
@@ -1641,7 +1641,7 @@ preferences.edit()
             for (backupId in archiveRestores) {
                 if (failed) break
                 coroutineContext.ensureActive()
-                val result = modArchiveManager.restoreBackup(backupId, gameRunning = GameService.isRunning())
+                val result = modArchiveManager.restoreBackup(backupId, isGameRunning = { GameService.isRunning() })
                 output.put(result)
                 processed++
                 if (!result.optBoolean("ok", false)) failed = true
@@ -1905,7 +1905,7 @@ preferences.edit()
         val modsDirectory = source.parentFile?.canonicalFile
         val policyError = SynPermanentDeletePolicy.rejection(
             permissionEnabled = permissionEnabled,
-            gameRunning = GameService.isRunning(),
+            isGameRunning = { GameService.isRunning() },
             fileWasScanned = cached == agentModFileCache[fileId],
             regularFile = source.isFile,
             recognizedModJar = source.name.endsWith(".jar", true) || source.name.endsWith(".jar.disabled", true),
@@ -4277,7 +4277,7 @@ preferences.edit()
                         } else {
                             SynPermanentDeletePolicy.rejection(
                                 permissionEnabled = permissionEnabled,
-                                gameRunning = GameService.isRunning(),
+                                isGameRunning = { GameService.isRunning() },
                                 fileWasScanned = cached != null,
                                 regularFile = source.isFile,
                                 recognizedModJar = source.name.endsWith(".jar", true) || source.name.endsWith(".jar.disabled", true),
