@@ -800,10 +800,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     } else if (plan.action === 'mission') {
       await setMission(plan.mission)
     } else if (plan.action === 'stop') {
-      // Stop the requested job, not the independent player itself. When offline,
-      // remain idle because there is no connected session to resume.
-      if (bot && bot.entity) await setMission(defaultAutonomousMission())
-      else {
+      // Stop a temporary request by restoring its suspended task; otherwise
+      // return to independent operation. When offline, remain idle.
+      if (bot && bot.entity) {
+        if (resumeMission) await restoreSuspendedMission('task_stopped')
+        else await setMission(defaultAutonomousMission())
+      } else {
         mission = { type: 'idle' }
         resumeMission = null
       }
