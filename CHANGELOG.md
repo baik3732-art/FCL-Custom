@@ -3,7 +3,7 @@
 ### 中文
 - 恢复 Mineflayer Pathfinder 的安全垫脚方块放置能力，允许在寻路需要时搭建一格高的临时支柱、台阶及受支持的跨越路径；继续禁止寻路挖掘地形。
 - 将可用于垫脚的材料限制为泥土、圆石、深板岩圆石、石头及常见石材、下界岩等普通方块；AI 不能把珍贵方块加入垫脚白名单。
-- 机器人在采矿/狩猎任务中会有限地补充常见垫脚材料，回基地存储时至少保留 8 个垫脚方块。
+- 机器人在采矿/狩猎任务中会有限地补充常见垫脚材料，回基地存储时在所有垫脚材料类型之间合计保留 8 个方块。
 - 增加垫脚材料配置、库存统计及保留策略测试。
 - 明确本版本只补齐移动所需的基础放置能力，不代表已具备蓝图施工、树场或红石建筑功能。
 - 版本升级至 1.3.12.6 / versionCode 13126。
@@ -11,7 +11,7 @@
 ### English
 - Re-enable safe Mineflayer Pathfinder scaffold placement for one-block towers, steps and supported gap-crossing routes while keeping route digging disabled.
 - Restrict scaffold materials to common expendable blocks; valuable construction blocks are not eligible.
-- Replenish a bounded amount of common scaffold material during mining/hunting and preserve at least eight blocks during base storage.
+- Replenish a bounded amount of common scaffold material during mining/hunting and preserve a combined total of eight blocks across scaffold material types during base storage.
 - Add tests for scaffold configuration, inventory counting and reserve policy.
 - Clarify that this is movement scaffolding, not a general blueprint, tree-farm or redstone builder.
 - Bump to 1.3.12.6 / versionCode 13126.
