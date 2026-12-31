@@ -350,6 +350,13 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   async function setMission (input, options = {}) {
     const next = policy.normalizeMission(input)
+    if (autonomousSteps.length || autonomousStepBusy || pendingAutonomousPlan) {
+      autonomousSteps = []
+      autonomousGoal = ''
+      autonomousPaused = true
+      pendingAutonomousPlan = null
+      interruptAutonomousAction()
+    }
     const current = next.type === 'idle' ? bot : requireBot()
     if (next.type === 'return_home' && !home) {
       throw new Error('No home position is saved. Use setHome at the base first.')
