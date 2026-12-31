@@ -4045,7 +4045,7 @@ preferences.edit()
                     .put("ores", stringArrayProperty("目标矿石方块名数组，可选；mine 默认寻找常见矿石，最多 24 项"))
                     .put("player", stringProperty("follow 任务时要跟随的精确 Minecraft 用户名"))
                     .put("resource", JSONObject().put("type", "string").put("enum", JSONArray().put("ender_pearl").put("blaze_rod").put("bone").put("string").put("rotten_flesh")).put("description", "hunt 任务要收集的资源物品名"))
-                    .put("count", integerProperty("hunt 任务目标数量，可选，默认 1，范围 1–64"))
+                    .put("count", integerProperty("hunt 任务目标数量，可选，默认 1，范围 1–64").put("minimum", 1).put("maximum", 64))
                     .put("auto_defend", JSONObject().put("type", "boolean").put("description", "是否在任务期间自动防御固定敌对生物，默认 true")),
                 JSONArray().put("type")
             ))
