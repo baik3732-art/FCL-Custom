@@ -1,0 +1,396 @@
+'use strict'
+
+const policy = require('./policy')
+
+const LOOP_MS = 1000
+const ORE_SCAN_MS = 6500
+const EVENT_THROTTLE_MS = 30000
+const RETREAT_MS = 1300
+
+function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
+  let bot = null
+  let state = 'stopped'
+  let mission = { type: 'idle' }
+  let loopTimer = null
+  let mining = false
+  let eating = false
+  let lastOreScan = 0
+  let retreatUntil = 0
+  let lastEventAt = new Map()
+  let pvpPolicy = { enabled: false, allowedTargets: [] }
+  let home = null
+  let displayName = ''
+  let followTarget = ''
+
+  function emit (type, detail = {}) {
+    try { onEvent({ type, at: Date.now(), ...detail }) } catch (_) {}
+  }
+
+  function emitThrottled (type, detail = {}) {
+    const now = Date.now()
+    if (now - (lastEventAt.get(type) || 0) < EVENT_THROTTLE_MS) return
+    lastEventAt.set(type, now)
+    emit(type, detail)
+  }
+
+  function setState (next, detail = {}) {
+    if (state === next && !detail.force) return
+    state = next
+    emit('state', { state, mission: mission.type, ...detail })
+  }
+
+  function requireBot () {
+    if (!bot || !bot.entity) throw new Error('Bot is not connected to the world yet.')
+    return bot
+  }
+
+  function stopLoop () {
+    if (loopTimer) clearInterval(loopTimer)
+    loopTimer = null
+  }
+
+  async function cancelMining () {
+    if (!bot || !mining) return
+    try { await bot.collectBlock.cancelTask() } catch (_) {}
+    mining = false
+  }
+
+  async function stopCombat () {
+    if (bot && bot.pvp && bot.pvp.target) {
+      try { await bot.pvp.stop() } catch (_) { bot.pvp.forceStop() }
+    }
+  }
+
+  function connect (config) {
+    const error = policy.validateConnection(config)
+    if (error) throw new Error(error)
+    if (bot) throw new Error('A bot session already exists.')
+
+    const mineflayer = require('mineflayer')
+    const pathfinderPlugin = require('mineflayer-pathfinder')
+    const pvp = require('mineflayer-pvp').plugin
+    const collectBlock = require('mineflayer-collectblock').plugin
+
+    state = 'connecting'
+    displayName = String(config.displayName || '').trim()
+    bot = mineflayer.createBot({
+      host: String(config.host).trim(),
+      port: Number(config.port || 25565),
+      username: String(config.username),
+      version: policy.TARGET_VERSION,
+      auth: 'offline',
+      hideErrors: true,
+      logErrors: true,
+      keepAlive: true,
+      checkTimeoutInterval: 30000
+    })
+    bot.loadPlugin(pathfinderPlugin.pathfinder)
+    bot.loadPlugin(pvp)
+    bot.loadPlugin(collectBlock)
+
+    bot.once('spawn', () => {
+      const movements = new pathfinderPlugin.Movements(bot)
+      movements.canDig = false
+      movements.allow1by1towers = false
+      bot.pathfinder.setMovements(movements)
+      bot.pvp.movements = movements
+      bot.collectBlock.movements = movements
+      setState('connected', { username: bot.username, version: bot.version, force: true })
+      loopTimer = setInterval(() => { void supervise() }, LOOP_MS)
+      if (typeof loopTimer.unref === 'function') loopTimer.unref()
+    })
+
+    bot.on('chat', (username, message) => {
+      if (!username || username === bot.username || typeof message !== 'string') return
+      const text = message.trim()
+      if (!text) return
+      if (text.toLowerCase() === '!syn status') {
+        bot.chat('我在线。自主任务由 SYN 工作模式控制。')
+        return
+      }
+      if (text.toLowerCase() === '!syn help') {
+        bot.chat('可以在 SYN 工作模式中给我安排任务。普通公屏不会触发 AI 请求。')
+        return
+      }
+      if (/^!syn\s+name\s+/i.test(text)) {
+        emit('nickname_proposed', { player: username, nickname: text.replace(/^!syn\s+name\s+/i, '').trim() })
+        return
+      }
+      const prompt = extractAddressedPrompt(bot.username, displayName, text)
+      if (prompt) emit('ai_request', { player: username, prompt: prompt.slice(0, 500) })
+      // Public chat that does not address the bot is never sent to the model.
+    })
+
+    bot.on('kicked', reason => emit('kicked', { reason: String(reason).slice(0, 300) }))
+    bot.on('error', error => emit('error', { message: String(error && error.message || error).slice(0, 300) }))
+    bot.on('end', reason => {
+      stopLoop()
+      state = 'disconnected'
+      emit('disconnected', { reason: String(reason || '').slice(0, 200) })
+      bot = null
+      mining = false
+      eating = false
+    })
+    return { state }
+  }
+
+  function extractAddressedPrompt (username, nickname, message) {
+    const text = message.trim()
+    if (/^!syn\s+ask\s+/i.test(text)) return text.replace(/^!syn\s+ask\s+/i, '').trim()
+    for (const name of [nickname, username].map(value => String(value || '').trim()).filter(Boolean)) {
+      const prefix = '@' + name
+      if (!text.toLowerCase().startsWith(prefix.toLowerCase())) continue
+      const next = text.charAt(prefix.length)
+      if (next && !/[\s，,:：、]/.test(next)) continue
+      const rest = text.slice(prefix.length).replace(/^[\s，,:：、]+/, '').trim()
+      if (rest) return rest
+    }
+    return null
+  }
+
+  function setMission (input) {
+    const next = policy.normalizeMission(input)
+    mission = next
+    followTarget = ''
+    if (next.type === 'idle') {
+      void cancelMining()
+      void stopCombat()
+      if (bot && bot.pathfinder) bot.pathfinder.setGoal(null)
+      setState('idle', { force: true })
+      return mission
+    }
+    const current = requireBot()
+    if (next.type === 'return_home') {
+      if (!home) throw new Error('No home position is saved. Use setHome at the base first.')
+      void cancelMining()
+      void stopCombat()
+      const { GoalNear } = require('mineflayer-pathfinder').goals
+      current.pathfinder.setGoal(new GoalNear(home.x, home.y, home.z, 2))
+      setState('returning_home', { home, force: true })
+    } else if (next.type === 'follow') {
+      setState('following', { player: next.player, force: true })
+    } else {
+      setState(next.type === 'mine' ? 'mining' : 'survival', { force: true })
+    }
+    return mission
+  }
+
+  function setHome () {
+    const current = requireBot()
+    home = {
+      x: Math.floor(current.entity.position.x),
+      y: Math.floor(current.entity.position.y),
+      z: Math.floor(current.entity.position.z)
+    }
+    emit('home_saved', { home })
+    return home
+  }
+
+  function setPvpPolicy (enabled, allowedTargets = []) {
+    const targets = [...new Set((Array.isArray(allowedTargets) ? allowedTargets : [])
+      .map(value => String(value).trim())
+      .filter(value => /^[A-Za-z0-9_]{3,16}$/.test(value)))].slice(0, 8)
+    pvpPolicy = { enabled: enabled === true, allowedTargets: targets }
+    if (!pvpPolicy.enabled) void stopCombat()
+    emit('pvp_policy', { ...pvpPolicy })
+    return { ...pvpPolicy }
+  }
+
+  async function attackPlayer (username) {
+    const name = String(username || '').trim()
+    if (!policy.isExplicitPlayerTarget(name, pvpPolicy)) {
+      throw new Error('PvP is disabled or this player was not explicitly approved in SYN.')
+    }
+    const current = requireBot()
+    const player = current.players[name]
+    if (!player || !player.entity) throw new Error('The approved player is not visible to the bot.')
+    if (player.entity === current.entity) throw new Error('The bot cannot target itself.')
+    await cancelMining()
+    await current.pvp.attack(player.entity)
+    setState('pvp_engaged', { target: name, force: true })
+    return { target: name }
+  }
+
+  async function eatFood () {
+    if (!bot || eating) return
+    const food = bot.inventory.items().find(item => policy.FOOD_ITEMS.has(item.name))
+    if (!food) {
+      emitThrottled('food_missing', { food: bot.food })
+      setState('needs_food')
+      return
+    }
+    eating = true
+    try {
+      await cancelMining()
+      await bot.equip(food, 'hand')
+      await bot.consume()
+      emit('ate_food', { item: food.name, food: bot.food })
+    } catch (error) {
+      emit('action_error', { action: 'eat', message: String(error && error.message || error).slice(0, 200) })
+    } finally {
+      eating = false
+    }
+  }
+
+  async function retreatFrom (threat) {
+    if (!bot || retreatUntil > Date.now()) return
+    retreatUntil = Date.now() + RETREAT_MS
+    await cancelMining()
+    await stopCombat()
+    if (threat && threat.position) {
+      try { await bot.lookAt(threat.position.offset(0, threat.height || 1, 0), true) } catch (_) {}
+    }
+    bot.pathfinder.setGoal(null)
+    bot.setControlState('back', true)
+    bot.setControlState('sprint', true)
+    setState('retreating', { threat: threat ? threat.name : 'unknown' })
+    setTimeout(() => {
+      if (bot) {
+        bot.setControlState('back', false)
+        bot.setControlState('sprint', false)
+      }
+      if (state === 'retreating') setState('connected')
+      retreatUntil = 0
+    }, RETREAT_MS + 100)
+  }
+
+  function nearestHostile () {
+    if (!bot || !bot.entity) return null
+    let best = null
+    for (const entity of Object.values(bot.entities || {})) {
+      if (!policy.isHostileMob(entity) || !entity.position) continue
+      const distance = entity.position.distanceTo(bot.entity.position)
+      if (distance > 10) continue
+      if (!best || distance < best.distance) best = { entity, distance }
+    }
+    return best
+  }
+
+  async function defend () {
+    if (!bot || mission.autoDefend === false) return false
+    const threat = nearestHostile()
+    if (!threat) return false
+    if ((Number.isFinite(bot.health) && bot.health <= 8) ||
+        (threat.entity.name === 'creeper' && threat.distance <= 6)) {
+      await retreatFrom(threat.entity)
+      return true
+    }
+    if (bot.pvp.target !== threat.entity) {
+      await cancelMining()
+      await bot.pvp.attack(threat.entity)
+      setState('defending', { target: threat.entity.name, distance: Number(threat.distance.toFixed(1)) })
+    }
+    return true
+  }
+
+  async function followStep () {
+    if (!bot || mission.type !== 'follow') return
+    const player = bot.players[mission.player]
+    if (!player || !player.entity) {
+      emitThrottled('follow_target_not_visible', { player: mission.player })
+      return
+    }
+    if (followTarget !== mission.player) {
+      const { GoalFollow } = require('mineflayer-pathfinder').goals
+      bot.pathfinder.setGoal(new GoalFollow(player.entity, 2), true)
+      followTarget = mission.player
+    }
+  }
+
+  async function miningStep () {
+    if (!bot || mission.type !== 'mine' || mining || eating) return
+    if (Date.now() - lastOreScan < ORE_SCAN_MS) return
+    lastOreScan = Date.now()
+
+    const names = mission.ores || policy.DEFAULT_ORES
+    const ids = names.map(name => bot.registry.blocksByName[name] && bot.registry.blocksByName[name].id)
+      .filter(Number.isInteger)
+    if (ids.length === 0) {
+      emit('unsupported_ore_targets', { ores: names })
+      setState('waiting_for_targets')
+      return
+    }
+    const emptySlots = bot.inventory.emptySlotCount()
+    if (emptySlots <= 1) {
+      await cancelMining()
+      setState('inventory_full')
+      emitThrottled('inventory_full', { emptySlots })
+      return
+    }
+    const block = bot.findBlock({ matching: ids, maxDistance: 48, count: 1 })
+    if (!block) {
+      setState('searching_ore')
+      emitThrottled('no_ore_nearby', { radius: 48 })
+      return
+    }
+    mining = true
+    setState('collecting_ore', { block: block.name, position: block.position })
+    try {
+      await bot.collectBlock.collect(block)
+      emit('ore_collected', { block: block.name, position: block.position })
+    } catch (error) {
+      emit('action_error', { action: 'mine', block: block.name, message: String(error && error.message || error).slice(0, 200) })
+    } finally {
+      mining = false
+    }
+  }
+
+  async function supervise () {
+    if (!bot || !bot.entity || state === 'disconnected' || state === 'stopped') return
+    try {
+      if (mission.type === 'follow') return await followStep()
+      if (mission.type === 'return_home' || mission.type === 'idle') return
+      const threat = nearestHostile()
+      if (threat && await defend()) return
+      if (bot.pvp.target) await stopCombat()
+      if (Number.isFinite(bot.food) && bot.food <= 12) return await eatFood()
+      if (Number.isFinite(bot.health) && bot.health <= 8) return await retreatFrom(threat && threat.entity)
+      if (mission.type === 'mine') return await miningStep()
+      setState('survival')
+    } catch (error) {
+      emit('supervisor_error', { message: String(error && error.message || error).slice(0, 240) })
+    }
+  }
+
+  async function disconnect (reason = 'SYN user stopped the bot') {
+    stopLoop()
+    mission = { type: 'idle' }
+    await cancelMining()
+    await stopCombat()
+    if (bot) {
+      const current = bot
+      bot = null
+      try { current.quit(String(reason).slice(0, 120)) } catch (_) {}
+    }
+    state = 'stopped'
+    emit('state', { state, mission: 'idle' })
+  }
+
+  function sendChat (message) {
+    const current = requireBot()
+    const text = String(message || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 240)
+    if (!text || text.startsWith('/')) throw new Error('Empty messages and server commands are not allowed.')
+    current.chat(text)
+    return true
+  }
+
+  function status () {
+    const current = bot
+    const pos = current && current.entity && current.entity.position
+    return {
+      state,
+      mission: { ...mission },
+      username: current ? current.username : '',
+      version: current ? current.version : policy.TARGET_VERSION,
+      health: current && Number.isFinite(current.health) ? current.health : null,
+      food: current && Number.isFinite(current.food) ? current.food : null,
+      position: pos ? { x: Number(pos.x.toFixed(1)), y: Number(pos.y.toFixed(1)), z: Number(pos.z.toFixed(1)) } : null,
+      pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
+      home: home ? { ...home } : null
+    }
+  }
+
+  return { attackPlayer, connect, disconnect, sendChat, setHome, setMission, setPvpPolicy, status }
+}
+
+module.exports = { createMinecraftBotEngine }

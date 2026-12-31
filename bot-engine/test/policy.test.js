@@ -1,0 +1,47 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const policy = require('../src/policy')
+
+test('offline connection requires explicit server configuration and Java 26.1', () => {
+  const valid = {
+    host: 'private.example', port: 25565, username: 'SYN_Bot',
+    version: '26.1', serverOfflineModeConfirmed: true
+  }
+  assert.equal(policy.validateConnection(valid), null)
+  assert.match(policy.validateConnection({ ...valid, serverOfflineModeConfirmed: false }), /online-mode=false/)
+  assert.match(policy.validateConnection({ ...valid, version: '26.3' }), /26.1/)
+  assert.match(policy.validateConnection({ ...valid, host: 'https://private.example' }), /host/)
+})
+
+test('missions are typed and reject raw server commands or oversized ore lists', () => {
+  assert.equal(policy.normalizeMission({ type: 'mine' }).type, 'mine')
+  assert.equal(policy.normalizeMission({ type: 'follow', player: 'Alex_01' }).player, 'Alex_01')
+  assert.throws(() => policy.normalizeMission({ type: 'run_server_command', command: '/op me' }), /Unsupported/)
+  assert.throws(() => policy.normalizeMission({ type: 'mine', ores: Array(25).fill('iron_ore') }), /ore/)
+})
+
+test('PVE only targets known hostile mob entities', () => {
+  assert.equal(policy.isHostileMob({ type: 'mob', name: 'zombie' }), true)
+  assert.equal(policy.isHostileMob({ type: 'mob', name: 'creeper' }), true)
+  assert.equal(policy.isHostileMob({ type: 'mob', name: 'cow' }), false)
+  assert.equal(policy.isHostileMob({ type: 'player', name: 'Alex' }), false)
+  assert.equal(policy.isHostileMob({ type: 'mob', name: 'unknown_new_mob' }), false)
+})
+
+test('PvP requires enabled policy and an exact explicitly approved username', () => {
+  assert.equal(policy.isExplicitPlayerTarget('Alex', { enabled: false, allowedTargets: ['Alex'] }), false)
+  assert.equal(policy.isExplicitPlayerTarget('Alex', { enabled: true, allowedTargets: ['Alex'] }), true)
+  assert.equal(policy.isExplicitPlayerTarget('Alex2', { enabled: true, allowedTargets: ['Alex'] }), false)
+  assert.equal(policy.isExplicitPlayerTarget('Steve', { enabled: true, allowedTargets: ['Alex'] }), false)
+})
+
+test('survival prioritizes retreat, combat, food and inventory before mining', () => {
+  const mission = { type: 'mine' }
+  assert.equal(policy.survivalPriority({ health: 5, food: 20, emptySlots: 20, mission }), 'retreat')
+  assert.equal(policy.survivalPriority({ health: 20, food: 5, emptySlots: 20, mission }), 'eat')
+  assert.equal(policy.survivalPriority({ health: 20, food: 20, emptySlots: 1, mission }), 'inventory_full')
+  assert.equal(policy.survivalPriority({ health: 20, food: 20, emptySlots: 20, hostileDistance: 4, mission }), 'defend')
+  assert.equal(policy.survivalPriority({ health: 20, food: 20, emptySlots: 20, mission }), 'work')
+})

@@ -1,0 +1,87 @@
+'use strict'
+
+const TARGET_VERSION = '26.1'
+const DEFAULT_ORES = Object.freeze([
+  'coal_ore', 'deepslate_coal_ore', 'iron_ore', 'deepslate_iron_ore',
+  'copper_ore', 'deepslate_copper_ore', 'gold_ore', 'deepslate_gold_ore',
+  'redstone_ore', 'deepslate_redstone_ore', 'lapis_ore', 'deepslate_lapis_ore',
+  'diamond_ore', 'deepslate_diamond_ore', 'emerald_ore', 'deepslate_emerald_ore',
+  'nether_quartz_ore', 'nether_gold_ore'
+])
+
+const HOSTILE_MOBS = new Set([
+  'blaze', 'bogged', 'breeze', 'cave_spider', 'creeper', 'drowned',
+  'elder_guardian', 'endermite', 'evoker', 'ghast', 'guardian', 'hoglin',
+  'husk', 'magma_cube', 'phantom', 'piglin_brute', 'pillager', 'ravager',
+  'silverfish', 'skeleton', 'slime', 'stray', 'vex', 'vindicator', 'witch',
+  'wither_skeleton', 'zoglin', 'zombie', 'zombie_villager'
+])
+
+const FOOD_ITEMS = new Set([
+  'apple', 'baked_potato', 'bread', 'carrot', 'cooked_beef', 'cooked_chicken',
+  'cooked_cod', 'cooked_mutton', 'cooked_porkchop', 'cooked_rabbit',
+  'cooked_salmon', 'golden_carrot', 'melon_slice'
+])
+
+function validateConnection (config) {
+  if (!config || typeof config !== 'object') return 'Missing connection configuration.'
+  const host = String(config.host || '').trim()
+  if (!host || host.length > 253 || /[\s/\\@?#]/.test(host) || host.includes('://')) return 'Invalid server host.'
+  const port = Number(config.port || 25565)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return 'Invalid server port.'
+  if (!/^[A-Za-z0-9_]{3,16}$/.test(String(config.username || ''))) return 'Invalid offline account name.'
+  if (config.version !== TARGET_VERSION) return 'This engine is pinned to Minecraft Java 26.1.'
+  if (config.serverOfflineModeConfirmed !== true) {
+    return 'Offline login requires explicit confirmation that the server uses online-mode=false.'
+  }
+  return null
+}
+
+function normalizeMission (input) {
+  if (!input || typeof input !== 'object') throw new Error('Mission must be an object.')
+  const type = String(input.type || '').trim().toLowerCase()
+  if (!['idle', 'mine', 'follow', 'return_home', 'survive'].includes(type)) {
+    throw new Error('Unsupported mission type.')
+  }
+  if (type === 'mine') {
+    const source = Array.isArray(input.ores) ? input.ores : DEFAULT_ORES
+    const ores = [...new Set(source.map(value => String(value).trim().toLowerCase()))]
+    if (ores.length === 0 || ores.length > 24 || ores.some(value => !/^[a-z0-9_]{1,48}$/.test(value))) {
+      throw new Error('Invalid ore target list.')
+    }
+    return { type, ores, autoDefend: input.autoDefend !== false }
+  }
+  if (type === 'follow') {
+    const player = String(input.player || '').trim()
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(player)) throw new Error('Invalid player name.')
+    return { type, player }
+  }
+  if (type === 'survive') return { type, autoDefend: input.autoDefend !== false }
+  return { type }
+}
+
+function isHostileMob (entity) {
+  return Boolean(entity && entity.type === 'mob' && HOSTILE_MOBS.has(String(entity.name || '').toLowerCase()))
+}
+
+function isExplicitPlayerTarget (playerName, pvpPolicy) {
+  if (!pvpPolicy || pvpPolicy.enabled !== true || !Array.isArray(pvpPolicy.allowedTargets)) return false
+  const wanted = String(playerName || '').toLowerCase()
+  return wanted !== '' && pvpPolicy.allowedTargets.some(name => String(name).toLowerCase() === wanted)
+}
+
+function survivalPriority ({ health, food, emptySlots, creeperDistance, hostileDistance, mission }) {
+  if (Number.isFinite(health) && health <= 8) return 'retreat'
+  if (Number.isFinite(creeperDistance) && creeperDistance <= 6) return 'retreat'
+  if (Number.isFinite(hostileDistance) && hostileDistance <= 9) return 'defend'
+  if (Number.isFinite(food) && food <= 12) return 'eat'
+  if (Number.isFinite(emptySlots) && emptySlots <= 1) return 'inventory_full'
+  if (mission && (mission.type === 'mine' || mission.type === 'survive')) return 'work'
+  return 'idle'
+}
+
+module.exports = {
+  DEFAULT_ORES, FOOD_ITEMS, TARGET_VERSION,
+  isExplicitPlayerTarget, isHostileMob, normalizeMission,
+  survivalPriority, validateConnection
+}
