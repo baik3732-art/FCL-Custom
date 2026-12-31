@@ -18,7 +18,7 @@ The model owns the strategic decisions: what goal matters now, which capabilitie
 - collect blocks and pickups using registry names and inventory verification;
 - craft available recipes, smelt items, and equip tools/armor;
 - navigate to coordinates and place blocks with a real support face;
-- interact with blocks, deposit to or retrieve from storage, eat, look and wait;
+- interact with blocks, deposit to or retrieve from storage, pick up dropped items, fish, eat, look and wait;
 - fight visible mobs. Player PvP remains separately disabled by default and requires explicit allowlist approval.
 
 ## Execution reliability
