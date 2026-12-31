@@ -112,6 +112,119 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     catch (error) { emit('action_error', { action: 'gather_wood', message: String(error && error.message || error).slice(0, 200) }); if (bot && bot.entity) sendChat('我暂时无法开始砍树：' + String(error && error.message || error).slice(0, 80)); return false }
   }
 
+  function interruptAutonomousAction () {
+    if (autonomousController) {
+      try { autonomousController.abort() } catch (_) {}
+    }
+    if (!bot) return
+    try { bot.pathfinder.setGoal(null) } catch (_) {}
+    try { bot.stopDigging() } catch (_) {}
+    try { bot.clearControlStates() } catch (_) {}
+    try { if (bot.collectBlock) bot.collectBlock.cancelTask() } catch (_) {}
+    try { if (bot.pvp) bot.pvp.forceStop() } catch (_) {}
+  }
+
+  function installAutonomousPlan (plan) {
+    autonomousGoal = plan.goal
+    autonomousSteps = plan.steps.map(step => ({ ...step }))
+    autonomousStepIndex = 0
+    autonomousPaused = false
+    pendingAutonomousPlan = null
+    setState('autonomous_planning', {
+      goal: autonomousGoal,
+      steps: autonomousSteps.length,
+      force: true
+    })
+    emit('autonomous_plan_started', {
+      goal: autonomousGoal,
+      steps: autonomousSteps.length
+    })
+  }
+
+  async function runAutonomousStep () {
+    if (!bot || !bot.entity || autonomousPaused || autonomousStepBusy || autonomousSteps.length === 0) return false
+    const step = autonomousSteps.shift()
+    const index = ++autonomousStepIndex
+    const controller = new AbortController()
+    autonomousController = controller
+    autonomousStepBusy = true
+    if (step.tool === 'collect') mining = true
+    emit('autonomous_step_started', {
+      goal: autonomousGoal,
+      index,
+      remaining: autonomousSteps.length,
+      step
+    })
+    let failure = null
+    let result = null
+    try {
+      result = await agentTools.executeAgentStep(bot, step, {
+        signal: controller.signal,
+        home: home ? { ...home } : null
+      })
+      if (!controller.signal.aborted) {
+        emit('autonomous_step_completed', {
+          goal: autonomousGoal,
+          index,
+          step,
+          result
+        })
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        failure = String(error && error.message || error).slice(0, 240)
+        emit('autonomous_step_failed', {
+          goal: autonomousGoal,
+          index,
+          step,
+          message: failure
+        })
+      }
+    } finally {
+      mining = false
+      autonomousStepBusy = false
+      if (autonomousController === controller) autonomousController = null
+    }
+
+    if (pendingAutonomousPlan) {
+      installAutonomousPlan(pendingAutonomousPlan)
+      return true
+    }
+    if (controller.signal.aborted || autonomousPaused) return true
+
+    if (failure) {
+      const failedGoal = autonomousGoal
+      autonomousSteps = []
+      autonomousGoal = ''
+      setState('idle', { lastActionFailed: true, force: true })
+      lastAiDecisionAt = Date.now()
+      emit('ai_decision_request', {
+        reason: 'action_failed',
+        failedGoal,
+        failure,
+        observation: status()
+      })
+    } else if (autonomousSteps.length === 0) {
+      const completedGoal = autonomousGoal
+      autonomousGoal = ''
+      setState('idle', { planCompleted: true, force: true })
+      emit('autonomous_plan_completed', { goal: completedGoal, steps: autonomousStepIndex })
+      lastAiDecisionAt = Date.now()
+      emit('ai_decision_request', {
+        reason: 'plan_completed',
+        completedGoal,
+        observation: status()
+      })
+    } else {
+      setState('autonomous_executing', {
+        goal: autonomousGoal,
+        nextTool: autonomousSteps[0].tool,
+        remaining: autonomousSteps.length
+      })
+    }
+    return true
+  }
+
   function connect (config) {
     const error = policy.validateConnection(config)
     if (error) throw new Error(error)
