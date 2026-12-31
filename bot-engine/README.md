@@ -7,7 +7,7 @@ This package is the local gameplay engine for SYN 2IR Work Mode's autonomous bot
 Mineflayer 4.39.1 advertises Minecraft Java 26.1 support and requires Node.js 22 or newer. The engine pins the 26.1 target and uses the Mineflayer ecosystem for movement, combat and collection rather than asking the model to emit low-level packets.
 
 - mineflayer: Java protocol session, world/entity knowledge, movement and inventory.
-- mineflayer-pathfinder: navigation.
+- mineflayer-pathfinder: navigation, with inventory-backed block placement for safe one-block towers, steps and supported gap-crossing routes.
 - mineflayer-pvp: PVE combat and explicitly authorized PvP.
 - mineflayer-collectblock: path to blocks, select a harvesting tool, dig and collect drops.
 
@@ -26,9 +26,9 @@ createMinecraftBotEngine({ onEvent }) exposes:
 
 On spawn, the bot starts an independent bounded ore-prospecting/mining routine; it does not wait for a player and does not have an owner. Any player may address it by its account/display name. Follow is an optional explicit task only. The planner may decline requests, and the engine prevents a new request from silently replacing an already accepted active task. Bounded resource hunts and return-home requests suspend and then restore the independent mission.
 
-The local supervisor handles whitelisted hostile mobs, confirmed-damage retaliation from a separate conditional-neutral whitelist, close creeper retreat, food and inventory checks, ore collection, resource hunting and optional follow tasks. A neutral mob is not attacked merely because it is nearby; retaliation requires Mineflayer's damage event to identify that mob as the source. Players are never retaliated against automatically. Resource hunts are limited to an explicit item-to-mob map, stop at the requested inventory quota and restore the suspended mission. Routine behavior does not call an LLM in its action loop. Ordinary public chat is never forwarded; only a direct mention or !syn ask produces an ai_request event for the Android host.
+The local supervisor handles whitelisted hostile mobs, confirmed-damage retaliation from a separate conditional-neutral whitelist, close creeper retreat, food and inventory checks, ore collection, resource hunting, optional follow tasks and scaffold-material replenishment. Pathfinder may place only a curated set of common blocks (dirt, cobblestone, stone variants and netherrack) for movement; the storage loop preserves an eight-block reserve. Route digging remains disabled. A neutral mob is not attacked merely because it is nearby; retaliation requires Mineflayer's damage event to identify that mob as the source. Players are never retaliated against automatically. Resource hunts are limited to an explicit item-to-mob map, stop at the requested inventory quota and restore the suspended mission. Routine behavior does not call an LLM in its action loop. Ordinary public chat is never forwarded; only a direct mention or !syn ask produces an ai_request event for the Android host.
 
-The default routine is intentionally limited to the current local skill set: nearby ore search/mining, food checks and PVE defense. It is not yet a full Minecraft progression agent; automatic wood gathering, complete crafting chains, equipment repair, portal construction and cross-dimension planning are not implemented.
+The default routine is intentionally limited to the current local skill set: nearby ore search/mining, food checks, PVE defence and basic movement scaffolding. This is not a general building planner: arbitrary blueprints, tree farms, redstone machines and construction projects are not implemented. It is also not yet a full Minecraft progression agent; automatic wood gathering, complete crafting chains, equipment repair, portal construction and cross-dimension planning are not implemented.
 
 ## Low-token design
 
@@ -48,6 +48,8 @@ The runtime packaging and source-level integration are present, but Android 15 d
 - Close creepers trigger retreat rather than melee combat.
 - When inventory space is low and a home is saved, the engine returns to a nearby chest/barrel and deposits only whitelisted mined materials and drops. It never drops overflow items onto the ground. Automatic container crafting/placement and full storage sorting are not implemented.
 - Return-home navigates to a saved position.
+- Scaffold placement is limited to pathfinder movement recovery; the bot does not yet expose a general-purpose place-any-block building API or blueprint executor.
+- If no safe scaffold blocks are in inventory and none can be gathered nearby, the pathfinder cannot build a tower; it will continue only along a reachable non-building route.
 - This package has not been run on Android and does not prove long-duration background stability.
 - It is experimental until package locking, the embedded runtime, Android bridge, device tests and owned-server tests pass.
 
