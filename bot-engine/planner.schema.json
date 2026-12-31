@@ -163,6 +163,9 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 16
+            },
+            "fuel": {
+              "$ref": "#/$defs/identifier"
             }
           }
         },
@@ -373,6 +376,9 @@
           "properties": {
             "tool": {
               "const": "eat"
+            },
+            "item": {
+              "$ref": "#/$defs/identifier"
             }
           }
         },
