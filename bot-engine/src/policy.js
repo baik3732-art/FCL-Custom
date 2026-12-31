@@ -258,7 +258,7 @@ function parseLocalWoodMission (prompt) {
     return Number.isInteger(count) && count >= 1 && count <= 64 ? { type: 'gather_wood', count } : null
   }
 
-  const collect = command.match(/^(?:(?:收集|采集)(?:\s*(\d{1,2})\s*(?:个|根|块)?\s*(?:原木|木头|木材|wood|logs?)|\s*(?:原木|木头|木材|wood|logs?)(?:\s*(\d{1,2}))?))$/iu)
+  const collect = command.match(/^(?:(?:收集|采集|collect)(?:\s*(\d{1,2})\s*(?:个|根|块)?\s*(?:原木|木头|木材|wood|logs?)|\s*(?:原木|木头|木材|wood|logs?)(?:\s*(\d{1,2}))?))$/iu)
   if (!collect) return null
   const count = collect[1] == null ? (collect[2] == null ? 8 : Number(collect[2])) : Number(collect[1])
   return Number.isInteger(count) && count >= 1 && count <= 64 ? { type: 'gather_wood', count } : null
