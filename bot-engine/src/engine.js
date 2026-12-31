@@ -1201,6 +1201,14 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       version: current ? current.version : policy.TARGET_VERSION,
       health: current && Number.isFinite(current.health) ? current.health : null,
       food: current && Number.isFinite(current.food) ? current.food : null,
+      world: current ? {
+        timeOfDay: current.time && Number.isFinite(current.time.timeOfDay) ? current.time.timeOfDay : null,
+        day: current.time && Number.isFinite(current.time.day) ? current.time.day : null,
+        isDay: current.time && typeof current.time.isDay === 'boolean' ? current.time.isDay : null,
+        rain: Number(current.rainState || 0) > 0,
+        thunder: Number(current.thunderState || 0) > 0,
+        groundBlock: pos ? ((current.blockAt(pos.offset(0, -1, 0)) || {}).name || null) : null
+      } : null,
       position: pos ? { x: Number(pos.x.toFixed(1)), y: Number(pos.y.toFixed(1)), z: Number(pos.z.toFixed(1)) } : null,
       pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
       home: home ? { ...home } : null,
