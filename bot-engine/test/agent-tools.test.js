@@ -160,7 +160,7 @@ test('move action stops the pathfinder goal and waits for cancellation', async (
 
 test('the collectblock auto-tool dependency is installed and exposes a Mineflayer plugin', () => {
   const packageInfo = require('../package.json')
-  assert.equal(packageInfo.dependencies['mineflayer-tool'], '1.3.0')
+  assert.equal(packageInfo.dependencies['mineflayer-tool'], '1.2.0')
   const toolPlugin = require('mineflayer-tool').plugin
   assert.equal(typeof toolPlugin, 'function')
 })
