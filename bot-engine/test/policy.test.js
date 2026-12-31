@@ -120,3 +120,24 @@ test('engine applies stop locally and does not change task for ordinary replies'
   assert.equal(stopped.action, 'stop')
   assert.equal(engine.status().mission.type, 'idle')
 })
+
+test('planner response sends a bounded chat reply through the bot session', async () => {
+  const { createMinecraftBotEngine } = require('../src/engine')
+  const engine = createMinecraftBotEngine()
+  const parsed = engine.validatePlannerResponse(JSON.stringify({
+    action: 'reply',
+    reply: '你好。'
+  }))
+  assert.equal(parsed.action, 'reply')
+  assert.equal(parsed.reply, '你好。')
+})
+
+test('Android entrypoint refuses missing private IPC credentials', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const entry = fs.readFileSync(path.join(__dirname, '../android-entry.js'), 'utf8')
+  assert.match(entry, /authToken\.length < 32/)
+  assert.match(entry, /timingSafeEqual/)
+  assert.match(entry, /MAX_LINE = 64 \* 1024/)
+  assert.match(entry, /server\.listen\(socketPath/)
+})

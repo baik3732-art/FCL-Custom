@@ -1,3 +1,8 @@
+## Unreleased — Android Node engine bridge prototype
+- Added a single-client, token-authenticated filesystem socket entrypoint for the local Minecraft engine.
+- Forwarded player chat as local events and made validated planner replies return through the bot session.
+- Added policy/source tests for IPC authentication and message-size boundaries.
+
 ## Unreleased — planner contract consistency
 - Aligned planner parsing with its JSON schema: all actions require a string reply, and mining/survival safety flags require booleans.
 - Added engine-level tests confirming chat replies leave the active mission unchanged and stop requests map to local idle.

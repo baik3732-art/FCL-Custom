@@ -49,3 +49,7 @@ The existing MCProtocolLib connection implementation remains in Android as the f
 ## Compact AI planner contract
 
 `src/planner.js` validates a small JSON response from the selected low-cost model. The schema is in `planner.schema.json`, with a short prompt in `PLANNER_PROMPT.md`. A natural-language task becomes one typed mission; a normal conversation becomes a reply and leaves the active mission unchanged. Stop becomes the local idle mission. Raw server commands and model-supplied PvP targets are rejected. The Android host should send only a compact current status plus a small recent-chat window, not the full server transcript.
+
+## Android private IPC entrypoint
+
+`android-entry.js` exposes the engine over one authenticated filesystem-domain socket. Kotlin must send the 256-bit startup token in the initial auth line. Requests are newline-delimited JSON with typed request names and numeric IDs; events are returned on the same private socket. The server accepts a single local client, caps each line at 64 KiB and never binds a TCP/network port. The Node process is expected to shut down by disconnecting the bot and closing the socket/server so the embedded event loop can drain; do not call `process.exit()` from the embedded process.

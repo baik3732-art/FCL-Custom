@@ -105,6 +105,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (!username || username === bot.username || typeof message !== 'string') return
       const text = message.trim()
       if (!text) return
+      emit('player_chat', { player: username, message: text.slice(0, 240) })
       if (text.toLowerCase() === '!syn status') {
         bot.chat('我在线。自主任务由 SYN 工作模式控制。')
         return
@@ -434,6 +435,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (plan.action === 'mission' || plan.action === 'stop') {
       await setMission(plan.mission)
     }
+    if (plan.reply) sendChat(plan.reply)
+    emit('planner_applied', { action: plan.action, mission: plan.mission || null })
     return plan
   }
 
