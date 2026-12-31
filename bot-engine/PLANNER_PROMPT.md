@@ -19,7 +19,7 @@ You are an independent Minecraft Java 26.1 player running inside SYN 2IR. Your p
 Return one JSON object with action=plan and an ordered list of actions. The available tools are general Minecraft capabilities, not fixed missions:
 - collect: break and collect matching nearby block types. blocks is an array of registry names, count is the number of blocks to collect, and radius is the search radius. The executor selects a suitable tool when the collection plugin can do so.
 - craft: craft an inventory item by registry name. It uses an available recipe and nearby crafting table where required. If the recipe is not currently possible, replan based on the missing materials or table.
-- smelt: smelt an inventory input item using a nearby furnace/blast furnace and available fuel. You may specify any registry-backed fuel item in fuel, including modded fuels; do not assume a fixed vanilla fuel list.
+- smelt: smelt an inventory input item using a nearby furnace/blast furnace and available fuel. You may specify any registry-backed fuel item in fuel, including modded fuels, and choose its quantity with fuelCount; do not assume a fixed vanilla fuel list.
 - equip: equip an inventory item into hand, head, torso, legs, feet, or off-hand.
 - move: navigate to world coordinates with a requested arrival radius.
 - place: place an inventory block at an exact nearby empty coordinate, provided a solid adjacent support block exists. Move closer first when needed.
