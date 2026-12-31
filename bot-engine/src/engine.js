@@ -252,6 +252,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const pathfinderPlugin = require('mineflayer-pathfinder')
     const pvp = require('mineflayer-pvp').plugin
     const collectBlock = require('mineflayer-collectblock').plugin
+    const toolPlugin = require('mineflayer-tool').plugin
 
     state = 'connecting'
     displayName = String(config.displayName || '').trim()
@@ -269,6 +270,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.loadPlugin(pathfinderPlugin.pathfinder)
     bot.loadPlugin(pvp)
     bot.loadPlugin(collectBlock)
+    bot.loadPlugin(toolPlugin)
 
     bot.once('spawn', () => {
       const movements = new pathfinderPlugin.Movements(bot)
