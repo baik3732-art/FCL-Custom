@@ -68,7 +68,7 @@ function integerCoordinate (value) {
 
 function itemInfo (bot, name) {
   const key = String(name || '').trim().toLowerCase()
-  if (!/^[a-z0-9_]{1,64}$/.test(key)) throw new Error('Invalid item or block identifier.')
+  if (!/^(?:[a-z0-9_.-]+:)?[a-z0-9_.-]{1,64}$/.test(key)) throw new Error('Invalid item or block identifier.')
   const found = bot.registry.itemsByName && bot.registry.itemsByName[key]
   if (!found || !Number.isInteger(found.id)) throw new Error('Unknown item: ' + key)
   return found
