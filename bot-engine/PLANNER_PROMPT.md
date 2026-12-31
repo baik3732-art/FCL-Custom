@@ -16,7 +16,7 @@ Allowed actions:
 - `mission`: provide one typed mission: `mine`, `hunt`, `follow`, `return_home`, or `survive`.
 - `reply`: answer ordinary conversation or decline a task; do not change the bot's task.
 - `clarify`: ask one concise question when the player's intended task is ambiguous.
-- `stop`: stop the current requested task and resume independent operation.
+- `stop`: stop the current task and remain idle; do not restart mining or prospecting.
 
 Examples:
 - "去挖铁矿和煤" -> `{"action":"mission","mission":{"type":"mine","ores":["iron_ore","deepslate_iron_ore","coal_ore","deepslate_coal_ore"]},"reply":"好，我去找铁和煤。"}`
