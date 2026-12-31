@@ -140,7 +140,9 @@ android {
                 "META-INF/license/LICENSE.webbit.txt",
                 "META-INF/license/LICENSE.jbzip2.txt",
                 "META-INF/license/LICENSE.snappy.txt",
-                "META-INF/license/LICENSE.protobuf.txt"
+                "META-INF/license/LICENSE.protobuf.txt",
+                // Netty modules may each package this shared runtime version metadata path.
+                "META-INF/io.netty.versions.properties"
             )
         }
     }
