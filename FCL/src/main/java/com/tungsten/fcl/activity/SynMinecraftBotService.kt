@@ -882,8 +882,13 @@ class SynMinecraftBotService : Service() {
             if (type == "follow" && !mission.optString("player").matches(Regex("[A-Za-z0-9_]{3,16}"))) return false
             if (type == "hunt") {
                 if (mission.optString("resource") !in setOf("ender_pearl", "blaze_rod", "bone", "string", "rotten_flesh")) return false
-                val count = mission.optInt("count", 1)
-                if (count !in 1..64) return false
+                val rawCount = mission.opt("count")
+                val count = when (rawCount) {
+                    null, JSONObject.NULL -> 1.0
+                    is Number -> rawCount.toDouble()
+                    else -> return false
+                }
+                if (!count.isFinite() || count % 1.0 != 0.0 || count !in 1.0..64.0) return false
             }
             if (type == "mine") {
                 val ores = mission.optJSONArray("ores")

@@ -17,6 +17,7 @@ createMinecraftBotEngine({ onEvent }) exposes:
 
 - connect(config): Java 26.1 and explicit confirmation that the server uses online-mode=false.
 - setMission({ type: "mine", ores?: [...] }): search nearby loaded chunks and collect configured ores.
+- setMission({ type: "hunt", resource: "ender_pearl", count?: 1 }): hunt a whitelisted mob for a specific drop, then restore the previous mission.
 - setMission({ type: "follow", player }): follow a visible player.
 - setMission({ type: "survive" }): run local survival checks.
 - setHome() and setMission({ type: "return_home" }): save the current base position and navigate back.
@@ -41,8 +42,8 @@ The runtime packaging and source-level integration are present, but Android 15 d
 - Resource hunting currently supports ender pearls, blaze rods, bones, string and rotten flesh. Search is limited to entities loaded within 48 blocks; cross-dimension travel and mob spawning are not implemented.
 - PvP only targets an exact username explicitly approved by SYN. Server rules still apply.
 - Close creepers trigger retreat rather than melee combat.
-- Inventory-full pauses collection and reports status; chest discovery and depositing are not implemented yet.
-- Return-home navigates to a saved position; automatic storage sorting is not implemented.
+- When inventory space is low and a home is saved, the engine returns to a nearby chest/barrel and deposits only whitelisted mined materials and drops. It never drops overflow items onto the ground. Automatic container crafting/placement and full storage sorting are not implemented.
+- Return-home navigates to a saved position.
 - This package has not been run on Android and does not prove long-duration background stability.
 - It is experimental until package locking, the embedded runtime, Android bridge, device tests and owned-server tests pass.
 

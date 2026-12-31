@@ -662,11 +662,18 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (!target) {
       setState('waiting_for_hunt_target', { resource: task.resource, have, needed: task.count })
       emitThrottled('hunt_target_missing', { resource: task.resource, have, needed: task.count })
+      // Reuse the bounded reachable-landmark route so a hunt can search beyond
+      // the first loaded area. Pathfinder still has digging disabled.
+      prospectForNextOre()
       return
     }
 
+    // A mob was found while prospecting. Drop the previous landmark so it
+    // cannot be mistaken for an active path after the combat target disappears.
+    explorationGoal = null
     await cancelMining()
     await stopCombat()
+    bot.pathfinder.setGoal(null)
     await bot.pvp.attack(target.entity)
     setState('hunting_resource', {
       resource: task.resource,
