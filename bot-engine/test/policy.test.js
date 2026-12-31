@@ -127,10 +127,23 @@ test('PvP requires enabled policy and an exact explicitly approved username', ()
   assert.equal(policy.isExplicitPlayerTarget('Steve', { enabled: true, allowedTargets: ['Alex'] }), false)
 })
 
-test('scaffolding reserve policy recognizes only common expendable blocks', () => {
-  const reserve = policy.SCAFFOLDING_RESERVE_COUNT
-  assert.equal(Math.max(0, 5 - reserve), 0)
-  assert.equal(Math.max(0, 19 - reserve), 11)
+test('storage preserves eight scaffold blocks total across material types', () => {
+  const plan = policy.getStorageDepositPlan([
+    { type: 3, name: 'dirt', count: 6 },
+    { type: 4, name: 'cobblestone', count: 7 },
+    { type: 5, name: 'diamond', count: 3 },
+    { type: 6, name: 'bread', count: 4 }
+  ])
+  assert.deepEqual(plan, [
+    { type: 4, name: 'cobblestone', count: 5 },
+    { type: 5, name: 'diamond', count: 3 }
+  ])
+  const huntPlan = policy.getStorageDepositPlan([
+    { type: 7, name: 'ender_pearl', count: 4 },
+    { type: 8, name: 'dirt', count: 8 },
+    { type: 9, name: 'cobblestone', count: 8 }
+  ], ['ender_pearl'])
+  assert.deepEqual(huntPlan, [{ type: 9, name: 'cobblestone', count: 8 }])
   assert.equal(policy.isScaffoldingItem('dirt'), true)
   assert.equal(policy.isScaffoldingItem('diamond'), false)
 })
