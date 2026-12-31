@@ -127,7 +127,7 @@ function getStorageDepositPlan (items, excludedNames = []) {
 function validateConnection (config) {
   if (!config || typeof config !== 'object') return 'Missing connection configuration.'
   const host = String(config.host || '').trim()
-  if (!host || host.length > 253 || /[\s/\\@?#]/.test(host) || host.includes('://')) return 'Invalid server host.'
+  if (!host || host.length > 253 || /[\\s/\\\\@?#]/.test(host) || host.includes('://')) return 'Invalid server host.'
   const port = Number(config.port || 25565)
   if (!Number.isInteger(port) || port < 1 || port > 65535) return 'Invalid server port.'
   if (!/^[A-Za-z0-9_]{3,16}$/.test(String(config.username || ''))) return 'Invalid offline account name.'
@@ -173,7 +173,6 @@ function normalizeMission (input) {
       throw new Error('autonomous must be a boolean.')
     }
     const source = Array.isArray(input.ores) ? input.ores : DEFAULT_ORES
-    // Bound raw model input before deduplication so repeated entries cannot bypass the cap.
     if (source.length === 0 || source.length > 24) throw new Error('Invalid ore target list.')
     const ores = [...new Set(source.map(value => String(value).trim().toLowerCase()))]
     if (ores.length === 0 || ores.some(value => !/^[a-z0-9_]{1,48}$/.test(value))) {
@@ -209,26 +208,17 @@ function normalizeMission (input) {
 }
 
 const ADDRESS_CONTINUATION_STARTS = new Set(Array.from('你我他在干吗嘛呢会能可怎为帮请去来回看听跟挖砍伐打做找吃拿给问说有没想要别快这那'))
-const ADDRESS_SEPARATORS = /^[\s，,:：、。！？!?；;]+/u
-const ADDRESS_TRAILING_SEPARATORS = /[\s，,:：、。！？!?；;]+$/u
-
-/**
- * A direct call is recognized when the bot's name appears at the start of a
- * line or after chat punctuation/spacing. @ remains optional for compatibility.
- * Incidental mentions inside ordinary words or sentences are ignored.
- */
+const ADDRESS_SEPARATORS = /^[\\s，,:：、。！？!?；;]+/u
+const ADDRESS_TRAILING_SEPARATORS = /[\\s，,:：、。！？!?；;]+$/u
 function extractAddressedPrompt (username, displayName, message) {
   const text = String(message || '').trim()
-  const command = text.match(/^!syn\s+ask\s+([\s\S]+)$/i)
+  const command = text.match(/^!syn\\s+ask\\s+([\\s\\S]+)$/i)
   if (command && command[1].trim()) return command[1].trim()
-
-  const names = [...new Set([displayName, username]
-    .map(value => String(value || '').trim())
-    .filter(Boolean))].sort((a, b) => b.length - a.length)
-  const prefixBoundary = /[\s，,:：、。！？!?；;@]/u
-  const suffixBoundary = /[\s，,:：、。！？!?；;]/u
+  const names = [...new Set([displayName, username].map(value => String(value || '').trim()).filter(Boolean))]
+    .sort((a, b) => b.length - a.length)
+  const prefixBoundary = /[\\s，,:：、。！？!?；;@]/u
+  const suffixBoundary = /[\\s，,:：、。！？!?；;]/u
   const normalized = text.toLocaleLowerCase()
-
   for (const name of names) {
     const wanted = name.toLocaleLowerCase()
     let searchFrom = 0
@@ -252,14 +242,20 @@ function extractAddressedPrompt (username, displayName, message) {
 }
 
 function parseLocalWoodMission (prompt) {
-  const text = String(prompt || '').trim().replace(/[，。！？!?；;]+/g, ' ').replace(/\s+/g, ' ')
-  if (!text || text.length > 120) return null
-  const chop = text.match(/^(?:(?:你|请|帮我|给我|现在|马上|去)\s*)*(?:砍树|伐木|砍伐树木|找树砍|chop(?:\s+trees?)?|cut\s+down\s+trees?)(?:\s*(\d{1,2})\s*(?:个|根|块)?(?:原木|木头|木材|logs?|wood)?)?$/i)
+  const original = String(prompt || '').trim().replace(/[，,。！？!?；;]+/g, ' ').replace(/\\s+/g, ' ')
+  if (!original || original.length > 120) return null
+  // Strip common natural-language request wrappers without matching negative
+  // statements such as "我不会砍树" or questions such as "你会砍树吗".
+  const command = original
+    .replace(/^(?:(?:我|我们)\\s*(?:叫|让|要|希望|要求)\\s*(?:你|他|她|它|机器人)?|(?:请|麻烦|帮我|给我|你|现在|马上|立刻|赶紧|去)\\s*)+/u, '')
+    .replace(/(?:一下|吧|谢谢)$/u, '')
+    .trim()
+  const chop = command.match(/^(?:(?:去\\s*)?(?:(?:把|将)\\s*)?(?:附近的?\\s*)?(?:树木?|树)(?:砍掉|砍了|砍下来)|(?:去\\s*)?(?:砍树|伐木|砍伐树木|找树砍|chop(?:\\s+trees?)?|cut\\s+down\\s+trees?))(?:\\s*(\\d{1,2})\\s*(?:个|根|块|棵)?(?:原木|木头|木材|树|trees?|logs?|wood)?)?$/iu)
   if (chop) {
     const count = chop[1] == null ? 8 : Number(chop[1])
     return Number.isInteger(count) && count >= 1 && count <= 64 ? { type: 'gather_wood', count } : null
   }
-  const collect = text.match(/^(?:(?:你|请|帮我|给我)\s*)*(?:收集|采集)\s*(?:(\d{1,2})\s*(?:个|根|块)?\s*)?(?:原木|木头|木材|wood|logs?)(?:\s*(\d{1,2}))?$/i)
+  const collect = command.match(/^(?:(?:收集|采集)(?:\\s*(\\d{1,2})\\s*(?:个|根|块)?\\s*(?:原木|木头|木材|wood|logs?)|\\s*(?:原木|木头|木材|wood|logs?)(?:\\s*(\\d{1,2}))?))$/iu)
   if (!collect) return null
   const count = collect[1] == null ? (collect[2] == null ? 8 : Number(collect[2])) : Number(collect[1])
   return Number.isInteger(count) && count >= 1 && count <= 64 ? { type: 'gather_wood', count } : null
@@ -268,71 +264,43 @@ function parseLocalWoodMission (prompt) {
 function isHostileMob (entity) {
   return Boolean(entity && entity.type === 'mob' && HOSTILE_MOBS.has(String(entity.name || '').toLowerCase()))
 }
-
-// Called only with a concrete damage source from Mineflayer's entityHurt event.
 function isMobThreat (entity) {
   if (!entity || entity.type !== 'mob') return false
   const name = String(entity.name || '').toLowerCase()
   return HOSTILE_MOBS.has(name) || CONDITIONAL_HOSTILE_MOBS.has(name)
 }
-
 function isResourceHuntTarget (resource, entityName) {
   const targets = RESOURCE_HUNT_TARGETS[String(resource || '').toLowerCase()]
   return Boolean(targets && targets.entities.includes(String(entityName || '').toLowerCase()))
 }
-
 function isExplicitPlayerTarget (playerName, pvpPolicy) {
   if (!pvpPolicy || pvpPolicy.enabled !== true || !Array.isArray(pvpPolicy.allowedTargets)) return false
   const wanted = String(playerName || '').toLowerCase()
   return wanted !== '' && pvpPolicy.allowedTargets.some(name => String(name).toLowerCase() === wanted)
 }
-
-// The player is independent, not owned by a particular server user. It may accept
-// work while doing its own routine, but will not silently abandon an explicitly
-// accepted ongoing task. Resource hunts are bounded and resume that task.
 function canAcceptPlayerMission (currentMission, nextMission) {
   if (!nextMission || !nextMission.type || nextMission.type === 'idle') return false
-  if (!currentMission || currentMission.type === 'idle' || currentMission.type === 'survive' || currentMission.autonomous === true) {
-    return true
-  }
+  if (!currentMission || currentMission.type === 'idle' || currentMission.type === 'survive' || currentMission.autonomous === true) return true
   if (nextMission.type === 'hunt') return true
   return currentMission.type === 'mine' && nextMission.type === 'mine'
 }
 
-
-const PROSPECTING_DIRECTIONS = Object.freeze([
-  [0, -1], [1, -1], [1, 0], [1, 1],
-  [0, 1], [-1, 1], [-1, 0], [-1, -1]
-])
-
-/**
- * Deterministic, bounded surface/cave prospecting around the mission origin.
- * It chooses reachable nearby landmarks; it never instructs Pathfinder to dig terrain.
- */
+const PROSPECTING_DIRECTIONS = [
+  [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]
+]
 function prospectingTarget (origin, index) {
-  if (!origin || !Number.isFinite(origin.x) || !Number.isFinite(origin.z)) {
-    throw new Error('A valid prospecting origin is required.')
-  }
-  const boundedIndex = ((Math.trunc(Number(index) || 0) % 40) + 40) % 40
-  const ring = Math.floor(boundedIndex / PROSPECTING_DIRECTIONS.length)
-  const direction = PROSPECTING_DIRECTIONS[boundedIndex % PROSPECTING_DIRECTIONS.length]
+  const n = Math.max(0, Math.floor(index))
+  const ring = Math.floor(n / 8)
+  const direction = PROSPECTING_DIRECTIONS[n % 8]
   const radius = 24 + ring * 16
-  return {
-    x: Math.round(origin.x + direction[0] * radius),
-    z: Math.round(origin.z + direction[1] * radius),
-    radius,
-    nextIndex: (boundedIndex + 1) % 40
-  }
+  return { x: origin.x + direction[0] * radius, y: origin.y, z: origin.z + direction[1] * radius }
 }
-
-function survivalPriority ({ health, food, emptySlots, creeperDistance, hostileDistance, mission }) {
-  if (Number.isFinite(health) && health <= 8) return 'retreat'
-  if (Number.isFinite(creeperDistance) && creeperDistance <= 6) return 'retreat'
-  if (Number.isFinite(hostileDistance) && hostileDistance <= 9) return 'defend'
-  if (Number.isFinite(food) && food <= 12) return 'eat'
+function survivalPriority ({ health, food, emptySlots, hostileDistance, mission }) {
+  if (Number.isFinite(health) && health <= 6) return 'retreat'
+  if (Number.isFinite(food) && food <= 6) return 'eat'
   if (Number.isFinite(emptySlots) && emptySlots <= 1) return 'inventory_full'
-  if (mission && ['mine', 'gather_wood', 'survive'].includes(mission.type)) return 'work'
-  return 'idle'
+  if (Number.isFinite(hostileDistance) && hostileDistance <= 6) return 'defend'
+  return 'work'
 }
 
 module.exports = {
