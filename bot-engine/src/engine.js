@@ -232,7 +232,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     autonomousGoal = ''
     pendingAutonomousPlan = null
     if (autonomousStepBusy) interruptAutonomousAction()
-    if (!shouldRequest) return false
+    if (!shouldRequest) {
+      // Align the next idle review with the API's five-second cooldown rather
+      // than leaving the bot idle for the full five-minute review interval.
+      lastAiDecisionAt = now - AI_DECISION_INTERVAL_MS + 5000
+      return false
+    }
     lastAiDecisionAt = now
     emit('ai_decision_request', { reason, observation: status() })
     return true
