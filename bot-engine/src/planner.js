@@ -61,9 +61,10 @@ function normalizePlanStep (input) {
     out.item = identifier(input.item, 'item')
     out.count = boundedCount(input.count, 1, 64, 'craft.count')
   } else if (tool === 'smelt') {
-    exactKeys(input, ['tool', 'item', 'count'], ['item', 'count'])
+    exactKeys(input, ['tool', 'item', 'count', 'fuel'], ['item', 'count'])
     out.item = identifier(input.item, 'item')
     out.count = boundedCount(input.count, 1, 16, 'smelt.count')
+    if (input.fuel != null) out.fuel = identifier(input.fuel, 'smelt.fuel')
   } else if (tool === 'equip') {
     exactKeys(input, ['tool', 'item', 'slot'], ['item'])
     out.item = identifier(input.item, 'item')
@@ -114,7 +115,8 @@ function normalizePlanStep (input) {
       throw new Error('fish.maxWaitSeconds must be from 15 to 180.')
     }
   } else if (tool === 'eat') {
-    exactKeys(input, ['tool'], [])
+    exactKeys(input, ['tool', 'item'], [])
+    if (input.item != null) out.item = identifier(input.item, 'food')
   } else if (tool === 'look') {
     exactKeys(input, ['tool', 'x', 'y', 'z'], ['x', 'y', 'z'])
     out.x = coordinate(input.x, 'look.x')
