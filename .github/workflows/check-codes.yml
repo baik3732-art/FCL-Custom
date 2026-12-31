@@ -2,6 +2,10 @@ name: Check Codes
 
 on:
   push:
+    # Feature branches are checked by pull_request; only direct main pushes
+    # need a separate push-triggered run.
+    branches:
+      - main
     paths:
       - '**.java'
       - '**.kt'

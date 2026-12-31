@@ -6,8 +6,9 @@ on:
       - "bot-engine/**"
       - ".github/workflows/syn-minecraft-bot-engine.yml"
   push:
+    # Feature branches are checked by pull_request; keep push runs for main only.
     branches:
-      - "**"
+      - main
     paths:
       - "bot-engine/**"
       - ".github/workflows/syn-minecraft-bot-engine.yml"
