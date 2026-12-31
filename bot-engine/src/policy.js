@@ -53,6 +53,41 @@ const FOOD_ITEMS = new Set([
   'cooked_salmon', 'golden_carrot', 'melon_slice'
 ])
 
+// Common, expendable blocks only. The pathfinder may place these as temporary
+// steps/towers while navigating; valuable construction materials are excluded.
+const SCAFFOLDING_ITEMS = Object.freeze([
+  'dirt', 'cobblestone', 'cobbled_deepslate', 'stone', 'deepslate',
+  'netherrack', 'tuff', 'granite', 'diorite', 'andesite'
+])
+const SCAFFOLDING_ITEM_SET = new Set(SCAFFOLDING_ITEMS)
+const SCAFFOLDING_SOURCE_BLOCKS = Object.freeze([...SCAFFOLDING_ITEMS])
+const SCAFFOLDING_RESERVE_COUNT = 8
+
+function isScaffoldingItem (itemName) {
+  return SCAFFOLDING_ITEM_SET.has(String(itemName || '').toLowerCase())
+}
+
+function countScaffoldingItems (items) {
+  if (!Array.isArray(items)) return 0
+  return items.reduce((total, item) => {
+    if (!isScaffoldingItem(item && item.name)) return total
+    const count = Number(item.count)
+    return total + (Number.isFinite(count) && count > 0 ? count : 0)
+  }, 0)
+}
+
+function configureScaffolding (movements, registry) {
+  if (!movements || !registry || !registry.itemsByName) {
+    throw new Error('Pathfinder movements and item registry are required.')
+  }
+  const ids = SCAFFOLDING_ITEMS
+    .map(name => registry.itemsByName[name] && registry.itemsByName[name].id)
+    .filter(Number.isInteger)
+  movements.scafoldingBlocks = [...new Set(ids)]
+  movements.allow1by1towers = movements.scafoldingBlocks.length > 0
+  return movements.scafoldingBlocks.slice()
+}
+
 function validateConnection (config) {
   if (!config || typeof config !== 'object') return 'Missing connection configuration.'
   const host = String(config.host || '').trim()
@@ -243,6 +278,8 @@ function survivalPriority ({ health, food, emptySlots, creeperDistance, hostileD
 
 module.exports = {
   DEFAULT_ORES, FOOD_ITEMS, STORABLE_ITEMS, TARGET_VERSION, RESOURCE_HUNT_TARGETS,
-  canAcceptPlayerMission, extractAddressedPrompt, isExplicitPlayerTarget, isHostileMob, isMobThreat, isResourceHuntTarget,
+  SCAFFOLDING_ITEMS, SCAFFOLDING_RESERVE_COUNT, SCAFFOLDING_SOURCE_BLOCKS,
+  canAcceptPlayerMission, configureScaffolding, countScaffoldingItems, extractAddressedPrompt,
+  isExplicitPlayerTarget, isHostileMob, isMobThreat, isResourceHuntTarget, isScaffoldingItem,
   isStorableItem, normalizeMission, prospectingTarget, survivalPriority, validateConnection
 }
