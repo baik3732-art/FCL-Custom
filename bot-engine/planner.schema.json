@@ -201,6 +201,28 @@
           "additionalProperties": false,
           "required": [
             "tool",
+            "item"
+          ],
+          "properties": {
+            "tool": {
+              "const": "use"
+            },
+            "item": {
+              "$ref": "#/$defs/identifier"
+            },
+            "durationMs": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 5000,
+              "default": 500
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tool",
             "x",
             "y",
             "z"
