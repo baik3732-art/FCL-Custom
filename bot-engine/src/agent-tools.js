@@ -171,7 +171,7 @@ async function collectBlocks (bot, step, context) {
     if (blocks.length >= count) break
   }
   if (!blocks.length) throw new Error('No reachable matching blocks were found in the observed area.')
-  const before = bot.inventory.items().reduce((total, item) => total + (names.includes(item.name) ? item.count : 0), 0)
+  const before = bot.inventory.items().reduce((total, item) => total + item.count, 0)
   await bounded(
     bot.collectBlock.collect(blocks),
     90000,
@@ -181,8 +181,10 @@ async function collectBlocks (bot, step, context) {
     },
     context.signal
   )
-  const after = bot.inventory.items().reduce((total, item) => total + (names.includes(item.name) ? item.count : 0), 0)
-  return { tool: 'collect', targets: names, requestedBlocks: count, inventoryDelta: Math.max(0, after - before) }
+  const after = bot.inventory.items().reduce((total, item) => total + item.count, 0)
+  const inventoryDelta = Math.max(0, after - before)
+  if (inventoryDelta <= 0) throw new Error('The selected blocks were processed but no dropped items reached the inventory.')
+  return { tool: 'collect', targets: names, requestedBlocks: count, inventoryDelta }
 }
 
 async function craftItem (bot, step, signal) {
@@ -228,7 +230,9 @@ async function smeltItem (bot, step, signal) {
     await bounded(putInput, 12000, cancelAndWait(putInput, () => {
       try { bot.closeWindow(furnace) } catch (_) {}
     }), signal)
-    const putFuel = furnace.putFuel(fuel.type, null, Math.max(1, Math.ceil(step.count / 8)))
+    const fuelCount = step.fuelCount || Math.max(1, Math.ceil(step.count / 8))
+    if (fuel.count < fuelCount) throw new Error('Not enough selected fuel: ' + fuel.name)
+    const putFuel = furnace.putFuel(fuel.type, null, fuelCount)
     await bounded(putFuel, 12000, cancelAndWait(putFuel, () => {
       try { bot.closeWindow(furnace) } catch (_) {}
     }), signal)
@@ -400,7 +404,9 @@ async function pickupDrops (bot, step, signal) {
     try { return bot.collectBlock.cancelTask() } catch (_) { return undefined }
   }, signal)
   const after = bot.inventory.items().reduce((total, item) => total + item.count, 0)
-  return { tool: 'pickup', drops: drops.length, inventoryDelta: Math.max(0, after - before) }
+  const inventoryDelta = Math.max(0, after - before)
+  if (inventoryDelta <= 0) throw new Error('The nearby item drops were not added to the inventory.')
+  return { tool: 'pickup', drops: drops.length, inventoryDelta }
 }
 
 async function withdrawItem (bot, step, signal) {
@@ -430,13 +436,16 @@ async function fishForFood (bot, step, signal) {
   if (!rod) throw new Error('A fishing rod is not available in inventory.')
   const equip = bot.equip(rod, 'hand')
   await bounded(equip, 10000, cancelAndWait(equip), signal)
+  const before = bot.inventory.items().reduce((total, item) => total + item.count, 0)
   const timeout = Math.max(15000, Math.min(180000, step.maxWaitSeconds * 1000))
   const operation = bot.fish()
   await bounded(operation, timeout, cancelAndWait(operation, () => {
     try { bot.deactivateItem() } catch (_) {}
     try { bot.clearControlStates() } catch (_) {}
   }), signal)
-  return { tool: 'fish', food: bot.inventory.items().filter(item => /^(?:cod|salmon|tropical_fish|pufferfish)$/.test(item.name)).reduce((total, item) => total + item.count, 0) }
+  const gained = bot.inventory.items().reduce((total, item) => total + item.count, 0) - before
+  if (gained <= 0) throw new Error('Fishing completed without adding a catch to the inventory.')
+  return { tool: 'fish', inventoryDelta: gained, caught: bot.inventory.items().map(item => item.name) }
 }
 
 async function eatFood (bot, step, signal) {
