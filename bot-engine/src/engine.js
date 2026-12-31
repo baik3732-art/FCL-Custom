@@ -24,6 +24,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let lastEventAt = new Map()
   let pvpPolicy = { enabled: false, allowedTargets: [] }
   let home = null
+  let pathfinderMovements = null
   let displayName = ''
   let explorationOrigin = null
   let explorationIndex = 0
@@ -159,7 +160,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     try {
       result = await agentTools.executeAgentStep(bot, step, {
         signal: controller.signal,
-        home: home ? { ...home } : null
+        home: home ? { ...home } : null,
+        movements: pathfinderMovements
       })
       if (!controller.signal.aborted) {
         emit('autonomous_step_completed', {
@@ -274,8 +276,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
     bot.once('spawn', () => {
       const movements = new pathfinderPlugin.Movements(bot)
-      // Keep route digging disabled, but allow safe, inventory-backed scaffold
-      // placement for one-block climbs, towers and supported gap-crossing moves.
+      pathfinderMovements = movements
+      // The AI can opt into digging for a specific route or collection action.
+      // This avoids destructive pathfinding by default without making mining impossible.
       movements.canDig = false
       policy.configureScaffolding(movements, bot.registry)
       bot.pathfinder.setMovements(movements)
