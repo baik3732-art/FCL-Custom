@@ -63,6 +63,7 @@ test('planner accepts the available autonomous interaction and survival tools', 
   assert.equal(parsed.steps.length, steps.length)
   assert.equal(parsed.steps[1].durationMs, 500)
   assert.equal(parsed.steps[0].tool, 'smelt')
+  assert.equal(parsed.steps[2].allowDigging, true)
   assert.equal(parsed.steps[0].fuel, 'createaddition:biomass')
   assert.equal(parsed.steps[0].fuelCount, 3)
   assert.equal(parsed.steps[9].item, 'farmersdelight:vegetable_soup')
@@ -92,6 +93,13 @@ test('planner rejects raw commands, unknown tools and unsafe player targeting', 
     reply: 'done'
   })), /wait.seconds/i)
 })
+
+  assert.throws(() => planner.normalizeAutonomousPlan({
+    action: 'plan',
+    goal: 'invalid dig policy',
+    steps: [{ tool: 'move', x: 1, y: 64, z: 1, allowDigging: 'yes' }],
+    reply: ''
+  }), /move.allowDigging must be a boolean/i)
 
 test('planner rejects oversized or empty plans', () => {
   assert.throws(() => planner.normalizeAutonomousPlan({
