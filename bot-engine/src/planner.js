@@ -1,5 +1,7 @@
 'use strict'
 
+const { normalizeMission } = require('./policy')
+
 const MAX_RESPONSE_CHARS = 8192
 const MAX_REPLY_CHARS = 240
 const MAX_PLAN_STEPS = 20
@@ -170,18 +172,26 @@ function parsePlannerResponse (raw) {
   }
 
   const action = String(data.action || '').trim().toLowerCase()
-  if (!['plan', 'reply', 'clarify', 'stop'].includes(action)) {
+  if (!['plan', 'mission', 'reply', 'clarify', 'stop'].includes(action)) {
     throw new Error('Unsupported planner action.')
   }
 
   if (action === 'plan') return normalizeAutonomousPlan(data)
-  if (Object.keys(data).some(key => !['action', 'reply'].includes(key))) {
+  if (typeof data.reply !== 'string') throw new Error('Planner response requires a reply string.')
+  const expectedKeys = action === 'mission' ? ['action', 'mission', 'reply'] : ['action', 'reply']
+  if (Object.keys(data).some(key => !expectedKeys.includes(key))) {
     throw new Error('Planner response contains unsupported fields.')
   }
 
-  if (typeof data.reply !== 'string') throw new Error('Planner response requires a reply string.')
   const reply = cleanReply(data.reply)
-  if (action === 'stop') return { action, reply }
+  if (action === 'mission') {
+    if (!data.mission) throw new Error('Mission action requires a typed mission.')
+    if (data.mission.type === 'idle' || data.mission.autonomous === true) {
+      throw new Error('The planner cannot disable or forge the bot autonomous routine.')
+    }
+    return { action, mission: normalizeMission(data.mission), reply }
+  }
+  if (action === 'stop') return { action, mission: { type: 'idle' }, reply }
   if (!reply) throw new Error('Reply and clarification actions require reply text.')
   return { action, reply }
 }
