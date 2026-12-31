@@ -17,6 +17,18 @@ const HOSTILE_MOBS = new Set([
   'wither_skeleton', 'zoglin', 'zombie', 'zombie_villager'
 ])
 
+const CONDITIONAL_HOSTILE_MOBS = new Set([
+  'enderman', 'piglin', 'zombified_piglin', 'bee', 'wolf', 'iron_golem'
+])
+
+const RESOURCE_HUNT_TARGETS = Object.freeze({
+  ender_pearl: Object.freeze({ entities: Object.freeze(['enderman']) }),
+  blaze_rod: Object.freeze({ entities: Object.freeze(['blaze']) }),
+  bone: Object.freeze({ entities: Object.freeze(['skeleton', 'stray', 'wither_skeleton']) }),
+  string: Object.freeze({ entities: Object.freeze(['spider', 'cave_spider']) }),
+  rotten_flesh: Object.freeze({ entities: Object.freeze(['zombie', 'zombie_villager', 'husk', 'drowned', 'zombified_piglin']) })
+})
+
 const STORABLE_ITEMS = new Set([
   'coal', 'charcoal', 'raw_iron', 'raw_copper', 'raw_gold',
   'iron_ingot', 'copper_ingot', 'gold_ingot', 'diamond', 'emerald',
@@ -27,7 +39,8 @@ const STORABLE_ITEMS = new Set([
   'diamond_ore', 'deepslate_diamond_ore', 'emerald_ore', 'deepslate_emerald_ore',
   'nether_quartz_ore', 'nether_gold_ore', 'cobblestone', 'cobbled_deepslate',
   'stone', 'deepslate', 'tuff', 'granite', 'diorite', 'andesite',
-  'gravel', 'dirt', 'flint', 'netherrack'
+  'gravel', 'dirt', 'flint', 'netherrack',
+  'ender_pearl', 'blaze_rod', 'bone', 'string', 'rotten_flesh'
 ])
 
 function isStorableItem (itemName) {
@@ -60,6 +73,7 @@ function normalizeMission (input) {
   const allowedKeys = {
     idle: ['type'],
     mine: ['type', 'ores', 'autoDefend'],
+    hunt: ['type', 'resource', 'count'],
     follow: ['type', 'player'],
     return_home: ['type'],
     survive: ['type', 'autoDefend']
@@ -83,6 +97,17 @@ function normalizeMission (input) {
       throw new Error('Invalid ore target list.')
     }
     return { type, ores, autoDefend: input.autoDefend !== false }
+  }
+  if (type === 'hunt') {
+    const resource = String(input.resource || '').trim().toLowerCase()
+    if (!Object.prototype.hasOwnProperty.call(RESOURCE_HUNT_TARGETS, resource)) {
+      throw new Error('Unsupported resource hunt target.')
+    }
+    const count = input.count == null ? 1 : Number(input.count)
+    if (!Number.isInteger(count) || count < 1 || count > 64) {
+      throw new Error('Resource hunt count must be an integer from 1 to 64.')
+    }
+    return { type, resource, count }
   }
   if (type === 'follow') {
     const player = String(input.player || '').trim()
@@ -145,6 +170,18 @@ function isHostileMob (entity) {
   return Boolean(entity && entity.type === 'mob' && HOSTILE_MOBS.has(String(entity.name || '').toLowerCase()))
 }
 
+// Called only with a concrete damage source from Mineflayer's entityHurt event.
+function isMobThreat (entity) {
+  if (!entity || entity.type !== 'mob') return false
+  const name = String(entity.name || '').toLowerCase()
+  return HOSTILE_MOBS.has(name) || CONDITIONAL_HOSTILE_MOBS.has(name)
+}
+
+function isResourceHuntTarget (resource, entityName) {
+  const targets = RESOURCE_HUNT_TARGETS[String(resource || '').toLowerCase()]
+  return Boolean(targets && targets.entities.includes(String(entityName || '').toLowerCase()))
+}
+
 function isExplicitPlayerTarget (playerName, pvpPolicy) {
   if (!pvpPolicy || pvpPolicy.enabled !== true || !Array.isArray(pvpPolicy.allowedTargets)) return false
   const wanted = String(playerName || '').toLowerCase()
@@ -188,7 +225,7 @@ function survivalPriority ({ health, food, emptySlots, creeperDistance, hostileD
 }
 
 module.exports = {
-  DEFAULT_ORES, FOOD_ITEMS, STORABLE_ITEMS, TARGET_VERSION,
-  extractAddressedPrompt, isExplicitPlayerTarget, isHostileMob, isStorableItem, normalizeMission,
-  prospectingTarget, survivalPriority, validateConnection
+  DEFAULT_ORES, FOOD_ITEMS, STORABLE_ITEMS, TARGET_VERSION, RESOURCE_HUNT_TARGETS,
+  extractAddressedPrompt, isExplicitPlayerTarget, isHostileMob, isMobThreat, isResourceHuntTarget,
+  isStorableItem, normalizeMission, prospectingTarget, survivalPriority, validateConnection
 }

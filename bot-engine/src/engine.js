@@ -28,6 +28,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let explorationStartedAt = 0
   let followTarget = ''
   let manualPvpTarget = ''
+  let resumeMission = null
+  let pendingRetaliation = null
+  let lastHuntScan = 0
 
   function emit (type, detail = {}) {
     try { onEvent({ type, at: Date.now(), ...detail }) } catch (_) {}
@@ -142,6 +145,14 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         emit('home_reached', { home })
       }
     })
+    // Mineflayer 4.39.1 emits entityHurt(victim, source) from damage_event.
+    // A neutral mob is only a threat when it is the concrete damage source.
+    bot.on('entityHurt', (hurtEntity, source) => {
+      if (hurtEntity !== bot.entity || !policy.isMobThreat(source)) return
+      pendingRetaliation = source
+      emit('threat_detected', { target: source.name, sourceVerified: true })
+    })
+
     bot.on('kicked', reason => emit('kicked', { reason: String(reason).slice(0, 300) }))
     bot.on('error', error => emit('error', { message: String(error && error.message || error).slice(0, 300) }))
     bot.on('end', reason => {
@@ -151,6 +162,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       bot = null
       mining = false
       eating = false
+      pendingRetaliation = null
     })
     return { state }
   }
@@ -160,6 +172,13 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const current = next.type === 'idle' ? bot : requireBot()
     if (next.type === 'return_home' && !home) {
       throw new Error('No home position is saved. Use setHome at the base first.')
+    }
+
+    // A hunt suspends the current mission and restores it once its inventory quota is met.
+    if (next.type === 'hunt') {
+      if (mission.type !== 'hunt') resumeMission = { ...mission }
+    } else {
+      resumeMission = null
     }
 
     // Stop the previous activity before installing a new navigation goal. Otherwise,
@@ -194,6 +213,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       current.pathfinder.setGoal(null)
       if (next.type === 'follow') {
         setState('following', { player: next.player, force: true })
+      } else if (next.type === 'hunt') {
+        lastHuntScan = 0
+        setState('hunting_resource', { resource: next.resource, count: next.count, force: true })
       } else {
         setState(next.type === 'mine' ? 'mining' : 'survival', { force: true })
       }
@@ -329,6 +351,38 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return true
   }
 
+  async function retaliateFromConfirmedAttacker () {
+    const attacker = pendingRetaliation
+    pendingRetaliation = null
+    if (!bot || !attacker || !policy.isMobThreat(attacker) || !attacker.position) return false
+
+    // Ignore sources that despawned before this supervisor tick.
+    if (attacker.id != null && bot.entities[attacker.id] !== attacker) return false
+    const distance = attacker.position.distanceTo(bot.entity.position)
+    if (!Number.isFinite(distance) || distance > 48) {
+      emitThrottled('retaliation_source_out_of_range', { target: attacker.name })
+      return false
+    }
+
+    // Critical health and creepers remain retreat cases, not melee chases.
+    if ((Number.isFinite(bot.health) && bot.health <= 8) || attacker.name === 'creeper') {
+      await retreatFrom(attacker)
+      return true
+    }
+
+    manualPvpTarget = ''
+    await cancelMining()
+    await stopCombat()
+    bot.pathfinder.setGoal(null)
+    await bot.pvp.attack(attacker)
+    setState('defending', {
+      target: attacker.name,
+      distance: Number(distance.toFixed(1)),
+      retaliation: true
+    })
+    return true
+  }
+
   async function followStep () {
     if (!bot || mission.type !== 'follow') return
     const player = bot.players[mission.player]
@@ -460,7 +514,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       await stopCombat()
       const container = await bot.openContainer(chest)
       try {
-        const candidates = bot.inventory.items().filter(item => policy.isStorableItem(item.name))
+        const candidates = bot.inventory.items().filter(item =>
+        policy.isStorableItem(item.name) && !(mission.type === 'hunt' && item.name === mission.resource)
+      )
         for (const item of candidates) {
           try {
             await container.deposit(item.type, null, item.count)
@@ -491,7 +547,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         explorationIndex = 0
         explorationGoal = null
         lastOreScan = 0
-        setState('mining', { stored: deposited })
+        lastHuntScan = 0
+        if (mission.type === 'hunt') {
+          setState('hunting_resource', { resource: mission.resource, count: mission.count, stored: deposited })
+        } else {
+          setState('mining', { stored: deposited })
+        }
       } else {
         setState('waiting_for_storage')
       }
@@ -547,9 +608,80 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     }
   }
 
+  function inventoryCount (itemName) {
+    if (!bot) return 0
+    return bot.inventory.items()
+      .filter(item => item.name === itemName)
+      .reduce((total, item) => total + item.count, 0)
+  }
+
+  async function huntStep () {
+    if (!bot || mission.type !== 'hunt' || mining || eating) return
+    const task = mission
+    const have = inventoryCount(task.resource)
+    if (have >= task.count) {
+      const restored = resumeMission || { type: 'idle' }
+      resumeMission = null
+      await stopCombat()
+      bot.pathfinder.setGoal(null)
+      await setMission(restored)
+      emit('hunt_complete', {
+        resource: task.resource,
+        count: have,
+        resumedMission: restored.type
+      })
+      return
+    }
+
+    const emptySlots = bot.inventory.emptySlotCount()
+    if (emptySlots <= 1) {
+      if (home) await storeInventoryAtHome()
+      else {
+        setState('inventory_full_no_home')
+        emitThrottled('inventory_full_no_home', { emptySlots, task: 'hunt', resource: task.resource })
+      }
+      return
+    }
+
+    if (bot.pvp.target && policy.isResourceHuntTarget(task.resource, bot.pvp.target.name)) return
+    if (Date.now() - lastHuntScan < ORE_SCAN_MS) return
+    lastHuntScan = Date.now()
+
+    const targetNames = policy.RESOURCE_HUNT_TARGETS[task.resource]?.entities || []
+    const target = Object.values(bot.entities || {})
+      .filter(entity =>
+        entity.type === 'mob' &&
+        targetNames.includes(String(entity.name || '').toLowerCase()) &&
+        entity.position &&
+        entity.isValid !== false
+      )
+      .map(entity => ({ entity, distance: entity.position.distanceTo(bot.entity.position) }))
+      .filter(candidate => Number.isFinite(candidate.distance) && candidate.distance <= 48)
+      .sort((a, b) => a.distance - b.distance)[0]
+
+    if (!target) {
+      setState('waiting_for_hunt_target', { resource: task.resource, have, needed: task.count })
+      emitThrottled('hunt_target_missing', { resource: task.resource, have, needed: task.count })
+      return
+    }
+
+    await cancelMining()
+    await stopCombat()
+    await bot.pvp.attack(target.entity)
+    setState('hunting_resource', {
+      resource: task.resource,
+      target: target.entity.name,
+      have,
+      needed: task.count,
+      distance: Number(target.distance.toFixed(1))
+    })
+  }
+
   async function supervise () {
     if (!bot || !bot.entity || state === 'disconnected' || state === 'stopped') return
     try {
+      // Retaliation to a verified mob damage source takes priority over normal work.
+      if (await retaliateFromConfirmedAttacker()) return
       const threat = nearestHostile()
       if (threat && await defend()) return
 
@@ -571,7 +703,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         await eatFood()
         return
       }
-      if (mission.type === 'mine' && bot.inventory.emptySlotCount() <= 1) {
+      if ((mission.type === 'mine' || mission.type === 'hunt') && bot.inventory.emptySlotCount() <= 1) {
         if (home) {
           await storeInventoryAtHome()
         } else {
@@ -602,6 +734,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (mission.type === 'follow') return await followStep()
       if (mission.type === 'return_home' || mission.type === 'idle') return
       if (mission.type === 'mine') return await miningStep()
+      if (mission.type === 'hunt') return await huntStep()
       if (mission.type === 'survive') setState('survival')
     } catch (error) {
       emit('supervisor_error', { message: String(error && error.message || error).slice(0, 240) })
@@ -611,6 +744,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   async function disconnect (reason = 'SYN user stopped the bot') {
     stopLoop()
     mission = { type: 'idle' }
+    resumeMission = null
+    pendingRetaliation = null
     manualPvpTarget = ''
     await cancelMining()
     await stopCombat()

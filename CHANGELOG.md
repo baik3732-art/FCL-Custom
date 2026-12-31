@@ -1,3 +1,21 @@
+## [1.3.12.2] - 2026-12-31
+
+### 中文
+- 接入 Mineflayer 4.39.1 的 entityHurt 伤害来源事件；末影人、猪灵、僵尸猪灵、蜜蜂、狼和铁傀儡只有在被识别为实际伤害来源时才触发自卫反击，不会仅因靠近机器人而被攻击。
+- 自卫时排除玩家目标，不会因玩家攻击机器人而自动开启 PvP；低血量和苦力怕仍优先撤退。
+- 新增受限资源狩猎任务：末影珍珠、烈焰棒、骨头、线和腐肉；仅攻击对应生物，达到库存数量后停止并恢复先前任务。
+- 将资源狩猎接入 Android 任务校验、AI 规划 schema、状态通知和单元测试。
+- 版本升级至 1.3.12.2 / versionCode 13122。
+
+### English
+- Use Mineflayer 4.39.1 damage-source events for retaliation. Endermen, piglins, zombified piglins, bees, wolves and iron golems are retaliated against only when identified as the actual damage source, never merely because they are nearby.
+- Never auto-retaliate against players. Low health and creepers remain retreat cases.
+- Add bounded resource hunts for ender pearls, blaze rods, bones, string and rotten flesh. Only mapped mobs are targeted; the hunt stops at the requested inventory quota and restores the suspended mission.
+- Wire hunting into Android mission validation, planner schema, status notifications and tests.
+- Bump to 1.3.12.2 / versionCode 13122.
+
+---
+
 ## Unreleased — direct bot name addressing
 - Players can start a conversation by directly calling the bot's displayed name or account name, including after chat punctuation; the @ prefix is no longer required.
 - A name-only call receives a short natural-response prompt; unaddressed public chat still does not trigger model requests.

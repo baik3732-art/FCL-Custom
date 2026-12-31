@@ -217,6 +217,8 @@ class SynMinecraftBotService : Service() {
                     "collecting_ore" -> "正在采集 ${event.optString("block")}"
                     "searching_ore" -> "正在搜索附近矿物"
                     "defending" -> "正在防御 ${event.optString("target")}"
+                    "hunting_resource" -> "正在狩猎获取 " + event.optString("resource")
+                    "waiting_for_hunt_target" -> "附近暂时没有找到 " + event.optString("resource") + " 的目标"
                     "retreating" -> "检测到危险，正在撤退"
                     "following" -> "正在跟随 ${event.optString("player")}"
                     "returning_home" -> "正在返回基地"
@@ -255,6 +257,12 @@ class SynMinecraftBotService : Service() {
             "home_saved" -> updateState("connected", "基地坐标已保存：${event.optJSONObject("home")}")
             "home_reached" -> updateState("at_home", "AI 玩家已抵达基地。")
             "ore_collected" -> appendChat("SYN", "已采集 ${event.optString("block")}。")
+            "threat_detected" -> appendChat("SYN", "受到 " + event.optString("target") + " 攻击，正在自卫。")
+            "hunt_complete" -> appendChat(
+                "SYN",
+                "已收集 " + event.optInt("count") + " 个 " + event.optString("resource") +
+                    "，恢复原任务：" + event.optString("resumedMission") + "。"
+            )
             "food_missing" -> updateNotification("AI 玩家缺少食物，暂时无法恢复饥饿值。")
             "planner_applied" -> updateNotification("AI 已完成一次本地任务规划。")
             else -> Unit
@@ -316,7 +324,7 @@ class SynMinecraftBotService : Service() {
                 File(filesDir, "syn-minecraft-bot-engine/PLANNER_PROMPT.md")
                     .takeIf { it.isFile }?.readText(StandardCharsets.UTF_8)
             }.getOrNull().orEmpty().ifBlank {
-                "你是 Minecraft Java 26.1 服务器里的 AI 玩家。只输出 JSON。允许 mission/reply/clarify/stop。任务只能是 mine、follow、return_home、survive、idle。禁止服务器命令和模型指定 PvP 目标。"
+                "你是 Minecraft Java 26.1 服务器里的 AI 玩家。只输出 JSON。允许 mission/reply/clarify/stop。任务只能是 mine、hunt、follow、return_home、survive、idle。hunt 仅支持 ender_pearl、blaze_rod、bone、string、rotten_flesh，并指定 1–64 的目标数量。禁止服务器命令和模型指定 PvP 目标。"
             }
             val context = JSONObject()
                 .put("player", player.take(48))
@@ -864,13 +872,19 @@ class SynMinecraftBotService : Service() {
         private fun isReadyBotState(state: String): Boolean = state in setOf(
             "connected", "mining", "collecting_ore", "searching_ore", "defending",
             "retreating", "following", "returning_home", "at_home", "needs_food",
-            "inventory_full", "pvp_engaged", "survival", "waiting_for_targets"
+            "inventory_full", "pvp_engaged", "survival", "waiting_for_targets",
+            "hunting_resource", "waiting_for_hunt_target"
         )
 
         fun setMission(context: Context, mission: JSONObject): Boolean {
             val type = mission.optString("type")
-            if (type !in setOf("idle", "mine", "follow", "return_home", "survive")) return false
+            if (type !in setOf("idle", "mine", "hunt", "follow", "return_home", "survive")) return false
             if (type == "follow" && !mission.optString("player").matches(Regex("[A-Za-z0-9_]{3,16}"))) return false
+            if (type == "hunt") {
+                if (mission.optString("resource") !in setOf("ender_pearl", "blaze_rod", "bone", "string", "rotten_flesh")) return false
+                val count = mission.optInt("count", 1)
+                if (count !in 1..64) return false
+            }
             if (type == "mine") {
                 val ores = mission.optJSONArray("ores")
                 if (ores != null && ores.length() !in 1..24) return false

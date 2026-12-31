@@ -41,6 +41,32 @@ test('PVE only targets known hostile mob entities', () => {
   assert.equal(policy.isHostileMob({ type: 'mob', name: 'unknown_new_mob' }), false)
 })
 
+test('neutral mobs are retaliation-only and never hostile by proximity', () => {
+  assert.equal(policy.isHostileMob({ type: 'mob', name: 'enderman' }), false)
+  assert.equal(policy.isMobThreat({ type: 'mob', name: 'enderman' }), true)
+  assert.equal(policy.isMobThreat({ type: 'mob', name: 'piglin' }), true)
+  assert.equal(policy.isMobThreat({ type: 'mob', name: 'bee' }), true)
+  assert.equal(policy.isMobThreat({ type: 'mob', name: 'iron_golem' }), true)
+  assert.equal(policy.isMobThreat({ type: 'mob', name: 'cow' }), false)
+  assert.equal(policy.isMobThreat({ type: 'player', name: 'Alex' }), false)
+  assert.equal(policy.isMobThreat(null), false)
+})
+
+test('resource hunting maps items to a narrow mob whitelist and validates quotas', () => {
+  assert.equal(policy.isResourceHuntTarget('ender_pearl', 'enderman'), true)
+  assert.equal(policy.isResourceHuntTarget('ender_pearl', 'zombie'), false)
+  assert.equal(policy.isResourceHuntTarget('bone', 'skeleton'), true)
+  assert.equal(policy.isResourceHuntTarget('diamond', 'enderman'), false)
+  assert.deepEqual(policy.normalizeMission({ type: 'hunt', resource: 'ender_pearl' }), {
+    type: 'hunt', resource: 'ender_pearl', count: 1
+  })
+  assert.deepEqual(policy.normalizeMission({ type: 'hunt', resource: 'ender_pearl', count: 8 }), {
+    type: 'hunt', resource: 'ender_pearl', count: 8
+  })
+  assert.throws(() => policy.normalizeMission({ type: 'hunt', resource: 'diamond' }), /Unsupported resource/)
+  assert.throws(() => policy.normalizeMission({ type: 'hunt', resource: 'ender_pearl', count: 65 }), /1 to 64/)
+})
+
 test('PvP requires enabled policy and an exact explicitly approved username', () => {
   assert.equal(policy.isExplicitPlayerTarget('Alex', { enabled: false, allowedTargets: ['Alex'] }), false)
   assert.equal(policy.isExplicitPlayerTarget('Alex', { enabled: true, allowedTargets: ['Alex'] }), true)
@@ -85,6 +111,18 @@ test('planner refuses server commands and direct player attack targets', () => {
     player: 'Alex',
     reply: '攻击。'
   })), /Unsupported planner action/)
+})
+
+test('planner accepts a bounded ender-pearl resource hunt', () => {
+  const { parsePlannerResponse } = require('../src/planner')
+  const result = parsePlannerResponse(JSON.stringify({
+    action: 'mission',
+    mission: { type: 'hunt', resource: 'ender_pearl', count: 4 },
+    reply: '我会寻找末影人并收集四颗末影珍珠。'
+  }))
+  assert.equal(result.mission.type, 'hunt')
+  assert.equal(result.mission.resource, 'ender_pearl')
+  assert.equal(result.mission.count, 4)
 })
 
 test('planner conversation does not replace the current task', () => {

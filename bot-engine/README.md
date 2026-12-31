@@ -1,6 +1,6 @@
 # SYN Minecraft Bot Engine (experimental)
 
-This package is the first local gameplay-engine prototype for SYN 2IR Work Mode. It is NOT yet wired into the Android foreground service or included in APK builds.
+This package is the local gameplay engine for SYN 2IR Work Mode's autonomous bot path. The arm64 Android build workflow packages the pinned Node.js Mobile runtime and Mineflayer dependencies; SynMinecraftBotService starts it through SynMinecraftBotNodeClient over an authenticated app-private filesystem socket. The MCProtocolLib path remains the non-autonomous chat fallback.
 
 ## Engine choice
 
@@ -23,7 +23,7 @@ createMinecraftBotEngine({ onEvent }) exposes:
 - setPvpPolicy(true, ["ExactPlayerName"]) plus attackPlayer(name): PvP is off by default and requires an exact target approved by SYN.
 - sendChat(message), status(), disconnect().
 
-The local supervisor handles whitelisted hostile mobs, close creeper retreat, food and inventory checks, ore collection and follow tasks. It does not call an LLM in its action loop. Ordinary public chat is never forwarded; only a direct mention or !syn ask produces an ai_request event for the Android host.
+The local supervisor handles whitelisted hostile mobs, confirmed-damage retaliation from a separate conditional-neutral whitelist, close creeper retreat, food and inventory checks, ore collection, resource hunting and follow tasks. A neutral mob is not attacked merely because it is nearby; retaliation requires Mineflayer's damage event to identify that mob as the source. Players are never retaliated against automatically. Resource hunts are limited to an explicit item-to-mob map, stop at the requested inventory quota and restore the suspended mission. Routine behavior does not call an LLM in its action loop. Ordinary public chat is never forwarded; only a direct mention or !syn ask produces an ai_request event for the Android host.
 
 ## Low-token design
 
@@ -31,13 +31,14 @@ The intended Android host owns the API key and calls the cheapest configured mod
 
 ## Android integration status
 
-The Node.js runtime is NOT yet embedded. Android integration still requires a source-pinned Node.js Mobile build, JNI lifecycle control, private local IPC, cache/data directory setup, memory limits, shutdown and ABI packaging. Do not add an experimental third-party prebuilt runtime directly to a release APK. Prefer a reviewed source build with recorded upstream Node commit, mobile patch commits, licenses and checksums.
+The arm64 APK build embeds a pinned Node.js Mobile 24.22.1 runtime archive and the Mineflayer application bundle. CI verifies the runtime archive checksum, AArch64 ELF identity, exported Node entry symbol and license notices before staging the runtime assets and native library into the APK. The Kotlin host starts the embedded runtime on a dedicated worker thread, uses a token-authenticated filesystem-domain socket, keeps writable paths inside the app sandbox and caps the runtime heap at 384 MiB.
 
-The existing MCProtocolLib connection implementation remains in Android as the fallback MVP until the Node runtime is integrated and verified. Do not remove it before Android 15 / Java 26.1 connection and gameplay tests pass.
+The runtime packaging and source-level integration are present, but Android 15 device behavior and an owned Java 26.1 server session remain unverified. The MCProtocolLib connection path remains available when autonomous mode is disabled; do not describe either path as field-tested until the device/server validation gates pass.
 
 ## Known limitations
 
-- The PVE whitelist is conservative; unknown mob types are ignored.
+- The unconditional PVE whitelist is conservative; unknown mob types are ignored. Conditional-neutral mobs (enderman, piglin, zombified piglin, bee, wolf and iron golem) are attacked only after a verified damage-source event.
+- Resource hunting currently supports ender pearls, blaze rods, bones, string and rotten flesh. Search is limited to entities loaded within 48 blocks; cross-dimension travel and mob spawning are not implemented.
 - PvP only targets an exact username explicitly approved by SYN. Server rules still apply.
 - Close creepers trigger retreat rather than melee combat.
 - Inventory-full pauses collection and reports status; chest discovery and depositing are not implemented yet.
