@@ -40,7 +40,7 @@ test('planner supports broad registry-backed modded identifiers without hard-cod
 
 test('planner accepts the available autonomous interaction and survival tools', () => {
   const steps = [
-    { tool: 'smelt', item: 'raw_iron', count: 8, fuel: 'createaddition:biomass' },
+    { tool: 'smelt', item: 'raw_iron', count: 8, fuel: 'createaddition:biomass', fuelCount: 3 },
     { tool: 'use', item: 'minecraft:ender_pearl', durationMs: 500 },
     { tool: 'move', x: -22, y: 68, z: 31, radius: 3 },
     { tool: 'attack', target: 'skeleton' },
@@ -63,6 +63,7 @@ test('planner accepts the available autonomous interaction and survival tools', 
   assert.equal(parsed.steps[1].durationMs, 500)
   assert.equal(parsed.steps[0].tool, 'smelt')
   assert.equal(parsed.steps[0].fuel, 'createaddition:biomass')
+  assert.equal(parsed.steps[0].fuelCount, 3)
   assert.equal(parsed.steps[9].item, 'farmersdelight:vegetable_soup')
   assert.equal(parsed.steps[11].seconds, 30)
 })
