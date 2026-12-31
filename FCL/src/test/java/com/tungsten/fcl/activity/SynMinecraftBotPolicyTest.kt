@@ -52,10 +52,22 @@ class SynMinecraftBotPolicyTest {
     }
 
     @Test
-    fun onlyExplicitMentionsTriggerAiPrompts() {
+    fun callingBotByNameTriggersAiWithoutAtPrefix() {
         assertEquals(
             "你能做什么？",
-            SynMinecraftBotPolicy.extractAddressedPrompt("SYN_Bot", "小铁", "@小铁 你能做什么？")
+            SynMinecraftBotPolicy.extractAddressedPrompt("SYN_Bot", "小铁", "小铁，你能做什么？")
+        )
+        assertEquals(
+            "你在干嘛？",
+            SynMinecraftBotPolicy.extractAddressedPrompt("SYN_Bot", "小铁", "小铁你在干嘛？")
+        )
+        assertEquals(
+            "有人呼唤了我的名字，请自然回应。",
+            SynMinecraftBotPolicy.extractAddressedPrompt("SYN_Bot", "小铁", "小铁")
+        )
+        assertEquals(
+            "你好",
+            SynMinecraftBotPolicy.extractAddressedPrompt("SYN_Bot", "小铁", "@小铁 你好")
         )
         assertEquals(
             "查一下附近的村庄",
@@ -65,13 +77,12 @@ class SynMinecraftBotPolicyTest {
             SynMinecraftBotPolicy.extractAddressedPrompt("SYN_Bot", "小铁", "大家晚上好")
         )
         assertNull(
-            SynMinecraftBotPolicy.extractAddressedPrompt("SYN_Bot", "小铁", "@小铁")
+            SynMinecraftBotPolicy.extractAddressedPrompt("SYN_Bot", "小铁", "小铁猫 你好")
         )
         assertNull(
-            SynMinecraftBotPolicy.extractAddressedPrompt("SYN_Bot", "小铁", "@小铁猫 你好")
+            SynMinecraftBotPolicy.extractAddressedPrompt("SYN_Bot", "小铁", "大家好，小铁你在吗？")
         )
     }
-
     @Test
     fun localCommandsDoNotNeedModelCalls() {
         assertTrue(SynMinecraftBotPolicy.isLocalCommand("!syn help"))
