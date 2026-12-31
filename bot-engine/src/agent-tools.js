@@ -106,6 +106,8 @@ function executeAgentStep (bot, step, options = {}) {
       return smeltItem(bot, step, signal)
     case 'equip':
       return equipItem(bot, step, signal)
+    case 'use':
+      return useItem(bot, step, signal)
     case 'move':
       return moveTo(bot, step, signal)
     case 'place':
@@ -235,6 +237,19 @@ async function equipItem (bot, step, signal) {
   if (!item) throw new Error('Item is not in inventory: ' + step.item)
   await bounded(bot.equip(item, step.slot || 'hand'), 12000, () => {}, signal)
   return { tool: 'equip', item: step.item, slot: step.slot || 'hand' }
+}
+
+async function useItem (bot, step, signal) {
+  const item = bot.inventory.items().find(entry => entry.name === step.item)
+  if (!item) throw new Error('Item is not in inventory: ' + step.item)
+  await bounded(bot.equip(item, 'hand'), 10000, () => {}, signal)
+  try {
+    bot.activateItem()
+    await delay(step.durationMs, signal)
+  } finally {
+    try { bot.deactivateItem() } catch (_) {}
+  }
+  return { tool: 'use', item: item.name, durationMs: step.durationMs }
 }
 
 async function moveTo (bot, step, signal) {
