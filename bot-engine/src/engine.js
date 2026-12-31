@@ -6,6 +6,7 @@ const LOOP_MS = 1000
 const ORE_SCAN_MS = 6500
 const EVENT_THROTTLE_MS = 30000
 const RETREAT_MS = 1300
+const AI_DECISION_INTERVAL_MS = 5 * 60 * 1000
 
 function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let bot = null
@@ -32,6 +33,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let pendingRetaliation = null
   let lastHuntScan = 0
   let lastScaffoldingGatherAt = 0
+  let lastAiDecisionAt = 0
 
   function emit (type, detail = {}) {
     try { onEvent({ type, at: Date.now(), ...detail }) } catch (_) {}
@@ -56,7 +58,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   }
 
   function defaultAutonomousMission () {
-    return policy.normalizeMission({ type: 'mine', autonomous: true })
+    // No gameplay task starts without a model decision or explicit player request.
+    return policy.normalizeMission({ type: 'idle' })
   }
 
   async function restoreSuspendedMission (eventType, detail = {}) {
@@ -128,15 +131,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       explorationIndex = 0
       explorationGoal = null
       lastScaffoldingGatherAt = 0
-      // Start as an independent player: bounded ore prospecting/mining plus local survival.
-      mission = defaultAutonomousMission()
+      // Spawn is observation-only. The model decides whether to start a task.
+      mission = { type: 'idle' }
       resumeMission = null
-      setState('searching_ore', {
-        username: bot.username,
-        version: bot.version,
-        autonomous: true,
-        force: true
-      })
+      lastAiDecisionAt = Date.now()
+      setState('idle', { username: bot.username, version: bot.version, awaitingModelDecision: true, force: true })
+      emit('ai_decision_request', { reason: 'spawn', observation: status() })
       loopTimer = setInterval(() => { void supervise() }, LOOP_MS)
       if (typeof loopTimer.unref === 'function') loopTimer.unref()
     })
@@ -829,7 +829,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       }
 
       if (mission.type === 'follow') return await followStep()
-      if (mission.type === 'return_home' || mission.type === 'idle') return
+      if (mission.type === 'return_home') return
+      if (Date.now() - lastAiDecisionAt >= AI_DECISION_INTERVAL_MS) {
+        lastAiDecisionAt = Date.now()
+        emit('ai_decision_request', { reason: 'periodic_observation', observation: status() })
+      }
+      if (mission.type === 'idle') return
       if (['mine', 'hunt'].includes(mission.type) && await ensureScaffolding()) return
       if (mission.type === 'mine') return await miningStep()
       if (mission.type === 'hunt') return await huntStep()
@@ -911,8 +916,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       position: pos ? { x: Number(pos.x.toFixed(1)), y: Number(pos.y.toFixed(1)), z: Number(pos.z.toFixed(1)) } : null,
       pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
       home: home ? { ...home } : null,
-      inventory: current ? { emptySlots: current.inventory.emptySlotCount(), storableItems: current.inventory.items().filter(item => policy.isStorableItem(item.name)).length } : null,
-       scaffolding: current ? { available: policy.countScaffoldingItems(current.inventory.items()), reserve: policy.SCAFFOLDING_RESERVE_COUNT } : null,
+      inventory: current ? { emptySlots: current.inventory.emptySlotCount(), items: current.inventory.items().map(item => ({ name: item.name, count: item.count })).slice(0, 36), storableItems: current.inventory.items().filter(item => policy.isStorableItem(item.name)).length } : null,
+      nearbyEntities: current ? Object.values(current.entities || {}).filter(entity => entity && entity.position && entity !== current.entity).map(entity => ({ name: String(entity.name || entity.username || entity.type || 'unknown'), type: String(entity.type || 'unknown'), distance: Number(entity.position.distanceTo(current.entity.position).toFixed(1)), position: { x: Math.floor(entity.position.x), y: Math.floor(entity.position.y), z: Math.floor(entity.position.z) } })).filter(entity => entity.distance <= 32).sort((a, b) => a.distance - b.distance).slice(0, 16) : [],
+      visibleOres: current ? (() => { const ids = policy.DEFAULT_ORES.map(name => current.registry.blocksByName[name] && current.registry.blocksByName[name].id).filter(Number.isInteger); return ids.length ? current.findBlocks({ matching: ids, maxDistance: 32, count: 16 }).map(position => { const block = current.blockAt(position); return block ? { name: block.name, x: position.x, y: position.y, z: position.z, distance: Number(position.distanceTo(current.entity.position).toFixed(1)) } : null }).filter(Boolean) : [] })() : [],
+      scaffolding: current ? { available: policy.countScaffoldingItems(current.inventory.items()), reserve: policy.SCAFFOLDING_RESERVE_COUNT } : null,
       exploration: explorationGoal ? {
         target: {
           x: explorationGoal.position.x,
