@@ -291,6 +291,46 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
+            "tool",
+            "item",
+            "count"
+          ],
+          "properties": {
+            "tool": {
+              "const": "withdraw"
+            },
+            "item": {
+              "$ref": "#/$defs/identifier"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tool"
+          ],
+          "properties": {
+            "tool": {
+              "const": "fish"
+            },
+            "maxWaitSeconds": {
+              "type": "integer",
+              "minimum": 15,
+              "maximum": 180,
+              "default": 90
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
             "tool"
           ],
           "properties": {
