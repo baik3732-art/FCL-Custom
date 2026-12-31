@@ -1079,6 +1079,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   async function disconnect (reason = 'SYN user stopped the bot') {
     stopLoop()
+    autonomousPaused = true
+    autonomousSteps = []
+    autonomousGoal = ''
+    pendingAutonomousPlan = null
+    interruptAutonomousAction()
     mission = { type: 'idle' }
     resumeMission = null
     pendingRetaliation = null
@@ -1100,29 +1105,55 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   async function applyPlannerResponse (raw) {
     let plan = validatePlannerResponse(raw)
-    if (plan.action === 'mission' && !policy.canAcceptPlayerMission(mission, plan.mission)) {
+    if (plan.action === 'plan') {
+      const nextPlan = { goal: plan.goal, steps: plan.steps }
+      if (autonomousStepBusy) {
+        pendingAutonomousPlan = nextPlan
+        autonomousPaused = true
+        autonomousSteps = []
+        interruptAutonomousAction()
+      } else {
+        if (mission.type !== 'idle') await setMission({ type: 'idle' })
+        installAutonomousPlan(nextPlan)
+      }
+    } else if (plan.action === 'mission' && !policy.canAcceptPlayerMission(mission, plan.mission)) {
       emit('mission_declined', {
         currentMission: mission.type,
         requestedMission: plan.mission.type
       })
       plan = { action: 'reply', reply: '我正忙着，等完成再说。' }
     } else if (plan.action === 'mission') {
+      autonomousSteps = []
+      autonomousGoal = ''
+      autonomousPaused = true
+      pendingAutonomousPlan = null
+      interruptAutonomousAction()
       await setMission(plan.mission)
     } else if (plan.action === 'stop') {
-      // Stop a temporary request by restoring its suspended task; otherwise
-      // return to independent operation. When offline, remain idle.
+      autonomousPaused = true
+      autonomousSteps = []
+      autonomousGoal = ''
+      pendingAutonomousPlan = null
+      interruptAutonomousAction()
       if (bot && bot.entity) {
-        if (resumeMission) await restoreSuspendedMission('task_stopped')
-        else await setMission(defaultAutonomousMission())
+        await cancelMining()
+        await stopCombat()
+        bot.pathfinder.setGoal(null)
+        await setMission(defaultAutonomousMission())
       } else {
         mission = { type: 'idle' }
         resumeMission = null
       }
+      setState('idle', { autonomousPaused: true, force: true })
+    } else if (plan.action === 'reply' || plan.action === 'clarify') {
+      lastAiDecisionAt = Date.now()
     }
     const replyDelivered = Boolean(plan.reply && bot && bot.entity && sendChat(plan.reply))
     emit('planner_applied', {
       action: plan.action,
       mission: plan.mission || null,
+      goal: plan.goal || null,
+      steps: plan.steps ? plan.steps.length : 0,
       replyDelivered
     })
     return { ...plan, replyDelivered }
