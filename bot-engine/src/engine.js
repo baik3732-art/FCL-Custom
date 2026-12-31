@@ -1180,10 +1180,42 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       position: pos ? { x: Number(pos.x.toFixed(1)), y: Number(pos.y.toFixed(1)), z: Number(pos.z.toFixed(1)) } : null,
       pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
       home: home ? { ...home } : null,
+      autonomous: {
+        goal: autonomousGoal || null,
+        paused: autonomousPaused,
+        stepBusy: autonomousStepBusy,
+        remainingSteps: autonomousSteps.length,
+        nextTool: autonomousSteps.length ? autonomousSteps[0].tool : null
+      },
+      heldItem: current && current.heldItem ? current.heldItem.name : null,
+      equipment: current && current.entity && Array.isArray(current.entity.equipment)
+        ? current.entity.equipment.map(item => item ? item.name : null)
+        : [],
       inventory: current ? { emptySlots: current.inventory.emptySlotCount(), items: current.inventory.items().map(item => ({ name: item.name, count: item.count })).slice(0, 36), storableItems: current.inventory.items().filter(item => policy.isStorableItem(item.name)).length } : null,
       nearbyEntities: current ? Object.values(current.entities || {}).filter(entity => entity && entity.position && entity !== current.entity).map(entity => ({ name: String(entity.name || entity.username || entity.type || 'unknown'), type: String(entity.type || 'unknown'), distance: Number(entity.position.distanceTo(current.entity.position).toFixed(1)), position: { x: Math.floor(entity.position.x), y: Math.floor(entity.position.y), z: Math.floor(entity.position.z) } })).filter(entity => entity.distance <= 32).sort((a, b) => a.distance - b.distance).slice(0, 16) : [],
       wood: current && current.entity ? { logsInInventory: policy.countWoodItems(current.inventory.items()), missionCollected: woodCollectedThisMission, missionTarget: mission.type === 'gather_wood' ? mission.count : null, nearbyNaturalTree: (() => { const found = pendingWoodTree || treeSkills.findNearestNaturalTree(current, 48, failedWoodTrees); return found ? { base: found.base, logs: found.positions.length, species: found.species || null } : null })() } : null,
       visibleOres: current ? (() => { const ids = policy.DEFAULT_ORES.map(name => current.registry.blocksByName[name] && current.registry.blocksByName[name].id).filter(Number.isInteger); return ids.length ? current.findBlocks({ matching: ids, maxDistance: 32, count: 16 }).map(position => { const block = current.blockAt(position); return block ? { name: block.name, x: position.x, y: position.y, z: position.z, distance: Number(position.distanceTo(current.entity.position).toFixed(1)) } : null }).filter(Boolean) : [] })() : [],
+      nearbyBlocks: current ? (() => {
+        const excluded = new Set(['air', 'cave_air', 'void_air', 'structure_void'])
+        const ids = Object.entries(current.registry.blocksByName || {})
+          .filter(([name, block]) => !excluded.has(name) && Number.isInteger(block.id))
+          .map(([, block]) => block.id)
+        const positions = current.findBlocks({ matching: ids, maxDistance: 16, count: 48 }) || []
+        const grouped = new Map()
+        for (const position of positions) {
+          const block = current.blockAt(position)
+          if (!block || excluded.has(block.name)) continue
+          const entry = grouped.get(block.name) || {
+            name: block.name,
+            count: 0,
+            nearest: { x: Math.floor(position.x), y: Math.floor(position.y), z: Math.floor(position.z) },
+            distance: Number(position.distanceTo(current.entity.position).toFixed(1))
+          }
+          entry.count++
+          grouped.set(block.name, entry)
+        }
+        return [...grouped.values()].sort((a, b) => a.distance - b.distance).slice(0, 24)
+      })() : [],
       scaffolding: current ? { available: policy.countScaffoldingItems(current.inventory.items()), reserve: policy.SCAFFOLDING_RESERVE_COUNT } : null,
       exploration: explorationGoal ? {
         target: {
