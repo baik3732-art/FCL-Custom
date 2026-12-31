@@ -102,14 +102,13 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   }
 
   async function handleLocalWoodRequest (player, task) {
-    if (mission.type === 'gather_wood') { if (bot && bot.entity) sendChat('我正在砍树，收集完成后再接收新任务。'); return false }
-    if (!policy.canAcceptPlayerMission(mission, task)) {
-      emit('mission_declined', { currentMission: mission.type, requestedMission: task.type, player })
-      if (bot && bot.entity) sendChat('我正忙着当前任务，完成后再处理。')
-      return false
-    }
-    try { await setMission(task); sendChat('好，我去寻找附近的天然树并收集原木。'); emit('local_mission_started', { player, mission: task }); return true }
-    catch (error) { emit('action_error', { action: 'gather_wood', message: String(error && error.message || error).slice(0, 200) }); if (bot && bot.entity) sendChat('我暂时无法开始砍树：' + String(error && error.message || error).slice(0, 80)); return false }
+    if (!bot || !bot.entity) return false
+    const requestedCount = Number.isInteger(task && task.count) ? task.count : 8
+    emit('ai_request', {
+      player,
+      prompt: '玩家明确请求收集约 ' + requestedCount + ' 个原木。请把这个请求作为当前目标之一，结合真实树木位置、工具、背包、危险和其他生存需求自主制定计划；不要直接套用固定 gather_wood 任务。'
+    })
+    return true
   }
 
   function interruptAutonomousAction () {
