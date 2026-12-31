@@ -27,7 +27,7 @@ Supported local commands:
 - `!syn ask <question>`
 - `@<bot-name> <question>`
 
-Only explicitly addressed questions are sent to the configured Xishu Chat Completions endpoint. Ordinary public chat stays local. The bot has a short per-player context, a five-second request cooldown, a maximum of 24 requests per hour and a small response token cap. The bot prompt does not provide server command, OP or arbitrary tool capabilities.
+Messages beginning with the bot's display name or account name (with or without an @ prefix), plus !syn ask commands, are sent to the configured AI endpoint. Unaddressed public chat stays local. The bot has a short per-player context, a five-second request cooldown, a maximum of 24 requests per hour and a small response token cap. The bot prompt does not provide server command, OP or arbitrary tool capabilities.
 
 Recent chat is capped and stored locally. API credentials are read from the existing Android Keystore-backed `ApiKeyStore`; this feature does not embed API keys or persist server passwords.
 
