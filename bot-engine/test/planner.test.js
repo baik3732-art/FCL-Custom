@@ -45,6 +45,8 @@ test('planner accepts the available autonomous interaction and survival tools', 
     { tool: 'attack', target: 'skeleton' },
     { tool: 'interact', block: 'lever' },
     { tool: 'deposit', items: ['cobblestone', 'dirt'] },
+    { tool: 'withdraw', item: 'iron_pickaxe', count: 1 },
+    { tool: 'fish', maxWaitSeconds: 90 },
     { tool: 'eat' },
     { tool: 'look', x: 0, y: 70, z: 0 },
     { tool: 'wait', seconds: 30 }
