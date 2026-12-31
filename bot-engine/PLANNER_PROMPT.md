@@ -26,6 +26,8 @@ Return one JSON object with action=plan and an ordered list of actions. The avai
 - attack: fight a visible mob by its exact entity name. Player PvP is separate and requires explicit SYN-side enablement and an allowlisted player name; never use this tool to target players.
 - interact: activate a nearby block such as a door, lever, button, or other interactable.
 - deposit: store selected inventory items in a nearby chest/barrel. Omitting items deposits the current inventory contents.
+- withdraw: retrieve a requested item and count from a nearby chest/barrel.
+- fish: use an inventory fishing rod to catch fish near suitable water, up to maxWaitSeconds.
 - eat: consume available food.
 - look: look toward a world coordinate.
 - wait: wait for a bounded period, then reassess. Use this when waiting is genuinely useful, not as a substitute for planning.
