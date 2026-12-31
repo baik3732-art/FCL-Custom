@@ -430,7 +430,7 @@ class SynMinecraftBotService : Service() {
             startConnection(config)
         }
 
-        val deadline = System.currentTimeMillis() + 45_000L
+        val deadline = System.currentTimeMillis() + 75_000L
         while (System.currentTimeMillis() < deadline) {
             val current = nodeClient
             val nodeState = preferences().getString(KEY_NODE_STATE, "").orEmpty()
