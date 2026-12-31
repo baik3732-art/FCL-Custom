@@ -1,3 +1,8 @@
+## Unreleased — autonomous bot service integration
+- Added autonomous-mode persistence and lifecycle dispatch in the Android foreground service.
+- Added typed mission, home-position, PvP policy and exact-player attack service actions.
+- Preserved the MCProtocolLib chat-only path as the non-autonomous fallback.
+
 ## Unreleased — Kotlin bot runtime IPC client
 - Added a Kotlin client that verifies and safely extracts the packaged Node runtime bundle, launches the embedded Node engine on a worker thread, and communicates over a token-authenticated filesystem socket.
 - Added bounded IPC messages, pending-request correlation, and graceful runtime shutdown requests.

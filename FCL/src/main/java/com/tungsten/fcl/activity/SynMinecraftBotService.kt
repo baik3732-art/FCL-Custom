@@ -21,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.geysermc.mcprotocollib.auth.SessionService
 import org.geysermc.mcprotocollib.network.ClientSession
@@ -62,6 +63,8 @@ class SynMinecraftBotService : Service() {
     private val requestBudgetLock = Any()
     private val playerContexts = LinkedHashMap<String, MutableList<JSONObject>>()
     @Volatile private var clientSession: ClientSession? = null
+    @Volatile private var nodeClient: SynMinecraftBotNodeClient? = null
+    @Volatile private var autonomousMode = false
     @Volatile private var stopRequested = false
     @Volatile private var retryCount = 0
 
@@ -84,8 +87,9 @@ class SynMinecraftBotService : Service() {
                     stopSelf(startId)
                     return START_NOT_STICKY
                 }
-                saveConfig(config!!)
-                startAsForeground("正在连接 Minecraft 服务器…")
+                autonomousMode = intent.getBooleanExtra(EXTRA_AUTONOMOUS, false)
+                saveConfig(config!!, autonomousMode)
+                startAsForeground(if (autonomousMode) "正在启动自主 AI 玩家…" else "正在连接 Minecraft 服务器…")
                 startConnection(config)
             }
             ACTION_SEND_CHAT -> {
@@ -94,22 +98,49 @@ class SynMinecraftBotService : Service() {
                 val sent = sendChatInternal(message)
                 if (!sent) updateNotification("当前未处于可聊天状态")
             }
+            ACTION_SET_MISSION -> {
+                val mission = runCatching { JSONObject(intent.getStringExtra(EXTRA_MISSION).orEmpty()) }.getOrNull()
+                if (autonomousMode && mission != null) {
+                    dispatchNodeAction("mission", JSONObject().put("mission", mission))
+                } else updateNotification("请先启动自主 AI 玩家。")
+            }
+            ACTION_SET_HOME -> dispatchNodeAction("home")
+            ACTION_SET_PVP -> {
+                val targets = runCatching { JSONArray(intent.getStringExtra(EXTRA_PVP_TARGETS).orEmpty()) }
+                    .getOrDefault(JSONArray())
+                dispatchNodeAction(
+                    "pvp_policy",
+                    JSONObject().put("enabled", intent.getBooleanExtra(EXTRA_PVP_ENABLED, false))
+                        .put("allowedTargets", targets)
+                )
+            }
+            ACTION_ATTACK_PLAYER -> {
+                val target = intent.getStringExtra(EXTRA_PLAYER_TARGET).orEmpty()
+                dispatchNodeAction("attack_player", JSONObject().put("username", target))
+            }
             ACTION_DISCONNECT -> {
                 stopRequested = true
                 preferences().edit().putBoolean(KEY_ACTIVE, false).apply()
-                updateState("stopping", "正在断开服务器连接…")
-                runCatching { clientSession?.disconnect("由 SYN 用户停止机器人") }
-                clientSession = null
-                updateState("stopped", "机器人已停止")
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf(startId)
+                updateState("stopping", "正在停止机器人和本地 AI 引擎…")
+                scope.launch {
+                    val currentNode = nodeClient
+                    nodeClient = null
+                    if (currentNode != null) runCatching { currentNode.close() }
+                    runCatching { clientSession?.disconnect("由 SYN 用户停止机器人") }
+                    clientSession = null
+                    preferences().edit().putBoolean(KEY_NODE_READY, false).apply()
+                    updateState("stopped", "机器人已停止")
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
+                }
             }
             else -> {
                 val config = readConfig()
                 val active = preferences().getBoolean(KEY_ACTIVE, false)
                 if (active && config != null) {
                     stopRequested = false
-                    startAsForeground("正在恢复 Minecraft 服务器连接…")
+                    autonomousMode = preferences().getBoolean(KEY_AUTONOMOUS, false)
+                    startAsForeground(if (autonomousMode) "正在恢复自主 AI 玩家…" else "正在恢复 Minecraft 服务器连接…")
                     startConnection(config)
                 } else {
                     stopSelf(startId)
@@ -128,6 +159,10 @@ class SynMinecraftBotService : Service() {
     }
 
     private fun startConnection(config: SynMinecraftBotPolicy.ConnectionConfig) {
+        if (autonomousMode) {
+            startNodeConnection(config)
+            return
+        }
         if (clientSession?.isConnected == true) return
         if (!connecting.compareAndSet(false, true)) return
         updateState("connecting", "正在连接 ${config.host}:${config.port}（Java 26.1）")
@@ -453,13 +488,15 @@ class SynMinecraftBotService : Service() {
         )
     }
 
-    private fun saveConfig(config: SynMinecraftBotPolicy.ConnectionConfig) {
+    private fun saveConfig(config: SynMinecraftBotPolicy.ConnectionConfig, autonomous: Boolean) {
         preferences().edit()
             .putString(KEY_HOST, config.host.trim())
             .putInt(KEY_PORT, config.port)
             .putString(KEY_USERNAME, config.username.trim())
             .putString(KEY_DISPLAY_NAME, config.displayName.trim())
             .putBoolean(KEY_OFFLINE_CONFIRMED, config.serverOfflineModeConfirmed)
+            .putBoolean(KEY_AUTONOMOUS, autonomous)
+            .putBoolean(KEY_NODE_READY, false)
             .putBoolean(KEY_ACTIVE, true)
             .putString(KEY_STATE, "connecting")
             .apply()
@@ -485,6 +522,13 @@ class SynMinecraftBotService : Service() {
         connecting.set(false)
         runCatching { clientSession?.disconnect("SYN 机器人服务已停止") }
         clientSession = null
+        val nodeToClose = nodeClient
+        nodeClient = null
+        if (nodeToClose != null) {
+            Thread({
+                runCatching { runBlocking { nodeToClose.close() } }
+            }, "SYN-Node-Cleanup").start()
+        }
         scope.coroutineContext.cancel()
         super.onDestroy()
     }
@@ -497,6 +541,10 @@ class SynMinecraftBotService : Service() {
         private const val KEY_USERNAME = "username"
         private const val KEY_DISPLAY_NAME = "display_name"
         private const val KEY_OFFLINE_CONFIRMED = "offline_mode_confirmed"
+        private const val KEY_AUTONOMOUS = "autonomous_mode"
+        private const val KEY_NODE_READY = "node_runtime_ready"
+        private const val KEY_NODE_STATE = "node_state"
+        private const val KEY_MISSION = "mission"
         private const val KEY_STATE = "state"
         private const val KEY_LABEL = "label"
         private const val KEY_UPDATED = "updated_at"
@@ -511,14 +559,27 @@ class SynMinecraftBotService : Service() {
         private const val ACTION_CONNECT = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_CONNECT"
         private const val ACTION_SEND_CHAT = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_CHAT"
         private const val ACTION_DISCONNECT = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_DISCONNECT"
+        private const val ACTION_SET_MISSION = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_SET_MISSION"
+        private const val ACTION_SET_HOME = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_SET_HOME"
+        private const val ACTION_SET_PVP = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_SET_PVP"
+        private const val ACTION_ATTACK_PLAYER = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_ATTACK_PLAYER"
         private const val EXTRA_HOST = "host"
         private const val EXTRA_PORT = "port"
         private const val EXTRA_USERNAME = "username"
         private const val EXTRA_DISPLAY_NAME = "display_name"
         private const val EXTRA_OFFLINE_CONFIRMED = "offline_confirmed"
         private const val EXTRA_MESSAGE = "message"
+        private const val EXTRA_AUTONOMOUS = "autonomous"
+        private const val EXTRA_MISSION = "mission"
+        private const val EXTRA_PVP_ENABLED = "pvp_enabled"
+        private const val EXTRA_PVP_TARGETS = "pvp_targets"
+        private const val EXTRA_PLAYER_TARGET = "player_target"
 
-        fun connect(context: Context, config: SynMinecraftBotPolicy.ConnectionConfig): String? {
+        fun connect(
+            context: Context,
+            config: SynMinecraftBotPolicy.ConnectionConfig,
+            autonomous: Boolean = false
+        ): String? {
             val error = SynMinecraftBotPolicy.validate(config)
             if (error != null) return error
             val intent = Intent(context, SynMinecraftBotService::class.java).apply {
@@ -528,6 +589,7 @@ class SynMinecraftBotService : Service() {
                 putExtra(EXTRA_USERNAME, config.username)
                 putExtra(EXTRA_DISPLAY_NAME, config.displayName)
                 putExtra(EXTRA_OFFLINE_CONFIRMED, config.serverOfflineModeConfirmed)
+                putExtra(EXTRA_AUTONOMOUS, autonomous)
             }
             ContextCompat.startForegroundService(context, intent)
             return null
