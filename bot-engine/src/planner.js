@@ -100,6 +100,9 @@ function normalizePlanStep (input) {
     } else {
       out.items = []
     }
+  } else if (tool === 'pickup') {
+    exactKeys(input, ['tool', 'count'], [])
+    out.count = input.count == null ? 8 : boundedCount(input.count, null, 16, 'pickup.count')
   } else if (tool === 'withdraw') {
     exactKeys(input, ['tool', 'item', 'count'], ['item', 'count'])
     out.item = identifier(input.item, 'item')
