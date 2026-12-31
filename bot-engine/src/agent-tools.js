@@ -99,6 +99,10 @@ function executeAgentStep (bot, step, options = {}) {
       return interactBlock(bot, step, signal)
     case 'deposit':
       return depositItems(bot, step, signal)
+    case 'withdraw':
+      return withdrawItem(bot, step, signal)
+    case 'fish':
+      return fishForFood(bot, step, signal)
     case 'eat':
       return eatFood(bot, signal)
     case 'look':
@@ -300,6 +304,34 @@ async function depositItems (bot, step, signal) {
     try { container.close() } catch (_) {}
   }
   return { tool: 'deposit', deposited }
+}
+
+async function withdrawItem (bot, step, signal) {
+  const chestNames = ['chest', 'trapped_chest', 'barrel']
+  const chestIds = chestNames.map(name => bot.registry.blocksByName && bot.registry.blocksByName[name])
+    .filter(Boolean).map(block => block.id)
+  const chest = chestIds.length ? bot.findBlock({ matching: chestIds, maxDistance: 6, count: 1 }) : null
+  if (!chest) throw new Error('No nearby chest or barrel is available.')
+  const item = itemInfo(bot, step.item)
+  const container = await bounded(bot.openContainer(chest), 12000, () => {}, signal)
+  try {
+    const result = await bounded(container.withdraw(item.id, null, step.count), 12000, () => {}, signal)
+    return { tool: 'withdraw', item: step.item, count: result && result.count ? result.count : step.count }
+  } finally {
+    try { container.close() } catch (_) {}
+  }
+}
+
+async function fishForFood (bot, step, signal) {
+  const rod = bot.inventory.items().find(item => item.name === 'fishing_rod')
+  if (!rod) throw new Error('A fishing rod is not available in inventory.')
+  await bounded(bot.equip(rod, 'hand'), 10000, () => {}, signal)
+  const timeout = Math.max(15000, Math.min(180000, step.maxWaitSeconds * 1000))
+  await bounded(bot.fish(), timeout, () => {
+    try { bot.deactivateItem() } catch (_) {}
+    try { bot.clearControlStates() } catch (_) {}
+  }, signal)
+  return { tool: 'fish', food: bot.inventory.items().filter(item => /^(?:cod|salmon|tropical_fish|pufferfish)$/.test(item.name)).reduce((total, item) => total + item.count, 0) }
 }
 
 async function eatFood (bot, signal) {
