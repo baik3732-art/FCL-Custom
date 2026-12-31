@@ -1,3 +1,8 @@
+## Unreleased — AI planner and Minecraft runtime bridge
+- Routed Mineflayer state and player-chat events through the Android foreground service.
+- Added compact low-frequency AI planning requests using the locally stored API key and selected model; validated plans are returned to the local engine.
+- Added state mapping, nickname handling and automatic reconnect requests for the autonomous runtime.
+
 ## Unreleased — autonomous bot service integration
 - Added autonomous-mode persistence and lifecycle dispatch in the Android foreground service.
 - Added typed mission, home-position, PvP policy and exact-player attack service actions.

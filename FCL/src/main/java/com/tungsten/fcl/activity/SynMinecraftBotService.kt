@@ -158,6 +158,241 @@ class SynMinecraftBotService : Service() {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(label), type)
     }
 
+    private fun nodeConnectionPayload(config: SynMinecraftBotPolicy.ConnectionConfig): JSONObject =
+        JSONObject()
+            .put("host", config.host)
+            .put("port", config.port)
+            .put("username", config.username)
+            .put("displayName", currentDisplayName())
+            .put("version", "26.1")
+            .put("serverOfflineModeConfirmed", config.serverOfflineModeConfirmed)
+
+    private fun startNodeConnection(config: SynMinecraftBotPolicy.ConnectionConfig) {
+        if (nodeClient != null && preferences().getString(KEY_STATE, "") == "connected") return
+        if (!connecting.compareAndSet(false, true)) return
+        updateState("starting_node", "正在启动嵌入式 Node.js 24 与 Mineflayer…")
+        scope.launch {
+            try {
+                var current = nodeClient
+                if (current == null) {
+                    current = SynMinecraftBotNodeClient(this@SynMinecraftBotService) { event ->
+                        scope.launch { handleNodeEvent(event, config) }
+                    }
+                    nodeClient = current
+                    current.start()
+                    preferences().edit().putBoolean(KEY_NODE_READY, true).apply()
+                }
+                current.request("connect", nodeConnectionPayload(config), 30_000L)
+                connecting.set(false)
+                updateState("connecting", "自主引擎已启动，正在加入 ${config.host}:${config.port}（Java 26.1）")
+            } catch (error: Throwable) {
+                connecting.set(false)
+                val failed = nodeClient
+                nodeClient = null
+                preferences().edit().putBoolean(KEY_NODE_READY, false).putBoolean(KEY_ACTIVE, false).apply()
+                if (failed != null) runCatching { failed.close() }
+                updateState("runtime_error", "自主引擎启动失败：${error.message ?: error.javaClass.simpleName}".take(180))
+            }
+        }
+    }
+
+    private fun handleNodeEvent(event: JSONObject, config: SynMinecraftBotPolicy.ConnectionConfig) {
+        when (event.optString("type")) {
+            "state" -> {
+                val state = event.optString("state", "running")
+                val mission = event.optString("mission", "idle")
+                val label = when (state) {
+                    "connected" -> "AI 玩家已进入服务器 · 当前任务：$mission"
+                    "mining" -> "正在自主采矿"
+                    "collecting_ore" -> "正在采集 ${event.optString("block")}"
+                    "searching_ore" -> "正在搜索附近矿物"
+                    "defending" -> "正在防御 ${event.optString("target")}"
+                    "retreating" -> "检测到危险，正在撤退"
+                    "following" -> "正在跟随 ${event.optString("player")}"
+                    "returning_home" -> "正在返回基地"
+                    "at_home" -> "已返回基地"
+                    "needs_food" -> "食物不足，正在寻找食物"
+                    "inventory_full" -> "背包空间不足，暂停采集"
+                    "pvp_engaged" -> "正在攻击已授权目标 ${event.optString("target")}"
+                    "survival" -> "正在自主生存"
+                    else -> "AI 玩家状态：$state · 任务：$mission"
+                }
+                preferences().edit()
+                    .putString(KEY_MISSION, mission)
+                    .putString(KEY_NODE_STATE, state)
+                    .apply()
+                updateState(state, label)
+            }
+            "player_chat" -> appendChat(event.optString("player", "玩家"), event.optString("message"))
+            "ai_request" -> {
+                val player = event.optString("player", "玩家")
+                val prompt = event.optString("prompt").trim()
+                if (prompt.isNotBlank()) requestAiPlanner(player, prompt, config)
+            }
+            "nickname_proposed" -> handleNodeNickname(event)
+            "disconnected" -> {
+                connecting.set(false)
+                if (!stopRequested && preferences().getBoolean(KEY_ACTIVE, false)) {
+                    updateState("reconnecting", event.optString("reason", "服务器连接断开，准备重连…"))
+                    scheduleReconnect(config)
+                }
+            }
+            "kicked" -> updateState("kicked", "服务器拒绝机器人：${event.optString("reason")}".take(180))
+            "error", "action_error", "supervisor_error", "ipc_error" -> {
+                val detail = event.optString("message", event.optString("action", "机器人发生错误"))
+                updateNotification("AI 玩家：$detail".take(120))
+            }
+            "home_saved" -> updateState("connected", "基地坐标已保存：${event.optJSONObject("home")}")
+            "home_reached" -> updateState("at_home", "AI 玩家已抵达基地。")
+            "ore_collected" -> appendChat("SYN", "已采集 ${event.optString("block")}。")
+            "food_missing" -> updateNotification("AI 玩家缺少食物，暂时无法恢复饥饿值。")
+            "planner_applied" -> updateNotification("AI 已完成一次本地任务规划。")
+            else -> Unit
+        }
+    }
+
+    private fun handleNodeNickname(event: JSONObject) {
+        val player = event.optString("player", "玩家")
+        val proposed = event.optString("nickname").trim()
+        val existing = preferences().getString(KEY_DISPLAY_NAME, "").orEmpty()
+        val reply = when {
+            existing.isNotBlank() -> "我已经有名字了，叫 $existing。"
+            !SynMinecraftBotPolicy.isValidDisplayName(proposed) -> "这个名字无效，请使用 1–24 个字符。"
+            else -> {
+                preferences().edit().putString(KEY_DISPLAY_NAME, proposed).apply()
+                "谢谢 $player，以后请叫我 $proposed。"
+            }
+        }
+        appendChat("SYN", reply)
+        scope.launch {
+            runCatching {
+                nodeClient?.request("display_name", JSONObject().put("name", currentDisplayName()))
+                nodeClient?.request("chat", JSONObject().put("message", reply))
+            }
+        }
+    }
+
+    private fun requestAiPlanner(
+        player: String,
+        prompt: String,
+        config: SynMinecraftBotPolicy.ConnectionConfig
+    ) {
+        scope.launch {
+            val node = nodeClient ?: return@launch
+            if (!acquirePersistentRequestBudget(System.currentTimeMillis())) {
+                nodeRequestChat("$player，AI 暂时需要休息一下，请稍后再叫我。")
+                return@launch
+            }
+            val model = ApiKeyStore.getDefaultModel(this@SynMinecraftBotService)?.trim().orEmpty()
+            val apiKey = runCatching { ApiKeyStore.getApiKey(this@SynMinecraftBotService) }
+                .getOrNull().orEmpty()
+            if (apiKey.isBlank() || model.isBlank()) {
+                nodeRequestChat("SYN 还没有配置可用的 AI 模型，我暂时只能执行本地生存任务。")
+                return@launch
+            }
+
+            val status = runCatching { node.request("status") }.getOrDefault(JSONObject())
+            val recent = recentChat(this@SynMinecraftBotService, 6).optJSONArray("messages") ?: JSONArray()
+            val compactHistory = JSONArray()
+            for (index in 0 until recent.length()) {
+                val item = recent.optJSONObject(index) ?: continue
+                compactHistory.put(
+                    JSONObject()
+                        .put("player", item.optString("sender"))
+                        .put("text", item.optString("message").take(140))
+                )
+            }
+            val systemPrompt = runCatching {
+                File(filesDir, "syn-minecraft-bot-engine/PLANNER_PROMPT.md")
+                    .takeIf { it.isFile }?.readText(StandardCharsets.UTF_8)
+            }.getOrNull().orEmpty().ifBlank {
+                "你是 Minecraft Java 26.1 服务器里的 AI 玩家。只输出 JSON。允许 mission/reply/clarify/stop。任务只能是 mine、follow、return_home、survive、idle。禁止服务器命令和模型指定 PvP 目标。"
+            }
+            val context = JSONObject()
+                .put("player", player.take(48))
+                .put("message", prompt.take(500))
+                .put("bot_status", status)
+                .put("recent_chat", compactHistory)
+                .put("display_name", currentDisplayName())
+                .put("server_version", "Java 26.1")
+            val messages = JSONArray()
+                .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                .put(JSONObject().put("role", "user").put("content", context.toString()))
+
+            val raw = runCatching { requestAiContent(apiKey, model, messages) }
+                .getOrElse {
+                    updateNotification("低成本模型暂时不可用：${it.message ?: "请求失败"}".take(120))
+                    return@launch
+                }
+            val normalized = raw.trim()
+                .removePrefix("\u0060\u0060\u0060json")
+                .removePrefix("\u0060\u0060\u0060")
+                .removeSuffix("\u0060\u0060\u0060")
+                .trim()
+            val applied = runCatching {
+                node.request("planner_response", JSONObject().put("raw", normalized), 20_000L)
+            }
+            if (applied.isFailure) {
+                nodeRequestChat("我理解了你的意思，但暂时没能安全解析这个任务。请换一种说法。")
+                updateNotification("AI 任务计划未通过本地校验：${applied.exceptionOrNull()?.message}".take(120))
+            }
+        }
+    }
+
+    private suspend fun nodeRequestChat(message: String) {
+        val cleaned = message.replace(Regex("[\\r\\n]+"), " ").trim().take(220)
+        if (cleaned.isBlank() || cleaned.startsWith("/")) return
+        runCatching {
+            nodeClient?.request("chat", JSONObject().put("message", cleaned))
+        }
+    }
+
+    private fun requestAiContent(apiKey: String, model: String, messages: JSONArray): String {
+        val connection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/chat/completions")
+            .openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 12_000
+        connection.readTimeout = 30_000
+        connection.doOutput = true
+        connection.useCaches = false
+        connection.setRequestProperty("Authorization", "Bearer $apiKey")
+        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        connection.setRequestProperty("Accept", "application/json")
+        try {
+            val body = JSONObject()
+                .put("model", model)
+                .put("messages", messages)
+                .put("max_tokens", 256)
+                .put("temperature", 0.1)
+            connection.outputStream.use { output ->
+                output.write(body.toString().toByteArray(StandardCharsets.UTF_8))
+                output.flush()
+            }
+            val status = connection.responseCode
+            if (status !in 200..299) throw IllegalStateException("AI API HTTP $status")
+            val response = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            if (response.length > 64 * 1024) throw IllegalStateException("AI response too large")
+            val content = JSONObject(response).optJSONArray("choices")
+                ?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+            if (content.isBlank()) throw IllegalStateException("AI returned an empty planner response")
+            return content.take(16 * 1024)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun dispatchNodeAction(action: String, payload: JSONObject = JSONObject()) {
+        scope.launch {
+            val node = nodeClient
+            if (node == null || !autonomousMode) {
+                updateNotification("当前机器人没有启动自主 AI 引擎。")
+                return@launch
+            }
+            runCatching { node.request(action, payload) }
+                .onFailure { updateNotification("机器人操作失败：${it.message}".take(120)) }
+        }
+    }
+
     private fun startConnection(config: SynMinecraftBotPolicy.ConnectionConfig) {
         if (autonomousMode) {
             startNodeConnection(config)
