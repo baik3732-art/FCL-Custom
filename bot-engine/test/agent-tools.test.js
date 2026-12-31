@@ -97,3 +97,62 @@ test('use tool equips and activates an AI-selected inventory item, then releases
   assert.equal(deactivated, true)
   assert.equal(result.item, 'minecraft:ender_pearl')
 })
+
+
+test('use action releases the active item when its session is cancelled', async () => {
+  const controller = new AbortController()
+  let activated = false
+  let deactivated = false
+  const item = { name: 'minecraft:bow', type: 261, count: 1 }
+  const bot = {
+    entity: { position: { distanceTo: () => 0 } },
+    inventory: { items: () => [item] },
+    equip: async () => {},
+    activateItem: () => { activated = true },
+    deactivateItem: () => { deactivated = true }
+  }
+
+  const action = executeAgentStep(bot, {
+    tool: 'use',
+    item: 'minecraft:bow',
+    durationMs: 5000
+  }, { signal: controller.signal })
+  setTimeout(() => controller.abort(), 25)
+
+  await assert.rejects(action, /Action cancelled/)
+  assert.equal(activated, true)
+  assert.equal(deactivated, true)
+})
+
+test('move action stops the pathfinder goal and waits for cancellation', async () => {
+  const controller = new AbortController()
+  let rejectPath
+  let goalCleared = false
+  let controlsCleared = false
+  const pathPromise = new Promise((resolve, reject) => { rejectPath = reject })
+  const bot = {
+    entity: { position: { x: 0, y: 64, z: 0 } },
+    pathfinder: {
+      goto: () => pathPromise,
+      setGoal: goal => {
+        if (goal == null) {
+          goalCleared = true
+          rejectPath(new Error('Pathfinder goal cancelled'))
+        }
+      }
+    },
+    clearControlStates: () => { controlsCleared = true }
+  }
+
+  const action = executeAgentStep(bot, {
+    tool: 'move',
+    x: 24,
+    y: 64,
+    z: -8
+  }, { signal: controller.signal })
+  setTimeout(() => controller.abort(), 25)
+
+  await assert.rejects(action, /Action cancelled/)
+  assert.equal(goalCleared, true)
+  assert.equal(controlsCleared, true)
+})
