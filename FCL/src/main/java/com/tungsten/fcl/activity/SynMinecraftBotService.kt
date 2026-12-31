@@ -261,9 +261,13 @@ class SynMinecraftBotService : Service() {
                 if (prompt.isNotBlank()) requestAiPlanner(player, prompt, config)
             }
             "ai_decision_request" -> {
-                val reason = event.optString("reason", "world_observation")
+                val reason = event.optString("reason", "world_update")
                 val observation = event.optJSONObject("observation") ?: JSONObject()
-                requestAiPlanner("SYN观察系统", "请根据世界观察决定是否需要开始或调整任务。原因：$reason。观察数据：${observation.toString().take(9000)}。若背包原木少于8且 wood.nearbyNaturalTree 不为空，优先选择 gather_wood、count=8；不要默认采矿或乱跑。没有可验证目标时待机。", config)
+                requestAiPlanner(
+                    "SYN自主决策",
+                    "你现在需要作为独立 Minecraft 玩家继续自主发展。触发原因：$reason。请基于真实状态决定当前最值得做的目标，返回 action=plan 和一组连贯动作；不要套用固定开局，不要默认一定砍树或挖矿。完成当前目标后还要根据新状态继续规划。遇到动作失败时，利用失败信息改变策略，不要重复盲试。最新观察：${observation.toString().take(9000)}。",
+                    config
+                )
             }
             "nickname_proposed" -> handleNodeNickname(event)
             "disconnected" -> {
@@ -292,7 +296,27 @@ class SynMinecraftBotService : Service() {
                     "，恢复原任务：" + event.optString("resumedMission") + "。"
             )
             "food_missing" -> updateNotification("AI 玩家缺少食物，暂时无法恢复饥饿值。")
-            "planner_applied" -> updateNotification("AI 已完成一次本地任务规划。")
+            "planner_applied" -> updateNotification("AI 已提交新的自主决策。")
+            "autonomous_plan_started" -> {
+                val goal = event.optString("goal", "自主目标")
+                updateState("autonomous_planning", "AI 正在执行自主目标：$goal")
+            }
+            "autonomous_step_started" -> {
+                val step = event.optJSONObject("step") ?: JSONObject()
+                updateNotification("自主执行：${step.optString("tool", "游戏动作")} · ${event.optInt("remaining")} 步待执行")
+            }
+            "autonomous_step_completed" -> {
+                val step = event.optJSONObject("step") ?: JSONObject()
+                updateNotification("动作完成：${step.optString("tool", "游戏动作")} · AI 正在继续执行计划")
+            }
+            "autonomous_step_failed" -> {
+                val step = event.optJSONObject("step") ?: JSONObject()
+                updateNotification("动作受阻：${step.optString("tool", "游戏动作")} · AI 将重新规划")
+            }
+            "autonomous_plan_completed" -> {
+                val goal = event.optString("goal", "当前目标")
+                updateState("connected", "已完成：$goal · 正在评估下一步")
+            }
             else -> Unit
         }
     }
@@ -352,7 +376,7 @@ class SynMinecraftBotService : Service() {
                 File(filesDir, "syn-minecraft-bot-engine/PLANNER_PROMPT.md")
                     .takeIf { it.isFile }?.readText(StandardCharsets.UTF_8)
             }.getOrNull().orEmpty().ifBlank {
-                "你是 Minecraft Java 26.1 服务器里的独立 AI 玩家，没有主人，也不默认跟随任何人。加入后先观察世界并待机，不得因为加入服务器就自动采矿或乱跑；只有根据真实观察数据判断有明确、有用且可执行的目标时才启动任务，没有目标就保持待机，不得编造矿物、生物、物品或路线。任何玩家呼唤你时都可提出任务，但你可以因忙碌、危险或能力不足而简短拒绝。当前任务冲突时不要擅自替换。只输出 JSON，允许 mission/reply/clarify/stop；任务支持 gather_wood、mine、hunt、follow、return_home、survive；gather_wood 用于寻找天然树并通过本地采集执行器砍伐、收集原木，count 范围 1–64，默认 8。follow 只在玩家明确要求时执行。回复通常不超过 20 个中文字。hunt 仅支持 ender_pearl、blaze_rod、bone、string、rotten_flesh，目标数量 1–64。禁止服务器命令和模型指定 PvP 目标。"
+                "你是 SYN 2IR 中的独立 Minecraft Java 26.1 AI 玩家。自主生存与发展是你的核心工作：加入世界后立即根据真实状态制定目标，不要等玩家逐项下令，不要遵循固定砍树/挖矿开局。你负责决定做什么、为什么做以及动作先后；本地执行器只提供采集、制作、熔炼、装备、移动、放置、交互、战斗生物、存储、进食、观察和等待等通用能力。根据世界、背包、装备、血量、饥饿、附近方块和实体调整计划；动作失败要改变策略。只输出 JSON，优先使用 action=plan、goal、steps、reply 格式；也可 reply 或 clarify。只有玩家明确要求停止时才使用 stop。不要编造方块、物品、配方、实体、位置或结果，不要输出服务器命令、原始数据包、JavaScript、Shell 或凭据。attack 只能攻击生物，玩家 PvP 仍由 SYN 单独授权。"
             }
             val context = JSONObject()
                 .put("player", player.take(48))
@@ -408,7 +432,7 @@ class SynMinecraftBotService : Service() {
             val body = JSONObject()
                 .put("model", model)
                 .put("messages", messages)
-                .put("max_tokens", 256)
+                .put("max_tokens", 1024)
                 .put("temperature", 0.1)
             connection.outputStream.use { output ->
                 output.write(body.toString().toByteArray(StandardCharsets.UTF_8))
