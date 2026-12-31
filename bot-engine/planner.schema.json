@@ -119,6 +119,10 @@
               "minimum": 4,
               "maximum": 96,
               "default": 48
+            },
+            "allowDigging": {
+              "type": "boolean",
+              "default": false
             }
           }
         },
@@ -252,6 +256,10 @@
               "minimum": 1,
               "maximum": 8,
               "default": 2
+            },
+            "allowDigging": {
+              "type": "boolean",
+              "default": false
             }
           }
         },
