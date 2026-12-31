@@ -211,7 +211,7 @@ async function craftItem (bot, step, signal) {
 
 async function smeltItem (bot, step, signal) {
   const input = itemInfo(bot, step.item)
-  const furnaceNames = ['furnace', 'blast_furnace']
+  const furnaceNames = ['furnace', 'blast_furnace', 'smoker']
   const furnaceIds = furnaceNames.map(name => bot.registry.blocksByName && bot.registry.blocksByName[name])
     .filter(Boolean).map(block => block.id)
   if (!furnaceIds.length) throw new Error('Furnace blocks are unavailable in this Minecraft registry.')
