@@ -75,6 +75,17 @@ function bounded (promise, timeoutMs, onCancel, signal) {
   })
 }
 
+function cancelAndWait (operation, cancel) {
+  return () => {
+    let cleanup
+    try { cleanup = typeof cancel === 'function' ? cancel() : undefined } catch (_) { cleanup = undefined }
+    return Promise.all([
+      Promise.resolve(cleanup).catch(() => undefined),
+      Promise.resolve(operation).catch(() => undefined)
+    ])
+  }
+}
+
 function integerCoordinate (value) {
   const n = Number(value)
   if (!Number.isFinite(n) || !Number.isInteger(n) || Math.abs(n) > 30000000) {
@@ -188,9 +199,11 @@ async function craftItem (bot, step, signal) {
   const recipe = recipes[0]
   const outputPerCraft = Math.max(1, Number(recipe.result && recipe.result.count) || 1)
   const craftCount = Math.max(1, Math.ceil(step.count / outputPerCraft))
-  await bounded(bot.craft(recipe, craftCount, recipe.requiresTable ? table : null), 45000, () => {
+  const operation = bot.craft(recipe, craftCount, recipe.requiresTable ? table : null)
+  await bounded(operation, 45000, cancelAndWait(operation, () => {
     try { bot.stopDigging() } catch (_) {}
-  }, signal)
+    try { if (bot.currentWindow) bot.closeWindow(bot.currentWindow) } catch (_) {}
+  }), signal)
   return { tool: 'craft', item: step.item, requested: step.count, crafts: craftCount }
 }
 
@@ -206,12 +219,19 @@ async function smeltItem (bot, step, signal) {
     ? bot.inventory.items().find(item => item.name === step.fuel)
     : FUEL_PRIORITY.map(name => bot.inventory.items().find(item => item.name === name)).find(Boolean)
   if (!fuel) throw new Error(step.fuel ? 'Selected furnace fuel is not in inventory: ' + step.fuel : 'No usable furnace fuel is in the inventory.')
-  const furnace = await bounded(bot.openFurnace(furnaceBlock), 15000, () => {
-    try { bot.closeWindow() } catch (_) {}
-  }, signal)
+  const opening = bot.openFurnace(furnaceBlock)
+  const furnace = await bounded(opening, 15000, cancelAndWait(opening, () => {
+    try { if (bot.currentWindow) bot.closeWindow(bot.currentWindow) } catch (_) {}
+  }), signal)
   try {
-    await bounded(furnace.putInput(input.id, null, step.count), 12000, () => {}, signal)
-    await bounded(furnace.putFuel(fuel.type, null, Math.max(1, Math.ceil(step.count / 8))), 12000, () => {}, signal)
+    const putInput = furnace.putInput(input.id, null, step.count)
+    await bounded(putInput, 12000, cancelAndWait(putInput, () => {
+      try { bot.closeWindow(furnace) } catch (_) {}
+    }), signal)
+    const putFuel = furnace.putFuel(fuel.type, null, Math.max(1, Math.ceil(step.count / 8)))
+    await bounded(putFuel, 12000, cancelAndWait(putFuel, () => {
+      try { bot.closeWindow(furnace) } catch (_) {}
+    }), signal)
     const deadline = Date.now() + Math.min(240000, 30000 + step.count * 12000)
     while (Date.now() < deadline) {
       if (signal && signal.aborted) throw new Error('Action cancelled.')
@@ -219,7 +239,10 @@ async function smeltItem (bot, step, signal) {
       if (!remaining) {
         const output = furnace.outputItem()
         if (output) {
-          const result = await bounded(furnace.takeOutput(), 12000, () => {}, signal)
+          const takeOutput = furnace.takeOutput()
+          const result = await bounded(takeOutput, 12000, cancelAndWait(takeOutput, () => {
+            try { bot.closeWindow(furnace) } catch (_) {}
+          }), signal)
           return { tool: 'smelt', input: step.item, output: result && result.name || null, count: result && result.count || 0 }
         }
       }
@@ -228,21 +251,23 @@ async function smeltItem (bot, step, signal) {
     }
     throw new Error('Smelting did not finish before the action deadline.')
   } finally {
-    try { furnace.close() } catch (_) {}
+    try { bot.closeWindow(furnace) } catch (_) {}
   }
 }
 
 async function equipItem (bot, step, signal) {
   const item = bot.inventory.items().find(entry => entry.name === step.item)
   if (!item) throw new Error('Item is not in inventory: ' + step.item)
-  await bounded(bot.equip(item, step.slot || 'hand'), 12000, () => {}, signal)
+  const operation = bot.equip(item, step.slot || 'hand')
+  await bounded(operation, 12000, cancelAndWait(operation), signal)
   return { tool: 'equip', item: step.item, slot: step.slot || 'hand' }
 }
 
 async function useItem (bot, step, signal) {
   const item = bot.inventory.items().find(entry => entry.name === step.item)
   if (!item) throw new Error('Item is not in inventory: ' + step.item)
-  await bounded(bot.equip(item, 'hand'), 10000, () => {}, signal)
+  const equip = bot.equip(item, 'hand')
+  await bounded(equip, 10000, cancelAndWait(equip), signal)
   try {
     bot.activateItem()
     await delay(step.durationMs, signal)
@@ -260,10 +285,11 @@ async function moveTo (bot, step, signal) {
   const { GoalNear } = require('mineflayer-pathfinder').goals
   const radius = step.radius || 2
   const goal = new GoalNear(x, y, z, radius)
-  await bounded(bot.pathfinder.goto(goal), 90000, () => {
+  const operation = bot.pathfinder.goto(goal)
+  await bounded(operation, 90000, cancelAndWait(operation, () => {
     try { bot.pathfinder.setGoal(null) } catch (_) {}
     try { bot.clearControlStates() } catch (_) {}
-  }, signal)
+  }), signal)
   return { tool: 'move', position: { x, y, z } }
 }
 
@@ -290,10 +316,12 @@ async function placeBlock (bot, step, signal) {
     break
   }
   if (!reference || !face) throw new Error('No solid adjacent block can support placement.')
-  await bounded(bot.equip(item, 'hand'), 10000, () => {}, signal)
-  await bounded(bot.placeBlock(reference, face), 15000, () => {
+  const equip = bot.equip(item, 'hand')
+  await bounded(equip, 10000, cancelAndWait(equip), signal)
+  const placement = bot.placeBlock(reference, face)
+  await bounded(placement, 15000, cancelAndWait(placement, () => {
     try { bot.clearControlStates() } catch (_) {}
-  }, signal)
+  }), signal)
   return { tool: 'place', item: step.item, position: { x, y, z } }
 }
 
@@ -306,11 +334,12 @@ async function attackMob (bot, step, signal) {
     .sort((a, b) => a.distance - b.distance)[0]
   if (!target) throw new Error('No matching mob is currently visible: ' + targetName)
   if (targetName === 'creeper' && target.distance <= 8) throw new Error('A creeper is too close for a melee approach; retreat first.')
-  await bounded(bot.pvp.attack(target.entity), 60000, () => {
+  const operation = bot.pvp.attack(target.entity)
+  await bounded(operation, 60000, cancelAndWait(operation, () => {
     try { bot.pvp.stop() } catch (_) {}
     try { bot.pvp.forceStop() } catch (_) {}
     try { bot.pathfinder.setGoal(null) } catch (_) {}
-  }, signal)
+  }), signal)
   return { tool: 'attack', target: targetName, distance: Number(target.distance.toFixed(1)) }
 }
 
@@ -319,7 +348,10 @@ async function interactBlock (bot, step, signal) {
   if (!blockInfo || !Number.isInteger(blockInfo.id)) throw new Error('Unknown block to interact with: ' + step.block)
   const block = bot.findBlock({ matching: blockInfo.id, maxDistance: 6, count: 1 })
   if (!block) throw new Error('The requested block is not nearby: ' + step.block)
-  await bounded(bot.activateBlock(block), 12000, () => {}, signal)
+  const operation = bot.activateBlock(block)
+  await bounded(operation, 12000, cancelAndWait(operation, () => {
+    try { if (bot.currentWindow) bot.closeWindow(bot.currentWindow) } catch (_) {}
+  }), signal)
   return { tool: 'interact', block: step.block }
 }
 
@@ -329,18 +361,24 @@ async function depositItems (bot, step, signal) {
     .filter(Boolean).map(block => block.id)
   const chest = chestIds.length ? bot.findBlock({ matching: chestIds, maxDistance: 6, count: 1 }) : null
   if (!chest) throw new Error('No nearby chest or barrel is available.')
-  const container = await bounded(bot.openContainer(chest), 12000, () => {}, signal)
+  const opening = bot.openContainer(chest)
+  const container = await bounded(opening, 12000, cancelAndWait(opening, () => {
+    try { if (bot.currentWindow) bot.closeWindow(bot.currentWindow) } catch (_) {}
+  }), signal)
   const selected = new Set(step.items)
   let deposited = 0
   try {
     for (const item of bot.inventory.items()) {
       if (signal && signal.aborted) throw new Error('Action cancelled.')
       if (selected.size ? !selected.has(item.name) : !policy.isStorableItem(item.name)) continue
-      await bounded(container.deposit(item.type, item.metadata, item.count), 12000, () => {}, signal)
+      const operation = container.deposit(item.type, item.metadata, item.count)
+      await bounded(operation, 12000, cancelAndWait(operation, () => {
+        try { bot.closeWindow(container) } catch (_) {}
+      }), signal)
       deposited += item.count
     }
   } finally {
-    try { container.close() } catch (_) {}
+    try { bot.closeWindow(container) } catch (_) {}
   }
   return { tool: 'deposit', deposited }
 }
@@ -372,24 +410,32 @@ async function withdrawItem (bot, step, signal) {
   const chest = chestIds.length ? bot.findBlock({ matching: chestIds, maxDistance: 6, count: 1 }) : null
   if (!chest) throw new Error('No nearby chest or barrel is available.')
   const item = itemInfo(bot, step.item)
-  const container = await bounded(bot.openContainer(chest), 12000, () => {}, signal)
+  const opening = bot.openContainer(chest)
+  const container = await bounded(opening, 12000, cancelAndWait(opening, () => {
+    try { if (bot.currentWindow) bot.closeWindow(bot.currentWindow) } catch (_) {}
+  }), signal)
   try {
-    const result = await bounded(container.withdraw(item.id, null, step.count), 12000, () => {}, signal)
+    const operation = container.withdraw(item.id, null, step.count)
+    const result = await bounded(operation, 12000, cancelAndWait(operation, () => {
+      try { bot.closeWindow(container) } catch (_) {}
+    }), signal)
     return { tool: 'withdraw', item: step.item, count: result && result.count ? result.count : step.count }
   } finally {
-    try { container.close() } catch (_) {}
+    try { bot.closeWindow(container) } catch (_) {}
   }
 }
 
 async function fishForFood (bot, step, signal) {
   const rod = bot.inventory.items().find(item => item.name === 'fishing_rod')
   if (!rod) throw new Error('A fishing rod is not available in inventory.')
-  await bounded(bot.equip(rod, 'hand'), 10000, () => {}, signal)
+  const equip = bot.equip(rod, 'hand')
+  await bounded(equip, 10000, cancelAndWait(equip), signal)
   const timeout = Math.max(15000, Math.min(180000, step.maxWaitSeconds * 1000))
-  await bounded(bot.fish(), timeout, () => {
+  const operation = bot.fish()
+  await bounded(operation, timeout, cancelAndWait(operation, () => {
     try { bot.deactivateItem() } catch (_) {}
     try { bot.clearControlStates() } catch (_) {}
-  }, signal)
+  }), signal)
   return { tool: 'fish', food: bot.inventory.items().filter(item => /^(?:cod|salmon|tropical_fish|pufferfish)$/.test(item.name)).reduce((total, item) => total + item.count, 0) }
 }
 
@@ -398,10 +444,12 @@ async function eatFood (bot, step, signal) {
     ? bot.inventory.items().find(item => item.name === step.item)
     : bot.inventory.items().find(item => policy.FOOD_ITEMS.has(item.name))
   if (!food) throw new Error(step.item ? 'Selected food is not in inventory: ' + step.item : 'No known food item is available in inventory.')
-  await bounded(bot.equip(food, 'hand'), 10000, () => {}, signal)
-  await bounded(bot.consume(), 20000, () => {
+  const equip = bot.equip(food, 'hand')
+  await bounded(equip, 10000, cancelAndWait(equip), signal)
+  const operation = bot.consume()
+  await bounded(operation, 20000, cancelAndWait(operation, () => {
     try { bot.deactivateItem() } catch (_) {}
-  }, signal)
+  }), signal)
   return { tool: 'eat', item: food.name, food: bot.food }
 }
 
@@ -411,7 +459,8 @@ async function lookAt (bot, step, signal) {
   const z = Number(step.z)
   if (![x, y, z].every(Number.isFinite)) throw new Error('Look target must contain finite coordinates.')
   const target = new bot.entity.position.constructor(x, y, z)
-  await bounded(bot.lookAt(target, true), 10000, () => {}, signal)
+  const operation = bot.lookAt(target, true)
+  await bounded(operation, 10000, cancelAndWait(operation), signal)
   return { tool: 'look', position: { x, y, z } }
 }
 
