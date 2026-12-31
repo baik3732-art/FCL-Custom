@@ -291,6 +291,24 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
+            "tool"
+          ],
+          "properties": {
+            "tool": {
+              "const": "pickup"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16,
+              "default": 8
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
             "tool",
             "item",
             "count"
