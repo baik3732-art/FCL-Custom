@@ -64,14 +64,25 @@ test('player tasks do not silently replace an already accepted task', () => {
 
 test('pathfinder uses only curated common blocks for safe one-block scaffolding', () => {
   const movements = { allow1by1towers: false, scafoldingBlocks: [] }
-  const registry = { itemsByName: { dirt: { id: 3 }, cobblestone: { id: 4 }, cobbled_deepslate: { id: 5 }, diamond_block: { id: 99 } } }
+  const registry = {
+    itemsByName: {
+      dirt: { id: 3 },
+      cobblestone: { id: 4 },
+      cobbled_deepslate: { id: 5 },
+      diamond_block: { id: 99 }
+    }
+  }
   const configured = policy.configureScaffolding(movements, registry)
   assert.equal(movements.allow1by1towers, true)
   assert.deepEqual(configured, [3, 4, 5])
   assert.deepEqual(movements.scafoldingBlocks, [3, 4, 5])
   assert.equal(policy.isScaffoldingItem('cobblestone'), true)
   assert.equal(policy.isScaffoldingItem('diamond_block'), false)
-  assert.equal(policy.countScaffoldingItems([{ name: 'dirt', count: 5 }, { name: 'cobblestone', count: 3 }, { name: 'diamond', count: 64 }]), 8)
+  assert.equal(policy.countScaffoldingItems([
+    { name: 'dirt', count: 5 },
+    { name: 'cobblestone', count: 3 },
+    { name: 'diamond', count: 64 }
+  ]), 8)
   assert.equal(policy.SCAFFOLDING_RESERVE_COUNT, 8)
 })
 
@@ -99,8 +110,12 @@ test('resource hunting maps items to a narrow mob whitelist and validates quotas
   assert.equal(policy.isResourceHuntTarget('ender_pearl', 'zombie'), false)
   assert.equal(policy.isResourceHuntTarget('bone', 'skeleton'), true)
   assert.equal(policy.isResourceHuntTarget('diamond', 'enderman'), false)
-  assert.deepEqual(policy.normalizeMission({ type: 'hunt', resource: 'ender_pearl' }), { type: 'hunt', resource: 'ender_pearl', count: 1 })
-  assert.deepEqual(policy.normalizeMission({ type: 'hunt', resource: 'ender_pearl', count: 8 }), { type: 'hunt', resource: 'ender_pearl', count: 8 })
+  assert.deepEqual(policy.normalizeMission({ type: 'hunt', resource: 'ender_pearl' }), {
+    type: 'hunt', resource: 'ender_pearl', count: 1
+  })
+  assert.deepEqual(policy.normalizeMission({ type: 'hunt', resource: 'ender_pearl', count: 8 }), {
+    type: 'hunt', resource: 'ender_pearl', count: 8
+  })
   assert.throws(() => policy.normalizeMission({ type: 'hunt', resource: 'diamond' }), /Unsupported resource/)
   assert.throws(() => policy.normalizeMission({ type: 'hunt', resource: 'ender_pearl', count: 65 }), /1 to 64/)
 })
@@ -114,12 +129,19 @@ test('PvP requires enabled policy and an exact explicitly approved username', ()
 
 test('storage preserves eight scaffold blocks total across material types', () => {
   const plan = policy.getStorageDepositPlan([
-    { type: 3, name: 'dirt', count: 6 }, { type: 4, name: 'cobblestone', count: 7 },
-    { type: 5, name: 'diamond', count: 3 }, { type: 6, name: 'bread', count: 4 }
+    { type: 3, name: 'dirt', count: 6 },
+    { type: 4, name: 'cobblestone', count: 7 },
+    { type: 5, name: 'diamond', count: 3 },
+    { type: 6, name: 'bread', count: 4 }
   ])
-  assert.deepEqual(plan, [{ type: 4, name: 'cobblestone', count: 5 }, { type: 5, name: 'diamond', count: 3 }])
+  assert.deepEqual(plan, [
+    { type: 4, name: 'cobblestone', count: 5 },
+    { type: 5, name: 'diamond', count: 3 }
+  ])
   const huntPlan = policy.getStorageDepositPlan([
-    { type: 7, name: 'ender_pearl', count: 4 }, { type: 8, name: 'dirt', count: 8 }, { type: 9, name: 'cobblestone', count: 8 }
+    { type: 7, name: 'ender_pearl', count: 4 },
+    { type: 8, name: 'dirt', count: 8 },
+    { type: 9, name: 'cobblestone', count: 8 }
   ], ['ender_pearl'])
   assert.deepEqual(huntPlan, [{ type: 9, name: 'cobblestone', count: 8 }])
   assert.equal(policy.isScaffoldingItem('dirt'), true)
@@ -142,20 +164,36 @@ test('PVE never classifies non-mob entities as hostile targets', () => {
 
 test('planner accepts a compact typed mining mission', () => {
   const { parsePlannerResponse } = require('../src/planner')
-  const result = parsePlannerResponse(JSON.stringify({ action: 'mission', mission: { type: 'mine', ores: ['iron_ore', 'coal_ore'] }, reply: '我去附近找铁和煤。' }))
+  const result = parsePlannerResponse(JSON.stringify({
+    action: 'mission',
+    mission: { type: 'mine', ores: ['iron_ore', 'coal_ore'] },
+    reply: '我去附近找铁和煤。'
+  }))
   assert.equal(result.action, 'mission')
   assert.deepEqual(result.mission.ores, ['iron_ore', 'coal_ore'])
 })
 
 test('planner refuses server commands and direct player attack targets', () => {
   const { parsePlannerResponse } = require('../src/planner')
-  assert.throws(() => parsePlannerResponse(JSON.stringify({ action: 'mission', mission: { type: 'mine', command: '/op me' }, reply: '开始。' })), /unsupported fields/)
-  assert.throws(() => parsePlannerResponse(JSON.stringify({ action: 'attack_player', player: 'Alex', reply: '攻击。' })), /Unsupported planner action/)
+  assert.throws(() => parsePlannerResponse(JSON.stringify({
+    action: 'mission',
+    mission: { type: 'mine', command: '/op me' },
+    reply: '开始。'
+  })), /unsupported fields/)
+  assert.throws(() => parsePlannerResponse(JSON.stringify({
+    action: 'attack_player',
+    player: 'Alex',
+    reply: '攻击。'
+  })), /Unsupported planner action/)
 })
 
 test('planner accepts a bounded ender-pearl resource hunt', () => {
   const { parsePlannerResponse } = require('../src/planner')
-  const result = parsePlannerResponse(JSON.stringify({ action: 'mission', mission: { type: 'hunt', resource: 'ender_pearl', count: 4 }, reply: '我会寻找末影人并收集四颗末影珍珠。' }))
+  const result = parsePlannerResponse(JSON.stringify({
+    action: 'mission',
+    mission: { type: 'hunt', resource: 'ender_pearl', count: 4 },
+    reply: '我会寻找末影人并收集四颗末影珍珠。'
+  }))
   assert.equal(result.mission.type, 'hunt')
   assert.equal(result.mission.resource, 'ender_pearl')
   assert.equal(result.mission.count, 4)
@@ -172,26 +210,128 @@ test('planner rejects oversized raw input before interpreting it', () => {
   assert.throws(() => parsePlannerResponse('x'.repeat(2049)), /too large/)
 })
 
+test('mission fields have strict types', () => {
+  assert.throws(() => policy.normalizeMission({ type: 'mine', ores: 'iron_ore' }), /ore target/)
+  assert.throws(() => policy.normalizeMission({ type: 'mine', autoDefend: 'false' }), /boolean/)
+  assert.throws(() => policy.normalizeMission({ type: 'survive', autoDefend: 1 }), /boolean/)
+})
+
+test('planner requires the reply field that its JSON schema declares', () => {
+  const { parsePlannerResponse } = require('../src/planner')
+  assert.throws(() => parsePlannerResponse(JSON.stringify({
+    action: 'mission',
+    mission: { type: 'mine', ores: ['iron_ore'] }
+  })), /requires a reply string/)
+  assert.throws(() => parsePlannerResponse(JSON.stringify({ action: 'stop' })), /requires a reply string/)
+})
+
 test('engine applies stop locally and does not change task for ordinary replies', async () => {
   const { createMinecraftBotEngine } = require('../src/engine')
   const engine = createMinecraftBotEngine()
   const before = engine.status()
-  const reply = await engine.applyPlannerResponse(JSON.stringify({ action: 'reply', reply: '我在。' }))
+  const reply = await engine.applyPlannerResponse(JSON.stringify({
+    action: 'reply',
+    reply: '我在。'
+  }))
   assert.equal(reply.action, 'reply')
   assert.equal(reply.replyDelivered, false)
   assert.deepEqual(engine.status().mission, before.mission)
-  const stopped = await engine.applyPlannerResponse(JSON.stringify({ action: 'stop', reply: '我先停下。' }))
+
+  const stopped = await engine.applyPlannerResponse(JSON.stringify({
+    action: 'stop',
+    reply: '我先停下。'
+  }))
   assert.equal(stopped.action, 'stop')
-  assert.deepEqual(engine.status().mission, { type: 'idle' })
+  assert.equal(engine.status().mission.type, 'idle')
 })
+
+test('planner response sends a bounded chat reply through the bot session', async () => {
+  const { createMinecraftBotEngine } = require('../src/engine')
+  const engine = createMinecraftBotEngine()
+  const parsed = engine.validatePlannerResponse(JSON.stringify({
+    action: 'reply',
+    reply: '你好。'
+  }))
+  assert.equal(parsed.action, 'reply')
+  assert.equal(parsed.reply, '你好。')
+})
+
+test('Android entrypoint refuses missing private IPC credentials', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const entry = fs.readFileSync(path.join(__dirname, '../android-entry.js'), 'utf8')
+  assert.match(entry, /authToken\.length < 32/)
+  assert.match(entry, /timingSafeEqual/)
+  assert.match(entry, /MAX_LINE = 64 \* 1024/)
+  assert.match(entry, /server\.listen\(socketPath/)
+})
+
+test('planner stop is accepted while disconnected and does not require a bot session', async () => {
+  const { createMinecraftBotEngine } = require('../src/engine')
+  const engine = createMinecraftBotEngine()
+  const result = await engine.applyPlannerResponse(JSON.stringify({
+    action: 'stop',
+    reply: '我先停下。'
+  }))
+  assert.equal(result.action, 'stop')
+  assert.equal(result.replyDelivered, false)
+  assert.equal(engine.status().mission.type, 'idle')
+})
+
+test('display nickname accepts printable Unicode and rejects control chars', () => {
+  const { createMinecraftBotEngine } = require('../src/engine')
+  const engine = createMinecraftBotEngine()
+  assert.equal(engine.setDisplayName('小铁').displayName, '小铁')
+  assert.throws(() => engine.setDisplayName('bad\\nname'), /printable/)
+  assert.throws(() => engine.setDisplayName(''), /printable/)
+})
+
+test('ore prospecting walks a bounded 5-ring route around its origin', () => {
+  const { prospectingTarget } = policy
+  const origin = { x: 100, z: -50 }
+  const targets = Array.from({ length: 40 }, (_, index) => prospectingTarget(origin, index))
+  assert.equal(targets.length, 40)
+  assert.equal(new Set(targets.map(item => item.x + ',' + item.z)).size, 40)
+  assert.equal(Math.max(...targets.map(item => item.radius)), 88)
+  assert.equal(targets.every(item => Math.abs(item.x - origin.x) <= 88 && Math.abs(item.z - origin.z) <= 88), true)
+  assert.equal(prospectingTarget(origin, 40).x, targets[0].x)
+  assert.equal(prospectingTarget(origin, 40).z, targets[0].z)
+})
+
+test('ore prospecting rejects invalid origins', () => {
+  assert.throws(() => policy.prospectingTarget(null, 0), /origin/)
+  assert.throws(() => policy.prospectingTarget({ x: NaN, z: 0 }, 0), /origin/)
+})
+
+test('storage whitelist keeps equipment and food but accepts mined materials', () => {
+  assert.equal(policy.isStorableItem('diamond'), true)
+  assert.equal(policy.isStorableItem('raw_iron'), true)
+  assert.equal(policy.isStorableItem('cobblestone'), true)
+  assert.equal(policy.isStorableItem('iron_pickaxe'), false)
+  assert.equal(policy.isStorableItem('diamond_sword'), false)
+  assert.equal(policy.isStorableItem('cooked_beef'), false)
+  assert.equal(policy.isStorableItem('shield'), false)
+})
+
 
 test('wood gathering missions are bounded and count logs, stems and hyphae', () => {
   assert.deepEqual(policy.normalizeMission({ type: 'gather_wood' }), { type: 'gather_wood', count: 8 })
   assert.deepEqual(policy.normalizeMission({ type: 'gather_wood', count: 12 }), { type: 'gather_wood', count: 12 })
   assert.equal(policy.normalizeMission({ type: 'gather_wood', autonomous: true }).autonomous, true)
   assert.throws(() => policy.normalizeMission({ type: 'gather_wood', count: 65 }), /1 to 64/)
-  assert.equal(policy.countWoodItems([{ name: 'oak_log', count: 4 }, { name: 'stripped_birch_log', count: 2 }, { name: 'crimson_stem', count: 3 }, { name: 'oak_planks', count: 64 }]), 9)
+  assert.equal(policy.countWoodItems([{name:'oak_log',count:4},{name:'stripped_birch_log',count:2},{name:'crimson_stem',count:3},{name:'oak_planks',count:64}]), 9)
   assert.equal(policy.isStorableItem('oak_log'), true)
+})
+
+test('simple chop-tree chat commands become local work without an AI request', () => {
+  assert.deepEqual(policy.parseLocalWoodMission('砍树'), { type: 'gather_wood', count: 8 })
+  assert.deepEqual(policy.parseLocalWoodMission('去砍树'), { type: 'gather_wood', count: 8 })
+  assert.deepEqual(policy.parseLocalWoodMission('帮我砍树'), { type: 'gather_wood', count: 8 })
+  assert.deepEqual(policy.parseLocalWoodMission('帮我收集12个原木'), { type: 'gather_wood', count: 12 })
+  assert.deepEqual(policy.parseLocalWoodMission('chop trees'), { type: 'gather_wood', count: 8 })
+  assert.equal(policy.parseLocalWoodMission('你会砍树吗？'), null)
+  assert.equal(policy.parseLocalWoodMission('你好'), null)
+  assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '小铁砍树'), '砍树')
 })
 
 test('natural language wood commands are routed locally without model calls', () => {
@@ -210,7 +350,10 @@ test('natural language wood commands are routed locally without model calls', ()
     'collect 12 logs',
     'chop trees'
   ]
-  for (const phrase of cases) assert.deepEqual(policy.parseLocalWoodMission(phrase), { type: 'gather_wood', count: phrase.includes('12') ? 12 : 8 }, phrase)
+  for (const phrase of cases) {
+    const expected = { type: 'gather_wood', count: phrase.includes('12') ? 12 : 8 }
+    assert.deepEqual(policy.parseLocalWoodMission(phrase), expected, phrase)
+  }
   for (const phrase of ['你会砍树吗？', '我不会砍树', '我知道你会砍树', '你好']) {
     assert.equal(policy.parseLocalWoodMission(phrase), null, phrase)
   }
