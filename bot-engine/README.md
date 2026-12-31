@@ -69,3 +69,12 @@ When no target ore is visible within 48 blocks, the local engine now walks a bou
 ## Base storage loop
 
 When a mine mission has one or fewer empty inventory slots and a base position has been saved, the local engine returns to that position and searches within 8 blocks for a chest, trapped chest or barrel. It deposits only an explicit mined-material whitelist (ores, raw materials, common mined blocks and drops). Food, armor, tools, weapons and unknown items are never deposited. A missing/full container pauses the mission and reports the reason; it never throws items on the ground. After successful storage with free slots available, ore scanning and prospecting resume from the base. Automatic chest crafting/placement is not included.
+
+
+## AI-led autonomous player (1.3.12.10)
+
+The bot starts a model decision immediately after spawn and respawn. The model chooses the survival or development goal from the live world state, then submits a short sequence of general Mineflayer actions. The engine does not hard-code a starter tree/mining route.
+
+Available capabilities are exposed as general actions (collect, craft, smelt, equip, move, place, attack mobs, interact, deposit, eat, look, wait). Each action uses the current registry and observed world; the result or failure is emitted back to SYN so the model can re-plan. The plan queue is continuously replenished after a goal completes. Action cancellation, per-action timeouts and entity checks are execution reliability measures, not a fixed survival progression.
+
+This is still an experimental agent capability. Real gameplay quality, long sessions, food acquisition, safe navigation, crafting-table/furnace placement, storage use, server anti-cheat compatibility and device resource use require testing in an authorized Java 26.1 world.
