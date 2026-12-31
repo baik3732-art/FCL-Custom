@@ -43,8 +43,16 @@ const STORABLE_ITEMS = new Set([
   'ender_pearl', 'blaze_rod', 'bone', 'string', 'rotten_flesh'
 ])
 
+function isWoodItemName (itemName) {
+  return /_(?:log|stem|hyphae)$/.test(String(itemName || '').toLowerCase())
+}
+function countWoodItems (items) {
+  if (!Array.isArray(items)) return 0
+  return items.reduce((total, item) => total + (isWoodItemName(item && item.name) && Number.isFinite(Number(item.count)) ? Number(item.count) : 0), 0)
+}
 function isStorableItem (itemName) {
-  return STORABLE_ITEMS.has(String(itemName || '').toLowerCase())
+  const name = String(itemName || '').toLowerCase()
+  return STORABLE_ITEMS.has(name) || isWoodItemName(name)
 }
 
 const FOOD_ITEMS = new Set([
@@ -135,6 +143,7 @@ function normalizeMission (input) {
   const type = String(input.type || '').trim().toLowerCase()
   const allowedKeys = {
     idle: ['type'],
+    gather_wood: ['type', 'count', 'autonomous'],
     mine: ['type', 'ores', 'autoDefend', 'autonomous'],
     hunt: ['type', 'resource', 'count'],
     follow: ['type', 'player'],
@@ -144,6 +153,14 @@ function normalizeMission (input) {
   if (!allowedKeys) throw new Error('Unsupported mission type.')
   if (Object.keys(input).some(key => !allowedKeys.includes(key))) {
     throw new Error('Mission contains unsupported fields.')
+  }
+  if (type === 'gather_wood') {
+    if (input.autonomous != null && typeof input.autonomous !== 'boolean') throw new Error('autonomous must be a boolean.')
+    const count = input.count == null ? 8 : Number(input.count)
+    if (!Number.isInteger(count) || count < 1 || count > 64) throw new Error('Wood-gathering count must be an integer from 1 to 64.')
+    const mission = { type, count }
+    if (input.autonomous === true) mission.autonomous = true
+    return mission
   }
   if (type === 'mine') {
     if (input.ores != null && !Array.isArray(input.ores)) {
@@ -191,7 +208,7 @@ function normalizeMission (input) {
   return { type }
 }
 
-const ADDRESS_CONTINUATION_STARTS = new Set(Array.from('你我他在干吗嘛呢会能可怎为帮请去来回看听跟挖打做找吃拿给问说有没想要别快这那'))
+const ADDRESS_CONTINUATION_STARTS = new Set(Array.from('你我他在干吗嘛呢会能可怎为帮请去来回看听跟挖砍伐打做找吃拿给问说有没想要别快这那'))
 const ADDRESS_SEPARATORS = /^[\s，,:：、。！？!?；;]+/u
 const ADDRESS_TRAILING_SEPARATORS = /[\s，,:：、。！？!?；;]+$/u
 
@@ -232,6 +249,20 @@ function extractAddressedPrompt (username, displayName, message) {
     }
   }
   return null
+}
+
+function parseLocalWoodMission (prompt) {
+  const text = String(prompt || '').trim().replace(/[，。！？!?；;]+/g, ' ').replace(/\s+/g, ' ')
+  if (!text || text.length > 120) return null
+  const chop = text.match(/^(?:(?:你|请|帮我|给我|现在|马上|去)\s*)*(?:砍树|伐木|砍伐树木|找树砍|chop(?:\s+trees?)?|cut\s+down\s+trees?)(?:\s*(\d{1,2})\s*(?:个|根|块)?(?:原木|木头|木材|logs?|wood)?)?$/i)
+  if (chop) {
+    const count = chop[1] == null ? 8 : Number(chop[1])
+    return Number.isInteger(count) && count >= 1 && count <= 64 ? { type: 'gather_wood', count } : null
+  }
+  const collect = text.match(/^(?:(?:你|请|帮我|给我)\s*)*(?:收集|采集)\s*(?:(\d{1,2})\s*(?:个|根|块)?\s*)?(?:原木|木头|木材|wood|logs?)(?:\s*(\d{1,2}))?$/i)
+  if (!collect) return null
+  const count = collect[1] == null ? (collect[2] == null ? 8 : Number(collect[2])) : Number(collect[1])
+  return Number.isInteger(count) && count >= 1 && count <= 64 ? { type: 'gather_wood', count } : null
 }
 
 function isHostileMob (entity) {
@@ -300,14 +331,14 @@ function survivalPriority ({ health, food, emptySlots, creeperDistance, hostileD
   if (Number.isFinite(hostileDistance) && hostileDistance <= 9) return 'defend'
   if (Number.isFinite(food) && food <= 12) return 'eat'
   if (Number.isFinite(emptySlots) && emptySlots <= 1) return 'inventory_full'
-  if (mission && (mission.type === 'mine' || mission.type === 'survive')) return 'work'
+  if (mission && ['mine', 'gather_wood', 'survive'].includes(mission.type)) return 'work'
   return 'idle'
 }
 
 module.exports = {
   DEFAULT_ORES, FOOD_ITEMS, STORABLE_ITEMS, TARGET_VERSION, RESOURCE_HUNT_TARGETS,
   SCAFFOLDING_ITEMS, SCAFFOLDING_RESERVE_COUNT, SCAFFOLDING_SOURCE_BLOCKS,
-  canAcceptPlayerMission, configureScaffolding, countScaffoldingItems, extractAddressedPrompt,
+  canAcceptPlayerMission, configureScaffolding, countScaffoldingItems, countWoodItems, extractAddressedPrompt,
   getStorageDepositPlan, isExplicitPlayerTarget, isHostileMob, isMobThreat, isResourceHuntTarget,
-  isScaffoldingItem, isStorableItem, normalizeMission, prospectingTarget, survivalPriority, validateConnection
+  isScaffoldingItem, isStorableItem, isWoodItemName, normalizeMission, parseLocalWoodMission, prospectingTarget, survivalPriority, validateConnection
 }

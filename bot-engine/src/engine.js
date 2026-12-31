@@ -1,6 +1,7 @@
 'use strict'
 
 const policy = require('./policy')
+const treeSkills = require('./tree')
 
 const LOOP_MS = 1000
 const ORE_SCAN_MS = 6500
@@ -34,6 +35,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let lastHuntScan = 0
   let lastScaffoldingGatherAt = 0
   let lastAiDecisionAt = 0
+  let lastWoodScan = 0
+  let woodCollectedThisMission = 0
+  let pendingWoodTree = null
+  let woodRetryCount = 0
+  const failedWoodTrees = new Map()
 
   function emit (type, detail = {}) {
     try { onEvent({ type, at: Date.now(), ...detail }) } catch (_) {}
@@ -65,7 +71,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   async function restoreSuspendedMission (eventType, detail = {}) {
     const restored = resumeMission || defaultAutonomousMission()
     resumeMission = null
-    await setMission(restored)
+    await setMission(restored, { preserveWoodProgress: true })
     emit(eventType, { ...detail, resumedMission: restored.type })
     return restored
   }
@@ -85,6 +91,17 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (bot && bot.pvp && bot.pvp.target) {
       try { await bot.pvp.stop() } catch (_) { bot.pvp.forceStop() }
     }
+  }
+
+  async function handleLocalWoodRequest (player, task) {
+    if (mission.type === 'gather_wood') { if (bot && bot.entity) sendChat('我正在砍树，收集完成后再接收新任务。'); return false }
+    if (!policy.canAcceptPlayerMission(mission, task)) {
+      emit('mission_declined', { currentMission: mission.type, requestedMission: task.type, player })
+      if (bot && bot.entity) sendChat('我正忙着当前任务，完成后再处理。')
+      return false
+    }
+    try { await setMission(task); sendChat('好，我去寻找附近的天然树并收集原木。'); emit('local_mission_started', { player, mission: task }); return true }
+    catch (error) { emit('action_error', { action: 'gather_wood', message: String(error && error.message || error).slice(0, 200) }); if (bot && bot.entity) sendChat('我暂时无法开始砍树：' + String(error && error.message || error).slice(0, 80)); return false }
   }
 
   function connect (config) {
@@ -136,7 +153,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       resumeMission = null
       lastAiDecisionAt = Date.now()
       setState('idle', { username: bot.username, version: bot.version, awaitingModelDecision: true, force: true })
-      emit('ai_decision_request', { reason: 'spawn', observation: status() })
+      const starterTree = policy.countWoodItems(bot.inventory.items()) < 8 ? treeSkills.findNearestNaturalTree(bot, 48, failedWoodTrees) : null
+      if (starterTree) void setMission({ type: 'gather_wood', count: 8, autonomous: true }).then(() => emit('autonomous_bootstrap_started', { task: 'gather_wood', count: 8, tree: starterTree.base })).catch(error => emit('action_error', { action: 'bootstrap_gather_wood', message: String(error && error.message || error).slice(0, 200) }))
+      else emit('ai_decision_request', { reason: 'spawn', observation: status() })
       loopTimer = setInterval(() => { void supervise() }, LOOP_MS)
       if (typeof loopTimer.unref === 'function') loopTimer.unref()
     })
@@ -159,7 +178,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         return
       }
       const prompt = policy.extractAddressedPrompt(bot.username, displayName, text)
-      if (prompt) emit('ai_request', { player: username, prompt: prompt.slice(0, 500) })
+      if (prompt) {
+        const localWoodTask = policy.parseLocalWoodMission(prompt)
+        if (localWoodTask) { void handleLocalWoodRequest(username, localWoodTask); return }
+        emit('ai_request', { player: username, prompt: prompt.slice(0, 500) })
+      }
       // Public chat that does not address the bot is never sent to the model.
     })
 
@@ -191,16 +214,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return { state }
   }
 
-  async function setMission (input) {
+  async function setMission (input, options = {}) {
     const next = policy.normalizeMission(input)
     const current = next.type === 'idle' ? bot : requireBot()
     if (next.type === 'return_home' && !home) {
       throw new Error('No home position is saved. Use setHome at the base first.')
     }
 
-    // Hunt, follow and return-home are temporary player-requested tasks. Preserve
-    // the independent mission beneath them and restore it when the temporary task ends.
-    const temporaryMission = ['hunt', 'follow', 'return_home'].includes(next.type)
+    // Bounded player tasks temporarily suspend independent work.
+    const temporaryMission = ['gather_wood', 'hunt', 'follow', 'return_home'].includes(next.type)
     if (temporaryMission) {
       if (!resumeMission && mission.type !== next.type) {
         resumeMission = mission.type === 'idle' ? defaultAutonomousMission() : { ...mission }
@@ -211,6 +233,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
     // Stop the previous activity before installing a new navigation goal. Otherwise,
     // collectBlock.cancelTask() can finish later and cancel the new mission's path.
+    if (next.type === 'gather_wood' && options.preserveWoodProgress !== true) {
+      woodCollectedThisMission = 0; pendingWoodTree = null; woodRetryCount = 0; lastWoodScan = 0; failedWoodTrees.clear()
+    }
+    if (next.type === 'idle' && options.preserveWoodProgress !== true) pendingWoodTree = null
     mission = next
     followTarget = ''
     manualPvpTarget = ''
@@ -244,6 +270,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       } else if (next.type === 'hunt') {
         lastHuntScan = 0
         setState('hunting_resource', { resource: next.resource, count: next.count, force: true })
+      } else if (next.type === 'gather_wood') {
+        lastWoodScan = 0
+        setState('collecting_wood', { count: next.count, autonomous: next.autonomous === true, force: true })
       } else {
         setState(next.type === 'mine' ? 'mining' : 'survival', { force: true })
       }
@@ -579,6 +608,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         lastHuntScan = 0
         if (mission.type === 'hunt') {
           setState('hunting_resource', { resource: mission.resource, count: mission.count, stored: deposited })
+        } else if (mission.type === 'gather_wood') {
+          setState('collecting_wood', { collected: woodCollectedThisMission, target: mission.count, stored: deposited })
         } else {
           setState('mining', { stored: deposited })
         }
@@ -595,6 +626,57 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       return true
     } finally {
       storingInventory = false
+    }
+  }
+
+  async function gatherWoodStep () {
+    if (!bot || mission.type !== 'gather_wood' || mining || eating) return
+    const target = mission.count || 8
+    if (woodCollectedThisMission >= target) {
+      const count = woodCollectedThisMission, automatic = mission.autonomous === true
+      await restoreSuspendedMission('wood_gather_complete', { collected: count, target })
+      if (bot && bot.entity) sendChat('砍树完成，已收集 ' + count + ' 个原木。')
+      if (automatic && mission.type === 'idle' && bot && bot.entity) { lastAiDecisionAt = Date.now(); emit('ai_decision_request', { reason: 'starter_wood_collected', observation: status() }) }
+      return
+    }
+    if (Date.now() - lastWoodScan < ORE_SCAN_MS) return
+    lastWoodScan = Date.now()
+    if (bot.inventory.emptySlotCount() <= 1) { if (home) await storeInventoryAtHome(); else { setState('inventory_full_no_home'); emitThrottled('wood_inventory_full_no_home', { collected: woodCollectedThisMission, target }) }; return }
+    if (!pendingWoodTree) {
+      const found = treeSkills.findNearestNaturalTree(bot, 48, failedWoodTrees)
+      if (!found) { setState('waiting_for_tree'); emitThrottled('natural_tree_missing', { radius: 48, collected: woodCollectedThisMission, target }); return }
+      pendingWoodTree = { base: found.base, positions: found.positions }; woodRetryCount = 0
+      emit('natural_tree_found', { base: found.base, species: found.species, logs: found.positions.length, distance: found.distance })
+    }
+    const blocks = pendingWoodTree.positions.map(pos => bot.blockAt(pos)).filter(block => block && block.diggable && treeSkills.isNaturalLogName(block.name))
+    if (!blocks.length) { pendingWoodTree = null; woodRetryCount = 0; return }
+    const before = policy.countWoodItems(bot.inventory.items())
+    mining = true; setState('chopping_tree', { base: pendingWoodTree.base, remainingLogs: blocks.length, collected: woodCollectedThisMission, target })
+    let failure = null
+    try { await bot.collectBlock.collect(blocks) } catch (error) { failure = String(error && error.message || error).slice(0, 180) } finally { mining = false }
+    const gained = Math.max(0, policy.countWoodItems(bot.inventory.items()) - before)
+    woodCollectedThisMission += gained
+    const remaining = pendingWoodTree.positions.filter(pos => { const block = bot.blockAt(pos); return block && treeSkills.isNaturalLogName(block.name) })
+    pendingWoodTree.positions = remaining
+    if (failure) emit('action_error', { action: 'gather_wood', base: pendingWoodTree.base, message: failure, gained, remainingLogs: remaining.length })
+    if (!remaining.length) {
+      emit('tree_chopped', { base: pendingWoodTree.base, gained, totalCollected: woodCollectedThisMission, target })
+      pendingWoodTree = null; woodRetryCount = 0
+    } else if (gained === 0) {
+      woodRetryCount++
+      if (woodRetryCount >= 2) {
+        const key = pendingWoodTree.base.x + ',' + pendingWoodTree.base.y + ',' + pendingWoodTree.base.z
+        failedWoodTrees.set(key, Date.now() + 60000)
+        if (failedWoodTrees.size > 64) failedWoodTrees.delete(failedWoodTrees.keys().next().value)
+        emitThrottled('tree_unreachable', { base: pendingWoodTree.base, remainingLogs: remaining.length })
+        pendingWoodTree = null; woodRetryCount = 0
+      }
+    } else { woodRetryCount = 0; emit('tree_chop_progress', { gained, remainingLogs: remaining.length, totalCollected: woodCollectedThisMission, target }) }
+    if (!pendingWoodTree && woodCollectedThisMission >= target) {
+      const count = woodCollectedThisMission, automatic = mission.autonomous === true
+      await restoreSuspendedMission('wood_gather_complete', { collected: count, target })
+      if (bot && bot.entity) sendChat('砍树完成，已收集 ' + count + ' 个原木。')
+      if (automatic && mission.type === 'idle' && bot && bot.entity) { lastAiDecisionAt = Date.now(); emit('ai_decision_request', { reason: 'starter_wood_collected', observation: status() }) }
     }
   }
 
@@ -800,7 +882,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         await eatFood()
         return
       }
-      if ((mission.type === 'mine' || mission.type === 'hunt') && bot.inventory.emptySlotCount() <= 1) {
+      if (['mine', 'hunt', 'gather_wood'].includes(mission.type) && bot.inventory.emptySlotCount() <= 1) {
         if (home) {
           await storeInventoryAtHome()
         } else {
@@ -830,14 +912,20 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
       if (mission.type === 'follow') return await followStep()
       if (mission.type === 'return_home') return
-      if (Date.now() - lastAiDecisionAt >= AI_DECISION_INTERVAL_MS) {
-        lastAiDecisionAt = Date.now()
-        emit('ai_decision_request', { reason: 'periodic_observation', observation: status() })
+      if (mission.type === 'idle') {
+        const now = Date.now()
+        if (policy.countWoodItems(bot.inventory.items()) < 8 && now - lastWoodScan >= 30000) {
+          lastWoodScan = now
+          const starterTree = treeSkills.findNearestNaturalTree(bot, 48, failedWoodTrees)
+          if (starterTree) { await setMission({ type: 'gather_wood', count: 8, autonomous: true }); emit('autonomous_bootstrap_started', { task: 'gather_wood', count: 8, tree: starterTree.base }); return }
+        }
+        if (now - lastAiDecisionAt >= AI_DECISION_INTERVAL_MS) { lastAiDecisionAt = now; emit('ai_decision_request', { reason: 'periodic_observation', observation: status() }) }
+        return
       }
-      if (mission.type === 'idle') return
       if (['mine', 'hunt'].includes(mission.type) && await ensureScaffolding()) return
       if (mission.type === 'mine') return await miningStep()
       if (mission.type === 'hunt') return await huntStep()
+      if (mission.type === 'gather_wood') return await gatherWoodStep()
       if (mission.type === 'survive') setState('survival')
     } catch (error) {
       emit('supervisor_error', { message: String(error && error.message || error).slice(0, 240) })
@@ -918,6 +1006,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       home: home ? { ...home } : null,
       inventory: current ? { emptySlots: current.inventory.emptySlotCount(), items: current.inventory.items().map(item => ({ name: item.name, count: item.count })).slice(0, 36), storableItems: current.inventory.items().filter(item => policy.isStorableItem(item.name)).length } : null,
       nearbyEntities: current ? Object.values(current.entities || {}).filter(entity => entity && entity.position && entity !== current.entity).map(entity => ({ name: String(entity.name || entity.username || entity.type || 'unknown'), type: String(entity.type || 'unknown'), distance: Number(entity.position.distanceTo(current.entity.position).toFixed(1)), position: { x: Math.floor(entity.position.x), y: Math.floor(entity.position.y), z: Math.floor(entity.position.z) } })).filter(entity => entity.distance <= 32).sort((a, b) => a.distance - b.distance).slice(0, 16) : [],
+      wood: current && current.entity ? { logsInInventory: policy.countWoodItems(current.inventory.items()), missionCollected: woodCollectedThisMission, missionTarget: mission.type === 'gather_wood' ? mission.count : null, nearbyNaturalTree: (() => { const found = pendingWoodTree || treeSkills.findNearestNaturalTree(current, 48, failedWoodTrees); return found ? { base: found.base, logs: found.positions.length, species: found.species || null } : null })() } : null,
       visibleOres: current ? (() => { const ids = policy.DEFAULT_ORES.map(name => current.registry.blocksByName[name] && current.registry.blocksByName[name].id).filter(Number.isInteger); return ids.length ? current.findBlocks({ matching: ids, maxDistance: 32, count: 16 }).map(position => { const block = current.blockAt(position); return block ? { name: block.name, x: position.x, y: position.y, z: position.z, distance: Number(position.distanceTo(current.entity.position).toFixed(1)) } : null }).filter(Boolean) : [] })() : [],
       scaffolding: current ? { available: policy.countScaffoldingItems(current.inventory.items()), reserve: policy.SCAFFOLDING_RESERVE_COUNT } : null,
       exploration: explorationGoal ? {

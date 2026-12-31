@@ -312,3 +312,24 @@ test('storage whitelist keeps equipment and food but accepts mined materials', (
   assert.equal(policy.isStorableItem('cooked_beef'), false)
   assert.equal(policy.isStorableItem('shield'), false)
 })
+
+
+test('wood gathering missions are bounded and count logs, stems and hyphae', () => {
+  assert.deepEqual(policy.normalizeMission({ type: 'gather_wood' }), { type: 'gather_wood', count: 8 })
+  assert.deepEqual(policy.normalizeMission({ type: 'gather_wood', count: 12 }), { type: 'gather_wood', count: 12 })
+  assert.equal(policy.normalizeMission({ type: 'gather_wood', autonomous: true }).autonomous, true)
+  assert.throws(() => policy.normalizeMission({ type: 'gather_wood', count: 65 }), /1 to 64/)
+  assert.equal(policy.countWoodItems([{name:'oak_log',count:4},{name:'stripped_birch_log',count:2},{name:'crimson_stem',count:3},{name:'oak_planks',count:64}]), 9)
+  assert.equal(policy.isStorableItem('oak_log'), true)
+})
+
+test('simple chop-tree chat commands become local work without an AI request', () => {
+  assert.deepEqual(policy.parseLocalWoodMission('砍树'), { type: 'gather_wood', count: 8 })
+  assert.deepEqual(policy.parseLocalWoodMission('去砍树'), { type: 'gather_wood', count: 8 })
+  assert.deepEqual(policy.parseLocalWoodMission('帮我砍树'), { type: 'gather_wood', count: 8 })
+  assert.deepEqual(policy.parseLocalWoodMission('帮我收集12个原木'), { type: 'gather_wood', count: 12 })
+  assert.deepEqual(policy.parseLocalWoodMission('chop trees'), { type: 'gather_wood', count: 8 })
+  assert.equal(policy.parseLocalWoodMission('你会砍树吗？'), null)
+  assert.equal(policy.parseLocalWoodMission('你好'), null)
+  assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '小铁砍树'), '砍树')
+})

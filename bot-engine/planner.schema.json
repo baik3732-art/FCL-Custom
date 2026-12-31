@@ -24,6 +24,23 @@
               ],
               "properties": {
                 "type": {
+                  "const": "gather_wood"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 64
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
                   "const": "mine"
                 },
                 "ores": {
