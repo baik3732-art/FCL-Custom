@@ -9,7 +9,7 @@ test('planner accepts an AI-authored multi-step survival plan', () => {
     action: 'plan',
     goal: '准备可靠的初期生存装备',
     steps: [
-      { tool: 'collect', blocks: ['oak_log', 'birch_log'], count: 5 },
+      { tool: 'collect', blocks: ['oak_log', 'birch_log'], count: 5, allowDigging: true },
       { tool: 'craft', item: 'oak_planks', count: 16 },
       { tool: 'craft', item: 'crafting_table', count: 1 },
       { tool: 'place', item: 'crafting_table', x: 12, y: 64, z: -4 },
@@ -23,6 +23,7 @@ test('planner accepts an AI-authored multi-step survival plan', () => {
   assert.equal(parsed.goal, '准备可靠的初期生存装备')
   assert.equal(parsed.steps.length, 6)
   assert.deepEqual(parsed.steps[0].blocks, ['oak_log', 'birch_log'])
+  assert.equal(parsed.steps[0].allowDigging, true)
   assert.equal(parsed.steps[4].item, 'wooden_pickaxe')
 })
 
@@ -42,7 +43,7 @@ test('planner accepts the available autonomous interaction and survival tools', 
   const steps = [
     { tool: 'smelt', item: 'raw_iron', count: 8, fuel: 'createaddition:biomass', fuelCount: 3 },
     { tool: 'use', item: 'minecraft:ender_pearl', durationMs: 500 },
-    { tool: 'move', x: -22, y: 68, z: 31, radius: 3 },
+    { tool: 'move', x: -22, y: 68, z: 31, radius: 3, allowDigging: true },
     { tool: 'attack', target: 'skeleton' },
     { tool: 'interact', block: 'lever' },
     { tool: 'deposit', items: ['cobblestone', 'dirt'] },
