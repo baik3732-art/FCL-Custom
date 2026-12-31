@@ -78,8 +78,8 @@ android {
         applicationId = "com.tungsten.fcl"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 13122
-        versionName = "1.3.12.2"
+        versionCode = 13123
+        versionName = "1.3.12.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake {
@@ -299,7 +299,11 @@ dependencies {
     implementation(project(":Terracotta"))
     // Experimental FCL Renderer X native GLES backend
     implementation(project(":FCLRendererX"))
-    implementation("org.geysermc.mcprotocollib:protocol:26.1-1")
+    implementation("org.geysermc.mcprotocollib:protocol:26.1-1") {
+        // Cloudburst Math publishes api and immutable as alternative distributions.
+        // Keep the default immutable implementation; the api artifact duplicates its classes.
+        exclude(group = "org.cloudburstmc.math", module = "api")
+    }
     implementation("net.kyori:adventure-text-serializer-plain:5.2.0")
     implementation(libs.commons.io)
     implementation(libs.jelf)

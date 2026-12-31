@@ -1,3 +1,17 @@
+## [1.3.12.3] - 2026-12-31
+
+### 中文
+- 修复 APK 打包时 MCProtocolLib 同时引入 Cloudburst Math api 与 immutable 导致的重复类冲突；保留默认 immutable 实现，仅排除重复 api 变体。
+- 继续包含 1.3.12.2 的机器人改进：中立生物受击自卫、受限资源狩猎、任务恢复及后台服务恢复。
+- 版本升级至 1.3.12.3 / versionCode 13123。
+
+### English
+- Fix the duplicate-class APK packaging conflict caused by MCProtocolLib bringing both Cloudburst Math api and immutable artifacts; keep the default immutable implementation and exclude the duplicate api variant.
+- Retain the bot improvements from 1.3.12.2: verified retaliation against conditional-neutral mobs, bounded resource hunting, mission restoration and background service recovery.
+- Bump to 1.3.12.3 / versionCode 13123.
+
+---
+
 ## [1.3.12.2] - 2026-12-31
 
 ### 中文
