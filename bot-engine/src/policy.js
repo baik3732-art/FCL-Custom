@@ -45,8 +45,10 @@ function normalizeMission (input) {
   }
   if (type === 'mine') {
     const source = Array.isArray(input.ores) ? input.ores : DEFAULT_ORES
+    // Bound raw model input before deduplication so repeated entries cannot bypass the cap.
+    if (source.length === 0 || source.length > 24) throw new Error('Invalid ore target list.')
     const ores = [...new Set(source.map(value => String(value).trim().toLowerCase()))]
-    if (ores.length === 0 || ores.length > 24 || ores.some(value => !/^[a-z0-9_]{1,48}$/.test(value))) {
+    if (ores.length === 0 || ores.some(value => !/^[a-z0-9_]{1,48}$/.test(value))) {
       throw new Error('Invalid ore target list.')
     }
     return { type, ores, autoDefend: input.autoDefend !== false }
