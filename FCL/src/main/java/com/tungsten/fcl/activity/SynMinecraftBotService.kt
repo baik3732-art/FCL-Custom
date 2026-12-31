@@ -39,6 +39,7 @@ import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.Clientbound
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.ServerboundChatPacket
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.InetSocketAddress
 import java.net.HttpURLConnection
 import java.net.URL
@@ -88,7 +89,10 @@ class SynMinecraftBotService : Service() {
                     return START_NOT_STICKY
                 }
                 autonomousMode = intent.getBooleanExtra(EXTRA_AUTONOMOUS, false)
-                saveConfig(config!!, autonomousMode)
+                val pvpEnabled = intent.getBooleanExtra(EXTRA_PVP_ENABLED, false)
+                val pvpTargets = runCatching { JSONArray(intent.getStringExtra(EXTRA_PVP_TARGETS).orEmpty()) }
+                    .getOrDefault(JSONArray())
+                saveConfig(config!!, autonomousMode, pvpEnabled, pvpTargets)
                 startAsForeground(if (autonomousMode) "正在启动自主 AI 玩家…" else "正在连接 Minecraft 服务器…")
                 startConnection(config)
             }
@@ -183,6 +187,12 @@ class SynMinecraftBotService : Service() {
                     preferences().edit().putBoolean(KEY_NODE_READY, true).apply()
                 }
                 current.request("connect", nodeConnectionPayload(config), 30_000L)
+                current.request(
+                    "pvp_policy",
+                    JSONObject()
+                        .put("enabled", preferences().getBoolean(KEY_PVP_ENABLED, false))
+                        .put("allowedTargets", JSONArray(preferences().getString(KEY_PVP_TARGETS, "[]")))
+                )
                 connecting.set(false)
                 updateState("connecting", "自主引擎已启动，正在加入 ${config.host}:${config.port}（Java 26.1）")
             } catch (error: Throwable) {
@@ -731,7 +741,12 @@ class SynMinecraftBotService : Service() {
         )
     }
 
-    private fun saveConfig(config: SynMinecraftBotPolicy.ConnectionConfig, autonomous: Boolean) {
+    private fun saveConfig(
+        config: SynMinecraftBotPolicy.ConnectionConfig,
+        autonomous: Boolean,
+        pvpEnabled: Boolean,
+        pvpTargets: JSONArray
+    ) {
         preferences().edit()
             .putString(KEY_HOST, config.host.trim())
             .putInt(KEY_PORT, config.port)
@@ -739,6 +754,8 @@ class SynMinecraftBotService : Service() {
             .putString(KEY_DISPLAY_NAME, config.displayName.trim())
             .putBoolean(KEY_OFFLINE_CONFIRMED, config.serverOfflineModeConfirmed)
             .putBoolean(KEY_AUTONOMOUS, autonomous)
+            .putBoolean(KEY_PVP_ENABLED, pvpEnabled)
+            .putString(KEY_PVP_TARGETS, pvpTargets.toString())
             .putBoolean(KEY_NODE_READY, false)
             .putBoolean(KEY_ACTIVE, true)
             .putString(KEY_STATE, "connecting")
@@ -788,6 +805,8 @@ class SynMinecraftBotService : Service() {
         private const val KEY_NODE_READY = "node_runtime_ready"
         private const val KEY_NODE_STATE = "node_state"
         private const val KEY_MISSION = "mission"
+        private const val KEY_PVP_ENABLED = "pvp_enabled"
+        private const val KEY_PVP_TARGETS = "pvp_targets"
         private const val KEY_STATE = "state"
         private const val KEY_LABEL = "label"
         private const val KEY_UPDATED = "updated_at"
@@ -821,7 +840,9 @@ class SynMinecraftBotService : Service() {
         fun connect(
             context: Context,
             config: SynMinecraftBotPolicy.ConnectionConfig,
-            autonomous: Boolean = false
+            autonomous: Boolean = false,
+            pvpEnabled: Boolean = false,
+            pvpTargets: JSONArray = JSONArray()
         ): String? {
             val error = SynMinecraftBotPolicy.validate(config)
             if (error != null) return error
@@ -833,6 +854,8 @@ class SynMinecraftBotService : Service() {
                 putExtra(EXTRA_DISPLAY_NAME, config.displayName)
                 putExtra(EXTRA_OFFLINE_CONFIRMED, config.serverOfflineModeConfirmed)
                 putExtra(EXTRA_AUTONOMOUS, autonomous)
+                putExtra(EXTRA_PVP_ENABLED, pvpEnabled)
+                putExtra(EXTRA_PVP_TARGETS, pvpTargets.toString())
             }
             ContextCompat.startForegroundService(context, intent)
             return null
@@ -869,6 +892,11 @@ class SynMinecraftBotService : Service() {
             for (index in 0 until targets.length()) {
                 if (!targets.optString(index).matches(Regex("[A-Za-z0-9_]{3,16}"))) return false
             }
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_PVP_ENABLED, enabled)
+                .putString(KEY_PVP_TARGETS, targets.toString())
+                .apply()
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, SynMinecraftBotService::class.java)
