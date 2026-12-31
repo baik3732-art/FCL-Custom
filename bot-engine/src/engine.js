@@ -31,6 +31,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let resumeMission = null
   let pendingRetaliation = null
   let lastHuntScan = 0
+  let lastScaffoldingGatherAt = 0
 
   function emit (type, detail = {}) {
     try { onEvent({ type, at: Date.now(), ...detail }) } catch (_) {}
@@ -112,8 +113,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
     bot.once('spawn', () => {
       const movements = new pathfinderPlugin.Movements(bot)
+      // Keep route digging disabled, but allow safe, inventory-backed scaffold
+      // placement for one-block climbs, towers and supported gap-crossing moves.
       movements.canDig = false
-      movements.allow1by1towers = false
+      policy.configureScaffolding(movements, bot.registry)
       bot.pathfinder.setMovements(movements)
       bot.pvp.movements = movements
       bot.collectBlock.movements = movements
@@ -124,6 +127,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       }
       explorationIndex = 0
       explorationGoal = null
+      lastScaffoldingGatherAt = 0
       // Start as an independent player: bounded ore prospecting/mining plus local survival.
       mission = defaultAutonomousMission()
       resumeMission = null
@@ -538,13 +542,20 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       await stopCombat()
       const container = await bot.openContainer(chest)
       try {
-        const candidates = bot.inventory.items().filter(item =>
-        policy.isStorableItem(item.name) && !(mission.type === 'hunt' && item.name === mission.resource)
-      )
+        const candidates = [...new Map(bot.inventory.items()
+          .filter(item => policy.isStorableItem(item.name) &&
+            !(mission.type === 'hunt' && item.name === mission.resource))
+          .map(item => [item.type, { type: item.type, name: item.name }])).values()]
         for (const item of candidates) {
+          const total = inventoryCount(item.name)
+          const reserve = policy.isScaffoldingItem(item.name)
+            ? policy.SCAFFOLDING_RESERVE_COUNT
+            : 0
+          const depositCount = Math.max(0, total - reserve)
+          if (depositCount <= 0) continue
           try {
-            await container.deposit(item.type, null, item.count)
-            deposited += item.count
+            await container.deposit(item.type, null, depositCount)
+            deposited += depositCount
           } catch (error) {
             emit('storage_item_blocked', {
               item: item.name,
@@ -637,6 +648,71 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return bot.inventory.items()
       .filter(item => item.name === itemName)
       .reduce((total, item) => total + item.count, 0)
+  }
+
+  async function ensureScaffolding () {
+    if (!bot || !bot.entity || !['mine', 'hunt'].includes(mission.type) || mining || eating) return false
+    const initialCount = policy.countScaffoldingItems(bot.inventory.items())
+    if (initialCount >= policy.SCAFFOLDING_RESERVE_COUNT || bot.inventory.emptySlotCount() <= 1) return false
+
+    const now = Date.now()
+    if (now - lastScaffoldingGatherAt < 3500) return false
+    lastScaffoldingGatherAt = now
+
+    const sourceIds = policy.SCAFFOLDING_SOURCE_BLOCKS
+      .map(name => bot.registry.blocksByName[name] && bot.registry.blocksByName[name].id)
+      .filter(Number.isInteger)
+    if (sourceIds.length === 0) return false
+
+    const origin = bot.entity.position
+    const ownX = Math.floor(origin.x)
+    const ownY = Math.floor(origin.y)
+    const ownZ = Math.floor(origin.z)
+    const homePosition = home
+      ? new bot.entity.position.constructor(home.x, home.y, home.z)
+      : null
+    const positions = bot.findBlocks({ matching: sourceIds, maxDistance: 12, count: 64 })
+      .sort((a, b) => a.distanceTo(origin) - b.distanceTo(origin))
+
+    mining = true
+    let collected = 0
+    try {
+      for (const position of positions) {
+        if (policy.countScaffoldingItems(bot.inventory.items()) >= policy.SCAFFOLDING_RESERVE_COUNT ||
+            collected >= 2) break
+        const block = bot.blockAt(position)
+        if (!block || !policy.SCAFFOLDING_SOURCE_BLOCKS.includes(block.name) ||
+            !block.diggable || block.boundingBox !== 'block') continue
+        // Never mine the block directly supporting the bot or a nearby base.
+        if (block.position.x === ownX && block.position.y === ownY - 1 && block.position.z === ownZ) continue
+        if (homePosition && block.position.distanceTo(homePosition) < 6) continue
+        const above = bot.blockAt(block.position.offset(0, 1, 0))
+        if (above && ['sand', 'gravel'].includes(above.name)) continue
+
+        try {
+          await bot.collectBlock.collect(block)
+          collected += 1
+          emit('scaffolding_collected', {
+            block: block.name,
+            count: policy.countScaffoldingItems(bot.inventory.items())
+          })
+        } catch (error) {
+          emitThrottled('scaffolding_collection_failed', {
+            block: block.name,
+            message: String(error && error.message || error).slice(0, 180)
+          })
+        }
+      }
+    } finally {
+      mining = false
+    }
+    if (collected === 0) {
+      emitThrottled('scaffolding_source_missing', {
+        count: initialCount,
+        required: policy.SCAFFOLDING_RESERVE_COUNT
+      })
+    }
+    return collected > 0
   }
 
   async function huntStep () {
@@ -760,6 +836,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
       if (mission.type === 'follow') return await followStep()
       if (mission.type === 'return_home' || mission.type === 'idle') return
+      if (['mine', 'hunt'].includes(mission.type) && await ensureScaffolding()) return
       if (mission.type === 'mine') return await miningStep()
       if (mission.type === 'hunt') return await huntStep()
       if (mission.type === 'survive') setState('survival')
@@ -841,6 +918,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
       home: home ? { ...home } : null,
       inventory: current ? { emptySlots: current.inventory.emptySlotCount(), storableItems: current.inventory.items().filter(item => policy.isStorableItem(item.name)).length } : null,
+       scaffolding: current ? { available: policy.countScaffoldingItems(current.inventory.items()), reserve: policy.SCAFFOLDING_RESERVE_COUNT } : null,
       exploration: explorationGoal ? {
         target: {
           x: explorationGoal.position.x,
