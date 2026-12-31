@@ -20,6 +20,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let pvpPolicy = { enabled: false, allowedTargets: [] }
   let home = null
   let displayName = ''
+  let explorationOrigin = null
+  let explorationIndex = 0
+  let explorationGoal = null
+  let explorationStartedAt = 0
   let followTarget = ''
   let manualPvpTarget = ''
 
@@ -96,6 +100,13 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       bot.pathfinder.setMovements(movements)
       bot.pvp.movements = movements
       bot.collectBlock.movements = movements
+      explorationOrigin = {
+        x: Math.floor(bot.entity.position.x),
+        y: Math.floor(bot.entity.position.y),
+        z: Math.floor(bot.entity.position.z)
+      }
+      explorationIndex = 0
+      explorationGoal = null
       setState('connected', { username: bot.username, version: bot.version, force: true })
       loopTimer = setInterval(() => { void supervise() }, LOOP_MS)
       if (typeof loopTimer.unref === 'function') loopTimer.unref()
@@ -168,6 +179,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     mission = next
     followTarget = ''
     manualPvpTarget = ''
+    if (next.type === 'mine') {
+      explorationOrigin = home ? { ...home } : (bot && bot.entity ? {
+        x: Math.floor(bot.entity.position.x),
+        y: Math.floor(bot.entity.position.y),
+        z: Math.floor(bot.entity.position.z)
+      } : explorationOrigin)
+      explorationIndex = 0
+      explorationGoal = null
+    }
     await cancelMining()
     await stopCombat()
 
@@ -209,6 +229,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       y: Math.floor(current.entity.position.y),
       z: Math.floor(current.entity.position.z)
     }
+    explorationOrigin = { ...home }
+    explorationIndex = 0
+    explorationGoal = null
     emit('home_saved', { home })
     return home
   }
@@ -331,6 +354,82 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     }
   }
 
+
+  function prospectForNextOre () {
+    if (!bot || !bot.entity || !bot.pathfinder) return false
+    const now = Date.now()
+    if (explorationGoal) {
+      const distance = bot.entity.position.distanceTo(explorationGoal.position)
+      if (distance <= 5) {
+        bot.pathfinder.setGoal(null)
+        explorationGoal = null
+        emitThrottled('prospecting_reached', {
+          x: Math.floor(bot.entity.position.x),
+          y: Math.floor(bot.entity.position.y),
+          z: Math.floor(bot.entity.position.z)
+        })
+        return true
+      }
+      if (now - explorationStartedAt < 45000) {
+        setState('prospecting', {
+          x: explorationGoal.position.x,
+          z: explorationGoal.position.z,
+          distance: Number(distance.toFixed(1))
+        })
+        return true
+      }
+      // A blocked landmark is abandoned; no terrain is dug to force a route.
+      bot.pathfinder.setGoal(null)
+      explorationGoal = null
+    }
+
+    if (!explorationOrigin) {
+      explorationOrigin = {
+        x: Math.floor(bot.entity.position.x),
+        y: Math.floor(bot.entity.position.y),
+        z: Math.floor(bot.entity.position.z)
+      }
+    }
+
+    const target = policy.prospectingTarget(explorationOrigin, explorationIndex)
+    explorationIndex = target.nextIndex
+    const position = bot.entity.position
+    const destination = {
+      x: target.x,
+      y: Math.floor(position.y),
+      z: target.z
+    }
+    try {
+      const { GoalNear } = require('mineflayer-pathfinder').goals
+      bot.pathfinder.setGoal(new GoalNear(destination.x, destination.y, destination.z, 3))
+      explorationGoal = {
+        position: bot.entity.position.constructor
+          ? new bot.entity.position.constructor(destination.x, destination.y, destination.z)
+          : destination
+      }
+      explorationStartedAt = now
+      setState('prospecting', {
+        x: destination.x,
+        y: destination.y,
+        z: destination.z,
+        radius: target.radius
+      })
+      emitThrottled('prospecting_started', {
+        x: destination.x,
+        y: destination.y,
+        z: destination.z,
+        radius: target.radius
+      })
+      return true
+    } catch (error) {
+      emit('action_error', {
+        action: 'prospecting',
+        message: String(error && error.message || error).slice(0, 200)
+      })
+      return false
+    }
+  }
+
   async function miningStep () {
     if (!bot || mission.type !== 'mine' || mining || eating) return
     if (Date.now() - lastOreScan < ORE_SCAN_MS) return
@@ -355,6 +454,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (!block) {
       setState('searching_ore')
       emitThrottled('no_ore_nearby', { radius: 48 })
+      prospectForNextOre()
       return
     }
     mining = true
@@ -474,7 +574,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       food: current && Number.isFinite(current.food) ? current.food : null,
       position: pos ? { x: Number(pos.x.toFixed(1)), y: Number(pos.y.toFixed(1)), z: Number(pos.z.toFixed(1)) } : null,
       pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
-      home: home ? { ...home } : null
+      home: home ? { ...home } : null,
+      exploration: explorationGoal ? {
+        target: {
+          x: explorationGoal.position.x,
+          y: explorationGoal.position.y,
+          z: explorationGoal.position.z
+        },
+        attempts: explorationIndex
+      } : { target: null, attempts: explorationIndex }
     }
   }
 

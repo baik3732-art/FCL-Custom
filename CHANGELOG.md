@@ -1,3 +1,8 @@
+## Unreleased — autonomous ore prospecting
+- Added a bounded local prospecting route for mine missions when no ore is loaded within the nearby scan radius.
+- Navigation uses reachable paths only; terrain digging remains disabled and blocked destinations time out without forcing a tunnel.
+- Added route boundary and uniqueness tests.
+
 ## Unreleased — Work Mode bot task tools
 - Added Work Mode tools for starting typed autonomous missions, saving the bot's base position and attacking only explicitly pre-approved player usernames.
 - Kept PvP allowlist management in the native user dialog; the model cannot add attack targets to its own allowlist.

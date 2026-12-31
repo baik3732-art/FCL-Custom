@@ -53,3 +53,7 @@ The existing MCProtocolLib connection implementation remains in Android as the f
 ## Android private IPC entrypoint
 
 `android-entry.js` exposes the engine over one authenticated filesystem-domain socket. Kotlin must send the 256-bit startup token in the initial auth line. Requests are newline-delimited JSON with typed request names and numeric IDs; events are returned on the same private socket. The server accepts a single local client, caps each line at 64 KiB and never binds a TCP/network port. The Node process is expected to shut down by disconnecting the bot and closing the socket/server so the embedded event loop can drain; do not call `process.exit()` from the embedded process.
+
+## Autonomous ore prospecting
+
+When no target ore is visible within 48 blocks, the local engine now walks a bounded 40-point prospecting route around the saved base or the spawn location. Destinations are on five rings (24–88 blocks). General pathfinding has digging disabled, so it navigates only through reachable terrain and never mines a tunnel just to reach a prospecting point. A blocked target is abandoned after 45 seconds. At each new area the ore scan resumes; this is exploratory mining, not yet a fully engineered branch-mining tunnel or automatic chest-storage system.

@@ -162,3 +162,20 @@ test('display nickname accepts printable Unicode and rejects control chars', () 
   assert.throws(() => engine.setDisplayName('bad\\nname'), /printable/)
   assert.throws(() => engine.setDisplayName(''), /printable/)
 })
+
+test('ore prospecting walks a bounded 5-ring route around its origin', () => {
+  const { prospectingTarget } = policy
+  const origin = { x: 100, z: -50 }
+  const targets = Array.from({ length: 40 }, (_, index) => prospectingTarget(origin, index))
+  assert.equal(targets.length, 40)
+  assert.equal(new Set(targets.map(item => item.x + ',' + item.z)).size, 40)
+  assert.equal(Math.max(...targets.map(item => item.radius)), 88)
+  assert.equal(targets.every(item => Math.abs(item.x - origin.x) <= 88 && Math.abs(item.z - origin.z) <= 88), true)
+  assert.equal(prospectingTarget(origin, 40).x, targets[0].x)
+  assert.equal(prospectingTarget(origin, 40).z, targets[0].z)
+})
+
+test('ore prospecting rejects invalid origins', () => {
+  assert.throws(() => policy.prospectingTarget(null, 0), /origin/)
+  assert.throws(() => policy.prospectingTarget({ x: NaN, z: 0 }, 0), /origin/)
+})

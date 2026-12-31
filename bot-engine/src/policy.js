@@ -91,6 +91,32 @@ function isExplicitPlayerTarget (playerName, pvpPolicy) {
   return wanted !== '' && pvpPolicy.allowedTargets.some(name => String(name).toLowerCase() === wanted)
 }
 
+
+const PROSPECTING_DIRECTIONS = Object.freeze([
+  [0, -1], [1, -1], [1, 0], [1, 1],
+  [0, 1], [-1, 1], [-1, 0], [-1, -1]
+])
+
+/**
+ * Deterministic, bounded surface/cave prospecting around the mission origin.
+ * It chooses reachable nearby landmarks; it never instructs Pathfinder to dig terrain.
+ */
+function prospectingTarget (origin, index) {
+  if (!origin || !Number.isFinite(origin.x) || !Number.isFinite(origin.z)) {
+    throw new Error('A valid prospecting origin is required.')
+  }
+  const boundedIndex = ((Math.trunc(Number(index) || 0) % 40) + 40) % 40
+  const ring = Math.floor(boundedIndex / PROSPECTING_DIRECTIONS.length)
+  const direction = PROSPECTING_DIRECTIONS[boundedIndex % PROSPECTING_DIRECTIONS.length]
+  const radius = 24 + ring * 16
+  return {
+    x: Math.round(origin.x + direction[0] * radius),
+    z: Math.round(origin.z + direction[1] * radius),
+    radius,
+    nextIndex: (boundedIndex + 1) % 40
+  }
+}
+
 function survivalPriority ({ health, food, emptySlots, creeperDistance, hostileDistance, mission }) {
   if (Number.isFinite(health) && health <= 8) return 'retreat'
   if (Number.isFinite(creeperDistance) && creeperDistance <= 6) return 'retreat'
