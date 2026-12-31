@@ -1000,8 +1000,35 @@ preferences.edit()
         }
         content.addView(offlineConfirmed)
 
+        val autonomousMode = CheckBox(this).apply {
+            text = "自主 AI 玩家模式（本地挖矿、自动防御、低频 AI 规划）"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            isChecked = current.optBoolean("autonomous", true)
+            isEnabled = !active
+        }
+        content.addView(autonomousMode)
+
+        val pvpEnabled = CheckBox(this).apply {
+            text = "允许 PvP：机器人可攻击下方名单中的指定玩家（默认关闭）"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            isChecked = current.optBoolean("pvp_enabled", false)
+            isEnabled = !active
+        }
+        content.addView(pvpEnabled)
+        val pvpTargets = field(
+            "PvP 允许名单：Minecraft 用户名，逗号分隔（最多 8 个）",
+            current.optString("pvp_targets").let { raw ->
+                runCatching {
+                    val array = org.json.JSONArray(raw)
+                    (0 until array.length()).joinToString(",") { array.optString(it) }
+                }.getOrDefault("")
+            }
+        ).apply { isEnabled = !active }
+
         val warning = TextView(this).apply {
-            text = "当前原型仅支持 Minecraft Java 26.1 与离线认证私服。正版 online-mode 服务器尚未接入独立 Microsoft 账号认证；不要用离线账号尝试绕过验证。"
+            text = "当前仅支持 Minecraft Java 26.1 与管理员明确允许的 online-mode=false 私服。自主模式需要 APK 内置的 arm64 Node 运行时；正版 online-mode 服务器尚未接入独立 Microsoft 账号认证。PvP 默认关闭，仅攻击你在下方名单中明确授权的用户名。"
             textSize = 11f
             setTextColor(Color.rgb(235, 190, 125))
             setPadding(0, dp(5), 0, dp(7))
@@ -1060,7 +1087,7 @@ preferences.edit()
             addView(content)
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("SYN AI · Minecraft 服务器机器人")
+            .setTitle("SYN AI · Minecraft 生存玩家")
             .setView(scroll)
             .setNegativeButton("关闭", null)
             .setNeutralButton(if (active) "断开连接" else "刷新", null)
@@ -1080,7 +1107,32 @@ preferences.edit()
                         displayName = nickname.text?.toString()?.trim().orEmpty(),
                         serverOfflineModeConfirmed = offlineConfirmed.isChecked
                     )
-                    val error = SynMinecraftBotService.connect(this, config)
+                    val parsedTargets = JSONArray()
+                    pvpTargets.text?.toString().orEmpty()
+                        .split(',', '，', ';', '；', ' ', '\n', '\t')
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .take(8)
+                        .forEach { parsedTargets.put(it) }
+                    if (pvpEnabled.isChecked && parsedTargets.length() == 0) {
+                        statusText.text = "已启用 PvP，但允许名单为空。请填写至少一个准确的 Minecraft 用户名。"
+                        return@setOnClickListener
+                    }
+                    val invalidTarget = (0 until parsedTargets.length()).firstOrNull {
+                        !parsedTargets.optString(it).matches(Regex("[A-Za-z0-9_]{3,16}"))
+                    }
+                    if (invalidTarget != null) {
+                        statusText.text = "PvP 名单只接受 3–16 位英文、数字或下划线用户名。"
+                        return@setOnClickListener
+                    }
+                    val error = SynMinecraftBotService.connect(
+                        this,
+                        config,
+                        autonomous = autonomousMode.isChecked,
+                        pvpEnabled = pvpEnabled.isChecked,
+                        pvpTargets = parsedTargets
+                    )
                     if (error != null) {
                         statusText.text = error
                         return@setOnClickListener
