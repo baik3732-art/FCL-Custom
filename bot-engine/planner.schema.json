@@ -54,6 +54,27 @@
           "maxLength": 240
         }
       }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "mission",
+        "reply"
+      ],
+      "properties": {
+        "action": {
+          "const": "mission"
+        },
+        "mission": {
+          "type": "object"
+        },
+        "reply": {
+          "type": "string",
+          "maxLength": 240
+        }
+      }
     }
   ],
   "$defs": {
