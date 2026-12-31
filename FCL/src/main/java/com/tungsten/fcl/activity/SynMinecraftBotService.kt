@@ -899,7 +899,10 @@ class SynMinecraftBotService : Service() {
             SynMinecraftBotPolicy.isReadyBotState(state)
 
         fun setMission(context: Context, mission: JSONObject): Boolean {
+            val current = status(context)
             val type = mission.optString("type")
+            if (!current.optBoolean("autonomous", false) || !current.optBoolean("active", false)) return false
+            if (!isReadyBotState(current.optString("state"))) return false
             if (type !in setOf("idle", "mine", "hunt", "follow", "return_home", "survive")) return false
             if (type == "follow" && !mission.optString("player").matches(Regex("[A-Za-z0-9_]{3,16}"))) return false
             if (type == "hunt") {
@@ -931,7 +934,6 @@ class SynMinecraftBotService : Service() {
             val current = status(context)
             if (!current.optBoolean("autonomous", false) || !current.optBoolean("active", false)) return false
             if (!isReadyBotState(current.optString("state"))) return false
-            if (!isReadyBotState(current.optString("state"))) return false
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, SynMinecraftBotService::class.java).setAction(ACTION_SET_HOME)
@@ -942,7 +944,6 @@ class SynMinecraftBotService : Service() {
         fun setPvpPolicy(context: Context, enabled: Boolean, targets: JSONArray): Boolean {
             val current = status(context)
             if (!current.optBoolean("autonomous", false) || !current.optBoolean("active", false) || targets.length() > 8) return false
-            if (!isReadyBotState(current.optString("state"))) return false
             if (!isReadyBotState(current.optString("state"))) return false
             for (index in 0 until targets.length()) {
                 if (!targets.optString(index).matches(Regex("[A-Za-z0-9_]{3,16}"))) return false
@@ -986,8 +987,9 @@ class SynMinecraftBotService : Service() {
         }
 
         fun sendChat(context: Context, message: String): Boolean {
-            val state = status(context).optString("state")
-            if (!isReadyBotState(state)) return false
+            val current = status(context)
+            val state = current.optString("state")
+            if (!current.optBoolean("active", false) || !isReadyBotState(state)) return false
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, SynMinecraftBotService::class.java)
