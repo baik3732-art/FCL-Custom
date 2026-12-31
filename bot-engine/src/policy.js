@@ -17,6 +17,23 @@ const HOSTILE_MOBS = new Set([
   'wither_skeleton', 'zoglin', 'zombie', 'zombie_villager'
 ])
 
+const STORABLE_ITEMS = new Set([
+  'coal', 'charcoal', 'raw_iron', 'raw_copper', 'raw_gold',
+  'iron_ingot', 'copper_ingot', 'gold_ingot', 'diamond', 'emerald',
+  'redstone', 'lapis_lazuli', 'quartz', 'ancient_debris',
+  'iron_ore', 'deepslate_iron_ore', 'coal_ore', 'deepslate_coal_ore',
+  'copper_ore', 'deepslate_copper_ore', 'gold_ore', 'deepslate_gold_ore',
+  'redstone_ore', 'deepslate_redstone_ore', 'lapis_ore', 'deepslate_lapis_ore',
+  'diamond_ore', 'deepslate_diamond_ore', 'emerald_ore', 'deepslate_emerald_ore',
+  'nether_quartz_ore', 'nether_gold_ore', 'cobblestone', 'cobbled_deepslate',
+  'stone', 'deepslate', 'tuff', 'granite', 'diorite', 'andesite',
+  'gravel', 'dirt', 'flint', 'netherrack'
+])
+
+function isStorableItem (itemName) {
+  return STORABLE_ITEMS.has(String(itemName || '').toLowerCase())
+}
+
 const FOOD_ITEMS = new Set([
   'apple', 'baked_potato', 'bread', 'carrot', 'cooked_beef', 'cooked_chicken',
   'cooked_cod', 'cooked_mutton', 'cooked_porkchop', 'cooked_rabbit',
@@ -128,7 +145,7 @@ function survivalPriority ({ health, food, emptySlots, creeperDistance, hostileD
 }
 
 module.exports = {
-  DEFAULT_ORES, FOOD_ITEMS, TARGET_VERSION,
-  isExplicitPlayerTarget, isHostileMob, normalizeMission,
+  DEFAULT_ORES, FOOD_ITEMS, STORABLE_ITEMS, TARGET_VERSION,
+  isExplicitPlayerTarget, isHostileMob, isStorableItem, normalizeMission,
   prospectingTarget, survivalPriority, validateConnection
 }

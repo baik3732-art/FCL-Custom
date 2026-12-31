@@ -57,3 +57,7 @@ The existing MCProtocolLib connection implementation remains in Android as the f
 ## Autonomous ore prospecting
 
 When no target ore is visible within 48 blocks, the local engine now walks a bounded 40-point prospecting route around the saved base or the spawn location. Destinations are on five rings (24–88 blocks). General pathfinding has digging disabled, so it navigates only through reachable terrain and never mines a tunnel just to reach a prospecting point. A blocked target is abandoned after 45 seconds. At each new area the ore scan resumes; this is exploratory mining, not yet a fully engineered branch-mining tunnel or automatic chest-storage system.
+
+## Base storage loop
+
+When a mine mission has one or fewer empty inventory slots and a base position has been saved, the local engine returns to that position and searches within 8 blocks for a chest, trapped chest or barrel. It deposits only an explicit mined-material whitelist (ores, raw materials, common mined blocks and drops). Food, armor, tools, weapons and unknown items are never deposited. A missing/full container pauses the mission and reports the reason; it never throws items on the ground. After successful storage with free slots available, ore scanning and prospecting resume from the base. Automatic chest crafting/placement is not included.

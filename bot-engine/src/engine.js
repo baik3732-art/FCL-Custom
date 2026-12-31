@@ -15,6 +15,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let mining = false
   let eating = false
   let lastOreScan = 0
+  let lastStorageAttempt = 0
+  let storingInventory = false
   let retreatUntil = 0
   let lastEventAt = new Map()
   let pvpPolicy = { enabled: false, allowedTargets: [] }
@@ -179,6 +181,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     mission = next
     followTarget = ''
     manualPvpTarget = ''
+    storingInventory = false
     if (next.type === 'mine') {
       explorationOrigin = home ? { ...home } : (bot && bot.entity ? {
         x: Math.floor(bot.entity.position.x),
@@ -430,6 +433,95 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     }
   }
 
+  async function storeInventoryAtHome () {
+    if (!bot || !bot.entity || !home || storingInventory) return false
+    const now = Date.now()
+    if (now - lastStorageAttempt < 12000) return true
+    lastStorageAttempt = now
+
+    const { GoalNear } = require('mineflayer-pathfinder').goals
+    const homeDistance = bot.entity.position.distanceTo(
+      new bot.entity.position.constructor(home.x, home.y, home.z)
+    )
+    if (homeDistance > 4) {
+      if (state !== 'returning_home_inventory') {
+        await cancelMining()
+        await stopCombat()
+        bot.pathfinder.setGoal(new GoalNear(home.x, home.y, home.z, 2))
+        setState('returning_home_inventory', { home })
+      }
+      return true
+    }
+
+    const chestNames = ['chest', 'trapped_chest', 'barrel']
+    const chestIds = chestNames
+      .map(name => bot.registry.blocksByName[name] && bot.registry.blocksByName[name].id)
+      .filter(Number.isInteger)
+    const chest = chestIds.length
+      ? bot.findBlock({ matching: chestIds, maxDistance: 8, count: 1 })
+      : null
+
+    if (!chest) {
+      setState('waiting_for_storage')
+      emitThrottled('storage_chest_missing', { radius: 8 })
+      return true
+    }
+
+    storingInventory = true
+    let deposited = 0
+    try {
+      await cancelMining()
+      await stopCombat()
+      const container = await bot.openContainer(chest)
+      try {
+        const candidates = bot.inventory.items().filter(item => policy.isStorableItem(item.name))
+        for (const item of candidates) {
+          try {
+            await container.deposit(item.type, null, item.count)
+            deposited += item.count
+          } catch (error) {
+            emit('storage_item_blocked', {
+              item: item.name,
+              message: String(error && error.message || error).slice(0, 160)
+            })
+            break
+          }
+        }
+      } finally {
+        try { container.close() } catch (_) {}
+      }
+
+      if (deposited === 0) {
+        setState('waiting_for_storage')
+        emitThrottled('storage_full_or_no_items', {
+          emptySlots: bot.inventory.emptySlotCount()
+        })
+        return true
+      }
+
+      emit('items_stored', { count: deposited, position: chest.position })
+      if (bot.inventory.emptySlotCount() > 2) {
+        explorationOrigin = { ...home }
+        explorationIndex = 0
+        explorationGoal = null
+        lastOreScan = 0
+        setState('mining', { stored: deposited })
+      } else {
+        setState('waiting_for_storage')
+      }
+      return true
+    } catch (error) {
+      setState('waiting_for_storage')
+      emit('action_error', {
+        action: 'storage',
+        message: String(error && error.message || error).slice(0, 200)
+      })
+      return true
+    } finally {
+      storingInventory = false
+    }
+  }
+
   async function miningStep () {
     if (!bot || mission.type !== 'mine' || mining || eating) return
     if (Date.now() - lastOreScan < ORE_SCAN_MS) return
@@ -491,6 +583,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       }
       if (Number.isFinite(bot.food) && bot.food <= 12 && mission.type !== 'idle') {
         await eatFood()
+        return
+      }
+      if (mission.type === 'mine' && bot.inventory.emptySlotCount() <= 1) {
+        if (home) {
+          await storeInventoryAtHome()
+        } else {
+          setState('inventory_full_no_home')
+          emitThrottled('inventory_full_no_home', { emptySlots: bot.inventory.emptySlotCount() })
+        }
         return
       }
 
@@ -575,6 +676,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       position: pos ? { x: Number(pos.x.toFixed(1)), y: Number(pos.y.toFixed(1)), z: Number(pos.z.toFixed(1)) } : null,
       pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
       home: home ? { ...home } : null,
+      inventory: current ? { emptySlots: current.inventory.emptySlotCount(), storableItems: current.inventory.items().filter(item => policy.isStorableItem(item.name)).length } : null,
       exploration: explorationGoal ? {
         target: {
           x: explorationGoal.position.x,

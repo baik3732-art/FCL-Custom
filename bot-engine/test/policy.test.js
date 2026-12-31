@@ -179,3 +179,13 @@ test('ore prospecting rejects invalid origins', () => {
   assert.throws(() => policy.prospectingTarget(null, 0), /origin/)
   assert.throws(() => policy.prospectingTarget({ x: NaN, z: 0 }, 0), /origin/)
 })
+
+test('storage whitelist keeps equipment and food but accepts mined materials', () => {
+  assert.equal(policy.isStorableItem('diamond'), true)
+  assert.equal(policy.isStorableItem('raw_iron'), true)
+  assert.equal(policy.isStorableItem('cobblestone'), true)
+  assert.equal(policy.isStorableItem('iron_pickaxe'), false)
+  assert.equal(policy.isStorableItem('diamond_sword'), false)
+  assert.equal(policy.isStorableItem('cooked_beef'), false)
+  assert.equal(policy.isStorableItem('shield'), false)
+})

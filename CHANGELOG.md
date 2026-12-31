@@ -1,3 +1,9 @@
+## Unreleased — autonomous mining storage cycle
+- Added automatic return-to-base and conservative storage in nearby chests/barrels when a mine mission fills the inventory.
+- Only whitelisted mining materials are deposited; food, gear, weapons, tools and unknown items are preserved.
+- Missing or full storage pauses safely instead of dropping items; ore scouting resumes after successful storage.
+- Added item-whitelist unit tests.
+
 ## Unreleased — autonomous ore prospecting
 - Added a bounded local prospecting route for mine missions when no ore is loaded within the nearby scan radius.
 - Navigation uses reachable paths only; terrain digging remains disabled and blocked destinations time out without forcing a tunnel.
