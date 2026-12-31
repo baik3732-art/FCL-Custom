@@ -86,6 +86,17 @@ function cancelAndWait (operation, cancel) {
   }
 }
 
+async function withPathDigging (movements, allowDigging, operation) {
+  if (!movements || typeof allowDigging !== 'boolean') return operation()
+  const previous = movements.canDig
+  movements.canDig = allowDigging
+  try {
+    return await operation()
+  } finally {
+    movements.canDig = previous
+  }
+}
+
 function integerCoordinate (value) {
   const n = Number(value)
   if (!Number.isFinite(n) || !Number.isInteger(n) || Math.abs(n) > 30000000) {
@@ -110,7 +121,7 @@ function executeAgentStep (bot, step, options = {}) {
 
   switch (step.tool) {
     case 'collect':
-      return collectBlocks(bot, step, { signal, home })
+      return collectBlocks(bot, step, { signal, home, movements: options.movements })
     case 'craft':
       return craftItem(bot, step, signal)
     case 'smelt':
@@ -120,7 +131,7 @@ function executeAgentStep (bot, step, options = {}) {
     case 'use':
       return useItem(bot, step, signal)
     case 'move':
-      return moveTo(bot, step, signal)
+      return moveTo(bot, step, signal, options.movements)
     case 'place':
       return placeBlock(bot, step, signal)
     case 'attack':
@@ -172,7 +183,7 @@ async function collectBlocks (bot, step, context) {
   }
   if (!blocks.length) throw new Error('No reachable matching blocks were found in the observed area.')
   const before = bot.inventory.items().reduce((total, item) => total + item.count, 0)
-  await bounded(
+  await withPathDigging(context.movements, step.allowDigging, () => bounded(
     bot.collectBlock.collect(blocks),
     90000,
     () => {
@@ -180,7 +191,7 @@ async function collectBlocks (bot, step, context) {
       try { return bot.collectBlock.cancelTask() } catch (_) { return undefined }
     },
     context.signal
-  )
+  ))
   const after = bot.inventory.items().reduce((total, item) => total + item.count, 0)
   const inventoryDelta = Math.max(0, after - before)
   if (inventoryDelta <= 0) throw new Error('The selected blocks were processed but no dropped items reached the inventory.')
@@ -281,7 +292,7 @@ async function useItem (bot, step, signal) {
   return { tool: 'use', item: item.name, durationMs: step.durationMs }
 }
 
-async function moveTo (bot, step, signal) {
+async function moveTo (bot, step, signal, movements) {
   const x = integerCoordinate(step.x)
   const y = integerCoordinate(step.y)
   const z = integerCoordinate(step.z)
@@ -290,10 +301,10 @@ async function moveTo (bot, step, signal) {
   const radius = step.radius || 2
   const goal = new GoalNear(x, y, z, radius)
   const operation = bot.pathfinder.goto(goal)
-  await bounded(operation, 90000, cancelAndWait(operation, () => {
+  await withPathDigging(movements, step.allowDigging, () => bounded(operation, 90000, cancelAndWait(operation, () => {
     try { bot.pathfinder.setGoal(null) } catch (_) {}
     try { bot.clearControlStates() } catch (_) {}
-  }), signal)
+  }), signal))
   return { tool: 'move', position: { x, y, z } }
 }
 
