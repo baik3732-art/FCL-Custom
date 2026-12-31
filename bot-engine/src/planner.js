@@ -72,6 +72,13 @@ function normalizePlanStep (input) {
     if (!['hand', 'head', 'torso', 'legs', 'feet', 'off-hand'].includes(out.slot)) {
       throw new Error('equip.slot is not a supported equipment slot.')
     }
+  } else if (tool === 'use') {
+    exactKeys(input, ['tool', 'item', 'durationMs'], ['item'])
+    out.item = identifier(input.item, 'item')
+    out.durationMs = input.durationMs == null ? 500 : Number(input.durationMs)
+    if (!Number.isInteger(out.durationMs) || out.durationMs < 100 || out.durationMs > 5000) {
+      throw new Error('use.durationMs must be from 100 to 5000.')
+    }
   } else if (tool === 'move') {
     exactKeys(input, ['tool', 'x', 'y', 'z', 'radius'], ['x', 'y', 'z'])
     out.x = coordinate(input.x, 'move.x')
