@@ -65,30 +65,35 @@ object SynMinecraftBotPolicy {
     }
 
     /**
-     * Only explicitly addressed messages may trigger a model request. Ordinary public chat
-     * stays local and is never forwarded to the API.
+     * A message beginning with the bot's display/account name is a direct call.
+     * The @ prefix remains accepted for compatibility, but is no longer required.
+     * Unaddressed public chat stays local and is not sent to the API.
      */
     fun extractAddressedPrompt(username: String, displayName: String, message: String): String? {
         val text = message.trim()
-        if (text.startsWith("!syn ask ", ignoreCase = true)) {
-            return text.substring("!syn ask ".length).trim().takeIf { it.isNotBlank() }
+        val askPrefix = Regex("^!syn\\\\s+ask\\\\s+", RegexOption.IGNORE_CASE)
+        if (askPrefix.containsMatchIn(text)) {
+            return askPrefix.replaceFirst(text, "").trim().takeIf { it.isNotBlank() }
         }
-        val names = listOf(username, displayName)
+        val names = listOf(displayName, username)
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
+            .sortedByDescending { it.length }
+        val separators = charArrayOf(' ', '\\t', '，', ',', ':', '：', '、', '。', '！', '？', '!', '?', ';', '；')
+        val naturalContinuation = "你我他在干吗嘛呢会能可怎为帮请去来回看听跟挖打做找吃拿给问说有没想要别快这那"
         for (name in names) {
-            val prefix = "@$name"
-            if (text.startsWith(prefix, ignoreCase = true)) {
-                val boundary = text.getOrNull(prefix.length)
-                if (boundary != null && boundary !in charArrayOf(' ', '，', ',', ':', '：', '、')) continue
-                val remainder = text.substring(prefix.length).trimStart(' ', '，', ',', ':', '：', '、')
-                return remainder.takeIf { it.isNotBlank() }
-            }
+            val offset = if (text.startsWith("@")) 1 else 0
+            if (text.length < offset + name.length ||
+                !text.regionMatches(offset, name, 0, name.length, ignoreCase = true)
+            ) continue
+            val boundary = text.getOrNull(offset + name.length)
+            if (boundary != null && !boundary.isWhitespace() && boundary !in separators && boundary !in naturalContinuation) continue
+            val remainder = text.substring(offset + name.length).trimStart(*separators)
+            return remainder.takeIf { it.isNotBlank() } ?: "有人呼唤了我的名字，请自然回应。"
         }
         return null
     }
-
     fun isLocalCommand(message: String): Boolean {
         val normalized = message.trim().lowercase()
         return normalized == "!syn help" ||
