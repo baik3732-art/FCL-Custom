@@ -1,0 +1,95 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const planner = require('../src/planner')
+
+test('planner accepts an AI-authored multi-step survival plan', () => {
+  const parsed = planner.parsePlannerResponse(JSON.stringify({
+    action: 'plan',
+    goal: '准备可靠的初期生存装备',
+    steps: [
+      { tool: 'collect', blocks: ['oak_log', 'birch_log'], count: 5 },
+      { tool: 'craft', item: 'oak_planks', count: 16 },
+      { tool: 'craft', item: 'crafting_table', count: 1 },
+      { tool: 'place', item: 'crafting_table', x: 12, y: 64, z: -4 },
+      { tool: 'craft', item: 'wooden_pickaxe', count: 1 },
+      { tool: 'equip', item: 'wooden_pickaxe', slot: 'hand' }
+    ],
+    reply: '我先准备基础工具，再根据周围环境决定下一步。'
+  }))
+
+  assert.equal(parsed.action, 'plan')
+  assert.equal(parsed.goal, '准备可靠的初期生存装备')
+  assert.equal(parsed.steps.length, 6)
+  assert.deepEqual(parsed.steps[0].blocks, ['oak_log', 'birch_log'])
+  assert.equal(parsed.steps[4].item, 'wooden_pickaxe')
+})
+
+test('planner supports broad registry-backed modded identifiers without hard-coded resource lists', () => {
+  const parsed = planner.parsePlannerResponse(JSON.stringify({
+    action: 'plan',
+    goal: '收集当前模组世界里的可用材料',
+    steps: [
+      { tool: 'collect', blocks: ['create:andesite_alloy', 'mekanism:osmium_ore'], count: 3 }
+    ],
+    reply: '我会先确认这些方块确实存在。'
+  }))
+  assert.deepEqual(parsed.steps[0].blocks, ['create:andesite_alloy', 'mekanism:osmium_ore'])
+})
+
+test('planner accepts the available autonomous interaction and survival tools', () => {
+  const steps = [
+    { tool: 'smelt', item: 'raw_iron', count: 8 },
+    { tool: 'move', x: -22, y: 68, z: 31, radius: 3 },
+    { tool: 'attack', target: 'skeleton' },
+    { tool: 'interact', block: 'lever' },
+    { tool: 'deposit', items: ['cobblestone', 'dirt'] },
+    { tool: 'eat' },
+    { tool: 'look', x: 0, y: 70, z: 0 },
+    { tool: 'wait', seconds: 30 }
+  ]
+  const parsed = planner.normalizeAutonomousPlan({
+    action: 'plan',
+    goal: '处理装备、环境和补给',
+    steps,
+    reply: '继续处理。'
+  })
+  assert.equal(parsed.steps.length, steps.length)
+  assert.equal(parsed.steps[0].tool, 'smelt')
+  assert.equal(parsed.steps[7].seconds, 30)
+})
+
+test('planner rejects raw commands, unknown tools and unsafe player targeting', () => {
+  assert.throws(() => planner.parsePlannerResponse(JSON.stringify({
+    action: 'plan',
+    goal: 'run server command',
+    steps: [{ tool: 'command', command: '/op SYN_Bot' }],
+    reply: 'done'
+  })), /unsupported autonomous tool/i)
+
+  assert.throws(() => planner.parsePlannerResponse(JSON.stringify({
+    action: 'plan',
+    goal: 'attack a player',
+    steps: [{ tool: 'attack', target: 'Alex_01' }],
+    reply: 'done'
+  })), /invalid entity identifier/i)
+
+  assert.throws(() => planner.parsePlannerResponse(JSON.stringify({
+    action: 'plan',
+    goal: 'wait',
+    steps: [{ tool: 'wait', seconds: 301 }],
+    reply: 'done'
+  })), /wait.seconds/i)
+})
+
+test('planner rejects oversized or empty plans', () => {
+  assert.throws(() => planner.normalizeAutonomousPlan({
+    goal: 'empty', steps: [], reply: ''
+  }), /between 1 and 20 steps/i)
+  assert.throws(() => planner.normalizeAutonomousPlan({
+    goal: 'too many',
+    steps: Array(21).fill({ tool: 'eat' }),
+    reply: ''
+  }), /between 1 and 20 steps/i)
+})
