@@ -1,3 +1,8 @@
+## Unreleased — low-token planner boundary
+- Added a strict, compact planner JSON contract so model output can only become a validated local mission, chat reply, clarification or stop request.
+- Rejected unknown mission fields, raw server-command payloads and model-selected PvP targets before execution.
+- Added tests for planner parsing and task separation.
+
 ## Unreleased — autonomous engine input validation
 - Bound the raw ore-target array before deduplication so repeated entries cannot bypass the mission-size limit.
 

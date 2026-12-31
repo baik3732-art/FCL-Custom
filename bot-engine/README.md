@@ -44,3 +44,8 @@ The existing MCProtocolLib connection implementation remains in Android as the f
 - Return-home navigates to a saved position; automatic storage sorting is not implemented.
 - This package has not been run on Android and does not prove long-duration background stability.
 - It is experimental until package locking, the embedded runtime, Android bridge, device tests and owned-server tests pass.
+
+
+## Compact AI planner contract
+
+`src/planner.js` validates a small JSON response from the selected low-cost model. The schema is in `planner.schema.json`, with a short prompt in `PLANNER_PROMPT.md`. A natural-language task becomes one typed mission; a normal conversation becomes a reply and leaves the active mission unchanged. Stop becomes the local idle mission. Raw server commands and model-supplied PvP targets are rejected. The Android host should send only a compact current status plus a small recent-chat window, not the full server transcript.

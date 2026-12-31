@@ -425,6 +425,18 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     emit('state', { state, mission: 'idle' })
   }
 
+  function validatePlannerResponse (raw) {
+    return require('./planner').parsePlannerResponse(raw)
+  }
+
+  async function applyPlannerResponse (raw) {
+    const plan = validatePlannerResponse(raw)
+    if (plan.action === 'mission' || plan.action === 'stop') {
+      await setMission(plan.mission)
+    }
+    return plan
+  }
+
   function sendChat (message) {
     const current = requireBot()
     const text = String(message || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 240)
@@ -449,7 +461,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     }
   }
 
-  return { attackPlayer, connect, disconnect, sendChat, setHome, setMission, setPvpPolicy, status }
+  return { applyPlannerResponse, attackPlayer, connect, disconnect, sendChat, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
 }
 
 module.exports = { createMinecraftBotEngine }

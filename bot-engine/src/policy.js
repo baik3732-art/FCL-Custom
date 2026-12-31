@@ -38,10 +38,18 @@ function validateConnection (config) {
 }
 
 function normalizeMission (input) {
-  if (!input || typeof input !== 'object') throw new Error('Mission must be an object.')
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Mission must be an object.')
   const type = String(input.type || '').trim().toLowerCase()
-  if (!['idle', 'mine', 'follow', 'return_home', 'survive'].includes(type)) {
-    throw new Error('Unsupported mission type.')
+  const allowedKeys = {
+    idle: ['type'],
+    mine: ['type', 'ores', 'autoDefend'],
+    follow: ['type', 'player'],
+    return_home: ['type'],
+    survive: ['type', 'autoDefend']
+  }[type]
+  if (!allowedKeys) throw new Error('Unsupported mission type.')
+  if (Object.keys(input).some(key => !allowedKeys.includes(key))) {
+    throw new Error('Mission contains unsupported fields.')
   }
   if (type === 'mine') {
     const source = Array.isArray(input.ores) ? input.ores : DEFAULT_ORES

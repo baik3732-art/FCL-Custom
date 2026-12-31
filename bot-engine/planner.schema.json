@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SYN Minecraft Bot Planner Response",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "mission", "reply"],
+      "properties": {
+        "action": { "const": "mission" },
+        "mission": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type"],
+              "properties": { "type": { "const": "idle" } }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type"],
+              "properties": {
+                "type": { "const": "mine" },
+                "ores": {
+                  "type": "array",
+                  "maxItems": 24,
+                  "uniqueItems": true,
+                  "items": { "type": "string", "pattern": "^[a-z0-9_]{1,48}$" }
+                },
+                "autoDefend": { "type": "boolean" }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "player"],
+              "properties": {
+                "type": { "const": "follow" },
+                "player": { "type": "string", "pattern": "^[A-Za-z0-9_]{3,16}$" }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type"],
+              "properties": { "type": { "const": "return_home" } }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type"],
+              "properties": {
+                "type": { "const": "survive" },
+                "autoDefend": { "type": "boolean" }
+              }
+            }
+          ]
+        },
+        "reply": { "type": "string", "maxLength": 240 }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "reply"],
+      "properties": {
+        "action": { "enum": ["reply", "clarify", "stop"] },
+        "reply": { "type": "string", "maxLength": 240 }
+      }
+    }
+  ]
+}

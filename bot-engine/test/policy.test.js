@@ -50,3 +50,39 @@ test('PVE never classifies non-mob entities as hostile targets', () => {
   assert.equal(policy.isHostileMob({ type: 'player', name: 'zombie' }), false)
   assert.equal(policy.isHostileMob({ type: 'object', name: 'creeper' }), false)
 })
+
+test('planner accepts a compact typed mining mission', () => {
+  const { parsePlannerResponse } = require('../src/planner')
+  const result = parsePlannerResponse(JSON.stringify({
+    action: 'mission',
+    mission: { type: 'mine', ores: ['iron_ore', 'coal_ore'] },
+    reply: '我去附近找铁和煤。'
+  }))
+  assert.equal(result.action, 'mission')
+  assert.deepEqual(result.mission.ores, ['iron_ore', 'coal_ore'])
+})
+
+test('planner refuses server commands and direct player attack targets', () => {
+  const { parsePlannerResponse } = require('../src/planner')
+  assert.throws(() => parsePlannerResponse(JSON.stringify({
+    action: 'mission',
+    mission: { type: 'mine', command: '/op me' },
+    reply: '开始。'
+  })), /unsupported fields/)
+  assert.throws(() => parsePlannerResponse(JSON.stringify({
+    action: 'attack_player',
+    player: 'Alex',
+    reply: '攻击。'
+  })), /Unsupported planner action/)
+})
+
+test('planner conversation does not replace the current task', () => {
+  const { parsePlannerResponse } = require('../src/planner')
+  const result = parsePlannerResponse(JSON.stringify({ action: 'reply', reply: '你好。' }))
+  assert.deepEqual(result, { action: 'reply', reply: '你好。' })
+})
+
+test('planner rejects oversized raw input before interpreting it', () => {
+  const { parsePlannerResponse } = require('../src/planner')
+  assert.throws(() => parsePlannerResponse('x'.repeat(2049)), /too large/)
+})
