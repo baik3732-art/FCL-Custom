@@ -1,3 +1,23 @@
+## [1.3.12.10] - 2026-12-31
+
+### 中文
+- 将 Mineflayer 机器人改为 AI 自主规划优先：加入/重生后立即根据真实世界状态向模型请求自主目标，不再由固定代码自动砍树或规定先挖矿。
+- 新增模型编排的多步行动计划；AI 决定当前目标、动作选择与执行顺序，动作完成或失败后将实际结果反馈给 AI 继续规划。
+- 新增通用游戏动作执行接口，支持方块采集、配方制作、熔炼、装备、移动、放置、交互、生物战斗、箱子存取、进食、观察和等待。
+- 扩展世界观察数据，向模型提供背包、装备、附近方块、生物、矿物、位置、生命和饥饿等状态。
+- 增加动作取消、单步超时、动作失败重规划和进度通知；这些保护用于避免卡死，不规定 AI 的生存发展路线。
+- 扩展自主计划解析与回归测试；升级至 1.3.12.10 / versionCode 13130。
+
+### English
+- Make model-led autonomy the default for the Mineflayer bot. Request an AI-authored goal on spawn/respawn instead of hard-coded starter harvesting or mining.
+- Add multi-step autonomous plans. The model chooses objectives, actions and their order; actual action results and failures are fed back for continued planning.
+- Add general game action tools for block collection, crafting, smelting, equipment, navigation, placement, interaction, mob combat, storage, eating, looking and waiting.
+- Expand live world observations with inventory, equipment, nearby blocks/entities, ores, position, health and hunger.
+- Add action cancellation, per-action timeouts, failure-driven replanning and progress notifications. These protections prevent stuck operations; they do not prescribe a fixed progression route.
+- Expand autonomous plan validation and regression tests; bump to 1.3.12.10 / versionCode 13130.
+
+---
+
 ## [1.3.12.9] - 2026-12-31
 
 ### 中文
