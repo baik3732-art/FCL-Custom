@@ -11,7 +11,7 @@
 ### English
 - Make model-led autonomy the default for the Mineflayer bot. Request an AI-authored goal on spawn/respawn instead of hard-coded starter harvesting or mining.
 - Add multi-step autonomous plans. The model chooses objectives, actions and their order; actual action results and failures are fed back for continued planning.
-- Add general game action tools for block collection, crafting, smelting, equipment, navigation, placement, interaction, mob combat, storage, eating, looking and waiting.
+- Add general game action tools for block and dropped-item collection, crafting, smelting, equipment, navigation, placement, interaction, mob combat, storage deposit/retrieval, fishing, eating, looking and waiting.
 - Expand live world observations with inventory, equipment, nearby blocks/entities, ores, position, health and hunger.
 - Add action cancellation, per-action timeouts, failure-driven replanning and progress notifications. These protections prevent stuck operations; they do not prescribe a fixed progression route.
 - Expand autonomous plan validation and regression tests; bump to 1.3.12.10 / versionCode 13130.
