@@ -100,6 +100,16 @@ function normalizePlanStep (input) {
     } else {
       out.items = []
     }
+  } else if (tool === 'withdraw') {
+    exactKeys(input, ['tool', 'item', 'count'], ['item', 'count'])
+    out.item = identifier(input.item, 'item')
+    out.count = boundedCount(input.count, null, 64, 'withdraw.count')
+  } else if (tool === 'fish') {
+    exactKeys(input, ['tool', 'maxWaitSeconds'], [])
+    out.maxWaitSeconds = input.maxWaitSeconds == null ? 90 : Number(input.maxWaitSeconds)
+    if (!Number.isInteger(out.maxWaitSeconds) || out.maxWaitSeconds < 15 || out.maxWaitSeconds > 180) {
+      throw new Error('fish.maxWaitSeconds must be from 15 to 180.')
+    }
   } else if (tool === 'eat') {
     exactKeys(input, ['tool'], [])
   } else if (tool === 'look') {
