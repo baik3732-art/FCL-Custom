@@ -60,7 +60,7 @@ test('planner accepts the available autonomous interaction and survival tools', 
   })
   assert.equal(parsed.steps.length, steps.length)
   assert.equal(parsed.steps[0].tool, 'smelt')
-  assert.equal(parsed.steps[7].seconds, 30)
+  assert.equal(parsed.steps[10].seconds, 30)
 })
 
 test('planner rejects raw commands, unknown tools and unsafe player targeting', () => {
