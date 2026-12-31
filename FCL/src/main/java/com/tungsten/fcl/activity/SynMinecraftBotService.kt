@@ -262,10 +262,18 @@ class SynMinecraftBotService : Service() {
             }
             "ai_decision_request" -> {
                 val reason = event.optString("reason", "world_update")
+                val failedGoal = event.optString("failedGoal", "")
+                val failure = event.optString("failure", "")
+                val completedGoal = event.optString("completedGoal", "")
                 val observation = event.optJSONObject("observation") ?: JSONObject()
+                val feedback = buildString {
+                    if (failedGoal.isNotBlank()) append("上一个目标：$failedGoal。")
+                    if (failure.isNotBlank()) append("上一个动作失败信息：$failure。请根据这个具体错误更换策略，不要盲目重复同一动作。")
+                    if (completedGoal.isNotBlank()) append("刚刚完成的目标：$completedGoal。请评估新状态并选择新的发展目标。")
+                }
                 requestAiPlanner(
                     "SYN自主决策",
-                    "你现在需要作为独立 Minecraft 玩家继续自主发展。触发原因：$reason。请基于真实状态决定当前最值得做的目标，返回 action=plan 和一组连贯动作；不要套用固定开局，不要默认一定砍树或挖矿。完成当前目标后还要根据新状态继续规划。遇到动作失败时，利用失败信息改变策略，不要重复盲试。最新观察：${observation.toString().take(9000)}。",
+                    "你现在需要作为独立 Minecraft 玩家继续自主发展。触发原因：$reason。$feedback 请基于真实状态决定当前最值得做的目标，返回 action=plan 和一组连贯动作；不要套用固定开局，不要默认一定砍树或挖矿。完成当前目标后还要根据新状态继续规划。最新观察：${observation.toString().take(9000)}。",
                     config
                 )
             }
