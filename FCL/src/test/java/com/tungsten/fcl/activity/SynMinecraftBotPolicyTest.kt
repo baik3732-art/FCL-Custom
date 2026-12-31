@@ -95,6 +95,23 @@ class SynMinecraftBotPolicyTest {
     }
 
     @Test
+    fun everyConnectedBotStateCanAcceptAnotherTask() {
+        val liveStates = listOf(
+            "connected", "idle", "mining", "collecting_ore", "searching_ore", "prospecting",
+            "defending", "retreating", "following", "returning_home", "returning_home_inventory",
+            "returning_home_low_health", "at_home", "needs_food", "inventory_full",
+            "inventory_full_no_home", "low_health_no_home", "waiting_for_storage",
+            "pvp_engaged", "survival", "waiting_for_targets",
+            "hunting_resource", "waiting_for_hunt_target"
+        )
+        liveStates.forEach { assertTrue("$it should accept a new task", SynMinecraftBotPolicy.isReadyBotState(it)) }
+        assertFalse(SynMinecraftBotPolicy.isReadyBotState("disconnected"))
+        assertFalse(SynMinecraftBotPolicy.isReadyBotState("kicked"))
+        assertFalse(SynMinecraftBotPolicy.isReadyBotState("runtime_error"))
+        assertFalse(SynMinecraftBotPolicy.isReadyBotState("connecting"))
+    }
+
+    @Test
     fun requestBudgetEnforcesCooldownAndHourlyLimit() {
         val budget = SynMinecraftBotPolicy.RequestBudget(cooldownMillis = 5_000L, maximumPerHour = 2)
         assertTrue(budget.tryAcquire(1_000L))

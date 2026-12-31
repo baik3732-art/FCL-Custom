@@ -19,6 +19,18 @@ object SynMinecraftBotPolicy {
         val serverOfflineModeConfirmed: Boolean
     )
 
+    private val liveBotStates = setOf(
+        "connected", "idle", "mining", "collecting_ore", "searching_ore", "prospecting",
+        "defending", "retreating", "following", "returning_home", "returning_home_inventory",
+        "returning_home_low_health", "at_home", "needs_food", "inventory_full",
+        "inventory_full_no_home", "low_health_no_home", "waiting_for_storage",
+        "pvp_engaged", "survival", "waiting_for_targets",
+        "hunting_resource", "waiting_for_hunt_target"
+    )
+
+    /** Live states are still connected and must accept new missions/home commands. */
+    fun isReadyBotState(state: String): Boolean = state in liveBotStates
+
     fun validate(config: ConnectionConfig): String? {
         val host = config.host.trim()
         if (!isValidHost(host)) return "服务器地址无效：请填写域名、IPv4 或 IPv6 地址，不要填写协议头或路径。"

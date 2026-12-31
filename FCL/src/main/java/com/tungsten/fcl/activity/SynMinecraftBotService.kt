@@ -869,15 +869,8 @@ class SynMinecraftBotService : Service() {
             return null
         }
 
-        private fun isReadyBotState(state: String): Boolean = state in setOf(
-            // Every live engine state remains eligible for another mission or home command.
-            "connected", "idle", "mining", "collecting_ore", "searching_ore", "prospecting",
-            "defending", "retreating", "following", "returning_home", "returning_home_inventory",
-            "returning_home_low_health", "at_home", "needs_food", "inventory_full",
-            "inventory_full_no_home", "low_health_no_home", "waiting_for_storage",
-            "pvp_engaged", "survival", "waiting_for_targets",
-            "hunting_resource", "waiting_for_hunt_target"
-        )
+        private fun isReadyBotState(state: String): Boolean =
+            SynMinecraftBotPolicy.isReadyBotState(state)
 
         fun setMission(context: Context, mission: JSONObject): Boolean {
             val type = mission.optString("type")
