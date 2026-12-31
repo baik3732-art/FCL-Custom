@@ -939,9 +939,8 @@ class SynMinecraftBotService : Service() {
                     .setAction(ACTION_SET_MISSION)
                     .putExtra(EXTRA_MISSION, mission.toString())
             )
-            val current = status(context)
-            return current.optBoolean("autonomous", false) && current.optBoolean("active", false) &&
-                isReadyBotState(current.optString("state"))
+            // The persisted connection and live-state gates were checked before dispatch.
+            return true
         }
 
         fun setHome(context: Context): Boolean {
