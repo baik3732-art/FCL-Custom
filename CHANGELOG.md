@@ -1,3 +1,7 @@
+## Unreleased — Android Node runtime foundation
+- Added a pinned Node.js 24.22.1 arm64 runtime packaging job with SHA-256 verification and preserved license notices.
+- Added an optional JNI bridge target for the embedded Node runtime; when the Node library is absent, the existing bot remains buildable as a fallback.
+
 ## Unreleased — Android Node engine bridge prototype
 - Added a single-client, token-authenticated filesystem socket entrypoint for the local Minecraft engine.
 - Forwarded player chat as local events and made validated planner replies return through the bot session.

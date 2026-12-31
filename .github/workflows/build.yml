@@ -220,8 +220,103 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-syn-bot-runtime:
+    name: Package verified Node.js 24 + Mineflayer runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout SYN engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          path: fcl
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.12.0"
+
+      - name: Install pinned Mineflayer runtime dependencies
+        working-directory: fcl/bot-engine
+        run: |
+          set -euo pipefail
+          npm install --omit=dev --ignore-scripts --no-audit --no-fund
+          npm ls --omit=dev --depth=0
+          node -e "require('./src/policy'); require('./src/planner'); require('./src/engine')"
+
+      - name: Download pinned Node.js Mobile 24.22.1 Android lite SDK
+        run: |
+          set -euo pipefail
+          URL="https://github.com/fogtape/nodejs-mobile/releases/download/v24.22.1-0/nodejs-mobile-android-lite-24.22.1-0.zip"
+          EXPECTED="87ac319660b9dbff1c3a878d5dec2e15560a42f04d7660c8ddaf87c24627ac82"
+          mkdir -p node-runtime
+          curl --fail --location --retry 3 --retry-all-errors "$URL" -o node-runtime/android-lite.zip
+          echo "$EXPECTED  node-runtime/android-lite.zip" | sha256sum --check
+          unzip -q node-runtime/android-lite.zip -d node-runtime/unpacked
+
+      - name: Select and verify the arm64 Node runtime
+        run: |
+          set -euo pipefail
+          mapfile -t candidates < <(find node-runtime/unpacked -type f -name libnode.so)
+          test "${#candidates[@]}" -gt 0
+          selected=()
+          for candidate in "${candidates[@]}"; do
+            if readelf -h "$candidate" | grep -q "AArch64"; then
+              selected+=("$candidate")
+            fi
+          done
+          test "${#selected[@]}" -eq 1
+          LIB="${selected[0]}"
+          readelf -h "$LIB" | grep -F "AArch64"
+          readelf -Ws "$LIB" | c++filt | grep -F "node::Start" >/dev/null
+          mkdir -p output/jni/arm64-v8a output/assets/licenses
+          install -m 644 "$LIB" output/jni/arm64-v8a/libnode.so
+          file output/jni/arm64-v8a/libnode.so
+          readelf -lW output/jni/arm64-v8a/libnode.so | tee output/node-load-segments.txt
+
+      - name: Preserve Node.js and mobile-runtime notices
+        run: |
+          set -euo pipefail
+          git clone --no-checkout --filter=blob:none https://github.com/fogtape/nodejs-mobile.git nodejs-mobile-source
+          git -C nodejs-mobile-source checkout --detach d4aedf536d035bf4eeab7a7a6e18b73d154d0ea5
+          cp nodejs-mobile-source/LICENSE output/assets/licenses/NodeJS-Mobile-LICENSE.txt
+          cp nodejs-mobile-source/NOTICE.md output/assets/licenses/NodeJS-Mobile-NOTICE.md
+
+      - name: Build compressed Mineflayer application runtime
+        run: |
+          set -euo pipefail
+          mkdir -p runtime-package
+          cp -R fcl/bot-engine/src runtime-package/
+          cp -R fcl/bot-engine/node_modules runtime-package/
+          cp fcl/bot-engine/package.json fcl/bot-engine/android-entry.js runtime-package/
+          cp fcl/bot-engine/PLANNER_PROMPT.md fcl/bot-engine/planner.schema.json runtime-package/
+          node -e "const p=require('./runtime-package/package.json'); console.log('Node engine bundle:', p.name, p.version)"
+          (cd runtime-package && zip -qr ../output/assets/syn_bot_engine_runtime.zip .)
+          sha256sum output/assets/syn_bot_engine_runtime.zip > output/assets/syn_bot_engine_runtime.sha256
+          cat > output/assets/node-runtime-build-info.json <<'EOF'
+          {
+            "nodejs_mobile_release": "v24.22.1-0",
+            "nodejs_source_commit": "ce7aaf1cee78b8cf0ce17364260535c418d3ed26",
+            "nodejs_mobile_recipe_commit": "d4aedf536d035bf4eeab7a7a6e18b73d154d0ea5",
+            "nodejs_mobile_archive_sha256": "87ac319660b9dbff1c3a878d5dec2e15560a42f04d7660c8ddaf87c24627ac82",
+            "minecraft_java_target": "26.1",
+            "abi": "arm64-v8a",
+            "runtime_flavor": "lite"
+          }
+          EOF
+          cp fcl/bot-engine/package.json output/assets/node-engine-package.json
+          cp fcl/bot-engine/PLANNER_PROMPT.md output/assets/node-engine-planner-prompt.txt
+
+      - name: Upload embedded bot runtime
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: syn-bot-runtime
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
+
   build:
-    needs: build-terracotta-native
+    needs: [build-terracotta-native, build-syn-bot-runtime]
     name: Build for ${{matrix.arch}}
     strategy:
       matrix:
@@ -247,6 +342,12 @@ jobs:
           path: terracotta-native
           merge-multiple: false
 
+      - name: Download verified SYN bot runtime
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: syn-bot-runtime
+          path: syn-bot-runtime
+
       - name: Install rebuilt Terracotta native libraries
         run: |
           set -euo pipefail
@@ -255,6 +356,18 @@ jobs:
             test -s "$source"
             install -D -m 644 "$source" "Terracotta/src/main/jniLibs/${abi}/libterracotta.so"
           done
+
+      - name: Install embedded SYN Node runtime and Mineflayer assets
+        run: |
+          set -euo pipefail
+          test -s syn-bot-runtime/jni/arm64-v8a/libnode.so
+          test -s syn-bot-runtime/assets/syn_bot_engine_runtime.zip
+          install -D -m 644 syn-bot-runtime/jni/arm64-v8a/libnode.so FCL/src/main/jniLibs/arm64-v8a/libnode.so
+          install -D -m 644 syn-bot-runtime/assets/syn_bot_engine_runtime.zip FCL/src/main/assets/syn_bot_engine_runtime.zip
+          install -D -m 644 syn-bot-runtime/assets/syn_bot_engine_runtime.sha256 FCL/src/main/assets/syn_bot_engine_runtime.sha256
+          install -D -m 644 syn-bot-runtime/assets/node-runtime-build-info.json FCL/src/main/assets/node-runtime-build-info.json
+          install -D -m 644 syn-bot-runtime/assets/licenses/NodeJS-Mobile-LICENSE.txt FCL/src/main/assets/licenses/NodeJS-Mobile-LICENSE.txt
+          install -D -m 644 syn-bot-runtime/assets/licenses/NodeJS-Mobile-NOTICE.md FCL/src/main/assets/licenses/NodeJS-Mobile-NOTICE.md
 
       - name: Checkout FCL Renderer X source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
