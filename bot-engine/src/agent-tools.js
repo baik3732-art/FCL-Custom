@@ -123,7 +123,7 @@ function executeAgentStep (bot, step, options = {}) {
     case 'fish':
       return fishForFood(bot, step, signal)
     case 'eat':
-      return eatFood(bot, signal)
+      return eatFood(bot, step, signal)
     case 'look':
       return lookAt(bot, step, signal)
     case 'wait':
@@ -200,8 +200,10 @@ async function smeltItem (bot, step, signal) {
   if (!furnaceIds.length) throw new Error('Furnace blocks are unavailable in this Minecraft registry.')
   const furnaceBlock = bot.findBlock({ matching: furnaceIds, maxDistance: 6, count: 1 })
   if (!furnaceBlock) throw new Error('No furnace or blast furnace is nearby; craft and place one first.')
-  const fuel = FUEL_PRIORITY.map(name => bot.inventory.items().find(item => item.name === name)).find(Boolean)
-  if (!fuel) throw new Error('No usable furnace fuel is in the inventory.')
+  const fuel = step.fuel
+    ? bot.inventory.items().find(item => item.name === step.fuel)
+    : FUEL_PRIORITY.map(name => bot.inventory.items().find(item => item.name === name)).find(Boolean)
+  if (!fuel) throw new Error(step.fuel ? 'Selected furnace fuel is not in inventory: ' + step.fuel : 'No usable furnace fuel is in the inventory.')
   const furnace = await bounded(bot.openFurnace(furnaceBlock), 15000, () => {
     try { bot.closeWindow() } catch (_) {}
   }, signal)
@@ -376,9 +378,11 @@ async function fishForFood (bot, step, signal) {
   return { tool: 'fish', food: bot.inventory.items().filter(item => /^(?:cod|salmon|tropical_fish|pufferfish)$/.test(item.name)).reduce((total, item) => total + item.count, 0) }
 }
 
-async function eatFood (bot, signal) {
-  const food = bot.inventory.items().find(item => policy.FOOD_ITEMS.has(item.name))
-  if (!food) throw new Error('No known food item is available in inventory.')
+async function eatFood (bot, step, signal) {
+  const food = step.item
+    ? bot.inventory.items().find(item => item.name === step.item)
+    : bot.inventory.items().find(item => policy.FOOD_ITEMS.has(item.name))
+  if (!food) throw new Error(step.item ? 'Selected food is not in inventory: ' + step.item : 'No known food item is available in inventory.')
   await bounded(bot.equip(food, 'hand'), 10000, () => {}, signal)
   await bounded(bot.consume(), 20000, () => {
     try { bot.deactivateItem() } catch (_) {}
