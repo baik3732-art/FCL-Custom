@@ -1,21 +1,33 @@
+## [1.3.12.1] - 2026-12-31
+
+### 中文
+- 将 SYN 服务器机器人协议依赖切换为 MCProtocolLib `26.1-1`，目标版本改为 Minecraft Java 26.1，以匹配用户实际游玩的版本。
+- 当前仍需完成 CI 构建及 Android 15 真机、26.1 私服连接验证；不宣称已验证可连接。
+
+### English
+- Switch the SYN server bot protocol dependency to MCProtocolLib `26.1-1` and target Minecraft Java 26.1.
+- CI build and Android 15 / Java 26.1 private-server validation are still required.
+
+---
+
 ## [1.3.12.0] - 2026-12-30
 
 ### 中文
 - 工作模式新增 SYN Minecraft 服务器机器人原型：独立玩家会话、前台后台服务、连接状态、聊天记录、手动发送消息及停止入口。
-- 首期使用 MCProtocolLib 的 Java 26.3 协议实现；离线登录仅允许在用户明确确认服务器由管理员配置为 `online-mode=false` 时启用。不会绕过正版验证、白名单或封禁。
+- 首期使用 MCProtocolLib 的 Java 26.1 协议实现；离线登录仅允许在用户明确确认服务器由管理员配置为 `online-mode=false` 时启用。不会绕过正版验证、白名单或封禁。
 - 服务器内支持 `!syn help`、`!syn status`、首次 `!syn name 昵称`、`!syn ask 问题` 和 `@机器人昵称 问题`。普通公共聊天不提交模型；每个机器人会话实施冷却和每小时调用上限。
 - 机器人复用 SYN 本地加密保存的 API Key 与默认模型；玩家对话上下文和最近聊天记录仅保存在本机。机器人 AI 仅回答被点名的问题，不具备服务器命令或 OP 工具。
 - 新增连接参数验证、离线模式确认、昵称校验、点名触发和额度节流单元测试。
 
 ### 当前边界
 - 本版本只验证独立登录与聊天通路，不包含自动寻路、跟随、挖矿、收集、建造或自动管理背包。
-- 当前只支持 Java 26.3 和管理员明确允许的 offline-mode 私服；online-mode Microsoft 独立账号认证、其他 Minecraft 版本协议及跨版本代理仍未实现。
+- 当前只支持 Java 26.1 和管理员明确允许的 offline-mode 私服；online-mode Microsoft 独立账号认证、其他 Minecraft 版本协议及跨版本代理仍未实现。
 - Android 前台服务可在离开聊天页面后保持运行，但系统强制停止、进程回收、厂商省电策略和网络中断仍可导致断线；自动重连不构成永久在线保证。
 - 必须完成 CI 依赖兼容性验证，并在 HONOR Android 15 真机检查连接、断线重连、后台保活、服务器聊天与 API 额度后，才可视为可用版本。PR 保持 Draft，不合并、不发布。
 
 ### English
 - Add an early SYN Minecraft server bot prototype to Work Mode: an independent player session, foreground background service, connection status, local chat history, manual chat sending and stop control.
-- Initial protocol implementation targets Java 26.3 using MCProtocolLib. Offline login is enabled only after the user confirms the server administrator configured `online-mode=false`; it does not bypass premium authentication, whitelists or bans.
+- Initial protocol implementation targets Java 26.1 using MCProtocolLib. Offline login is enabled only after the user confirms the server administrator configured `online-mode=false`; it does not bypass premium authentication, whitelists or bans.
 - Add local commands for help/status/first-time nickname, plus addressed questions through `!syn ask` or `@bot-name`. Ordinary public chat is not sent to the model; requests are rate-limited.
 - Reuse SYN's locally encrypted API key and default model. Player context and recent chat history stay on-device. The bot has no server-command or OP tools.
 - Add focused tests for connection validation, explicit offline-mode confirmation, nickname validation, addressed-only prompts and request budgets.
