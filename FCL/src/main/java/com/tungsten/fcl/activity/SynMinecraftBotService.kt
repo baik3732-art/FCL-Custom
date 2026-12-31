@@ -260,6 +260,11 @@ class SynMinecraftBotService : Service() {
                 val prompt = event.optString("prompt").trim()
                 if (prompt.isNotBlank()) requestAiPlanner(player, prompt, config)
             }
+            "ai_decision_request" -> {
+                val reason = event.optString("reason", "world_observation")
+                val observation = event.optJSONObject("observation") ?: JSONObject()
+                requestAiPlanner("SYN观察系统", "请根据世界观察决定是否需要开始或调整一个明确任务。原因：$reason。观察数据：${observation.toString().take(9000)}。没有必要行动时只回复，不要为了显得活跃而乱跑或挖矿。", config)
+            }
             "nickname_proposed" -> handleNodeNickname(event)
             "disconnected" -> {
                 connecting.set(false)
