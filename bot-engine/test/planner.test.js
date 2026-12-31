@@ -63,7 +63,7 @@ test('planner accepts the available autonomous interaction and survival tools', 
   assert.equal(parsed.steps[1].durationMs, 500)
   assert.equal(parsed.steps[0].tool, 'smelt')
   assert.equal(parsed.steps[0].fuel, 'createaddition:biomass')
-  assert.equal(parsed.steps[8].item, 'farmersdelight:vegetable_soup')
+  assert.equal(parsed.steps[9].item, 'farmersdelight:vegetable_soup')
   assert.equal(parsed.steps[11].seconds, 30)
 })
 
