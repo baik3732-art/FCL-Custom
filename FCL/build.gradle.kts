@@ -78,8 +78,8 @@ android {
         applicationId = "com.tungsten.fcl"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 13120
-        versionName = "1.3.12.0"
+        versionCode = 13121
+        versionName = "1.3.12.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake {
@@ -299,7 +299,7 @@ dependencies {
     implementation(project(":Terracotta"))
     // Experimental FCL Renderer X native GLES backend
     implementation(project(":FCLRendererX"))
-    implementation("org.geysermc.mcprotocollib:protocol:26.3-4")
+    implementation("org.geysermc.mcprotocollib:protocol:26.1-1")
     implementation("net.kyori:adventure-text-serializer-plain:5.2.0")
     implementation(libs.commons.io)
     implementation(libs.jelf)
