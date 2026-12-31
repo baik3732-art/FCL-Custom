@@ -5,7 +5,7 @@
 - Keep route digging disabled; the bot will not dig arbitrary terrain to force a path.
 - Restrict scaffold materials to common expendable blocks: dirt, cobblestone, cobbled deepslate, stone/deepslate variants, netherrack, tuff, granite, diorite and andesite.
 - Replenish a small scaffold reserve during mining/hunting when common source blocks are nearby.
-- Preserve at least eight scaffold blocks while depositing surplus mining materials at the saved base.
+- Preserve a combined total of eight scaffold blocks across all scaffold material types while depositing surplus mining materials at the saved base.
 - Expose the current scaffold block count and reserve in engine status.
 
 ## Current Scope and Limits
