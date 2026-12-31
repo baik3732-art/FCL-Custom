@@ -132,7 +132,7 @@ function extractAddressedPrompt (username, displayName, message) {
       if (startsCall && endsCall) {
         const removeStart = before === '@' ? index - 1 : index
         const combined = text.slice(0, removeStart) + text.slice(index + name.length)
-        const remainder = combined.replace(ADDRESS_SEPARATORS, '').replace(ADDRESS_TRAILING_SEPARATORS, '').trim()
+        const remainder = combined.replace(ADDRESS_SEPARATORS, '').trim()
         return remainder || '有人呼唤了我的名字，请自然回应。'
       }
       searchFrom = index + Math.max(1, name.length)

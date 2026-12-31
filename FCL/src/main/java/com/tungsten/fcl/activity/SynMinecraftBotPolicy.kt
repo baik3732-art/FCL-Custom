@@ -94,7 +94,7 @@ object SynMinecraftBotPolicy {
                 if (startsCall && endsCall) {
                     val removeStart = if (before == '@') index - 1 else index
                     val combined = text.substring(0, removeStart) + text.substring(index + name.length)
-                    val remainder = combined.trim(*separators)
+                    val remainder = combined.trimStart(*separators).trim()
                     return remainder.takeIf { it.isNotBlank() } ?: "有人呼唤了我的名字，请自然回应。"
                 }
                 searchFrom = index + name.length.coerceAtLeast(1)
