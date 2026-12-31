@@ -300,11 +300,13 @@ async function moveTo (bot, step, signal, movements) {
   const { GoalNear } = require('mineflayer-pathfinder').goals
   const radius = step.radius || 2
   const goal = new GoalNear(x, y, z, radius)
-  const operation = bot.pathfinder.goto(goal)
-  await withPathDigging(movements, step.allowDigging, () => bounded(operation, 90000, cancelAndWait(operation, () => {
-    try { bot.pathfinder.setGoal(null) } catch (_) {}
-    try { bot.clearControlStates() } catch (_) {}
-  }), signal))
+  await withPathDigging(movements, step.allowDigging, () => {
+    const operation = bot.pathfinder.goto(goal)
+    return bounded(operation, 90000, cancelAndWait(operation, () => {
+      try { bot.pathfinder.setGoal(null) } catch (_) {}
+      try { bot.clearControlStates() } catch (_) {}
+    }), signal)
+  })
   return { tool: 'move', position: { x, y, z } }
 }
 
