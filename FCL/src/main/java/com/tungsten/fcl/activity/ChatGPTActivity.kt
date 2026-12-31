@@ -4296,9 +4296,10 @@ preferences.edit()
                             if (args.has("auto_defend")) mission.put("autoDefend", args.optBoolean("auto_defend"))
                         }
                         "follow" -> mission.put("player", args.optString("player"))
-                        "return_home", "survive", "idle" -> {
+                        "survive" -> {
                             if (args.has("auto_defend")) mission.put("autoDefend", args.optBoolean("auto_defend"))
                         }
+                        "return_home", "idle" -> Unit
                     }
                     val submitted = SynMinecraftBotService.setMission(this, mission)
                     JSONObject().put("ok", submitted)
