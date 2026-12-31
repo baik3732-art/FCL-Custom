@@ -101,6 +101,8 @@ function executeAgentStep (bot, step, options = {}) {
       return depositItems(bot, step, signal)
     case 'withdraw':
       return withdrawItem(bot, step, signal)
+    case 'pickup':
+      return pickupDrops(bot, step, signal)
     case 'fish':
       return fishForFood(bot, step, signal)
     case 'eat':
@@ -296,7 +298,7 @@ async function depositItems (bot, step, signal) {
   try {
     for (const item of bot.inventory.items()) {
       if (signal && signal.aborted) throw new Error('Action cancelled.')
-      if (selected.size && !selected.has(item.name)) continue
+      if (selected.size ? !selected.has(item.name) : !policy.isStorableItem(item.name)) continue
       await bounded(container.deposit(item.type, item.metadata, item.count), 12000, () => {}, signal)
       deposited += item.count
     }
@@ -304,6 +306,26 @@ async function depositItems (bot, step, signal) {
     try { container.close() } catch (_) {}
   }
   return { tool: 'deposit', deposited }
+}
+
+async function pickupDrops (bot, step, signal) {
+  const drops = Object.values(bot.entities || {})
+    .filter(entity => entity && entity.position &&
+      (entity.name === 'item' || entity.objectType === 'Item') &&
+      entity.isValid !== false)
+    .map(entity => ({ entity, distance: entity.position.distanceTo(bot.entity.position) }))
+    .filter(value => Number.isFinite(value.distance) && value.distance <= 32)
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, step.count)
+    .map(value => value.entity)
+  if (!drops.length) throw new Error('No visible item drops were found nearby.')
+  const before = bot.inventory.items().reduce((total, item) => total + item.count, 0)
+  await bounded(bot.collectBlock.collect(drops), 45000, () => {
+    try { bot.collectBlock.cancelTask() } catch (_) {}
+    try { bot.pathfinder.setGoal(null) } catch (_) {}
+  }, signal)
+  const after = bot.inventory.items().reduce((total, item) => total + item.count, 0)
+  return { tool: 'pickup', drops: drops.length, inventoryDelta: Math.max(0, after - before) }
 }
 
 async function withdrawItem (bot, step, signal) {
