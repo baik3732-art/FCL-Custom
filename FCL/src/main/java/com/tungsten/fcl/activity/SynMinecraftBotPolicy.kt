@@ -65,9 +65,9 @@ object SynMinecraftBotPolicy {
     }
 
     /**
-     * A message beginning with the bot's display/account name is a direct call.
-     * The @ prefix remains accepted for compatibility, but is no longer required.
-     * Unaddressed public chat stays local and is not sent to the API.
+     * A direct call is recognized when the bot's name appears at the start of a
+     * line or after chat punctuation/spacing. @ remains optional for compatibility.
+     * Incidental mentions inside ordinary words or sentences are ignored.
      */
     fun extractAddressedPrompt(username: String, displayName: String, message: String): String? {
         val text = message.trim()
@@ -80,17 +80,25 @@ object SynMinecraftBotPolicy {
             .filter { it.isNotEmpty() }
             .distinct()
             .sortedByDescending { it.length }
-        val separators = charArrayOf(' ', '\t', '，', ',', ':', '：', '、', '。', '！', '？', '!', '?', ';', '；')
+        val separators = charArrayOf(' ', '\t', '，', ',', ':', '：', '、', '。', '！', '？', '!', '?', ';', '；', '@')
         val naturalContinuation = "你我他在干吗嘛呢会能可怎为帮请去来回看听跟挖打做找吃拿给问说有没想要别快这那"
         for (name in names) {
-            val offset = if (text.startsWith("@")) 1 else 0
-            if (text.length < offset + name.length ||
-                !text.regionMatches(offset, name, 0, name.length, ignoreCase = true)
-            ) continue
-            val boundary = text.getOrNull(offset + name.length)
-            if (boundary != null && !boundary.isWhitespace() && boundary !in separators && boundary !in naturalContinuation) continue
-            val remainder = text.substring(offset + name.length).trimStart(*separators)
-            return remainder.takeIf { it.isNotBlank() } ?: "有人呼唤了我的名字，请自然回应。"
+            var searchFrom = 0
+            while (searchFrom < text.length) {
+                val index = text.indexOf(name, searchFrom, ignoreCase = true)
+                if (index < 0) break
+                val before = text.getOrNull(index - 1)
+                val boundary = text.getOrNull(index + name.length)
+                val startsCall = index == 0 || before != null && (before.isWhitespace() || before in separators)
+                val endsCall = boundary == null || boundary.isWhitespace() || boundary in separators || boundary in naturalContinuation
+                if (startsCall && endsCall) {
+                    val removeStart = if (before == '@') index - 1 else index
+                    val combined = text.substring(0, removeStart) + text.substring(index + name.length)
+                    val remainder = combined.trim(*separators)
+                    return remainder.takeIf { it.isNotBlank() } ?: "有人呼唤了我的名字，请自然回应。"
+                }
+                searchFrom = index + name.length.coerceAtLeast(1)
+            }
         }
         return null
     }
