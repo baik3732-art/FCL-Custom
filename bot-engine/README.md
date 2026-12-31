@@ -24,7 +24,7 @@ createMinecraftBotEngine({ onEvent }) exposes:
 - setPvpPolicy(true, ["ExactPlayerName"]) plus attackPlayer(name): PvP is off by default and requires an exact target approved by SYN.
 - sendChat(message), status(), disconnect().
 
-On spawn, the bot starts an independent bounded ore-prospecting/mining routine; it does not wait for a player and does not have an owner. Any player may address it by its account/display name. Follow is an optional explicit task only. The planner may decline requests, and the engine prevents a new request from silently replacing an already accepted active task. Bounded resource hunts and return-home requests suspend and then restore the independent mission.
+On spawn, the bot starts in observation-only idle state. It sends a compact world, inventory, nearby-entity and visible-ore snapshot to the Android host for a model decision and does not prospect or mine by default. A bounded model decision is requested at five-minute intervals during supervision; local safety defence remains active. Any player may address it by its account/display name. Follow is an optional explicit task only. The planner may decline requests, and the engine prevents a new request from silently replacing an already accepted active task. Bounded resource hunts and return-home requests suspend and then restore the independent mission.
 
 The local supervisor handles whitelisted hostile mobs, confirmed-damage retaliation from a separate conditional-neutral whitelist, close creeper retreat, food and inventory checks, ore collection, resource hunting, optional follow tasks and scaffold-material replenishment. Pathfinder may place only a curated set of common blocks (dirt, cobblestone, stone variants and netherrack) for movement; the storage loop preserves a combined reserve of eight blocks across all scaffold material types. Route digging remains disabled. A neutral mob is not attacked merely because it is nearby; retaliation requires Mineflayer's damage event to identify that mob as the source. Players are never retaliated against automatically. Resource hunts are limited to an explicit item-to-mob map, stop at the requested inventory quota and restore the suspended mission. Routine behavior does not call an LLM in its action loop. Ordinary public chat is never forwarded; only a direct mention or !syn ask produces an ai_request event for the Android host.
 
@@ -32,7 +32,7 @@ The default routine is intentionally limited to the current local skill set: nea
 
 ## Low-token design
 
-The intended Android host owns the API key and calls the cheapest configured model only for natural-language mission parsing, material replanning when blocked, or explicitly addressed conversation. Movement, pathfinding, mining, pickup, eating and routine PVE decisions remain local. The model is not called every tick or for each block.
+The Android host owns the API key and calls the configured model for natural-language mission parsing, periodic world-state decisions and explicitly addressed conversation. Decisions are rate-limited; movement, pathfinding, mining, pickup, eating and routine PVE execution remain local. Movement, pathfinding, mining, pickup, eating and routine PVE decisions remain local. The model is not called every tick or for each block.
 
 ## Android integration status
 
