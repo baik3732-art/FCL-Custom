@@ -192,6 +192,16 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return mission
   }
 
+  function setDisplayName (value) {
+    const next = String(value || '').trim()
+    if (!next || next.length > 24 || /[\\u0000-\\u001f\\u007f]/.test(next)) {
+      throw new Error('Display name must contain 1–24 printable characters.')
+    }
+    displayName = next
+    emit('display_name_changed', { displayName })
+    return { displayName }
+  }
+
   function setHome () {
     const current = requireBot()
     home = {
@@ -468,7 +478,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     }
   }
 
-  return { applyPlannerResponse, attackPlayer, connect, disconnect, sendChat, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
+  return { applyPlannerResponse, attackPlayer, connect, disconnect, sendChat, setDisplayName, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
 }
 
 module.exports = { createMinecraftBotEngine }

@@ -154,3 +154,11 @@ test('planner stop is accepted while disconnected and does not require a bot ses
   assert.equal(result.replyDelivered, false)
   assert.equal(engine.status().mission.type, 'idle')
 })
+
+test('display nickname accepts printable Unicode and rejects control chars', () => {
+  const { createMinecraftBotEngine } = require('../src/engine')
+  const engine = createMinecraftBotEngine()
+  assert.equal(engine.setDisplayName('小铁').displayName, '小铁')
+  assert.throws(() => engine.setDisplayName('bad\\nname'), /printable/)
+  assert.throws(() => engine.setDisplayName(''), /printable/)
+})

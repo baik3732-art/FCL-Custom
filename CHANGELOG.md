@@ -1,3 +1,7 @@
+## Unreleased — autonomous bot nickname integration
+- Added a local engine operation to update the player-facing nickname after a server player proposes a valid name.
+- Routed the display-name update through the authenticated local IPC bridge.
+
 ## Unreleased — AI planner and Minecraft runtime bridge
 - Routed Mineflayer state and player-chat events through the Android foreground service.
 - Added compact low-frequency AI planning requests using the locally stored API key and selected model; validated plans are returned to the local engine.
