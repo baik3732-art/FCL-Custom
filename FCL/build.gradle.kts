@@ -131,7 +131,9 @@ android {
             // JAR index files are only meaningful for standalone JAR classpaths.
             // They are invalid/redundant after Android merges dependency JAR contents into the APK.
             excludes += listOf(
-                "META-INF/INDEX.LIST"
+                // JAR index and GraalVM native-image metadata are not consumed by Android APKs.
+                "META-INF/INDEX.LIST",
+                "META-INF/native-image/**"
             )
 
             // Keep one copy of identical license notices supplied by transitive platform JARs.
