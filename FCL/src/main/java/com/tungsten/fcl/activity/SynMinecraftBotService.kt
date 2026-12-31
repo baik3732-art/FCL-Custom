@@ -357,15 +357,19 @@ class SynMinecraftBotService : Service() {
     ) {
         scope.launch {
             val node = nodeClient ?: return@launch
-            if (!acquirePersistentRequestBudget(System.currentTimeMillis())) {
-                nodeRequestChat("$player，AI 暂时需要休息一下，请稍后再叫我。")
-                return@launch
-            }
             val model = ApiKeyStore.getDefaultModel(this@SynMinecraftBotService)?.trim().orEmpty()
             val apiKey = runCatching { ApiKeyStore.getApiKey(this@SynMinecraftBotService) }
                 .getOrNull().orEmpty()
             if (apiKey.isBlank() || model.isBlank()) {
-                nodeRequestChat("SYN 还没有配置可用的 AI 模型，我暂时只能执行本地生存任务。")
+                updateNotification("尚未配置可用的 AI 模型：自主规划暂不可用。")
+                return@launch
+            }
+            if (!acquirePersistentRequestBudget(System.currentTimeMillis())) {
+                if (player != "SYN自主决策") {
+                    nodeRequestChat("$player，AI 暂时需要休息一下，请稍后再叫我。")
+                } else {
+                    updateNotification("AI 决策请求达到当前频率保护，机器人保持安全状态。")
+                }
                 return@launch
             }
 
