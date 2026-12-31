@@ -27,6 +27,7 @@ Return one JSON object with action=plan and an ordered list of actions. The avai
 - interact: activate a nearby block such as a door, lever, button, or other interactable.
 - deposit: store selected inventory items in a nearby chest/barrel. Omitting items deposits the current inventory contents.
 - withdraw: retrieve a requested item and count from a nearby chest/barrel.
+- pickup: collect nearby dropped item entities and verify the inventory increase.
 - fish: use an inventory fishing rod to catch fish near suitable water, up to maxWaitSeconds.
 - eat: consume available food.
 - look: look toward a world coordinate.
