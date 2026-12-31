@@ -131,7 +131,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         emit('nickname_proposed', { player: username, nickname: text.replace(/^!syn\s+name\s+/i, '').trim() })
         return
       }
-      const prompt = extractAddressedPrompt(bot.username, displayName, text)
+      const prompt = policy.extractAddressedPrompt(bot.username, displayName, text)
       if (prompt) emit('ai_request', { player: username, prompt: prompt.slice(0, 500) })
       // Public chat that does not address the bot is never sent to the model.
     })
@@ -153,20 +153,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       eating = false
     })
     return { state }
-  }
-
-  function extractAddressedPrompt (username, nickname, message) {
-    const text = message.trim()
-    if (/^!syn\s+ask\s+/i.test(text)) return text.replace(/^!syn\s+ask\s+/i, '').trim()
-    for (const name of [nickname, username].map(value => String(value || '').trim()).filter(Boolean)) {
-      const prefix = '@' + name
-      if (!text.toLowerCase().startsWith(prefix.toLowerCase())) continue
-      const next = text.charAt(prefix.length)
-      if (next && !/[\s，,:：、]/.test(next)) continue
-      const rest = text.slice(prefix.length).replace(/^[\s，,:：、]+/, '').trim()
-      if (rest) return rest
-    }
-    return null
   }
 
   async function setMission (input) {
