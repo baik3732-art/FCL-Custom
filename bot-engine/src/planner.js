@@ -47,7 +47,9 @@ function normalizePlanStep (input) {
   const out = { tool }
 
   if (tool === 'collect') {
-    exactKeys(input, ['tool', 'blocks', 'count', 'radius'], ['blocks', 'count'])
+    exactKeys(input, ['tool', 'blocks', 'count', 'radius', 'allowDigging'], ['blocks', 'count'])
+    if (input.allowDigging != null && typeof input.allowDigging !== 'boolean') throw new Error('collect.allowDigging must be a boolean.')
+    if (input.allowDigging != null) out.allowDigging = input.allowDigging
     if (!Array.isArray(input.blocks) || input.blocks.length < 1 || input.blocks.length > 16) {
       throw new Error('collect.blocks must contain between 1 and 16 block identifiers.')
     }
@@ -81,7 +83,9 @@ function normalizePlanStep (input) {
       throw new Error('use.durationMs must be from 100 to 5000.')
     }
   } else if (tool === 'move') {
-    exactKeys(input, ['tool', 'x', 'y', 'z', 'radius'], ['x', 'y', 'z'])
+    exactKeys(input, ['tool', 'x', 'y', 'z', 'radius', 'allowDigging'], ['x', 'y', 'z'])
+    if (input.allowDigging != null && typeof input.allowDigging !== 'boolean') throw new Error('move.allowDigging must be a boolean.')
+    if (input.allowDigging != null) out.allowDigging = input.allowDigging
     out.x = coordinate(input.x, 'move.x')
     out.y = coordinate(input.y, 'move.y')
     out.z = coordinate(input.z, 'move.z')
