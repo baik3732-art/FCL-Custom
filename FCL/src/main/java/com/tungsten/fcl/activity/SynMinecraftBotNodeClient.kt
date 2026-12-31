@@ -3,6 +3,7 @@ package com.tungsten.fcl.activity
 import android.content.Context
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import android.os.StatFs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 /**
@@ -231,6 +233,30 @@ internal class SynMinecraftBotNodeClient(
         }
         check(sha256(archive) == expectedHash) { "自主引擎资源 SHA-256 校验失败。" }
 
+        // Inspect the ZIP central directory before extraction so the size and free-space
+        // checks use the real uncompressed payload rather than the compressed APK asset size.
+        val expectedExpandedBytes = ZipFile(archive).use { zip ->
+            val entries = zip.entries()
+            var total = 0L
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (!entry.isDirectory) {
+                    check(entry.size >= 0L) { "自主引擎压缩包缺少有效的文件大小信息。" }
+                    total += entry.size
+                    check(total <= MAX_EXPANDED_RUNTIME_BYTES) {
+                        "自主引擎预计解压体积超过安全上限（${MAX_EXPANDED_RUNTIME_BYTES / MIB} MiB）。"
+                    }
+                }
+            }
+            total
+        }
+        check(expectedExpandedBytes > 0L) { "自主引擎压缩包为空。" }
+        val availableBytes = StatFs(appContext.filesDir.absolutePath).availableBytes
+        val requiredBytes = expectedExpandedBytes + MIN_FREE_SPACE_AFTER_INSTALL_BYTES
+        check(availableBytes >= requiredBytes) {
+            "自主引擎需要约 ${requiredBytes / MIB} MiB 可用空间，当前仅有 ${availableBytes / MIB} MiB。"
+        }
+
         val staging = File(appContext.filesDir, "syn-minecraft-bot-engine.tmp")
         staging.deleteRecursively()
         check(staging.mkdirs()) { "无法创建自主引擎安装目录。" }
@@ -306,6 +332,9 @@ internal class SynMinecraftBotNodeClient(
         private const val RUNTIME_ARCHIVE_ASSET = "syn_bot_engine_runtime.zip"
         private const val RUNTIME_CHECKSUM_ASSET = "syn_bot_engine_runtime.sha256"
         private const val MAX_IPC_LINE_CHARS = 64 * 1024
-        private const val MAX_EXPANDED_RUNTIME_BYTES = 256L * 1024L * 1024L
+        private const val MIB = 1024L * 1024L
+        // The pinned Mineflayer bundle expands to about 648 MiB; keep measured headroom.
+        private const val MAX_EXPANDED_RUNTIME_BYTES = 768L * MIB
+        private const val MIN_FREE_SPACE_AFTER_INSTALL_BYTES = 64L * MIB
     }
 }
