@@ -99,7 +99,7 @@ function normalizeMission (input) {
 }
 
 const ADDRESS_CONTINUATION_STARTS = new Set(Array.from('你我他在干吗嘛呢会能可怎为帮请去来回看听跟挖打做找吃拿给问说有没想要别快这那'))
-const ADDRESS_SEPARATORS = /^[\\s，,:：、。！？!?；;]+/u
+const ADDRESS_SEPARATORS = /^[\s，,:：、。！？!?；;]+/u
 
 /**
  * A message starting with the bot's name is a direct call. An optional @ is
@@ -107,7 +107,7 @@ const ADDRESS_SEPARATORS = /^[\\s，,:：、。！？!?；;]+/u
  */
 function extractAddressedPrompt (username, displayName, message) {
   const text = String(message || '').trim()
-  const command = text.match(/^!syn\\s+ask\\s+([\\s\\S]+)$/i)
+  const command = text.match(/^!syn\s+ask\s+([\s\S]+)$/i)
   if (command && command[1].trim()) return command[1].trim()
 
   const names = [...new Set([displayName, username]
@@ -120,7 +120,7 @@ function extractAddressedPrompt (username, displayName, message) {
     if (candidate.toLocaleLowerCase() !== name.toLocaleLowerCase()) continue
 
     const boundary = Array.from(text.slice(offset + name.length))[0]
-    if (boundary && !/[\\s，,:：、。！？!?；;]/u.test(boundary) && !ADDRESS_CONTINUATION_STARTS.has(boundary)) continue
+    if (boundary && !/[\s，,:：、。！？!?；;]/u.test(boundary) && !ADDRESS_CONTINUATION_STARTS.has(boundary)) continue
 
     const remainder = text.slice(offset + name.length).replace(ADDRESS_SEPARATORS, '').trim()
     return remainder || '有人呼唤了我的名字，请自然回应。'
