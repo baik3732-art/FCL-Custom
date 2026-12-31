@@ -100,10 +100,12 @@ function normalizeMission (input) {
 
 const ADDRESS_CONTINUATION_STARTS = new Set(Array.from('你我他在干吗嘛呢会能可怎为帮请去来回看听跟挖打做找吃拿给问说有没想要别快这那'))
 const ADDRESS_SEPARATORS = /^[\s，,:：、。！？!?；;]+/u
+const ADDRESS_TRAILING_SEPARATORS = /[\s，,:：、。！？!?；;]+$/u
 
 /**
- * A message starting with the bot's name is a direct call. An optional @ is
- * accepted for compatibility, but is no longer required.
+ * A direct call is recognized when the bot's name appears at the start of a
+ * line or after chat punctuation/spacing. @ remains optional for compatibility.
+ * Incidental mentions inside ordinary words or sentences are ignored.
  */
 function extractAddressedPrompt (username, displayName, message) {
   const text = String(message || '').trim()
@@ -113,17 +115,28 @@ function extractAddressedPrompt (username, displayName, message) {
   const names = [...new Set([displayName, username]
     .map(value => String(value || '').trim())
     .filter(Boolean))].sort((a, b) => b.length - a.length)
+  const prefixBoundary = /[\s，,:：、。！？!?；;@]/u
+  const suffixBoundary = /[\s，,:：、。！？!?；;]/u
+  const normalized = text.toLocaleLowerCase()
 
   for (const name of names) {
-    const offset = text.startsWith('@') ? 1 : 0
-    const candidate = text.slice(offset, offset + name.length)
-    if (candidate.toLocaleLowerCase() !== name.toLocaleLowerCase()) continue
-
-    const boundary = Array.from(text.slice(offset + name.length))[0]
-    if (boundary && !/[\s，,:：、。！？!?；;]/u.test(boundary) && !ADDRESS_CONTINUATION_STARTS.has(boundary)) continue
-
-    const remainder = text.slice(offset + name.length).replace(ADDRESS_SEPARATORS, '').trim()
-    return remainder || '有人呼唤了我的名字，请自然回应。'
+    const wanted = name.toLocaleLowerCase()
+    let searchFrom = 0
+    while (searchFrom < text.length) {
+      const index = normalized.indexOf(wanted, searchFrom)
+      if (index < 0) break
+      const before = index > 0 ? Array.from(text.slice(0, index)).pop() : ''
+      const after = Array.from(text.slice(index + name.length))[0]
+      const startsCall = index === 0 || (before && prefixBoundary.test(before))
+      const endsCall = !after || suffixBoundary.test(after) || ADDRESS_CONTINUATION_STARTS.has(after)
+      if (startsCall && endsCall) {
+        const removeStart = before === '@' ? index - 1 : index
+        const combined = text.slice(0, removeStart) + text.slice(index + name.length)
+        const remainder = combined.replace(ADDRESS_SEPARATORS, '').replace(ADDRESS_TRAILING_SEPARATORS, '').trim()
+        return remainder || '有人呼唤了我的名字，请自然回应。'
+      }
+      searchFrom = index + Math.max(1, name.length)
+    }
   }
   return null
 }
