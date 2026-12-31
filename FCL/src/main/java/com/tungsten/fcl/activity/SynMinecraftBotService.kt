@@ -875,11 +875,15 @@ class SynMinecraftBotService : Service() {
                     .setAction(ACTION_SET_MISSION)
                     .putExtra(EXTRA_MISSION, mission.toString())
             )
-            return status(context).optBoolean("autonomous", false)
+            val current = status(context)
+            return current.optBoolean("autonomous", false) && current.optBoolean("active", false) &&
+                current.optString("state") !in setOf("stopped", "error", "runtime_error", "disconnected", "kicked")
         }
 
         fun setHome(context: Context): Boolean {
-            if (!status(context).optBoolean("autonomous", false) || status(context).optString("state") != "connected") return false
+            val current = status(context)
+            if (!current.optBoolean("autonomous", false) || !current.optBoolean("active", false)) return false
+            if (current.optString("state") in setOf("stopped", "error", "runtime_error", "disconnected", "kicked")) return false
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, SynMinecraftBotService::class.java).setAction(ACTION_SET_HOME)
@@ -888,7 +892,8 @@ class SynMinecraftBotService : Service() {
         }
 
         fun setPvpPolicy(context: Context, enabled: Boolean, targets: JSONArray): Boolean {
-            if (!status(context).optBoolean("autonomous", false) || targets.length() > 8) return false
+            val current = status(context)
+            if (!current.optBoolean("autonomous", false) || !current.optBoolean("active", false) || targets.length() > 8) return false
             for (index in 0 until targets.length()) {
                 if (!targets.optString(index).matches(Regex("[A-Za-z0-9_]{3,16}"))) return false
             }
@@ -949,6 +954,10 @@ class SynMinecraftBotService : Service() {
                 .put("display_name", prefs.getString(KEY_DISPLAY_NAME, ""))
                 .put("offline_mode_confirmed", prefs.getBoolean(KEY_OFFLINE_CONFIRMED, false))
                 .put("active", prefs.getBoolean(KEY_ACTIVE, false))
+                .put("autonomous", prefs.getBoolean(KEY_AUTONOMOUS, false))
+                .put("mission", prefs.getString(KEY_MISSION, "idle"))
+                .put("pvp_enabled", prefs.getBoolean(KEY_PVP_ENABLED, false))
+                .put("pvp_targets", prefs.getString(KEY_PVP_TARGETS, "[]"))
                 .put("updated_at", prefs.getLong(KEY_UPDATED, 0L))
         }
 

@@ -4309,8 +4309,11 @@ preferences.edit()
             }
             "minecraft_bot_set_home" -> {
                 if (!workModeEnabled) JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
-                else JSONObject().put("ok", SynMinecraftBotService.setHome(this))
-                    .put("status", if (SynMinecraftBotService.setHome(this)) "submitted" else "bot_not_ready")
+                else {
+                    val submitted = SynMinecraftBotService.setHome(this)
+                    JSONObject().put("ok", submitted)
+                        .put("status", if (submitted) "submitted" else "bot_not_ready")
+                }
             }
             "minecraft_bot_attack_player" -> {
                 if (!workModeEnabled) {
