@@ -65,6 +65,7 @@ function normalizePlanStep (input) {
     out.item = identifier(input.item, 'item')
     out.count = boundedCount(input.count, 1, 16, 'smelt.count')
     if (input.fuel != null) out.fuel = identifier(input.fuel, 'smelt.fuel')
+    if (input.fuelCount != null) out.fuelCount = boundedCount(input.fuelCount, 1, 64, 'smelt.fuelCount')
   } else if (tool === 'equip') {
     exactKeys(input, ['tool', 'item', 'slot'], ['item'])
     out.item = identifier(input.item, 'item')
