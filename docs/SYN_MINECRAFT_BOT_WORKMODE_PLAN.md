@@ -2,7 +2,7 @@
 
 The default behavior is autonomous development, not observation-only and not a fixed startup script.
 
-The model owns the strategic decisions: what goal matters now, which capabilities to use, their order, when to change approach, and what to pursue after a goal completes. The engine exposes general Minecraft operations and current world state; it does not force a tree-first, mine-first or other mandatory progression route.
+The model owns the strategic decisions: what goal matters now, which capabilities to use, their order, whether a particular `move` or `collect` action may dig through terrain, when to change approach, and what to pursue after a goal completes. The engine exposes general Minecraft operations and current world state; it does not force a tree-first, mine-first or other mandatory progression route.
 
 ## Decision / execution loop
 
