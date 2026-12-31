@@ -800,8 +800,13 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     } else if (plan.action === 'mission') {
       await setMission(plan.mission)
     } else if (plan.action === 'stop') {
-      // Stop the requested job, not the independent player itself.
-      await setMission(defaultAutonomousMission())
+      // Stop the requested job, not the independent player itself. When offline,
+      // remain idle because there is no connected session to resume.
+      if (bot && bot.entity) await setMission(defaultAutonomousMission())
+      else {
+        mission = { type: 'idle' }
+        resumeMission = null
+      }
     }
     const replyDelivered = Boolean(plan.reply && bot && bot.entity && sendChat(plan.reply))
     emit('planner_applied', {

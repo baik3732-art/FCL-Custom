@@ -24,18 +24,6 @@
               ],
               "properties": {
                 "type": {
-                  "const": "idle"
-                }
-              }
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "type"
-              ],
-              "properties": {
-                "type": {
                   "const": "mine"
                 },
                 "ores": {
