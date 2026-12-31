@@ -2,12 +2,13 @@
 
 const policy = require('./policy')
 const treeSkills = require('./tree')
+const agentTools = require('./agent-tools')
 
 const LOOP_MS = 1000
 const ORE_SCAN_MS = 6500
 const EVENT_THROTTLE_MS = 30000
 const RETREAT_MS = 1300
-const AI_DECISION_INTERVAL_MS = 5 * 60 * 1000
+const AI_DECISION_INTERVAL_MS = 2 * 60 * 1000
 
 function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let bot = null
@@ -40,6 +41,13 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let pendingWoodTree = null
   let woodRetryCount = 0
   const failedWoodTrees = new Map()
+  let autonomousSteps = []
+  let autonomousGoal = ''
+  let autonomousStepBusy = false
+  let autonomousPaused = false
+  let autonomousController = null
+  let pendingAutonomousPlan = null
+  let autonomousStepIndex = 0
 
   function emit (type, detail = {}) {
     try { onEvent({ type, at: Date.now(), ...detail }) } catch (_) {}
