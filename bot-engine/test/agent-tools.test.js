@@ -129,11 +129,16 @@ test('move action stops the pathfinder goal and waits for cancellation', async (
   let rejectPath
   let goalCleared = false
   let controlsCleared = false
+  let canDigWhenPathStarted = null
+  const movements = { canDig: false }
   const pathPromise = new Promise((resolve, reject) => { rejectPath = reject })
   const bot = {
     entity: { position: { x: 0, y: 64, z: 0 } },
     pathfinder: {
-      goto: () => pathPromise,
+      goto: () => {
+        canDigWhenPathStarted = movements.canDig
+        return pathPromise
+      },
       setGoal: goal => {
         if (goal == null) {
           goalCleared = true
@@ -148,13 +153,16 @@ test('move action stops the pathfinder goal and waits for cancellation', async (
     tool: 'move',
     x: 24,
     y: 64,
-    z: -8
-  }, { signal: controller.signal })
+    z: -8,
+    allowDigging: true
+  }, { signal: controller.signal, movements })
   setTimeout(() => controller.abort(), 25)
 
   await assert.rejects(action, /Action cancelled/)
   assert.equal(goalCleared, true)
   assert.equal(controlsCleared, true)
+  assert.equal(canDigWhenPathStarted, true)
+  assert.equal(movements.canDig, false)
 })
 
 
