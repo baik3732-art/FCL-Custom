@@ -8,7 +8,7 @@ The first iteration is intentionally narrow: an independent Minecraft Java playe
 
 ## Initial protocol and authentication
 
-The current implementation uses GeyserMC MCProtocolLib's `protocol:26.3-4` artifact and targets Minecraft Java 26.3. MCProtocolLib is MIT-licensed. The bot currently uses the offline-profile constructor only. SYN requires an explicit confirmation that the target server administrator has set `online-mode=false`. An offline username is not a way to access an online-mode server, bypass Microsoft authentication, whitelist, ban, or other server access rules.
+The current implementation uses GeyserMC MCProtocolLib's `protocol:26.1-1` artifact and targets Minecraft Java 26.1. MCProtocolLib is MIT-licensed. The bot currently uses the offline-profile constructor only. SYN requires an explicit confirmation that the target server administrator has set `online-mode=false`. An offline username is not a way to access an online-mode server, bypass Microsoft authentication, whitelist, ban, or other server access rules.
 
 Microsoft online-mode support would require a separate user-owned Minecraft account sign-in and secure token storage. It is not part of this iteration. Do not reuse the user's primary game account.
 
@@ -39,7 +39,7 @@ The bot's own chat response loop is independent from SYN's general Work Mode Age
 
 ## Staged roadmap
 
-1. **Connection/chat MVP:** Java 26.3 offline-mode session, notifications, reconnection, manual chat, addressed AI replies and on-device chat history.
+1. **Connection/chat MVP:** Java 26.1 offline-mode session, notifications, reconnection, manual chat, addressed AI replies and on-device chat history.
 2. **Protocol and server matrix:** test actual HONOR Android 15 networking, packet compatibility, chat signatures, server implementations, reconnect and foreground service stability. Add explicit supported version selection before broadening protocol support.
 3. **Local behavior engine:** only after a working protocol baseline, implement a local state machine for bounded actions such as look, move, follow, eat, inventory inspection and safe stop. These high-frequency actions must not call the model every tick.
 4. **AI planner:** ask the model for high-level goals or recovery decisions, then pass typed goals to the local executor. Never let model output raw packets or arbitrary server commands.
