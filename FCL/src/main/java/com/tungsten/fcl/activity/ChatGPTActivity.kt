@@ -4038,6 +4038,28 @@ preferences.edit()
                 JSONArray()
             ))
             tools.put(function(
+                "minecraft_bot_set_mission",
+                "安排自主 AI 玩家执行本地任务。支持 mine、follow、return_home、survive、idle。挖矿、寻路、普通怪物防御在本地执行，不会逐步调用模型。工作模式专用。",
+                JSONObject()
+                    .put("type", JSONObject().put("type", "string").put("enum", JSONArray().put("mine").put("follow").put("return_home").put("survive").put("idle")))
+                    .put("ores", stringArrayProperty("目标矿石方块名数组，可选；mine 默认寻找常见矿石，最多 24 项"))
+                    .put("player", stringProperty("follow 任务时要跟随的精确 Minecraft 用户名"))
+                    .put("auto_defend", JSONObject().put("type", "boolean").put("description", "是否在任务期间自动防御敌对生物，默认 true")),
+                JSONArray().put("type")
+            ))
+            tools.put(function(
+                "minecraft_bot_set_home",
+                "将机器人当前位置记录为基地位置，以供后续返回基地任务使用。",
+                JSONObject(),
+                JSONArray()
+            ))
+            tools.put(function(
+                "minecraft_bot_attack_player",
+                "命令机器人攻击一个精确用户名的玩家。只有用户已在机器人连接面板中开启 PvP 并把该玩家加入允许名单时才会执行；不会攻击其他玩家。",
+                JSONObject().put("username", stringProperty("需要攻击的精确 Minecraft 用户名，必须已在用户允许名单中")),
+                JSONArray().put("username")
+            ))
+            tools.put(function(
                 "minecraft_bot_send_chat",
                 "让已连接的 SYN 机器人向 Minecraft 服务器发送一条聊天消息。只能发送文字，不可执行命令、管理服务器或操作其他玩家。",
                 JSONObject().put("message", stringProperty("要发送的普通聊天文字，不能以斜杠开头")),
@@ -4261,6 +4283,46 @@ preferences.edit()
             "minecraft_bot_recent_chat" -> {
                 if (!workModeEnabled) JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
                 else SynMinecraftBotService.recentChat(this, args.optInt("limit", 20).coerceIn(1, 30))
+            }
+            "minecraft_bot_set_mission" -> {
+                if (!workModeEnabled) {
+                    JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
+                } else {
+                    val type = args.optString("type").trim()
+                    val mission = JSONObject().put("type", type)
+                    when (type) {
+                        "mine" -> {
+                            if (args.has("ores")) mission.put("ores", args.optJSONArray("ores") ?: JSONArray())
+                            if (args.has("auto_defend")) mission.put("autoDefend", args.optBoolean("auto_defend"))
+                        }
+                        "follow" -> mission.put("player", args.optString("player"))
+                        "return_home", "survive", "idle" -> {
+                            if (args.has("auto_defend")) mission.put("autoDefend", args.optBoolean("auto_defend"))
+                        }
+                    }
+                    val submitted = SynMinecraftBotService.setMission(this, mission)
+                    JSONObject().put("ok", submitted)
+                        .put("mission", mission)
+                        .put("status", if (submitted) "submitted" else "bot_not_ready")
+                        .put("note", "本地机器人执行任务；AI 不会逐个动作消耗模型额度。")
+                }
+            }
+            "minecraft_bot_set_home" -> {
+                if (!workModeEnabled) JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
+                else JSONObject().put("ok", SynMinecraftBotService.setHome(this))
+                    .put("status", if (SynMinecraftBotService.setHome(this)) "submitted" else "bot_not_ready")
+            }
+            "minecraft_bot_attack_player" -> {
+                if (!workModeEnabled) {
+                    JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
+                } else {
+                    val target = args.optString("username").trim()
+                    val submitted = SynMinecraftBotService.attackPlayer(this, target)
+                    JSONObject().put("ok", submitted)
+                        .put("target", target)
+                        .put("status", if (submitted) "submitted" else "not_authorized_or_not_ready")
+                        .put("note", "执行端还会再次核对 PvP 开关与精确用户名白名单。")
+                }
             }
             "minecraft_bot_send_chat" -> {
                 if (!workModeEnabled) {

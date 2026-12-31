@@ -1,3 +1,7 @@
+## Unreleased — Work Mode bot task tools
+- Added Work Mode tools for starting typed autonomous missions, saving the bot's base position and attacking only explicitly pre-approved player usernames.
+- Kept PvP allowlist management in the native user dialog; the model cannot add attack targets to its own allowlist.
+
 ## Unreleased — autonomous bot nickname integration
 - Added a local engine operation to update the player-facing nickname after a server player proposes a valid name.
 - Routed the display-name update through the authenticated local IPC bridge.
