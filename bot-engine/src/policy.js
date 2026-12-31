@@ -242,20 +242,23 @@ function extractAddressedPrompt (username, displayName, message) {
 }
 
 function parseLocalWoodMission (prompt) {
-  const original = String(prompt || '').trim().replace(/[，,。！？!?；;]+/g, ' ').replace(/\\s+/g, ' ')
+  const original = String(prompt || '').trim().replace(/[，,。！？!?；;]+/g, ' ').replace(/\s+/g, ' ')
   if (!original || original.length > 120) return null
-  // Strip common natural-language request wrappers without matching negative
-  // statements such as "我不会砍树" or questions such as "你会砍树吗".
+
+  // Strip imperative wrappers, but never turn questions or negative statements
+  // such as "你会砍树吗" or "我不会砍树" into gameplay tasks.
   const command = original
-    .replace(/^(?:(?:我|我们)\\s*(?:叫|让|要|希望|要求)\\s*(?:你|他|她|它|机器人)?|(?:请|麻烦|帮我|给我|你|现在|马上|立刻|赶紧|去)\\s*)+/u, '')
+    .replace(/^(?:(?:我|我们)\s*(?:叫|让|要|希望|要求)\s*(?:你|他|她|它|机器人)?|(?:你\s*(?:应该|需要|得)|请你|请|麻烦你|麻烦|帮我|给我|你|现在|马上|立刻|赶紧|去)\s*)+/u, '')
     .replace(/(?:一下|吧|谢谢)$/u, '')
     .trim()
-  const chop = command.match(/^(?:(?:去\\s*)?(?:(?:把|将)\\s*)?(?:附近的?\\s*)?(?:树木?|树)(?:砍掉|砍了|砍下来)|(?:去\\s*)?(?:砍树|伐木|砍伐树木|找树砍|chop(?:\\s+trees?)?|cut\\s+down\\s+trees?))(?:\\s*(\\d{1,2})\\s*(?:个|根|块|棵)?(?:原木|木头|木材|树|trees?|logs?|wood)?)?$/iu)
+
+  const chop = command.match(/^(?:(?:去\s*)?(?:(?:把|将)\s*)?(?:附近的?\s*)?(?:树木?|树)(?:砍掉|砍了|砍下来)|(?:去\s*)?(?:砍树|伐木|砍伐树木|找树砍|chop(?:\s+trees?)?|cut\s+down\s+trees?))(?:\s*(\d{1,2})\s*(?:个|根|块|棵)?(?:原木|木头|木材|树|trees?|logs?|wood)?)?$/iu)
   if (chop) {
     const count = chop[1] == null ? 8 : Number(chop[1])
     return Number.isInteger(count) && count >= 1 && count <= 64 ? { type: 'gather_wood', count } : null
   }
-  const collect = command.match(/^(?:(?:收集|采集)(?:\\s*(\\d{1,2})\\s*(?:个|根|块)?\\s*(?:原木|木头|木材|wood|logs?)|\\s*(?:原木|木头|木材|wood|logs?)(?:\\s*(\\d{1,2}))?))$/iu)
+
+  const collect = command.match(/^(?:(?:收集|采集)(?:\s*(\d{1,2})\s*(?:个|根|块)?\s*(?:原木|木头|木材|wood|logs?)|\s*(?:原木|木头|木材|wood|logs?)(?:\s*(\d{1,2}))?))$/iu)
   if (!collect) return null
   const count = collect[1] == null ? (collect[2] == null ? 8 : Number(collect[2])) : Number(collect[1])
   return Number.isInteger(count) && count >= 1 && count <= 64 ? { type: 'gather_wood', count } : null
