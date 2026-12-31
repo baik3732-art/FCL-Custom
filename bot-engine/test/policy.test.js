@@ -62,6 +62,30 @@ test('player tasks do not silently replace an already accepted task', () => {
   assert.equal(policy.canAcceptPlayerMission({ type: 'mine' }, { type: 'idle' }), false)
 })
 
+test('pathfinder uses only curated common blocks for safe one-block scaffolding', () => {
+  const movements = { allow1by1towers: false, scafoldingBlocks: [] }
+  const registry = {
+    itemsByName: {
+      dirt: { id: 3 },
+      cobblestone: { id: 4 },
+      cobbled_deepslate: { id: 5 },
+      diamond_block: { id: 99 }
+    }
+  }
+  const configured = policy.configureScaffolding(movements, registry)
+  assert.equal(movements.allow1by1towers, true)
+  assert.deepEqual(configured, [3, 4, 5])
+  assert.deepEqual(movements.scafoldingBlocks, [3, 4, 5])
+  assert.equal(policy.isScaffoldingItem('cobblestone'), true)
+  assert.equal(policy.isScaffoldingItem('diamond_block'), false)
+  assert.equal(policy.countScaffoldingItems([
+    { name: 'dirt', count: 5 },
+    { name: 'cobblestone', count: 3 },
+    { name: 'diamond', count: 64 }
+  ]), 8)
+  assert.equal(policy.SCAFFOLDING_RESERVE_COUNT, 8)
+})
+
 test('PVE only targets known hostile mob entities', () => {
   assert.equal(policy.isHostileMob({ type: 'mob', name: 'zombie' }), true)
   assert.equal(policy.isHostileMob({ type: 'mob', name: 'creeper' }), true)
@@ -101,6 +125,14 @@ test('PvP requires enabled policy and an exact explicitly approved username', ()
   assert.equal(policy.isExplicitPlayerTarget('Alex', { enabled: true, allowedTargets: ['Alex'] }), true)
   assert.equal(policy.isExplicitPlayerTarget('Alex2', { enabled: true, allowedTargets: ['Alex'] }), false)
   assert.equal(policy.isExplicitPlayerTarget('Steve', { enabled: true, allowedTargets: ['Alex'] }), false)
+})
+
+test('scaffolding reserve policy recognizes only common expendable blocks', () => {
+  const reserve = policy.SCAFFOLDING_RESERVE_COUNT
+  assert.equal(Math.max(0, 5 - reserve), 0)
+  assert.equal(Math.max(0, 19 - reserve), 11)
+  assert.equal(policy.isScaffoldingItem('dirt'), true)
+  assert.equal(policy.isScaffoldingItem('diamond'), false)
 })
 
 test('survival prioritizes retreat, combat, food and inventory before mining', () => {
