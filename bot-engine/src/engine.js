@@ -269,15 +269,18 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       explorationIndex = 0
       explorationGoal = null
       lastScaffoldingGatherAt = 0
-      // Spawn is observation-only. The model decides whether to start a task.
+      // Autonomous mode starts with a model decision, not a hard-coded starter task.
       mission = { type: 'idle' }
       resumeMission = null
+      autonomousSteps = []
+      autonomousGoal = ''
+      autonomousPaused = false
+      pendingAutonomousPlan = null
+      autonomousStepBusy = false
+      autonomousStepIndex = 0
       lastAiDecisionAt = Date.now()
-      setState('idle', { username: bot.username, version: bot.version, awaitingModelDecision: true, force: true })
-      const startingWood = policy.countWoodItems(bot.inventory.items())
-      const starterTree = startingWood < 8 ? treeSkills.findNearestNaturalTree(bot, 48, failedWoodTrees) : null
-      if (starterTree) void setMission({ type: 'gather_wood', count: 8 - startingWood, autonomous: true }).then(() => emit('autonomous_bootstrap_started', { task: 'gather_wood', count: 8, tree: starterTree.base })).catch(error => emit('action_error', { action: 'bootstrap_gather_wood', message: String(error && error.message || error).slice(0, 200) }))
-      else emit('ai_decision_request', { reason: 'spawn', observation: status() })
+      setState('connected', { username: bot.username, version: bot.version, autonomous: true, force: true })
+      emit('ai_decision_request', { reason: 'spawn', observation: status() })
       loopTimer = setInterval(() => { void supervise() }, LOOP_MS)
       if (typeof loopTimer.unref === 'function') loopTimer.unref()
     })
@@ -322,6 +325,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       emit('threat_detected', { target: source.name, sourceVerified: true })
     })
 
+    bot.on('respawn', () => {
+      if (!bot || !bot.entity) return
+      autonomousSteps = []
+      autonomousGoal = ''
+      autonomousPaused = false
+      pendingAutonomousPlan = null
+      lastAiDecisionAt = Date.now()
+      emit('ai_decision_request', { reason: 'respawn', observation: status() })
+    })
     bot.on('kicked', reason => emit('kicked', { reason: String(reason).slice(0, 300) }))
     bot.on('error', error => emit('error', { message: String(error && error.message || error).slice(0, 300) }))
     bot.on('end', reason => {
