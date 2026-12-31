@@ -512,7 +512,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   async function retreatFrom (threat) {
     if (!bot || retreatUntil > Date.now()) return
-    if (autonomousStepBusy || autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('retreat_from_threat')
+    if (autonomousStepBusy) {
+      requestUrgentReplan('retreat_from_threat')
+      return
+    }
+    if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('retreat_from_threat')
     retreatUntil = Date.now() + RETREAT_MS
     manualPvpTarget = ''
     await cancelMining()
@@ -550,7 +554,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (!bot || mission.autoDefend === false) return false
     const threat = nearestHostile()
     if (!threat) return false
-    if (autonomousStepBusy || autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('nearby_hostile_mob')
+    if (autonomousStepBusy) {
+      requestUrgentReplan('nearby_hostile_mob')
+      return true
+    }
+    if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('nearby_hostile_mob')
     // Never close distance to a creeper: its fuse/explosion behaviour makes
     // ordinary melee pathfinding unsafe even when it is outside immediate range.
     if ((Number.isFinite(bot.health) && bot.health <= 8) || threat.entity.name === 'creeper') {
@@ -569,7 +577,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const attacker = pendingRetaliation
     pendingRetaliation = null
     if (!bot || !attacker || !policy.isMobThreat(attacker) || !attacker.position) return false
-    if (autonomousStepBusy || autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('confirmed_mob_damage')
+    if (autonomousStepBusy) {
+      requestUrgentReplan('confirmed_mob_damage')
+      pendingRetaliation = attacker
+      return true
+    }
+    if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('confirmed_mob_damage')
 
     // Ignore sources that despawned before this supervisor tick.
     if (attacker.id != null && bot.entities[attacker.id] !== attacker) return false
@@ -1024,7 +1037,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
       // Survival overrides a manual PvP order when health/food becomes critical.
       if (Number.isFinite(bot.health) && bot.health <= 8) {
-        if (autonomousStepBusy || autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('critical_health')
+        if (autonomousStepBusy) {
+          requestUrgentReplan('critical_health')
+          return
+        }
+        if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('critical_health')
         await cancelMining()
         await stopCombat()
         if (home) {
@@ -1041,7 +1058,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (Number.isFinite(bot.food) && bot.food <= 12) {
         const hasFood = bot.inventory.items().some(item => policy.FOOD_ITEMS.has(item.name))
         if (hasFood) {
-          if (autonomousStepBusy || autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('food_critical')
+          if (autonomousStepBusy) {
+            requestUrgentReplan('food_critical')
+            return
+          }
+          if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('food_critical')
           await eatFood()
         } else {
           setState('needs_food')
