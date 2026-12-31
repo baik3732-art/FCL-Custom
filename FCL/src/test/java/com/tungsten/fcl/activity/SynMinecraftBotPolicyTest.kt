@@ -79,8 +79,12 @@ class SynMinecraftBotPolicyTest {
         assertNull(
             SynMinecraftBotPolicy.extractAddressedPrompt("SYN_Bot", "小铁", "小铁猫 你好")
         )
-        assertNull(
+        assertEquals(
+            "大家好，你在吗？",
             SynMinecraftBotPolicy.extractAddressedPrompt("SYN_Bot", "小铁", "大家好，小铁你在吗？")
+        )
+        assertNull(
+            SynMinecraftBotPolicy.extractAddressedPrompt("SYN_Bot", "小铁", "我昨天见到小铁了")
         )
     }
     @Test
