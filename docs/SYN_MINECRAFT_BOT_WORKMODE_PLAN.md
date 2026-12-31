@@ -56,3 +56,36 @@ The bot's own chat response loop is independent from SYN's general Work Mode Age
 - API key and chat transcript do not appear in logs.
 
 Keep the feature PR Draft until CI and device/server validation pass.
+
+
+## Autonomous gameplay engine prototype (2026-12-31)
+
+A separate experimental package now exists at `bot-engine/`. It is not packaged in the Android APK and is not yet connected to `SynMinecraftBotService`.
+
+### Engine choice
+
+The prototype uses Mineflayer 4.39.1, which currently documents Minecraft Java 26.1 support and requires Node.js 22+. It composes:
+- Mineflayer for the Java player session, entity/world state, inventory and actions.
+- mineflayer-pathfinder for navigation.
+- mineflayer-pvp for local combat.
+- mineflayer-collectblock for tool selection, pathfinding, block breaking and item collection.
+
+The local behavior loop is deliberately separate from the LLM. It checks survival state, attacks only a conservative hostile-mob whitelist, retreats from close creepers, eats known food items, pauses on a nearly full inventory, searches configured ore blocks and follows a named player. Ordinary public chat does not trigger model requests.
+
+### PvP policy
+
+PvP is off by default. The Android host must explicitly enable PvP and approve an exact player name before calling the attack method. No name prefixes, substring matches, or general "attack everyone" behavior are accepted. The server's PvP settings and rules still govern whether damage is possible. Unknown entity types are ignored.
+
+### Low-cost model policy
+
+The future Android host should call the selected low-cost model only when a natural-language request must be converted to a typed mission, a task is blocked and needs replanning, or a player explicitly addresses the bot. Movement, pathfinding, routine PVE, food, mining and pickup must stay local. Model output must become a validated typed mission, never raw packets or server commands.
+
+### Android runtime gate
+
+Mineflayer requires Node.js 22+, so the Node.js Mobile 18 runtime is not sufficient for the current pinned Mineflayer release. A Node.js 24 mobile build is being evaluated. The surfaced Node 24 mobile build recipe is a third-party fork and its repository does not declare a single SPDX license; do not redistribute its prebuilt release binary until source, patch provenance and license obligations have been reviewed. Prefer building from pinned source in CI, then verify ABI, 16 KB page compatibility, runtime memory and app size.
+
+The mobile runtime must run as one embedded Node instance in the SYN app process, with no child-process dependency. The Android service will own startup and shutdown; Node storage paths must be inside app-private directories, with explicit TMPDIR/HOME and a memory cap. A private local IPC channel with an ephemeral token will connect Kotlin to Node. The existing MCProtocolLib MVP remains the fallback until device/server tests pass.
+
+### Prototype status and limitations
+
+The prototype currently covers a narrow first behavior set, not a complete autonomous player. Inventory-full pauses and reports; automatic chest finding/depositing, crafting, equipment repair, safe exploration, base construction and persistent persona memory are not implemented. The Android bridge, embedded Node runtime, package lockfile, APK packaging, HONOR Android 15 test and actual Java 26.1 server test remain release gates. Keep this PR Draft.

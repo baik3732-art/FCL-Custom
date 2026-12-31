@@ -1,3 +1,8 @@
+## Unreleased — experimental Minecraft gameplay engine
+- Added a separate Mineflayer-based Java 26.1 autonomous gameplay prototype under `bot-engine/`.
+- Added local task policy tests and a dedicated Node.js 24 CI workflow.
+- This prototype is not integrated into the Android app or included in APKs; no app version increment is claimed.
+
 ## [1.3.12.1] - 2026-12-31
 
 ### 中文

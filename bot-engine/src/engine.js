@@ -21,6 +21,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let home = null
   let displayName = ''
   let followTarget = ''
+  let manualPvpTarget = ''
 
   function emit (type, detail = {}) {
     try { onEvent({ type, at: Date.now(), ...detail }) } catch (_) {}
@@ -121,6 +122,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       // Public chat that does not address the bot is never sent to the model.
     })
 
+    bot.on('goal_reached', () => {
+      if (mission.type === 'return_home') {
+        setState('at_home', { home, force: true })
+        emit('home_reached', { home })
+      }
+    })
     bot.on('kicked', reason => emit('kicked', { reason: String(reason).slice(0, 300) }))
     bot.on('error', error => emit('error', { message: String(error && error.message || error).slice(0, 300) }))
     bot.on('end', reason => {
@@ -150,27 +157,34 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   function setMission (input) {
     const next = policy.normalizeMission(input)
+    const current = next.type === 'idle' ? bot : requireBot()
+    if (next.type === 'return_home' && !home) {
+      throw new Error('No home position is saved. Use setHome at the base first.')
+    }
+
     mission = next
     followTarget = ''
+    manualPvpTarget = ''
+    void cancelMining()
+    void stopCombat()
+
     if (next.type === 'idle') {
-      void cancelMining()
-      void stopCombat()
-      if (bot && bot.pathfinder) bot.pathfinder.setGoal(null)
+      if (current && current.pathfinder) current.pathfinder.setGoal(null)
       setState('idle', { force: true })
       return mission
     }
-    const current = requireBot()
+
     if (next.type === 'return_home') {
-      if (!home) throw new Error('No home position is saved. Use setHome at the base first.')
-      void cancelMining()
-      void stopCombat()
       const { GoalNear } = require('mineflayer-pathfinder').goals
       current.pathfinder.setGoal(new GoalNear(home.x, home.y, home.z, 2))
       setState('returning_home', { home, force: true })
-    } else if (next.type === 'follow') {
-      setState('following', { player: next.player, force: true })
     } else {
-      setState(next.type === 'mine' ? 'mining' : 'survival', { force: true })
+      current.pathfinder.setGoal(null)
+      if (next.type === 'follow') {
+        setState('following', { player: next.player, force: true })
+      } else {
+        setState(next.type === 'mine' ? 'mining' : 'survival', { force: true })
+      }
     }
     return mission
   }
@@ -191,7 +205,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       .map(value => String(value).trim())
       .filter(value => /^[A-Za-z0-9_]{3,16}$/.test(value)))].slice(0, 8)
     pvpPolicy = { enabled: enabled === true, allowedTargets: targets }
-    if (!pvpPolicy.enabled) void stopCombat()
+    if (!pvpPolicy.enabled) {
+      manualPvpTarget = ''
+      void stopCombat()
+    }
     emit('pvp_policy', { ...pvpPolicy })
     return { ...pvpPolicy }
   }
@@ -202,9 +219,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       throw new Error('PvP is disabled or this player was not explicitly approved in SYN.')
     }
     const current = requireBot()
-    const player = current.players[name]
+    const entry = Object.entries(current.players).find(([playerName]) => playerName.toLowerCase() === name.toLowerCase())
+    const player = entry && entry[1]
     if (!player || !player.entity) throw new Error('The approved player is not visible to the bot.')
     if (player.entity === current.entity) throw new Error('The bot cannot target itself.')
+    manualPvpTarget = entry[0]
     await cancelMining()
     await current.pvp.attack(player.entity)
     setState('pvp_engaged', { target: name, force: true })
@@ -235,6 +254,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   async function retreatFrom (threat) {
     if (!bot || retreatUntil > Date.now()) return
     retreatUntil = Date.now() + RETREAT_MS
+    manualPvpTarget = ''
     await cancelMining()
     await stopCombat()
     if (threat && threat.position) {
@@ -338,15 +358,47 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   async function supervise () {
     if (!bot || !bot.entity || state === 'disconnected' || state === 'stopped') return
     try {
-      if (mission.type === 'follow') return await followStep()
-      if (mission.type === 'return_home' || mission.type === 'idle') return
       const threat = nearestHostile()
       if (threat && await defend()) return
-      if (bot.pvp.target) await stopCombat()
+
+      // A player can only be pursued after an explicit SYN-side approval and command.
+      if (manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)) {
+        const entry = Object.entries(bot.players).find(([name]) => name.toLowerCase() === manualPvpTarget.toLowerCase())
+        const player = entry && entry[1]
+        if (player && player.entity) {
+          if (bot.pvp.target !== player.entity) {
+            await cancelMining()
+            await bot.pvp.attack(player.entity)
+          }
+          setState('pvp_engaged', { target: entry[0] })
+          return
+        }
+        if (bot.pvp.target && bot.pvp.target.type === 'player') await stopCombat()
+        emitThrottled('pvp_target_not_visible', { player: manualPvpTarget })
+      } else if (bot.pvp.target && bot.pvp.target.type !== 'player') {
+        await stopCombat()
+      }
+
+      if (mission.type === 'follow') return await followStep()
+      if (mission.type === 'return_home' || mission.type === 'idle') return
       if (Number.isFinite(bot.food) && bot.food <= 12) return await eatFood()
-      if (Number.isFinite(bot.health) && bot.health <= 8) return await retreatFrom(threat && threat.entity)
+      if (Number.isFinite(bot.health) && bot.health <= 8) {
+        if (home) {
+          await cancelMining()
+          await stopCombat()
+          const { GoalNear } = require('mineflayer-pathfinder').goals
+          bot.pathfinder.setGoal(new GoalNear(home.x, home.y, home.z, 2))
+          setState('returning_home_low_health', { home })
+        } else {
+          await cancelMining()
+          await stopCombat()
+          setState('low_health_no_home')
+          emitThrottled('low_health_no_home', { health: bot.health })
+        }
+        return
+      }
       if (mission.type === 'mine') return await miningStep()
-      setState('survival')
+      if (mission.type === 'survive') setState('survival')
     } catch (error) {
       emit('supervisor_error', { message: String(error && error.message || error).slice(0, 240) })
     }
@@ -355,6 +407,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   async function disconnect (reason = 'SYN user stopped the bot') {
     stopLoop()
     mission = { type: 'idle' }
+    manualPvpTarget = ''
     await cancelMining()
     await stopCombat()
     if (bot) {
