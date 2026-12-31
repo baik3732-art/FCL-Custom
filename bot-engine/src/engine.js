@@ -542,20 +542,14 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       await stopCombat()
       const container = await bot.openContainer(chest)
       try {
-        const candidates = [...new Map(bot.inventory.items()
-          .filter(item => policy.isStorableItem(item.name) &&
-            !(mission.type === 'hunt' && item.name === mission.resource))
-          .map(item => [item.type, { type: item.type, name: item.name }])).values()]
+        const candidates = policy.getStorageDepositPlan(
+          bot.inventory.items(),
+          mission.type === 'hunt' ? [mission.resource] : []
+        )
         for (const item of candidates) {
-          const total = inventoryCount(item.name)
-          const reserve = policy.isScaffoldingItem(item.name)
-            ? policy.SCAFFOLDING_RESERVE_COUNT
-            : 0
-          const depositCount = Math.max(0, total - reserve)
-          if (depositCount <= 0) continue
           try {
-            await container.deposit(item.type, null, depositCount)
-            deposited += depositCount
+            await container.deposit(item.type, null, item.count)
+            deposited += item.count
           } catch (error) {
             emit('storage_item_blocked', {
               item: item.name,
