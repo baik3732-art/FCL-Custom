@@ -88,6 +88,34 @@ function configureScaffolding (movements, registry) {
   return movements.scafoldingBlocks.slice()
 }
 
+function getStorageDepositPlan (items, excludedNames = []) {
+  const excluded = new Set(excludedNames.map(name => String(name || '').toLowerCase()))
+  const grouped = new Map()
+  for (const item of Array.isArray(items) ? items : []) {
+    const name = String(item && item.name || '').toLowerCase()
+    const type = item && item.type
+    const count = Number(item && item.count)
+    if (!name || !Number.isInteger(type) || !Number.isFinite(count) || count <= 0 ||
+        !isStorableItem(name) || excluded.has(name)) continue
+    const current = grouped.get(type) || { type, name, count: 0 }
+    current.count += count
+    grouped.set(type, current)
+  }
+
+  let reserveLeft = Math.min(
+    SCAFFOLDING_RESERVE_COUNT,
+    countScaffoldingItems([...grouped.values()])
+  )
+  const plan = []
+  for (const item of grouped.values()) {
+    const keep = isScaffoldingItem(item.name) ? Math.min(item.count, reserveLeft) : 0
+    if (isScaffoldingItem(item.name)) reserveLeft -= keep
+    const depositCount = item.count - keep
+    if (depositCount > 0) plan.push({ type: item.type, name: item.name, count: depositCount })
+  }
+  return plan
+}
+
 function validateConnection (config) {
   if (!config || typeof config !== 'object') return 'Missing connection configuration.'
   const host = String(config.host || '').trim()
@@ -280,6 +308,6 @@ module.exports = {
   DEFAULT_ORES, FOOD_ITEMS, STORABLE_ITEMS, TARGET_VERSION, RESOURCE_HUNT_TARGETS,
   SCAFFOLDING_ITEMS, SCAFFOLDING_RESERVE_COUNT, SCAFFOLDING_SOURCE_BLOCKS,
   canAcceptPlayerMission, configureScaffolding, countScaffoldingItems, extractAddressedPrompt,
-  isExplicitPlayerTarget, isHostileMob, isMobThreat, isResourceHuntTarget, isScaffoldingItem,
-  isStorableItem, normalizeMission, prospectingTarget, survivalPriority, validateConnection
+  getStorageDepositPlan, isExplicitPlayerTarget, isHostileMob, isMobThreat, isResourceHuntTarget,
+  isScaffoldingItem, isStorableItem, normalizeMission, prospectingTarget, survivalPriority, validateConnection
 }
