@@ -133,7 +133,8 @@ android {
             pickFirsts += listOf(
                 "META-INF/license/LICENSE.webbit.txt",
                 "META-INF/license/LICENSE.jbzip2.txt",
-                "META-INF/license/LICENSE.snappy.txt"
+                "META-INF/license/LICENSE.snappy.txt",
+                "META-INF/license/LICENSE.protobuf.txt"
             )
         }
     }
