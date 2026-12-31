@@ -46,3 +46,28 @@ test('attack tool only accepts visible mobs', async () => {
   assert.equal(attacked, mob)
   assert.equal(result.target, 'skeleton')
 })
+
+
+test('eat tool accepts a model-selected modded food without a vanilla food whitelist', async () => {
+  const selected = { name: 'farmersdelight:vegetable_soup', type: 701, count: 1 }
+  let equipped = null
+  let consumed = false
+  const bot = {
+    entity: { position: { distanceTo: () => 0 } },
+    inventory: { items: () => [selected] },
+    equip: async item => { equipped = item },
+    consume: async () => { consumed = true; bot.food = 20 },
+    deactivateItem: () => {},
+    food: 8
+  }
+
+  const result = await executeAgentStep(bot, {
+    tool: 'eat',
+    item: 'farmersdelight:vegetable_soup'
+  })
+
+  assert.equal(equipped, selected)
+  assert.equal(consumed, true)
+  assert.equal(result.item, 'farmersdelight:vegetable_soup')
+  assert.equal(result.food, 20)
+})
