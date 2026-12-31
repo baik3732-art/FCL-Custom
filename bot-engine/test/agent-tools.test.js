@@ -71,3 +71,29 @@ test('eat tool accepts a model-selected modded food without a vanilla food white
   assert.equal(result.item, 'farmersdelight:vegetable_soup')
   assert.equal(result.food, 20)
 })
+
+
+test('use tool equips and activates an AI-selected inventory item, then releases it', async () => {
+  const selected = { name: 'minecraft:ender_pearl', type: 368, count: 2 }
+  let equipped = null
+  let activated = false
+  let deactivated = false
+  const bot = {
+    entity: { position: { distanceTo: () => 0 } },
+    inventory: { items: () => [selected] },
+    equip: async item => { equipped = item },
+    activateItem: () => { activated = true },
+    deactivateItem: () => { deactivated = true }
+  }
+
+  const result = await executeAgentStep(bot, {
+    tool: 'use',
+    item: 'minecraft:ender_pearl',
+    durationMs: 100
+  })
+
+  assert.equal(equipped, selected)
+  assert.equal(activated, true)
+  assert.equal(deactivated, true)
+  assert.equal(result.item, 'minecraft:ender_pearl')
+})
