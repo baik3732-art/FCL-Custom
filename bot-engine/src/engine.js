@@ -435,9 +435,13 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (plan.action === 'mission' || plan.action === 'stop') {
       await setMission(plan.mission)
     }
-    if (plan.reply) sendChat(plan.reply)
-    emit('planner_applied', { action: plan.action, mission: plan.mission || null })
-    return plan
+    const replyDelivered = Boolean(plan.reply && bot && bot.entity && sendChat(plan.reply))
+    emit('planner_applied', {
+      action: plan.action,
+      mission: plan.mission || null,
+      replyDelivered
+    })
+    return { ...plan, replyDelivered }
   }
 
   function sendChat (message) {

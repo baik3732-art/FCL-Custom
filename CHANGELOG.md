@@ -1,3 +1,6 @@
+## Unreleased — planner disconnected-session handling
+- Prevented validated chat replies from throwing when the bot is not connected; mission and stop handling remain independent of chat delivery.
+
 ## Unreleased — Android Node runtime foundation
 - Added a pinned Node.js 24.22.1 arm64 runtime packaging job with SHA-256 verification and preserved license notices.
 - Added an optional JNI bridge target for the embedded Node runtime; when the Node library is absent, the existing bot remains buildable as a fallback.

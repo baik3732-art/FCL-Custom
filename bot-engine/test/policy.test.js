@@ -111,6 +111,7 @@ test('engine applies stop locally and does not change task for ordinary replies'
     reply: '我在。'
   }))
   assert.equal(reply.action, 'reply')
+  assert.equal(reply.replyDelivered, false)
   assert.deepEqual(engine.status().mission, before.mission)
 
   const stopped = await engine.applyPlannerResponse(JSON.stringify({
@@ -140,4 +141,16 @@ test('Android entrypoint refuses missing private IPC credentials', () => {
   assert.match(entry, /timingSafeEqual/)
   assert.match(entry, /MAX_LINE = 64 \* 1024/)
   assert.match(entry, /server\.listen\(socketPath/)
+})
+
+test('planner stop is accepted while disconnected and does not require a bot session', async () => {
+  const { createMinecraftBotEngine } = require('../src/engine')
+  const engine = createMinecraftBotEngine()
+  const result = await engine.applyPlannerResponse(JSON.stringify({
+    action: 'stop',
+    reply: '我先停下。'
+  }))
+  assert.equal(result.action, 'stop')
+  assert.equal(result.replyDelivered, false)
+  assert.equal(engine.status().mission.type, 'idle')
 })
