@@ -41,6 +41,7 @@ test('planner supports broad registry-backed modded identifiers without hard-cod
 test('planner accepts the available autonomous interaction and survival tools', () => {
   const steps = [
     { tool: 'smelt', item: 'raw_iron', count: 8, fuel: 'createaddition:biomass' },
+    { tool: 'use', item: 'minecraft:ender_pearl', durationMs: 500 },
     { tool: 'move', x: -22, y: 68, z: 31, radius: 3 },
     { tool: 'attack', target: 'skeleton' },
     { tool: 'interact', block: 'lever' },
@@ -59,10 +60,11 @@ test('planner accepts the available autonomous interaction and survival tools', 
     reply: '继续处理。'
   })
   assert.equal(parsed.steps.length, steps.length)
+  assert.equal(parsed.steps[1].durationMs, 500)
   assert.equal(parsed.steps[0].tool, 'smelt')
   assert.equal(parsed.steps[0].fuel, 'createaddition:biomass')
   assert.equal(parsed.steps[8].item, 'farmersdelight:vegetable_soup')
-  assert.equal(parsed.steps[10].seconds, 30)
+  assert.equal(parsed.steps[11].seconds, 30)
 })
 
 test('planner rejects raw commands, unknown tools and unsafe player targeting', () => {
