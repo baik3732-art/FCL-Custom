@@ -207,7 +207,7 @@ test('planner conversation does not replace the current task', () => {
 
 test('planner rejects oversized raw input before interpreting it', () => {
   const { parsePlannerResponse } = require('../src/planner')
-  assert.throws(() => parsePlannerResponse('x'.repeat(2049)), /too large/)
+  assert.throws(() => parsePlannerResponse('x'.repeat(8193)), /too large/)
 })
 
 test('mission fields have strict types', () => {
