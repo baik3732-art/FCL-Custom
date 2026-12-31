@@ -1019,7 +1019,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         }
         return
       }
-      if (Number.isFinite(bot.food) && bot.food <= 12 && mission.type !== 'idle') {
+      if (Number.isFinite(bot.food) && bot.food <= 12 &&
+          bot.inventory.items().some(item => policy.FOOD_ITEMS.has(item.name))) {
         await eatFood()
         return
       }
@@ -1053,14 +1054,17 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
       if (mission.type === 'follow') return await followStep()
       if (mission.type === 'return_home') return
+      if (autonomousStepBusy) return
+      if (autonomousSteps.length > 0 && !autonomousPaused) {
+        await runAutonomousStep()
+        return
+      }
       if (mission.type === 'idle') {
         const now = Date.now()
-        if (policy.countWoodItems(bot.inventory.items()) < 8 && now - lastWoodScan >= 30000) {
-          lastWoodScan = now
-          const starterTree = treeSkills.findNearestNaturalTree(bot, 48, failedWoodTrees)
-          if (starterTree) { const currentWood = policy.countWoodItems(bot.inventory.items()); await setMission({ type: 'gather_wood', count: Math.max(1, 8 - currentWood), autonomous: true }); emit('autonomous_bootstrap_started', { task: 'gather_wood', count: 8, tree: starterTree.base }); return }
+        if (!autonomousPaused && now - lastAiDecisionAt >= AI_DECISION_INTERVAL_MS) {
+          lastAiDecisionAt = now
+          emit('ai_decision_request', { reason: 'periodic_world_review', observation: status() })
         }
-        if (now - lastAiDecisionAt >= AI_DECISION_INTERVAL_MS) { lastAiDecisionAt = now; emit('ai_decision_request', { reason: 'periodic_observation', observation: status() }) }
         return
       }
       if (['mine', 'hunt'].includes(mission.type) && await ensureScaffolding()) return
