@@ -130,5 +130,5 @@ function survivalPriority ({ health, food, emptySlots, creeperDistance, hostileD
 module.exports = {
   DEFAULT_ORES, FOOD_ITEMS, TARGET_VERSION,
   isExplicitPlayerTarget, isHostileMob, normalizeMission,
-  survivalPriority, validateConnection
+  prospectingTarget, survivalPriority, validateConnection
 }
