@@ -52,7 +52,7 @@ import kotlin.math.min
  * Long-lived Minecraft Java server session owned by SYN Work Mode.
  *
  * The bot is an independent player session; it never takes control of the user's game account.
- * This first runtime supports the Java 26.3 protocol and offline-mode private servers only.
+ * This first runtime supports the Java 26.1 protocol and offline-mode private servers only.
  * A Microsoft-authenticated server requires a separate account flow and is intentionally rejected.
  */
 class SynMinecraftBotService : Service() {
@@ -130,7 +130,7 @@ class SynMinecraftBotService : Service() {
     private fun startConnection(config: SynMinecraftBotPolicy.ConnectionConfig) {
         if (clientSession?.isConnected == true) return
         if (!connecting.compareAndSet(false, true)) return
-        updateState("connecting", "正在连接 ${config.host}:${config.port}（Java 26.3）")
+        updateState("connecting", "正在连接 ${config.host}:${config.port}（Java 26.1）")
         scope.launch {
             try {
                 val protocol = MinecraftProtocol(config.username)
