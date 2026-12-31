@@ -610,13 +610,21 @@ class SynMinecraftBotService : Service() {
     }
 
     private fun sendChatInternal(message: String): Boolean {
-        val current = clientSession ?: return false
-        if (!current.isConnected) return false
         val cleaned = message.replace(Regex("[\\r\\n]+"), " ")
             .replace(Regex("§."), "")
             .trim()
             .take(240)
         if (cleaned.isBlank() || cleaned.startsWith("/")) return false
+        if (autonomousMode) {
+            val currentNode = nodeClient ?: return false
+            scope.launch {
+                runCatching { currentNode.request("chat", JSONObject().put("message", cleaned)) }
+            }
+            appendChat(currentDisplayName().ifBlank { "SYN" }, cleaned)
+            return true
+        }
+        val current = clientSession ?: return false
+        if (!current.isConnected) return false
         return runCatching {
             current.send(
                 ServerboundChatPacket(
@@ -828,6 +836,59 @@ class SynMinecraftBotService : Service() {
             }
             ContextCompat.startForegroundService(context, intent)
             return null
+        }
+
+        fun setMission(context: Context, mission: JSONObject): Boolean {
+            val type = mission.optString("type")
+            if (type !in setOf("idle", "mine", "follow", "return_home", "survive")) return false
+            if (type == "follow" && !mission.optString("player").matches(Regex("[A-Za-z0-9_]{3,16}"))) return false
+            if (type == "mine") {
+                val ores = mission.optJSONArray("ores")
+                if (ores != null && ores.length() !in 1..24) return false
+            }
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, SynMinecraftBotService::class.java)
+                    .setAction(ACTION_SET_MISSION)
+                    .putExtra(EXTRA_MISSION, mission.toString())
+            )
+            return status(context).optBoolean("autonomous", false)
+        }
+
+        fun setHome(context: Context): Boolean {
+            if (!status(context).optBoolean("autonomous", false) || status(context).optString("state") != "connected") return false
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, SynMinecraftBotService::class.java).setAction(ACTION_SET_HOME)
+            )
+            return true
+        }
+
+        fun setPvpPolicy(context: Context, enabled: Boolean, targets: JSONArray): Boolean {
+            if (!status(context).optBoolean("autonomous", false) || targets.length() > 8) return false
+            for (index in 0 until targets.length()) {
+                if (!targets.optString(index).matches(Regex("[A-Za-z0-9_]{3,16}"))) return false
+            }
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, SynMinecraftBotService::class.java)
+                    .setAction(ACTION_SET_PVP)
+                    .putExtra(EXTRA_PVP_ENABLED, enabled)
+                    .putExtra(EXTRA_PVP_TARGETS, targets.toString())
+            )
+            return true
+        }
+
+        fun attackPlayer(context: Context, username: String): Boolean {
+            if (!status(context).optBoolean("autonomous", false)) return false
+            if (!username.matches(Regex("[A-Za-z0-9_]{3,16}"))) return false
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, SynMinecraftBotService::class.java)
+                    .setAction(ACTION_ATTACK_PLAYER)
+                    .putExtra(EXTRA_PLAYER_TARGET, username)
+            )
+            return true
         }
 
         fun disconnect(context: Context) {
