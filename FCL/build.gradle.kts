@@ -137,10 +137,9 @@ android {
             // Keep one copy of identical license notices supplied by transitive platform JARs.
             // This preserves the license notice while resolving duplicate Netty QUIC variants.
             pickFirsts += listOf(
-                "META-INF/license/LICENSE.webbit.txt",
-                "META-INF/license/LICENSE.jbzip2.txt",
-                "META-INF/license/LICENSE.snappy.txt",
-                "META-INF/license/LICENSE.protobuf.txt",
+                // Platform-specific JAR variants repeat license notices at identical paths.
+                // Retain one notice per path instead of fixing each newly exposed filename.
+                "META-INF/license/**",
                 // Netty modules may each package this shared runtime version metadata path.
                 "META-INF/io.netty.versions.properties"
             )
