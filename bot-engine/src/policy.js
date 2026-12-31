@@ -52,6 +52,12 @@ function normalizeMission (input) {
     throw new Error('Mission contains unsupported fields.')
   }
   if (type === 'mine') {
+    if (input.ores != null && !Array.isArray(input.ores)) {
+      throw new Error('Invalid ore target list.')
+    }
+    if (input.autoDefend != null && typeof input.autoDefend !== 'boolean') {
+      throw new Error('autoDefend must be a boolean.')
+    }
     const source = Array.isArray(input.ores) ? input.ores : DEFAULT_ORES
     // Bound raw model input before deduplication so repeated entries cannot bypass the cap.
     if (source.length === 0 || source.length > 24) throw new Error('Invalid ore target list.')
@@ -66,7 +72,12 @@ function normalizeMission (input) {
     if (!/^[A-Za-z0-9_]{3,16}$/.test(player)) throw new Error('Invalid player name.')
     return { type, player }
   }
-  if (type === 'survive') return { type, autoDefend: input.autoDefend !== false }
+  if (type === 'survive') {
+    if (input.autoDefend != null && typeof input.autoDefend !== 'boolean') {
+      throw new Error('autoDefend must be a boolean.')
+    }
+    return { type, autoDefend: input.autoDefend !== false }
+  }
   return { type }
 }
 

@@ -86,3 +86,37 @@ test('planner rejects oversized raw input before interpreting it', () => {
   const { parsePlannerResponse } = require('../src/planner')
   assert.throws(() => parsePlannerResponse('x'.repeat(2049)), /too large/)
 })
+
+test('mission fields have strict types', () => {
+  assert.throws(() => policy.normalizeMission({ type: 'mine', ores: 'iron_ore' }), /ore target/)
+  assert.throws(() => policy.normalizeMission({ type: 'mine', autoDefend: 'false' }), /boolean/)
+  assert.throws(() => policy.normalizeMission({ type: 'survive', autoDefend: 1 }), /boolean/)
+})
+
+test('planner requires the reply field that its JSON schema declares', () => {
+  const { parsePlannerResponse } = require('../src/planner')
+  assert.throws(() => parsePlannerResponse(JSON.stringify({
+    action: 'mission',
+    mission: { type: 'mine', ores: ['iron_ore'] }
+  })), /requires a reply string/)
+  assert.throws(() => parsePlannerResponse(JSON.stringify({ action: 'stop' })), /requires a reply string/)
+})
+
+test('engine applies stop locally and does not change task for ordinary replies', async () => {
+  const { createMinecraftBotEngine } = require('../src/engine')
+  const engine = createMinecraftBotEngine()
+  const before = engine.status()
+  const reply = await engine.applyPlannerResponse(JSON.stringify({
+    action: 'reply',
+    reply: '我在。'
+  }))
+  assert.equal(reply.action, 'reply')
+  assert.deepEqual(engine.status().mission, before.mission)
+
+  const stopped = await engine.applyPlannerResponse(JSON.stringify({
+    action: 'stop',
+    reply: '我先停下。'
+  }))
+  assert.equal(stopped.action, 'stop')
+  assert.equal(engine.status().mission.type, 'idle')
+})

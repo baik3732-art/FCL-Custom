@@ -33,6 +33,7 @@ function parsePlannerResponse (raw) {
   if (!['mission', 'reply', 'clarify', 'stop'].includes(action)) {
     throw new Error('Unsupported planner action.')
   }
+  if (typeof data.reply !== 'string') throw new Error('Planner response requires a reply string.')
   const expectedKeys = action === 'mission'
     ? ['action', 'mission', 'reply']
     : action === 'stop'

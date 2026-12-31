@@ -1,3 +1,7 @@
+## Unreleased — planner contract consistency
+- Aligned planner parsing with its JSON schema: all actions require a string reply, and mining/survival safety flags require booleans.
+- Added engine-level tests confirming chat replies leave the active mission unchanged and stop requests map to local idle.
+
 ## Unreleased — low-token planner boundary
 - Added a strict, compact planner JSON contract so model output can only become a validated local mission, chat reply, clarification or stop request.
 - Rejected unknown mission fields, raw server-command payloads and model-selected PvP targets before execution.
