@@ -166,6 +166,11 @@
             },
             "fuel": {
               "$ref": "#/$defs/identifier"
+            },
+            "fuelCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
             }
           }
         },
