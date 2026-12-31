@@ -1,3 +1,8 @@
+## Unreleased — direct bot name addressing
+- Players can start a conversation by saying the bot's displayed name or account name; the @ prefix is no longer required.
+- A name-only call receives a short natural-response prompt; unaddressed public chat still does not trigger model requests.
+- Retained !syn ask and backward compatibility for existing @name messages.
+
 ## Unreleased — autonomous mining storage cycle
 - Added automatic return-to-base and conservative storage in nearby chests/barrels when a mine mission fills the inventory.
 - Only whitelisted mining materials are deposited; food, gear, weapons, tools and unknown items are preserved.
