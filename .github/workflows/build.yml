@@ -1,14 +1,18 @@
 name: Build
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A PR has a stable PR-number key across merge-ref updates; pushes to main
+  # remain independent. This prevents duplicate branch-push + PR builds.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 on:
   pull_request:
   push:
+    # Feature branches are validated by pull_request. Only direct pushes to
+    # the default branch need a push-triggered build.
     branches:
-      - "**"
+      - main
     paths-ignore:
       - ".github/workflows/**"
       - "**.md"
