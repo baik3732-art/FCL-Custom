@@ -142,7 +142,10 @@ class SynMinecraftBotService : Service() {
                     if (currentNode != null) runCatching { currentNode.close() }
                     runCatching { clientSession?.disconnect("由 SYN 用户停止机器人") }
                     clientSession = null
-                    preferences().edit().putBoolean(KEY_NODE_READY, false).apply()
+                    preferences().edit()
+                        .putBoolean(KEY_NODE_READY, false)
+                        .putString(KEY_NODE_STATE, "stopped")
+                        .apply()
                     updateState("stopped", "机器人已停止")
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf(startId)
@@ -182,8 +185,9 @@ class SynMinecraftBotService : Service() {
             .put("serverOfflineModeConfirmed", config.serverOfflineModeConfirmed)
 
     private fun startNodeConnection(config: SynMinecraftBotPolicy.ConnectionConfig) {
-        if (nodeClient != null && preferences().getString(KEY_STATE, "") == "connected") return
+        if (nodeClient != null && preferences().getString(KEY_NODE_STATE, "") == "connected") return
         if (!connecting.compareAndSet(false, true)) return
+        preferences().edit().putString(KEY_NODE_STATE, "starting_node").apply()
         updateState("starting_node", "正在启动嵌入式 Node.js 24 与 Mineflayer…")
         scope.launch {
             try {
@@ -204,9 +208,14 @@ class SynMinecraftBotService : Service() {
                         .put("allowedTargets", JSONArray(preferences().getString(KEY_PVP_TARGETS, "[]")))
                 )
                 connecting.set(false)
-                updateState("connecting", "自主引擎已启动，正在加入 ${config.host}:${config.port}（Java 26.1）")
+                // spawn may arrive before these IPC requests finish. Do not overwrite
+                // the authoritative connected state with a late "connecting" update.
+                if (preferences().getString(KEY_NODE_STATE, "") != "connected") {
+                    updateState("connecting", "自主引擎已启动，正在加入 ${config.host}:${config.port}（Java 26.1）")
+                }
             } catch (error: Throwable) {
                 connecting.set(false)
+                preferences().edit().putString(KEY_NODE_STATE, "runtime_error").apply()
                 val failed = nodeClient
                 nodeClient = null
                 preferences().edit().putBoolean(KEY_NODE_READY, false).putBoolean(KEY_ACTIVE, false).apply()
@@ -254,12 +263,16 @@ class SynMinecraftBotService : Service() {
             "nickname_proposed" -> handleNodeNickname(event)
             "disconnected" -> {
                 connecting.set(false)
+                preferences().edit().putString(KEY_NODE_STATE, "disconnected").apply()
                 if (!stopRequested && preferences().getBoolean(KEY_ACTIVE, false)) {
                     updateState("reconnecting", event.optString("reason", "服务器连接断开，准备重连…"))
                     scheduleReconnect(config)
                 }
             }
-            "kicked" -> updateState("kicked", "服务器拒绝机器人：${event.optString("reason")}".take(180))
+            "kicked" -> {
+                preferences().edit().putString(KEY_NODE_STATE, "kicked").apply()
+                updateState("kicked", "服务器拒绝机器人：${event.optString("reason")}".take(180))
+            }
             "error", "action_error", "supervisor_error", "ipc_error" -> {
                 val detail = event.optString("message", event.optString("action", "机器人发生错误"))
                 updateNotification("AI 玩家：$detail".take(120))
@@ -420,8 +433,8 @@ class SynMinecraftBotService : Service() {
         val deadline = System.currentTimeMillis() + 45_000L
         while (System.currentTimeMillis() < deadline) {
             val current = nodeClient
-            val state = preferences().getString(KEY_STATE, "").orEmpty()
-            if (current != null && isReadyBotState(state)) return current
+            val nodeState = preferences().getString(KEY_NODE_STATE, "").orEmpty()
+            if (current != null && isReadyBotState(nodeState)) return current
             if (!preferences().getBoolean(KEY_ACTIVE, false) || stopRequested) return null
             delay(200L)
         }
@@ -792,6 +805,7 @@ class SynMinecraftBotService : Service() {
             .putString(KEY_PVP_TARGETS, pvpTargets.toString())
             .putBoolean(KEY_NODE_READY, false)
             .putBoolean(KEY_ACTIVE, true)
+            .putString(KEY_NODE_STATE, "starting_node")
             .putString(KEY_STATE, "connecting")
             .apply()
     }
