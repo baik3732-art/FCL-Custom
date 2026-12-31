@@ -269,8 +269,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     })
     bot.loadPlugin(pathfinderPlugin.pathfinder)
     bot.loadPlugin(pvp)
-    bot.loadPlugin(collectBlock)
     bot.loadPlugin(toolPlugin)
+    bot.loadPlugin(collectBlock)
 
     bot.once('spawn', () => {
       const movements = new pathfinderPlugin.Movements(bot)
