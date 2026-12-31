@@ -31,25 +31,39 @@ function delay (ms, signal) {
 function bounded (promise, timeoutMs, onCancel, signal) {
   return new Promise((resolve, reject) => {
     let settled = false
+    let cancelling = false
+    let cancelGuard = null
     const finish = (error, value) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      if (cancelGuard) clearTimeout(cancelGuard)
       if (signal) signal.removeEventListener('abort', abort)
       if (error) reject(error)
       else resolve(value)
     }
-    const cancel = () => {
-      try { if (typeof onCancel === 'function') onCancel() } catch (_) {}
+    const cancelAndFinish = error => {
+      if (settled || cancelling) return
+      cancelling = true
+      let cancellation
+      try {
+        cancellation = typeof onCancel === 'function' ? onCancel() : undefined
+      } catch (_) {
+        cancellation = undefined
+      }
+      // Give Mineflayer plugins a short grace period to finish their own
+      // cancellation/cleanup before the next model-authored action can start.
+      cancelGuard = setTimeout(() => finish(error), 5000)
+      Promise.resolve(cancellation).then(
+        () => finish(error),
+        () => finish(error)
+      )
     }
-    const abort = () => {
-      cancel()
-      finish(new Error('Action cancelled.'))
-    }
-    const timer = setTimeout(() => {
-      cancel()
-      finish(new Error('Action timed out after ' + timeoutMs + ' ms.'))
-    }, timeoutMs)
+    const abort = () => cancelAndFinish(new Error('Action cancelled.'))
+    const timer = setTimeout(
+      () => cancelAndFinish(new Error('Action timed out after ' + timeoutMs + ' ms.')),
+      timeoutMs
+    )
     if (signal) {
       if (signal.aborted) return abort()
       signal.addEventListener('abort', abort, { once: true })
@@ -145,7 +159,10 @@ async function collectBlocks (bot, step, context) {
   await bounded(
     bot.collectBlock.collect(blocks),
     90000,
-    () => { try { bot.collectBlock.cancelTask() } catch (_) {}; try { bot.pathfinder.setGoal(null) } catch (_) {} },
+    () => {
+      try { bot.pathfinder.setGoal(null) } catch (_) {}
+      try { return bot.collectBlock.cancelTask() } catch (_) { return undefined }
+    },
     context.signal
   )
   const after = bot.inventory.items().reduce((total, item) => total + (names.includes(item.name) ? item.count : 0), 0)
@@ -321,8 +338,8 @@ async function pickupDrops (bot, step, signal) {
   if (!drops.length) throw new Error('No visible item drops were found nearby.')
   const before = bot.inventory.items().reduce((total, item) => total + item.count, 0)
   await bounded(bot.collectBlock.collect(drops), 45000, () => {
-    try { bot.collectBlock.cancelTask() } catch (_) {}
     try { bot.pathfinder.setGoal(null) } catch (_) {}
+    try { return bot.collectBlock.cancelTask() } catch (_) { return undefined }
   }, signal)
   const after = bot.inventory.items().reduce((total, item) => total + item.count, 0)
   return { tool: 'pickup', drops: drops.length, inventoryDelta: Math.max(0, after - before) }
