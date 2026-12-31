@@ -8,7 +8,7 @@ const LOOP_MS = 1000
 const ORE_SCAN_MS = 6500
 const EVENT_THROTTLE_MS = 30000
 const RETREAT_MS = 1300
-const AI_DECISION_INTERVAL_MS = 2 * 60 * 1000
+const AI_DECISION_INTERVAL_MS = 5 * 60 * 1000
 
 function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let bot = null
@@ -357,6 +357,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       pendingAutonomousPlan = null
       interruptAutonomousAction()
     }
+    if (next.type !== 'idle') autonomousPaused = false
     const current = next.type === 'idle' ? bot : requireBot()
     if (next.type === 'return_home' && !home) {
       throw new Error('No home position is saved. Use setHome at the base first.')
