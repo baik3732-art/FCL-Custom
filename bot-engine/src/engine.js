@@ -153,8 +153,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       resumeMission = null
       lastAiDecisionAt = Date.now()
       setState('idle', { username: bot.username, version: bot.version, awaitingModelDecision: true, force: true })
-      const starterTree = policy.countWoodItems(bot.inventory.items()) < 8 ? treeSkills.findNearestNaturalTree(bot, 48, failedWoodTrees) : null
-      if (starterTree) void setMission({ type: 'gather_wood', count: 8, autonomous: true }).then(() => emit('autonomous_bootstrap_started', { task: 'gather_wood', count: 8, tree: starterTree.base })).catch(error => emit('action_error', { action: 'bootstrap_gather_wood', message: String(error && error.message || error).slice(0, 200) }))
+      const startingWood = policy.countWoodItems(bot.inventory.items())
+      const starterTree = startingWood < 8 ? treeSkills.findNearestNaturalTree(bot, 48, failedWoodTrees) : null
+      if (starterTree) void setMission({ type: 'gather_wood', count: 8 - startingWood, autonomous: true }).then(() => emit('autonomous_bootstrap_started', { task: 'gather_wood', count: 8, tree: starterTree.base })).catch(error => emit('action_error', { action: 'bootstrap_gather_wood', message: String(error && error.message || error).slice(0, 200) }))
       else emit('ai_decision_request', { reason: 'spawn', observation: status() })
       loopTimer = setInterval(() => { void supervise() }, LOOP_MS)
       if (typeof loopTimer.unref === 'function') loopTimer.unref()
@@ -917,7 +918,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         if (policy.countWoodItems(bot.inventory.items()) < 8 && now - lastWoodScan >= 30000) {
           lastWoodScan = now
           const starterTree = treeSkills.findNearestNaturalTree(bot, 48, failedWoodTrees)
-          if (starterTree) { await setMission({ type: 'gather_wood', count: 8, autonomous: true }); emit('autonomous_bootstrap_started', { task: 'gather_wood', count: 8, tree: starterTree.base }); return }
+          if (starterTree) { const currentWood = policy.countWoodItems(bot.inventory.items()); await setMission({ type: 'gather_wood', count: Math.max(1, 8 - currentWood), autonomous: true }); emit('autonomous_bootstrap_started', { task: 'gather_wood', count: 8, tree: starterTree.base }); return }
         }
         if (now - lastAiDecisionAt >= AI_DECISION_INTERVAL_MS) { lastAiDecisionAt = now; emit('ai_decision_request', { reason: 'periodic_observation', observation: status() }) }
         return
