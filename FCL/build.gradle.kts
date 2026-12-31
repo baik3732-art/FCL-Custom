@@ -128,8 +128,11 @@ android {
             pickFirsts += listOf("**/libbytehook.so")
         }
         resources {
-            // Netty QUIC platform JARs ship the same license path; retain one copy.
-            pickFirsts += "META-INF/license/LICENSE.webbit.txt"
+            // Some transitive platform JARs package duplicate license paths; keep one copy.
+            pickFirsts += listOf(
+                "META-INF/license/LICENSE.webbit.txt",
+                "META-INF/license/LICENSE.jbzip2.txt"
+            )
         }
     }
 
