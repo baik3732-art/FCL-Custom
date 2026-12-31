@@ -78,8 +78,8 @@ android {
         applicationId = "com.tungsten.fcl"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 13123
-        versionName = "1.3.12.3"
+        versionCode = 13124
+        versionName = "1.3.12.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake {
@@ -126,6 +126,10 @@ android {
         jniLibs {
             useLegacyPackaging = true
             pickFirsts += listOf("**/libbytehook.so")
+        }
+        resources {
+            // Netty QUIC platform JARs ship the same license path; retain one copy.
+            pickFirsts += "META-INF/license/LICENSE.webbit.txt"
         }
     }
 

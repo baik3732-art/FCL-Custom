@@ -1,3 +1,17 @@
+## [1.3.12.4] - 2026-12-31
+
+### 中文
+- 修复 Netty QUIC 多平台依赖携带同名 Webbit 许可证文件导致的 APK 资源合并冲突；保留一份许可证副本。
+- 保留 1.3.12.3 的 Cloudburst Math 依赖修复和 1.3.12.2 的机器人功能。
+- 版本升级至 1.3.12.4 / versionCode 13124。
+
+### English
+- Fix the APK resource merge conflict caused by identical Webbit license paths in Netty QUIC platform artifacts; keep one license copy.
+- Retain the Cloudburst Math dependency fix from 1.3.12.3 and the bot features from 1.3.12.2.
+- Bump to 1.3.12.4 / versionCode 13124.
+
+---
+
 ## [1.3.12.3] - 2026-12-31
 
 ### 中文
