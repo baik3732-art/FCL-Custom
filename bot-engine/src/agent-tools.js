@@ -68,7 +68,10 @@ function bounded (promise, timeoutMs, onCancel, signal) {
       if (signal.aborted) return abort()
       signal.addEventListener('abort', abort, { once: true })
     }
-    Promise.resolve(promise).then(value => finish(null, value), error => finish(error))
+    Promise.resolve(promise).then(
+      value => { if (!cancelling) finish(null, value) },
+      error => { if (!cancelling) finish(error) }
+    )
   })
 }
 
