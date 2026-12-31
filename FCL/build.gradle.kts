@@ -128,6 +128,12 @@ android {
             pickFirsts += listOf("**/libbytehook.so")
         }
         resources {
+            // JAR index files are only meaningful for standalone JAR classpaths.
+            // They are invalid/redundant after Android merges dependency JAR contents into the APK.
+            excludes += listOf(
+                "META-INF/INDEX.LIST"
+            )
+
             // Keep one copy of identical license notices supplied by transitive platform JARs.
             // This preserves the license notice while resolving duplicate Netty QUIC variants.
             pickFirsts += listOf(
