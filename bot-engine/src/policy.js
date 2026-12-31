@@ -72,7 +72,7 @@ function normalizeMission (input) {
   const type = String(input.type || '').trim().toLowerCase()
   const allowedKeys = {
     idle: ['type'],
-    mine: ['type', 'ores', 'autoDefend'],
+    mine: ['type', 'ores', 'autoDefend', 'autonomous'],
     hunt: ['type', 'resource', 'count'],
     follow: ['type', 'player'],
     return_home: ['type'],
@@ -89,6 +89,9 @@ function normalizeMission (input) {
     if (input.autoDefend != null && typeof input.autoDefend !== 'boolean') {
       throw new Error('autoDefend must be a boolean.')
     }
+    if (input.autonomous != null && typeof input.autonomous !== 'boolean') {
+      throw new Error('autonomous must be a boolean.')
+    }
     const source = Array.isArray(input.ores) ? input.ores : DEFAULT_ORES
     // Bound raw model input before deduplication so repeated entries cannot bypass the cap.
     if (source.length === 0 || source.length > 24) throw new Error('Invalid ore target list.')
@@ -96,7 +99,9 @@ function normalizeMission (input) {
     if (ores.length === 0 || ores.some(value => !/^[a-z0-9_]{1,48}$/.test(value))) {
       throw new Error('Invalid ore target list.')
     }
-    return { type, ores, autoDefend: input.autoDefend !== false }
+    const mission = { type, ores, autoDefend: input.autoDefend !== false }
+    if (input.autonomous === true) mission.autonomous = true
+    return mission
   }
   if (type === 'hunt') {
     const resource = String(input.resource || '').trim().toLowerCase()
@@ -188,6 +193,18 @@ function isExplicitPlayerTarget (playerName, pvpPolicy) {
   return wanted !== '' && pvpPolicy.allowedTargets.some(name => String(name).toLowerCase() === wanted)
 }
 
+// The player is independent, not owned by a particular server user. It may accept
+// work while doing its own routine, but will not silently abandon an explicitly
+// accepted ongoing task. Resource hunts are bounded and resume that task.
+function canAcceptPlayerMission (currentMission, nextMission) {
+  if (!nextMission || !nextMission.type || nextMission.type === 'idle') return false
+  if (!currentMission || currentMission.type === 'idle' || currentMission.type === 'survive' || currentMission.autonomous === true) {
+    return true
+  }
+  if (nextMission.type === 'hunt') return true
+  return currentMission.type === 'mine' && nextMission.type === 'mine'
+}
+
 
 const PROSPECTING_DIRECTIONS = Object.freeze([
   [0, -1], [1, -1], [1, 0], [1, 1],
@@ -226,6 +243,6 @@ function survivalPriority ({ health, food, emptySlots, creeperDistance, hostileD
 
 module.exports = {
   DEFAULT_ORES, FOOD_ITEMS, STORABLE_ITEMS, TARGET_VERSION, RESOURCE_HUNT_TARGETS,
-  extractAddressedPrompt, isExplicitPlayerTarget, isHostileMob, isMobThreat, isResourceHuntTarget,
+  canAcceptPlayerMission, extractAddressedPrompt, isExplicitPlayerTarget, isHostileMob, isMobThreat, isResourceHuntTarget,
   isStorableItem, normalizeMission, prospectingTarget, survivalPriority, validateConnection
 }

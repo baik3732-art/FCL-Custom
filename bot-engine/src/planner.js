@@ -46,6 +46,9 @@ function parsePlannerResponse (raw) {
   const reply = cleanReply(data.reply == null ? '' : data.reply)
   if (action === 'mission') {
     if (!data.mission) throw new Error('Mission action requires a typed mission.')
+    if (data.mission.type === 'idle' || data.mission.autonomous === true) {
+      throw new Error('The planner cannot disable or forge the bot autonomous routine.')
+    }
     return { action, mission: normalizeMission(data.mission), reply }
   }
   if (action === 'stop') return { action, mission: { type: 'idle' }, reply }

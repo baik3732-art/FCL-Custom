@@ -54,6 +54,18 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return bot
   }
 
+  function defaultAutonomousMission () {
+    return policy.normalizeMission({ type: 'mine', autonomous: true })
+  }
+
+  async function restoreSuspendedMission (eventType, detail = {}) {
+    const restored = resumeMission || defaultAutonomousMission()
+    resumeMission = null
+    await setMission(restored)
+    emit(eventType, { ...detail, resumedMission: restored.type })
+    return restored
+  }
+
   function stopLoop () {
     if (loopTimer) clearInterval(loopTimer)
     loopTimer = null
@@ -112,7 +124,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       }
       explorationIndex = 0
       explorationGoal = null
-      setState('connected', { username: bot.username, version: bot.version, force: true })
+      // Start as an independent player: bounded ore prospecting/mining plus local survival.
+      mission = defaultAutonomousMission()
+      resumeMission = null
+      setState('searching_ore', {
+        username: bot.username,
+        version: bot.version,
+        autonomous: true,
+        force: true
+      })
       loopTimer = setInterval(() => { void supervise() }, LOOP_MS)
       if (typeof loopTimer.unref === 'function') loopTimer.unref()
     })
@@ -141,8 +161,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
     bot.on('goal_reached', () => {
       if (mission.type === 'return_home') {
-        setState('at_home', { home, force: true })
-        emit('home_reached', { home })
+        const reachedHome = home ? { ...home } : null
+        void restoreSuspendedMission('home_reached', { home: reachedHome })
       }
     })
     // Mineflayer 4.39.1 emits entityHurt(victim, source) from damage_event.
@@ -174,9 +194,13 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       throw new Error('No home position is saved. Use setHome at the base first.')
     }
 
-    // A hunt suspends the current mission and restores it once its inventory quota is met.
-    if (next.type === 'hunt') {
-      if (mission.type !== 'hunt') resumeMission = { ...mission }
+    // Hunt, follow and return-home are temporary player-requested tasks. Preserve
+    // the independent mission beneath them and restore it when the temporary task ends.
+    const temporaryMission = ['hunt', 'follow', 'return_home'].includes(next.type)
+    if (temporaryMission) {
+      if (!resumeMission && mission.type !== next.type) {
+        resumeMission = mission.type === 'idle' ? defaultAutonomousMission() : { ...mission }
+      }
     } else {
       resumeMission = null
     }
@@ -620,15 +644,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const task = mission
     const have = inventoryCount(task.resource)
     if (have >= task.count) {
-      const restored = resumeMission || { type: 'idle' }
-      resumeMission = null
       await stopCombat()
       bot.pathfinder.setGoal(null)
-      await setMission(restored)
-      emit('hunt_complete', {
+      await restoreSuspendedMission('hunt_complete', {
         resource: task.resource,
-        count: have,
-        resumedMission: restored.type
+        count: have
       })
       return
     }
@@ -770,9 +790,18 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   }
 
   async function applyPlannerResponse (raw) {
-    const plan = validatePlannerResponse(raw)
-    if (plan.action === 'mission' || plan.action === 'stop') {
+    let plan = validatePlannerResponse(raw)
+    if (plan.action === 'mission' && !policy.canAcceptPlayerMission(mission, plan.mission)) {
+      emit('mission_declined', {
+        currentMission: mission.type,
+        requestedMission: plan.mission.type
+      })
+      plan = { action: 'reply', reply: '我正忙着，等完成再说。' }
+    } else if (plan.action === 'mission') {
       await setMission(plan.mission)
+    } else if (plan.action === 'stop') {
+      // Stop the requested job, not the independent player itself.
+      await setMission(defaultAutonomousMission())
     }
     const replyDelivered = Boolean(plan.reply && bot && bot.entity && sendChat(plan.reply))
     emit('planner_applied', {

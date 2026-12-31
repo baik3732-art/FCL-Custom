@@ -18,13 +18,17 @@ createMinecraftBotEngine({ onEvent }) exposes:
 - connect(config): Java 26.1 and explicit confirmation that the server uses online-mode=false.
 - setMission({ type: "mine", ores?: [...] }): search nearby loaded chunks and collect configured ores.
 - setMission({ type: "hunt", resource: "ender_pearl", count?: 1 }): hunt a whitelisted mob for a specific drop, then restore the previous mission.
-- setMission({ type: "follow", player }): follow a visible player.
+- setMission({ type: "follow", player }): optionally follow a visible player only after an explicit request; this is never the default mode.
 - setMission({ type: "survive" }): run local survival checks.
 - setHome() and setMission({ type: "return_home" }): save the current base position and navigate back.
 - setPvpPolicy(true, ["ExactPlayerName"]) plus attackPlayer(name): PvP is off by default and requires an exact target approved by SYN.
 - sendChat(message), status(), disconnect().
 
-The local supervisor handles whitelisted hostile mobs, confirmed-damage retaliation from a separate conditional-neutral whitelist, close creeper retreat, food and inventory checks, ore collection, resource hunting and follow tasks. A neutral mob is not attacked merely because it is nearby; retaliation requires Mineflayer's damage event to identify that mob as the source. Players are never retaliated against automatically. Resource hunts are limited to an explicit item-to-mob map, stop at the requested inventory quota and restore the suspended mission. Routine behavior does not call an LLM in its action loop. Ordinary public chat is never forwarded; only a direct mention or !syn ask produces an ai_request event for the Android host.
+On spawn, the bot starts an independent bounded ore-prospecting/mining routine; it does not wait for a player and does not have an owner. Any player may address it by its account/display name. Follow is an optional explicit task only. The planner may decline requests, and the engine prevents a new request from silently replacing an already accepted active task. Bounded resource hunts and return-home requests suspend and then restore the independent mission.
+
+The local supervisor handles whitelisted hostile mobs, confirmed-damage retaliation from a separate conditional-neutral whitelist, close creeper retreat, food and inventory checks, ore collection, resource hunting and optional follow tasks. A neutral mob is not attacked merely because it is nearby; retaliation requires Mineflayer's damage event to identify that mob as the source. Players are never retaliated against automatically. Resource hunts are limited to an explicit item-to-mob map, stop at the requested inventory quota and restore the suspended mission. Routine behavior does not call an LLM in its action loop. Ordinary public chat is never forwarded; only a direct mention or !syn ask produces an ai_request event for the Android host.
+
+The default routine is intentionally limited to the current local skill set: nearby ore search/mining, food checks and PVE defense. It is not yet a full Minecraft progression agent; automatic wood gathering, complete crafting chains, equipment repair, portal construction and cross-dimension planning are not implemented.
 
 ## Low-token design
 

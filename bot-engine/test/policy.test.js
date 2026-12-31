@@ -33,6 +33,35 @@ test('missions are typed and reject raw server commands or oversized ore lists',
   assert.throws(() => policy.normalizeMission({ type: 'mine', ores: Array(25).fill('iron_ore') }), /ore/)
 })
 
+test('autonomous mining is local-only and the planner cannot override its internal flag', () => {
+  const mission = policy.normalizeMission({ type: 'mine', autonomous: true })
+  assert.equal(mission.type, 'mine')
+  assert.equal(mission.autonomous, true)
+  assert.equal(policy.normalizeMission({ type: 'mine' }).autonomous, undefined)
+  assert.throws(() => policy.normalizeMission({ type: 'mine', autonomous: 'yes' }), /autonomous must be a boolean/)
+
+  const { parsePlannerResponse } = require('../src/planner')
+  assert.throws(() => parsePlannerResponse(JSON.stringify({
+    action: 'mission',
+    mission: { type: 'mine', autonomous: true },
+    reply: '开始。'
+  })), /cannot disable or forge/)
+  assert.throws(() => parsePlannerResponse(JSON.stringify({
+    action: 'mission',
+    mission: { type: 'idle' },
+    reply: '我停下。'
+  })), /cannot disable or forge/)
+})
+
+test('player tasks do not silently replace an already accepted task', () => {
+  assert.equal(policy.canAcceptPlayerMission({ type: 'mine', autonomous: true }, { type: 'follow', player: 'Alex' }), true)
+  assert.equal(policy.canAcceptPlayerMission({ type: 'mine', autonomous: false }, { type: 'follow', player: 'Alex' }), false)
+  assert.equal(policy.canAcceptPlayerMission({ type: 'mine', autonomous: false }, { type: 'hunt', resource: 'ender_pearl', count: 2 }), true)
+  assert.equal(policy.canAcceptPlayerMission({ type: 'follow', player: 'Alex' }, { type: 'mine' }), false)
+  assert.equal(policy.canAcceptPlayerMission({ type: 'survive' }, { type: 'mine' }), true)
+  assert.equal(policy.canAcceptPlayerMission({ type: 'mine' }, { type: 'idle' }), false)
+})
+
 test('PVE only targets known hostile mob entities', () => {
   assert.equal(policy.isHostileMob({ type: 'mob', name: 'zombie' }), true)
   assert.equal(policy.isHostileMob({ type: 'mob', name: 'creeper' }), true)

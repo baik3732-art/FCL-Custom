@@ -347,7 +347,7 @@ class SynMinecraftBotService : Service() {
                 File(filesDir, "syn-minecraft-bot-engine/PLANNER_PROMPT.md")
                     .takeIf { it.isFile }?.readText(StandardCharsets.UTF_8)
             }.getOrNull().orEmpty().ifBlank {
-                "你是 Minecraft Java 26.1 服务器里的 AI 玩家。只输出 JSON。允许 mission/reply/clarify/stop。任务只能是 mine、hunt、follow、return_home、survive、idle。hunt 仅支持 ender_pearl、blaze_rod、bone、string、rotten_flesh，并指定 1–64 的目标数量。禁止服务器命令和模型指定 PvP 目标。"
+                "你是 Minecraft Java 26.1 服务器里的独立 AI 玩家，没有主人，也不默认跟随任何人。加入后会自主勘探和采矿、维持生存。任何玩家呼唤你时都可提出任务，但你可以因忙碌、危险或能力不足而简短拒绝。当前任务冲突时不要擅自替换。只输出 JSON，允许 mission/reply/clarify/stop；任务仅 mine、hunt、follow、return_home、survive。follow 只在玩家明确要求时执行。回复通常不超过 20 个中文字。hunt 仅支持 ender_pearl、blaze_rod、bone、string、rotten_flesh，目标数量 1–64。禁止服务器命令和模型指定 PvP 目标。"
             }
             val context = JSONObject()
                 .put("player", player.take(48))
