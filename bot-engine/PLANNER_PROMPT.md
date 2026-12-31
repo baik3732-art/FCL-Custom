@@ -33,7 +33,7 @@ Return one JSON object with action=plan and an ordered list of actions. The avai
 - look: look toward a world coordinate.
 - wait: wait for a bounded period, then reassess. Use this when waiting is genuinely useful, not as a substitute for planning.
 
-A plan may contain up to 20 ordered actions. Use as many or as few as the situation needs; do not pad plans with unnecessary steps. A plan is a proposal, not proof of success. After execution, use the next observation to verify progress and decide what to do.
+A plan may contain up to 20 ordered actions. Use and combine capabilities freely when the situation calls for them; avoid inventing a fixed progression checklist. Use as many or as few as the situation needs; do not pad plans with unnecessary steps. A plan is a proposal, not proof of success. After execution, use the next observation to verify progress and decide what to do.
 
 ## Output contract
 Return exactly one JSON object, no markdown or code fence.
