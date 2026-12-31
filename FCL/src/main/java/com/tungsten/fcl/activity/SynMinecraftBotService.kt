@@ -861,6 +861,12 @@ class SynMinecraftBotService : Service() {
             return null
         }
 
+        private fun isReadyBotState(state: String): Boolean = state in setOf(
+            "connected", "mining", "collecting_ore", "searching_ore", "defending",
+            "retreating", "following", "returning_home", "at_home", "needs_food",
+            "inventory_full", "pvp_engaged", "survival", "waiting_for_targets"
+        )
+
         fun setMission(context: Context, mission: JSONObject): Boolean {
             val type = mission.optString("type")
             if (type !in setOf("idle", "mine", "follow", "return_home", "survive")) return false
@@ -877,13 +883,13 @@ class SynMinecraftBotService : Service() {
             )
             val current = status(context)
             return current.optBoolean("autonomous", false) && current.optBoolean("active", false) &&
-                current.optString("state") !in setOf("stopped", "error", "runtime_error", "disconnected", "kicked")
+                isReadyBotState(current.optString("state"))
         }
 
         fun setHome(context: Context): Boolean {
             val current = status(context)
             if (!current.optBoolean("autonomous", false) || !current.optBoolean("active", false)) return false
-            if (current.optString("state") in setOf("stopped", "error", "runtime_error", "disconnected", "kicked")) return false
+            if (!isReadyBotState(current.optString("state"))) return false
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, SynMinecraftBotService::class.java).setAction(ACTION_SET_HOME)
@@ -894,6 +900,7 @@ class SynMinecraftBotService : Service() {
         fun setPvpPolicy(context: Context, enabled: Boolean, targets: JSONArray): Boolean {
             val current = status(context)
             if (!current.optBoolean("autonomous", false) || !current.optBoolean("active", false) || targets.length() > 8) return false
+            if (!isReadyBotState(current.optString("state"))) return false
             for (index in 0 until targets.length()) {
                 if (!targets.optString(index).matches(Regex("[A-Za-z0-9_]{3,16}"))) return false
             }
@@ -913,8 +920,12 @@ class SynMinecraftBotService : Service() {
         }
 
         fun attackPlayer(context: Context, username: String): Boolean {
-            if (!status(context).optBoolean("autonomous", false)) return false
+            val current = status(context)
+            if (!current.optBoolean("autonomous", false) || !current.optBoolean("pvp_enabled", false)) return false
+            if (!isReadyBotState(current.optString("state"))) return false
             if (!username.matches(Regex("[A-Za-z0-9_]{3,16}"))) return false
+            val allowed = runCatching { JSONArray(current.optString("pvp_targets", "[]")) }.getOrDefault(JSONArray())
+            if ((0 until allowed.length()).none { allowed.optString(it).equals(username, ignoreCase = true) }) return false
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, SynMinecraftBotService::class.java)
@@ -933,7 +944,7 @@ class SynMinecraftBotService : Service() {
 
         fun sendChat(context: Context, message: String): Boolean {
             val state = status(context).optString("state")
-            if (state != "connected") return false
+            if (!isReadyBotState(state)) return false
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, SynMinecraftBotService::class.java)
