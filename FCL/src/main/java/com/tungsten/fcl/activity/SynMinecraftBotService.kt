@@ -77,6 +77,9 @@ class SynMinecraftBotService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action != ACTION_CONNECT) {
+            autonomousMode = preferences().getBoolean(KEY_AUTONOMOUS, autonomousMode)
+        }
         when (intent?.action) {
             ACTION_CONNECT -> {
                 stopRequested = false
@@ -103,13 +106,18 @@ class SynMinecraftBotService : Service() {
                 if (!sent) updateNotification("当前未处于可聊天状态")
             }
             ACTION_SET_MISSION -> {
+                startAsForeground("正在恢复自主 AI 玩家任务…")
                 val mission = runCatching { JSONObject(intent.getStringExtra(EXTRA_MISSION).orEmpty()) }.getOrNull()
                 if (autonomousMode && mission != null) {
                     dispatchNodeAction("mission", JSONObject().put("mission", mission))
                 } else updateNotification("请先启动自主 AI 玩家。")
             }
-            ACTION_SET_HOME -> dispatchNodeAction("home")
+            ACTION_SET_HOME -> {
+                startAsForeground("正在记录机器人基地位置…")
+                dispatchNodeAction("home")
+            }
             ACTION_SET_PVP -> {
+                startAsForeground("正在更新机器人 PvP 规则…")
                 val targets = runCatching { JSONArray(intent.getStringExtra(EXTRA_PVP_TARGETS).orEmpty()) }
                     .getOrDefault(JSONArray())
                 dispatchNodeAction(
@@ -119,10 +127,12 @@ class SynMinecraftBotService : Service() {
                 )
             }
             ACTION_ATTACK_PLAYER -> {
+                startAsForeground("正在准备已授权 PvP 目标…")
                 val target = intent.getStringExtra(EXTRA_PLAYER_TARGET).orEmpty()
                 dispatchNodeAction("attack_player", JSONObject().put("username", target))
             }
             ACTION_DISCONNECT -> {
+                startAsForeground("正在停止 SYN Minecraft 机器人…")
                 stopRequested = true
                 preferences().edit().putBoolean(KEY_ACTIVE, false).apply()
                 updateState("stopping", "正在停止机器人和本地 AI 引擎…")
@@ -399,11 +409,30 @@ class SynMinecraftBotService : Service() {
         }
     }
 
+    private suspend fun awaitReadyNode(): SynMinecraftBotNodeClient? {
+        if (!autonomousMode || !preferences().getBoolean(KEY_ACTIVE, false) || stopRequested) return null
+
+        if (nodeClient == null) {
+            val config = readConfig() ?: return null
+            startConnection(config)
+        }
+
+        val deadline = System.currentTimeMillis() + 45_000L
+        while (System.currentTimeMillis() < deadline) {
+            val current = nodeClient
+            val state = preferences().getString(KEY_STATE, "").orEmpty()
+            if (current != null && isReadyBotState(state)) return current
+            if (!preferences().getBoolean(KEY_ACTIVE, false) || stopRequested) return null
+            delay(200L)
+        }
+        return null
+    }
+
     private fun dispatchNodeAction(action: String, payload: JSONObject = JSONObject()) {
         scope.launch {
-            val node = nodeClient
-            if (node == null || !autonomousMode) {
-                updateNotification("当前机器人没有启动自主 AI 引擎。")
+            val node = awaitReadyNode()
+            if (node == null) {
+                updateNotification("机器人尚未连接，后台恢复或重连失败，操作未执行。")
                 return@launch
             }
             runCatching { node.request(action, payload) }
@@ -634,10 +663,7 @@ class SynMinecraftBotService : Service() {
             .take(240)
         if (cleaned.isBlank() || cleaned.startsWith("/")) return false
         if (autonomousMode) {
-            val currentNode = nodeClient ?: return false
-            scope.launch {
-                runCatching { currentNode.request("chat", JSONObject().put("message", cleaned)) }
-            }
+            dispatchNodeAction("chat", JSONObject().put("message", cleaned))
             appendChat(currentDisplayName().ifBlank { "SYN" }, cleaned)
             return true
         }
