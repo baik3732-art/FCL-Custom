@@ -71,7 +71,7 @@ object SynMinecraftBotPolicy {
      */
     fun extractAddressedPrompt(username: String, displayName: String, message: String): String? {
         val text = message.trim()
-        val askPrefix = Regex("^!syn\\\\s+ask\\\\s+", RegexOption.IGNORE_CASE)
+        val askPrefix = Regex("^!syn\\s+ask\\s+", RegexOption.IGNORE_CASE)
         if (askPrefix.containsMatchIn(text)) {
             return askPrefix.replaceFirst(text, "").trim().takeIf { it.isNotBlank() }
         }
@@ -80,7 +80,7 @@ object SynMinecraftBotPolicy {
             .filter { it.isNotEmpty() }
             .distinct()
             .sortedByDescending { it.length }
-        val separators = charArrayOf(' ', '\\t', '，', ',', ':', '：', '、', '。', '！', '？', '!', '?', ';', '；')
+        val separators = charArrayOf(' ', '\t', '，', ',', ':', '：', '、', '。', '！', '？', '!', '?', ';', '；')
         val naturalContinuation = "你我他在干吗嘛呢会能可怎为帮请去来回看听跟挖打做找吃拿给问说有没想要别快这那"
         for (name in names) {
             val offset = if (text.startsWith("@")) 1 else 0
