@@ -5,7 +5,7 @@ const { normalizeMission } = require('./policy')
 const MAX_RESPONSE_CHARS = 8192
 const MAX_REPLY_CHARS = 240
 const MAX_PLAN_STEPS = 20
-const IDENTIFIER = /^[a-z0-9_]{1,64}$/
+const IDENTIFIER = /^(?:[a-z0-9_.-]+:)?[a-z0-9_.-]{1,64}$/
 
 function cleanReply (value) {
   if (typeof value !== 'string') throw new Error('Planner reply must be text.')
