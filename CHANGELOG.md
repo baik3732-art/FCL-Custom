@@ -1,3 +1,19 @@
+## [1.3.12.7] - 2026-12-31
+
+### 中文
+- 修复 Android 端 Mineflayer 自主引擎解压失败：实测运行时压缩包展开约 648 MiB，原 256 MiB 上限过低。
+- 将解压安全上限调整为 768 MiB，并在解压前检查 ZIP 声明的展开体积及设备可用空间，额外预留 64 MiB。
+- 保留 SHA-256 校验、ZIP 路径越界防护及解压过程中的实时体积上限检查。
+- 版本升级至 1.3.12.7 / versionCode 13127。
+
+### English
+- Fix Android Mineflayer runtime extraction: the pinned runtime expands to about 648 MiB, exceeding the previous 256 MiB limit.
+- Raise the extraction safety cap to 768 MiB and preflight the ZIP expanded size and available device storage, reserving an additional 64 MiB.
+- Preserve SHA-256 verification, ZIP path traversal protection and the streaming extraction size guard.
+- Bump to 1.3.12.7 / versionCode 13127.
+
+---
+
 ## [1.3.12.6] - 2026-12-31
 
 ### 中文
