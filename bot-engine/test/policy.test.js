@@ -225,6 +225,35 @@ test('planner requires the reply field that its JSON schema declares', () => {
   assert.throws(() => parsePlannerResponse(JSON.stringify({ action: 'stop' })), /requires a reply string/)
 })
 
+test('engine installs model-authored plans as the autonomous default and stop clears them', async () => {
+  const { createMinecraftBotEngine } = require('../src/engine')
+  const engine = createMinecraftBotEngine()
+
+  const applied = await engine.applyPlannerResponse(JSON.stringify({
+    action: 'plan',
+    goal: '准备基础生存工具',
+    steps: [
+      { tool: 'collect', blocks: ['oak_log'], count: 4 },
+      { tool: 'craft', item: 'oak_planks', count: 12 }
+    ],
+    reply: ''
+  }))
+  assert.equal(applied.action, 'plan')
+  assert.equal(engine.status().autonomous.goal, '准备基础生存工具')
+  assert.equal(engine.status().autonomous.paused, false)
+  assert.equal(engine.status().autonomous.remainingSteps, 2)
+  assert.equal(engine.status().autonomous.nextTool, 'collect')
+
+  const stopped = await engine.applyPlannerResponse(JSON.stringify({
+    action: 'stop',
+    reply: '我停下了。'
+  }))
+  assert.equal(stopped.action, 'stop')
+  assert.equal(engine.status().autonomous.goal, null)
+  assert.equal(engine.status().autonomous.paused, true)
+  assert.equal(engine.status().autonomous.remainingSteps, 0)
+})
+
 test('engine applies stop locally and does not change task for ordinary replies', async () => {
   const { createMinecraftBotEngine } = require('../src/engine')
   const engine = createMinecraftBotEngine()
