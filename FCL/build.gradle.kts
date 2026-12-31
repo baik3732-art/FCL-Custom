@@ -25,7 +25,7 @@ checkstyle {
 // 因此手动注册 checkstyle 任务，检查范围为主源码目录的 Java 文件
 tasks.register<Checkstyle>("checkstyle") {
     // Checkstyle runs in a separate worker JVM; org.gradle.jvmargs does not size this process.
-    maxHeapSize = "2g"
+    maxHeapSize = "3g"
     description = "Run checkstyle on the FCL Java sources."
     group = "verification"
     source(layout.projectDirectory.dir("src/main/java"))
