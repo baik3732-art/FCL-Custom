@@ -24,7 +24,7 @@ function makeWorld(blocks){
 function oakTree(){
  const blocks=[{name:'dirt',position:new Position(0,63,0),diggable:true}]
  for(let y=64;y<=68;y++)blocks.push({name:'oak_log',position:new Position(0,y,0),diggable:true})
- for(let x=-2;x<=2;x++)for(let z=-2;z<=2;z++)if(Math.abs(x)+Math.abs(z)<=3)blocks.push({name:'oak_leaves',position:new Position(x,68,z),diggable:true})
+ for(let x=-2;x<=2;x++)for(let z=-2;z<=2;z++)if(Math.abs(x)+Math.abs(z)<=3&&!(x===0&&z===0))blocks.push({name:'oak_leaves',position:new Position(x,68,z),diggable:true})
  return blocks
 }
 test('finds a soil-supported natural tree and its connected trunk logs',()=>{
