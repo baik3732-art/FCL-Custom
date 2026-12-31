@@ -248,7 +248,7 @@ function parseLocalWoodMission (prompt) {
   // Strip imperative wrappers, but never turn questions or negative statements
   // such as "你会砍树吗" or "我不会砍树" into gameplay tasks.
   const command = original
-    .replace(/^(?:(?:我|我们)\s*(?:叫|让|要|希望|要求)\s*(?:你|他|她|它|机器人)?|(?:你\s*(?:应该|需要|得)|请你|请|麻烦你|麻烦|帮我|给我|你|现在|马上|立刻|赶紧|去)\s*)+/u, '')
+    .replace(/^(?:(?:我们|我)\s*(?:要求|希望|叫|让|要)\s*(?:你|他|她|它|机器人)?|(?:你\s*(?:应该|需要|得)|请你|请|麻烦你|麻烦|帮我|给我|你|现在|马上|立刻|赶紧|去)\s*)+/u, '')
     .replace(/(?:一下|吧|谢谢)$/u, '')
     .trim()
 
