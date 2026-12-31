@@ -16,3 +16,7 @@ CI verifies the archive checksum, selects exactly one AArch64 `libnode.so`, veri
 The Node bridge runs in the existing app process on a dedicated Java worker thread. It does not use `child_process`, Shell, Termux or a TCP listening port. The intended Kotlin IPC transport is a filesystem-domain local socket under the app's private cache directory with a per-run 256-bit token. All Node writable paths are app-private.
 
 The runtime is experimental until the Android service integration, device ABI checks, startup/shutdown, Android 15 background behavior, memory/thermal measurements, and a real Java 26.1 server session have passed.
+
+## Kotlin transport prototype
+
+`SynMinecraftBotNodeClient` stages the APK-bundled JS dependency archive into `filesDir` only after SHA-256 verification, rejects zip path traversal, caps expanded bytes, and starts the embedded Node entrypoint on a dedicated Java worker thread. It connects to the Node process over an authenticated Android filesystem local socket and uses bounded newline-delimited JSON messages. The service still needs to own the lifecycle, AI planner requests, and reconnect logic before this transport becomes user-facing.

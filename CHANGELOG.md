@@ -1,3 +1,7 @@
+## Unreleased — Kotlin bot runtime IPC client
+- Added a Kotlin client that verifies and safely extracts the packaged Node runtime bundle, launches the embedded Node engine on a worker thread, and communicates over a token-authenticated filesystem socket.
+- Added bounded IPC messages, pending-request correlation, and graceful runtime shutdown requests.
+
 ## Unreleased — planner disconnected-session handling
 - Prevented validated chat replies from throwing when the bot is not connected; mission and stop handling remain independent of chat delivery.
 
