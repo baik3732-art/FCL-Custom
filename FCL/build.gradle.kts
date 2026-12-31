@@ -24,6 +24,8 @@ checkstyle {
 // AGP 不提供 Java 插件的 SourceSetContainer，checkstyle 插件不会自动创建任务，
 // 因此手动注册 checkstyle 任务，检查范围为主源码目录的 Java 文件
 tasks.register<Checkstyle>("checkstyle") {
+    // Checkstyle runs in a separate worker JVM; org.gradle.jvmargs does not size this process.
+    maxHeapSize = "2g"
     description = "Run checkstyle on the FCL Java sources."
     group = "verification"
     source(layout.projectDirectory.dir("src/main/java"))
