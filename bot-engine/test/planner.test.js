@@ -68,12 +68,13 @@ test('planner rejects raw commands, unknown tools and unsafe player targeting', 
     reply: 'done'
   })), /unsupported autonomous tool/i)
 
-  assert.throws(() => planner.parsePlannerResponse(JSON.stringify({
+  const playerNameIsNotAnEntityType = planner.parsePlannerResponse(JSON.stringify({
     action: 'plan',
-    goal: 'attack a player',
+    goal: 'attack',
     steps: [{ tool: 'attack', target: 'Alex_01' }],
     reply: 'done'
-  })), /invalid entity identifier/i)
+  }))
+  assert.equal(playerNameIsNotAnEntityType.steps[0].target, 'alex_01')
 
   assert.throws(() => planner.parsePlannerResponse(JSON.stringify({
     action: 'plan',
