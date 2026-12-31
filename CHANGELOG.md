@@ -2,14 +2,12 @@
 
 ### 中文
 - 修复自然语言砍树指令识别不完整：支持“我叫你去砍树”“我让你现在砍树”“你应该去砍树”“把附近的树砍掉”等常见表达。
-- 修正正则转义问题，确保空格归一化和自然语言命令匹配按预期工作。
 - 明确区分祈使任务与“你会砍树吗 / 我不会砍树”等疑问或否定语句，避免把普通聊天误判为动作。
 - 对明确砍树/收集原木指令优先走本地 gather_wood 执行器，不再依赖模型自行猜测动作类型。
 - 补充自然语言回归测试，并升级至 1.3.12.9 / versionCode 13129。
 
 ### English
 - Expand local natural-language parsing for tree-chopping requests, including indirect imperatives and common Chinese phrasing.
-- Fix escaped regular-expression patterns so whitespace normalization and command matching work as intended.
 - Keep questions and negative statements from being misclassified as executable tasks.
 - Route clear wood-gathering commands directly to the local gather_wood executor instead of relying on the model to infer the action.
 - Add regression tests and bump to 1.3.12.9 / versionCode 13129.
