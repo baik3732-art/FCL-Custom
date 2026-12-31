@@ -1,5 +1,5 @@
 ## Unreleased — direct bot name addressing
-- Players can start a conversation by saying the bot's displayed name or account name; the @ prefix is no longer required.
+- Players can start a conversation by directly calling the bot's displayed name or account name, including after chat punctuation; the @ prefix is no longer required.
 - A name-only call receives a short natural-response prompt; unaddressed public chat still does not trigger model requests.
 - Retained !syn ask and backward compatibility for existing @name messages.
 
