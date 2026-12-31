@@ -155,18 +155,20 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return null
   }
 
-  function setMission (input) {
+  async function setMission (input) {
     const next = policy.normalizeMission(input)
     const current = next.type === 'idle' ? bot : requireBot()
     if (next.type === 'return_home' && !home) {
       throw new Error('No home position is saved. Use setHome at the base first.')
     }
 
+    // Stop the previous activity before installing a new navigation goal. Otherwise,
+    // collectBlock.cancelTask() can finish later and cancel the new mission's path.
     mission = next
     followTarget = ''
     manualPvpTarget = ''
-    void cancelMining()
-    void stopCombat()
+    await cancelMining()
+    await stopCombat()
 
     if (next.type === 'idle') {
       if (current && current.pathfinder) current.pathfinder.setGoal(null)
@@ -290,8 +292,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (!bot || mission.autoDefend === false) return false
     const threat = nearestHostile()
     if (!threat) return false
-    if ((Number.isFinite(bot.health) && bot.health <= 8) ||
-        (threat.entity.name === 'creeper' && threat.distance <= 6)) {
+    // Never close distance to a creeper: its fuse/explosion behaviour makes
+    // ordinary melee pathfinding unsafe even when it is outside immediate range.
+    if ((Number.isFinite(bot.health) && bot.health <= 8) || threat.entity.name === 'creeper') {
       await retreatFrom(threat.entity)
       return true
     }
@@ -361,6 +364,25 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       const threat = nearestHostile()
       if (threat && await defend()) return
 
+      // Survival overrides a manual PvP order when health/food becomes critical.
+      if (Number.isFinite(bot.health) && bot.health <= 8) {
+        await cancelMining()
+        await stopCombat()
+        if (home) {
+          const { GoalNear } = require('mineflayer-pathfinder').goals
+          bot.pathfinder.setGoal(new GoalNear(home.x, home.y, home.z, 2))
+          setState('returning_home_low_health', { home })
+        } else {
+          setState('low_health_no_home')
+          emitThrottled('low_health_no_home', { health: bot.health })
+        }
+        return
+      }
+      if (Number.isFinite(bot.food) && bot.food <= 12 && mission.type !== 'idle') {
+        await eatFood()
+        return
+      }
+
       // A player can only be pursued after an explicit SYN-side approval and command.
       if (manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)) {
         const entry = Object.entries(bot.players).find(([name]) => name.toLowerCase() === manualPvpTarget.toLowerCase())
@@ -381,22 +403,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
       if (mission.type === 'follow') return await followStep()
       if (mission.type === 'return_home' || mission.type === 'idle') return
-      if (Number.isFinite(bot.food) && bot.food <= 12) return await eatFood()
-      if (Number.isFinite(bot.health) && bot.health <= 8) {
-        if (home) {
-          await cancelMining()
-          await stopCombat()
-          const { GoalNear } = require('mineflayer-pathfinder').goals
-          bot.pathfinder.setGoal(new GoalNear(home.x, home.y, home.z, 2))
-          setState('returning_home_low_health', { home })
-        } else {
-          await cancelMining()
-          await stopCombat()
-          setState('low_health_no_home')
-          emitThrottled('low_health_no_home', { health: bot.health })
-        }
-        return
-      }
       if (mission.type === 'mine') return await miningStep()
       if (mission.type === 'survive') setState('survival')
     } catch (error) {

@@ -1,3 +1,8 @@
+## Unreleased — autonomous engine CI correction
+- Corrected the Mineflayer collect-block dependency to the published npm release 1.6.0 (the GitHub master 1.7.0 tag was not installable from npm).
+- Made mission switches await cancellation of the previous mining/combat task before installing a new path goal, avoiding a cancellation race.
+- Kept creepers in retreat handling and made critical health/food checks override a manual PvP chase.
+
 ## Unreleased — experimental Minecraft gameplay engine
 - Added a separate Mineflayer-based Java 26.1 autonomous gameplay prototype under `bot-engine/`.
 - Added local task policy tests and a dedicated Node.js 24 CI workflow.

@@ -45,3 +45,8 @@ test('survival prioritizes retreat, combat, food and inventory before mining', (
   assert.equal(policy.survivalPriority({ health: 20, food: 20, emptySlots: 20, hostileDistance: 4, mission }), 'defend')
   assert.equal(policy.survivalPriority({ health: 20, food: 20, emptySlots: 20, mission }), 'work')
 })
+
+test('PVE never classifies non-mob entities as hostile targets', () => {
+  assert.equal(policy.isHostileMob({ type: 'player', name: 'zombie' }), false)
+  assert.equal(policy.isHostileMob({ type: 'object', name: 'creeper' }), false)
+})
