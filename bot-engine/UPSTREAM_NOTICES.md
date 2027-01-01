@@ -30,3 +30,20 @@ SYN 2IR reuses and adapts selected open-source Mineflayer agent work. These are 
 ## Scope
 
 No third-party project is copied as a complete application. SYN retains its own Android host, authenticated local IPC, planner schema, world observation, action allowlist, model API ownership and PvP policy. All reuse is subject to the license files above.
+
+
+## Mindcraft — combat decision architecture and skill retrieval
+
+- Repository: https://github.com/mindcraft-bots/mindcraft
+- Source ref: `develop`, files `src/agent/combat.js`, `src/agent/library/skill_library.js`, `tests/challenges/courses/combat/README.md`.
+- License: MIT; the upstream license is retained in `licenses/Mindcraft-MIT-LICENSE.txt`.
+- Reuse/adaptation: SYN adopts the design separation between self-preservation, immediate self-defense and optional aggression; it also adopts the idea of selecting only a small set of context-relevant knowledge entries rather than sending every skill document on every decision. SYN's implementation is a deterministic local signal/tag retriever with a bounded six-entry context. No Mindcraft combat or skill-library source code is copied.
+- Validation note: Mindcraft's published combat courses are useful design references, not proof that the same tactics work on SYN's Java 26.1 server/runtime. Real-server testing remains required.
+
+## PrismarineJS — Mineflayer PVP timing and target handling
+
+- Repository: https://github.com/PrismarineJS/mineflayer-pvp
+- Source ref: current repository source, files `src/PVP.ts`, `src/TimingSolver.ts`, `src/Cooldown.ts`, and `examples/guard.js`.
+- License: MIT.
+- Reuse/adaptation: SYN uses these sources as references for attack-range awareness, weapon-dependent attack cooldown, target-loss handling and shield-aware creeper defense. The combat knowledge catalog paraphrases the concepts; it does not copy the upstream plugin implementation or replace the pinned `mineflayer-pvp@1.3.2` runtime dependency.
+- Compatibility note: upstream defaults and metadata assumptions are not copied as universal Java 26.1 rules. Live server behavior and the installed plugin remain authoritative.
