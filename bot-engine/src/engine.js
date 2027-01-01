@@ -358,7 +358,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       emit('threat_detected', { target: source.name, sourceVerified: true })
       // Start sampling immediately on the hit event; do not wait for the 1-second
       // supervisor interval or the initial velocity/displacement may already be gone.
-      void retaliateFromConfirmedAttacker()
+      void retaliateFromConfirmedAttacker().catch(error => {
+        emit('knockback_assessment_error', {
+          message: String(error && error.message || error).slice(0, 180)
+        })
+      })
     })
 
     bot.on('respawn', () => {
