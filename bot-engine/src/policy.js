@@ -13,7 +13,7 @@ const HOSTILE_MOBS = new Set([
   'blaze', 'bogged', 'breeze', 'cave_spider', 'creeper', 'drowned',
   'elder_guardian', 'endermite', 'evoker', 'ghast', 'guardian', 'hoglin',
   'husk', 'magma_cube', 'phantom', 'piglin_brute', 'pillager', 'ravager',
-  'silverfish', 'skeleton', 'slime', 'stray', 'vex', 'vindicator', 'witch',
+  'silverfish', 'skeleton', 'slime', 'spider', 'stray', 'vex', 'vindicator', 'witch',
   'wither_skeleton', 'zoglin', 'zombie', 'zombie_villager'
 ])
 
