@@ -105,6 +105,45 @@ async function withPathDigging (movements, allowDigging, operation) {
   }
 }
 
+/**
+ * collectblock 1.6.0 uses safeToBreak for both path digging and harvesting.
+ * With SYN's default canDig=false, the plugin silently skips even the selected
+ * target. Allow only this target through safeToBreak; other route blocks remain
+ * protected from path mining.
+ */
+async function withTargetBlockDigging (movements, target, operation) {
+  if (!movements || typeof movements.safeToBreak !== 'function' || !target || !target.position) {
+    return operation()
+  }
+
+  const targetPosition = target.position
+  const originalSafeToBreak = movements.safeToBreak
+  const isTarget = block => {
+    const position = block && block.position
+    return Boolean(position &&
+      position.x === targetPosition.x &&
+      position.y === targetPosition.y &&
+      position.z === targetPosition.z)
+  }
+
+  movements.safeToBreak = function (block) {
+    if (!isTarget(block) || this.canDig) return originalSafeToBreak.call(this, block)
+    const previousCanDig = this.canDig
+    this.canDig = true
+    try {
+      return originalSafeToBreak.call(this, block)
+    } finally {
+      this.canDig = previousCanDig
+    }
+  }
+
+  try {
+    return await operation()
+  } finally {
+    movements.safeToBreak = originalSafeToBreak
+  }
+}
+
 function integerCoordinate (value) {
   const n = Number(value)
   if (!Number.isFinite(n) || !Number.isInteger(n) || Math.abs(n) > 30000000) {
@@ -236,18 +275,25 @@ async function collectBlocks (bot, step, context) {
     const itemCountBefore = inventoryTotal()
     const operation = bot.collectBlock.collect([block])
     try {
-      await withPathDigging(context.movements, step.allowDigging, () => bounded(
-        operation, COLLECT_ONE_TIMEOUT_MS,
-        cancelAndWait(operation, () => {
-          try { bot.pathfinder.setGoal(null) } catch (_) {}
-          try { return bot.collectBlock.cancelTask() } catch (_) { return undefined }
-        }),
-        context.signal
-      ))
+      await withTargetBlockDigging(context.movements, block, () =>
+        withPathDigging(context.movements, step.allowDigging, () => bounded(
+          operation, COLLECT_ONE_TIMEOUT_MS,
+          cancelAndWait(operation, () => {
+            try { bot.pathfinder.setGoal(null) } catch (_) {}
+            try { return bot.collectBlock.cancelTask() } catch (_) { return undefined }
+          }),
+          context.signal
+        ))
+      )
       if (inventoryTotal() > itemCountBefore) {
         collectedBlocks++
       } else {
-        failures.push(block.name + ' at ' + key + ': inventory did not increase')
+        const remainingBlock = bot.blockAt(block.position)
+        const targetStillPresent = Boolean(remainingBlock && remainingBlock.type === block.type)
+        failures.push(block.name + ' at ' + key + ': ' +
+          (targetStillPresent
+            ? 'collection plugin completed without breaking target block (check canDig/safeToBreak or reachability)'
+            : 'target block was removed but its drop did not enter inventory'))
       }
     } catch (error) {
       if (context.signal && context.signal.aborted) throw error
