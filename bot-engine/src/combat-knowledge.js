@@ -49,6 +49,7 @@ function deriveCombatSignals (state = {}, now = Date.now()) {
   const authorizedPlayerNearby = Boolean(state.pvp && state.pvp.enabled === true && players.some(player => allowed.has(String(player.name || '').toLowerCase())))
 
   if (nearbyHostiles.length) signals.add('nearby_hostile')
+  if (mobs.some(entity => distance(entity) <= 4.5)) signals.add('melee_engagement')
   if (closeHostiles.length >= 2) signals.add('multiple_threats')
   if (mobs.some(entity => String(entity.name).toLowerCase().replace(/^minecraft:/, '') === 'creeper' && distance(entity) <= 8)) signals.add('creeper_close')
   if (mobs.some(entity => RANGED_MOBS.has(String(entity.name).toLowerCase().replace(/^minecraft:/, '')) && distance(entity) <= 32)) signals.add('ranged_threat')
