@@ -356,6 +356,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (hurtEntity !== bot.entity || !policy.isMobThreat(source)) return
       pendingRetaliation = source
       emit('threat_detected', { target: source.name, sourceVerified: true })
+      // Start sampling immediately on the hit event; do not wait for the 1-second
+      // supervisor interval or the initial velocity/displacement may already be gone.
+      void retaliateFromConfirmedAttacker()
     })
 
     bot.on('respawn', () => {
