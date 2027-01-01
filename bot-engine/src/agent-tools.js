@@ -342,6 +342,32 @@ async function placeBlock (bot, step, signal) {
   return { tool: 'place', item: step.item, position: { x, y, z } }
 }
 
+const WEAPON_TIER = Object.freeze({
+  wooden: 1, gold: 1, stone: 2, iron: 3, diamond: 4, netherite: 5
+})
+
+function meleeWeaponScore (name) {
+  const match = String(name || '').toLowerCase().match(/^(wooden|gold|stone|iron|diamond|netherite)_(sword|axe)$/)
+  if (!match) return 0
+  const tier = WEAPON_TIER[match[1]] || 0
+  // Prefer swords for sustained combat; use an axe when no sword is available.
+  return (match[2] === 'sword' ? 100 : 50) + tier
+}
+
+async function equipBestMeleeWeapon (bot) {
+  if (!bot || !bot.inventory) return null
+  const items = bot.inventory.items()
+  const best = items
+    .filter(item => meleeWeaponScore(item.name) > 0)
+    .sort((a, b) => meleeWeaponScore(b.name) - meleeWeaponScore(a.name))[0]
+  if (!best) return null
+  if (bot.heldItem && meleeWeaponScore(bot.heldItem.name) >= meleeWeaponScore(best.name)) {
+    return bot.heldItem.name
+  }
+  await bot.equip(best, 'hand')
+  return best.name
+}
+
 async function attackMob (bot, step, signal) {
   const targetName = String(step.target || '').toLowerCase()
   const target = Object.values(bot.entities || {})
@@ -351,6 +377,7 @@ async function attackMob (bot, step, signal) {
     .sort((a, b) => a.distance - b.distance)[0]
   if (!target) throw new Error('No matching mob is currently visible: ' + targetName)
   if (targetName === 'creeper' && target.distance <= 8) throw new Error('A creeper is too close for a melee approach; retreat first.')
+  await equipBestMeleeWeapon(bot)
   const operation = bot.pvp.attack(target.entity)
   await bounded(operation, 60000, cancelAndWait(operation, () => {
     try { bot.pvp.stop() } catch (_) {}
@@ -491,4 +518,4 @@ async function waitFor (step, signal) {
   return { tool: 'wait', seconds: step.seconds }
 }
 
-module.exports = { executeAgentStep }
+module.exports = { executeAgentStep, equipBestMeleeWeapon }
