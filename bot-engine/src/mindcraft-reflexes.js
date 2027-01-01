@@ -10,6 +10,68 @@ const HOSTILE_TYPES = new Set(['mob', 'hostile'])
 const SHIELD_REFLEX_COOLDOWN_MS = 450
 const SHIELD_REFLEX_HOLD_MS = 220
 
+
+const HOSTILE_NAMES = new Set([
+  'blaze', 'breeze', 'cave_spider', 'creeper', 'drowned', 'elder_guardian',
+  'enderman', 'endermite', 'evoker', 'ghast', 'guardian', 'hoglin', 'husk',
+  'magma_cube', 'phantom', 'piglin_brute', 'pillager', 'ravager', 'shulker',
+  'silverfish', 'skeleton', 'slime', 'spider', 'stray', 'vex', 'vindicator',
+  'warden', 'witch', 'wither_skeleton', ' zoglin', 'zoglin', 'zombie',
+  'zombie_villager', 'zombified_piglin'
+])
+
+function resolveHostileAttacker (bot, damage) {
+  if (damage && damage.sourceEntity) return damage.sourceEntity
+  const sourceName = String(damage && damage.sourceName || '').toLowerCase().replace(/^minecraft:/, '').trim()
+  const sourceId = damage && damage.sourceEntityId
+  const entities = Object.values(bot.entities || {}).filter(entity =>
+    entity && !entity.username &&
+    String(entity.type || '').toLowerCase() !== 'player' &&
+    (HOSTILE_TYPES.has(String(entity.type || '').toLowerCase()) || String(entity.kind || '') === 'Hostile mobs') &&
+    entity.position
+  )
+  let attacker = sourceId == null ? null : entities.find(entity => entity.id === sourceId)
+  if (!attacker && sourceName) attacker = entities.find(entity => String(entity.name || '').toLowerCase() === sourceName)
+  if (!attacker && damage && damage.sourcePosition && [damage.sourcePosition.x, damage.sourcePosition.y, damage.sourcePosition.z].every(Number.isFinite)) {
+    const position = damage.sourcePosition
+    attacker = entities.slice().sort((a, b) =>
+      a.position.distanceTo(position) - b.position.distanceTo(position)
+    )[0] || null
+  }
+  if (!attacker && HOSTILE_NAMES.has(sourceName)) {
+    attacker = entities.slice().sort((a, b) =>
+      a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position)
+    )[0] || null
+  }
+  if (attacker) {
+    emitFallbackEvent(bot, damage, attacker)
+    return attacker
+  }
+  if (HOSTILE_NAMES.has(sourceName)) {
+    const position = damage && damage.sourcePosition
+    return {
+      id: sourceId == null ? null : sourceId,
+      name: sourceName,
+      type: 'hostile',
+      position: position && [position.x, position.y, position.z].every(Number.isFinite)
+        ? new bot.entity.position.constructor(position.x, position.y, position.z)
+        : null
+    }
+  }
+  return null
+}
+
+function emitFallbackEvent (bot, damage, attacker) {
+  // Event callback is attached below after installMindcraftReflexes creates emit().
+  if (typeof bot.__synReflexEmit === 'function') {
+    bot.__synReflexEmit('reflex_damage_source_fallback', {
+      sourceName: String(damage && damage.sourceName || 'unknown'),
+      attacker: String(attacker.name || attacker.type || 'hostile'),
+      attackerId: attacker.id == null ? null : attacker.id
+    })
+  }
+}
+
 function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
   if (!bot || typeof bot.on !== 'function') throw new Error('A Mineflayer bot is required.')
   let tick = 0
@@ -25,9 +87,10 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
   function emit (type, detail = {}) {
     try { onEvent({ type, at: Date.now(), ...detail }) } catch (_) {}
   }
+  bot.__synReflexEmit = emit
 
   async function onDamage (damage) {
-    const attacker = damage && damage.sourceEntity
+    const attacker = resolveHostileAttacker(bot, damage)
     if (!attacker || attacker.username || String(attacker.type || '').toLowerCase() === 'player') return false
     if (!HOSTILE_TYPES.has(String(attacker.type || '').toLowerCase()) &&
         String(attacker.kind || '') !== 'Hostile mobs') return false
@@ -195,6 +258,7 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
     if (shieldBlockResolve) shieldBlockResolve()
     shieldBlockResolve = null
     try { bot.deactivateItem() } catch (_) {}
+    if (bot.__synReflexEmit === emit) delete bot.__synReflexEmit
     bot.removeListener('physicsTick', onPhysicsTick)
   }
   bot.on('physicsTick', onPhysicsTick)

@@ -92,6 +92,37 @@ test('damage reflex equips an available shield and briefly blocks a hostile hit'
   reflex.stop()
 })
 
+
+test('damage reflex resolves an unlinked hostile packet to the nearest zombie', async () => {
+  const bot = makeBot()
+  const shield = { name: 'shield', type: 442, count: 1 }
+  const zombie = {
+    id: 24, name: 'zombie', type: 'hostile', kind: 'Hostile mobs',
+    position: new TestVec3(2.5, 64, 0.5), height: 1.95
+  }
+  bot.entities[24] = zombie
+  bot.inventory = { items: () => [shield], slots: [] }
+  bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
+  bot.equip = async (item, slot) => { bot.inventory.slots[45] = item; bot.equipped = { item, slot } }
+  bot.lookAt = async target => { bot.lookedAt = target }
+  bot.activateItem = offHand => { bot.activatedOffhand = offHand }
+  bot.deactivateItem = () => { bot.deactivated = true }
+  const events = []
+  const reflex = installMindcraftReflexes(bot, { onEvent: event => events.push(event) })
+
+  const blocked = await reflex.onDamage({
+    sourceEntity: null,
+    sourceEntityId: 24,
+    sourceName: 'zombie',
+    sourcePosition: { x: 2.5, y: 64, z: 0.5 }
+  })
+  assert.equal(blocked, true)
+  assert.deepEqual(bot.equipped, { item: shield, slot: 'off-hand' })
+  assert.equal(bot.activatedOffhand, true)
+  assert.equal(events.some(event => event.type === 'reflex_damage_source_fallback'), true)
+  reflex.stop()
+})
+
 test('damage reflex never activates a shield for player damage', async () => {
   const bot = makeBot()
   const shield = { name: 'shield', type: 442, count: 1 }

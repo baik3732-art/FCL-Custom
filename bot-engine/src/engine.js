@@ -180,6 +180,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return true
   }
 
+
+  function releaseNativeActionControls () {
+    if (!bot) return
+    try { if (bot.pathfinder) bot.pathfinder.setGoal(null) } catch (_) {}
+    try { bot.stopDigging() } catch (_) {}
+    try { bot.clearControlStates() } catch (_) {}
+    try { if (bot.pvp) bot.pvp.forceStop() } catch (_) {}
+  }
+
   function interruptAutonomousAction () {
     if (autonomousController) {
       try { autonomousController.abort() } catch (_) {}
@@ -1683,6 +1692,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     } catch (error) {
       failure = String(error && error.message || error).slice(0, 280)
     } finally {
+      // Native actions must not leave sprint/forward/pathfinder controls active
+      // while the model is thinking about the next action.
+      releaseNativeActionControls()
       mining = false
       autonomousStepBusy = false
       if (autonomousController === controller) autonomousController = null

@@ -38,6 +38,21 @@ test('native tool execution rejects unknown or unauthorized functions before wor
   )
 })
 
+
+test('native action cleanup releases pathfinding, digging and held movement controls', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'engine.js'), 'utf8')
+  const start = source.indexOf('function releaseNativeActionControls () {')
+  const end = source.indexOf('\n  }', start)
+  assert.ok(start >= 0 && end > start, 'native action cleanup helper should be present')
+  const cleanup = source.slice(start, end)
+  assert.ok(cleanup.includes('bot.pathfinder.setGoal(null)'))
+  assert.ok(cleanup.includes('bot.stopDigging()'))
+  assert.ok(cleanup.includes('bot.clearControlStates()'))
+  assert.ok(cleanup.includes('bot.pvp.forceStop()'))
+  assert.ok(source.includes('releaseNativeActionControls()\n      mining = false'),
+    'native action finally block must always release controls')
+})
+
 test('supervisor does not preempt an active model tool for proximity-only threats', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'engine.js'), 'utf8')
   const start = source.indexOf('async function supervise () {')

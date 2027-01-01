@@ -794,6 +794,12 @@ async function runLiveApiCombatDecisions (engine, events = []) {
     damageTakenHearts: Number((healthLost / 2).toFixed(1)),
     incomingDamagePackets: Math.max(0, damagePacketsAfter - damagePacketsBefore),
     incomingDamageSources: incomingEvents.map(event => event.sourceName || 'unknown'),
+    incomingDamageEvents: incomingEvents.map(event => ({
+      sourceName: event.sourceName || 'unknown',
+      sourceResolved: Boolean(event.sourceResolved),
+      sourceEntityId: event.sourceEntityId == null ? null : event.sourceEntityId,
+      sourcePosition: event.sourcePosition || null
+    })),
     enemiesRemaining: remaining,
     diedDuringFight,
     pathLengthBlocks: Number(pathLength.toFixed(2)),
