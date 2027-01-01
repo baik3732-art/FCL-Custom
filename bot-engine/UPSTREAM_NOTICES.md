@@ -8,7 +8,7 @@ SYN 2IR reuses and adapts selected open-source Mineflayer agent work. These are 
 - Source ref: `develop`, file `patches/mineflayer-pathfinder+2.4.5.patch`
 - Source blob: `812726956832f79098a33755d7bcbdd8678ef922`
 - License: MIT; copyright notice retained in `licenses/Mindcraft-MIT-LICENSE.txt`.
-- Reuse: the patch is applied to the pinned `mineflayer-pathfinder@2.4.5` dependency during CI packaging. It improves partial-search handling, A* state handling, movement/edge/parkour behavior and path recovery.
+- Reuse: the patch is applied to the pinned `mineflayer-pathfinder@2.4.5` dependency during CI packaging. It the 26 hunks that match the published 2.4.5 package improve partial-search handling, A* state handling, movement/edge/parkour behavior and path recovery. One final swim/trampling/climbable hunk was excluded because its context does not match the published 2.4.5 package; the patch is not force-applied.
 - Compatibility note: the patch was developed in Mindcraft's own Mineflayer setup. SYN uses the same Pathfinder package version, but a successful patch/build does not prove in-world behavior on Minecraft Java 26.1 or Android. SYN must retain its own safety checks and complete real-server regression tests.
 
 ## Minecraft-Agent — navigation and collection recovery patterns
