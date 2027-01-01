@@ -173,21 +173,57 @@ function normalizeAutonomousPlan (input) {
  * Raw commands, credentials, arbitrary JavaScript and direct PvP targets are not
  * accepted; gameplay decisions are expressed through the general action interface.
  */
+function extractJsonObject (raw) {
+  const source = raw.replace(/^\uFEFF/, '').trim()
+  const fenced = source.match(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i)
+  const candidates = fenced ? [fenced[1].trim()] : [source]
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+    } catch (_) {}
+
+    // Gateways sometimes prepend a status sentence or append a suffix. Extract
+    // one complete balanced object while respecting quoted strings and escapes.
+    for (let start = 0; start < candidate.length; start++) {
+      if (candidate[start] !== '{') continue
+      let depth = 0
+      let inString = false
+      let escaped = false
+      for (let index = start; index < candidate.length; index++) {
+        const char = candidate[index]
+        if (inString) {
+          if (escaped) escaped = false
+          else if (char === '\\') escaped = true
+          else if (char === '"') inString = false
+          continue
+        }
+        if (char === '"') inString = true
+        else if (char === '{') depth++
+        else if (char === '}') {
+          depth--
+          if (depth === 0) {
+            const jsonText = candidate.slice(start, index + 1)
+            try {
+              const parsed = JSON.parse(jsonText)
+              if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+            } catch (_) {}
+            break
+          }
+        }
+      }
+    }
+  }
+  throw new Error('Planner must return a complete JSON object. Markdown fences and surrounding text are accepted only when the object itself is valid JSON.')
+}
+
 function parsePlannerResponse (raw) {
-  if (typeof raw !== 'string' || raw.length === 0 || raw.length > MAX_RESPONSE_CHARS) {
+  if (typeof raw !== 'string' || raw.trim().length === 0 || raw.length > MAX_RESPONSE_CHARS) {
     throw new Error('Planner response is empty or too large.')
   }
 
-  let data
-  try {
-    data = JSON.parse(raw)
-  } catch (_) {
-    throw new Error('Planner must return one JSON object without markdown.')
-  }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new Error('Planner response must be a JSON object.')
-  }
-
+  const data = extractJsonObject(raw)
   const action = String(data.action || '').trim().toLowerCase()
   if (!['plan', 'mission', 'reply', 'clarify', 'stop'].includes(action)) {
     throw new Error('Unsupported planner action.')
