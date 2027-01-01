@@ -1,3 +1,19 @@
+## [1.3.12.14] - 2027-01-01
+
+### 中文
+- 修复 AI 频率保护导致自主机器人长期无计划的问题：自主规划请求达到冷却或滚动额度时会进入等待队列，窗口恢复后自动重试，不再直接丢弃决策。
+- 将自主规划与普通 AI 聊天拆分额度：自主规划每小时最多 120 次、最短间隔 2 秒；普通 AI 聊天每小时最多 24 次、最短间隔 5 秒，聊天请求不再消耗机器人的自主决策额度。
+- 为滚动时间窗口增加精确重试等待时间计算，并补充冷却、额度恢复回归测试。
+- 升级至 1.3.12.14 / versionCode 13134。
+
+### English
+- Fix autonomous bot stalls caused by the AI request guard: planner requests are queued and retried when the cooldown or rolling-window budget becomes available instead of being discarded.
+- Separate autonomous planning from ordinary AI chat: planning allows up to 120 requests per hour with a 2-second minimum interval; chat remains limited to 24 per hour with a 5-second interval, and chat no longer consumes the bot's planning allowance.
+- Add exact retry-delay calculation for rolling request windows and regression tests for cooldown and quota recovery.
+- Bump to 1.3.12.14 / versionCode 13134.
+
+---
+
 ## [1.3.12.13] - 2027-01-01
 
 ### 中文
