@@ -603,6 +603,9 @@ async function attackMob (bot, step, signal) {
       try { bot.pathfinder.setGoal(null) } catch (_) {}
     }
   ), signal)
+  if (outcome !== 'target_disappeared') {
+    throw new Error('Attack pursuit ended before the target disappeared from the world (' + outcome + '). Reassess the target and choose another tactic.')
+  }
 
   return {
     tool: 'attack',
