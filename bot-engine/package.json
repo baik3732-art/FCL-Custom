@@ -8,7 +8,8 @@
     "node": ">=22 <25"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "apply:upstream-patches": "node scripts/apply-upstream-patches.js"
   },
   "dependencies": {
     "mineflayer": "4.39.1",
