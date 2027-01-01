@@ -135,6 +135,8 @@ function executeAgentStep (bot, step, options = {}) {
       return equipItem(bot, step, signal)
     case 'use':
       return useItem(bot, step, signal)
+    case 'use_on_block':
+      return useItemOnBlock(bot, step, signal)
     case 'move':
       return moveTo(bot, step, signal, options.movements)
     case 'place':
@@ -443,6 +445,27 @@ async function attackMob (bot, step, signal) {
     try { bot.pathfinder.setGoal(null) } catch (_) {}
   }), signal)
   return { tool: 'attack', target: targetName, distance: Number(target.distance.toFixed(1)) }
+}
+
+async function useItemOnBlock (bot, step, signal) {
+  const item = bot.inventory.items().find(entry => entry.name === step.item)
+  if (!item) throw new Error('Required item is not in inventory: ' + step.item)
+  const x = integerCoordinate(step.x)
+  const y = integerCoordinate(step.y)
+  const z = integerCoordinate(step.z)
+  const position = new bot.entity.position.constructor(x, y, z)
+  if (position.distanceTo(bot.entity.position) > 5.5) throw new Error('Move closer before using this item on a block.')
+  const block = bot.blockAt(position)
+  if (!block || block.name === 'air' || block.boundingBox !== 'block') {
+    throw new Error('The target block is not a solid interactable block.')
+  }
+  const equip = bot.equip(item, 'hand')
+  await bounded(equip, 10000, cancelAndWait(equip), signal)
+  const operation = bot.activateBlock(block)
+  await bounded(operation, 12000, cancelAndWait(operation, () => {
+    try { if (bot.currentWindow) bot.closeWindow(bot.currentWindow) } catch (_) {}
+  }), signal)
+  return { tool: 'use_on_block', item: step.item, block: block.name, position: { x, y, z } }
 }
 
 async function interactBlock (bot, step, signal) {
