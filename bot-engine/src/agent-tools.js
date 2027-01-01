@@ -1,12 +1,17 @@
 'use strict'
 
 const policy = require('./policy')
+const navigation = require('./navigation')
 
 const DANGEROUS_BLOCKS = new Set([
   'air', 'cave_air', 'void_air', 'structure_void', 'barrier', 'bedrock',
   'command_block', 'chain_command_block', 'repeating_command_block'
 ])
 const FUEL_PRIORITY = ['coal', 'charcoal', 'blaze_rod', 'dried_kelp_block', 'bamboo', 'oak_planks']
+const failedCollectTargets = new WeakMap()
+const COLLECT_ONE_TIMEOUT_MS = 30000
+const FAILED_TARGET_TTL_MS = 180000
+
 const FACE_OFFSETS = [
   [0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]
 ]
@@ -166,38 +171,97 @@ async function collectBlocks (bot, step, context) {
   })
   const count = step.count
   const radius = step.radius || 48
-  const positions = bot.findBlocks({ matching: [...new Set(ids)], maxDistance: radius, count: Math.min(128, count * 4) }) || []
-  const origin = bot.entity.position
+  const matching = [...new Set(ids)]
   const home = context.home
-    ? new origin.constructor(context.home.x, context.home.y, context.home.z)
+    ? new bot.entity.position.constructor(context.home.x, context.home.y, context.home.z)
     : null
-  const blocks = []
-  for (const position of positions) {
-    const block = bot.blockAt(position)
-    if (!block || !block.diggable || DANGEROUS_BLOCKS.has(block.name)) continue
-    if (block.position.distanceTo(origin) < 1.5) continue
-    if (home && block.position.distanceTo(home) < 2) continue
-    if (blocks.some(existing => existing.position.equals(block.position))) continue
-    blocks.push(block)
-    if (blocks.length >= count) break
+  let failed = failedCollectTargets.get(bot)
+  if (!failed) { failed = new Map(); failedCollectTargets.set(bot, failed) }
+  const now = Date.now()
+  for (const [key, at] of failed) if (now - at > FAILED_TARGET_TTL_MS) failed.delete(key)
+  const attempted = new Set()
+  const candidateBlocks = () => {
+    const positions = bot.findBlocks({ matching, maxDistance: radius, count: 128 }) || []
+    const current = bot.entity.position
+    return positions.map(position => bot.blockAt(position)).filter(block => {
+      if (!block || !block.position || !block.diggable || DANGEROUS_BLOCKS.has(block.name)) return false
+      const key = block.position.x + ',' + block.position.y + ',' + block.position.z
+      if (attempted.has(key) || failed.has(key)) return false
+      if (block.position.distanceTo(current) < 1.5) return false
+      if (home && block.position.distanceTo(home) < 2) return false
+      return true
+    }).sort((left, right) => left.position.distanceTo(current) - right.position.distanceTo(current))
   }
-  if (!blocks.length) throw new Error('No reachable matching blocks were found in the observed area.')
-  const before = bot.inventory.items().reduce((total, item) => total + item.count, 0)
-  await withPathDigging(context.movements, step.allowDigging, () => bounded(
-    bot.collectBlock.collect(blocks),
-    90000,
-    () => {
-      try { bot.pathfinder.setGoal(null) } catch (_) {}
-      try { return bot.collectBlock.cancelTask() } catch (_) { return undefined }
-    },
-    context.signal
-  ))
-  const after = bot.inventory.items().reduce((total, item) => total + item.count, 0)
-  const inventoryDelta = Math.max(0, after - before)
-  if (inventoryDelta <= 0) throw new Error('The selected blocks were processed but no dropped items reached the inventory.')
-  return { tool: 'collect', targets: names, requestedBlocks: count, inventoryDelta }
+  let searchedOutward = false
+  if (candidateBlocks().length === 0 && radius >= 24) {
+    searchedOutward = true
+    await navigation.searchOutward(bot, () => candidateBlocks().length > 0, {
+      signal: context.signal,
+      legDistance: Math.min(28, Math.max(12, Math.floor(radius / 2))),
+      legTimeoutMs: 12000
+    })
+  }
+  const inventoryTotal = () => bot.inventory.items().reduce((total, item) => total + item.count, 0)
+  const before = inventoryTotal()
+  let collectedBlocks = 0
+  let attempts = 0
+  const maxAttempts = Math.min(128, Math.max(16, count * 4))
+  const failures = []
+  while (collectedBlocks < count && attempts < maxAttempts) {
+    if (context.signal && context.signal.aborted) throw new Error('Action cancelled.')
+    const block = candidateBlocks()[0]
+    if (!block) {
+      if (!searchedOutward && radius >= 24) {
+        searchedOutward = true
+        const found = await navigation.searchOutward(bot, () => candidateBlocks().length > 0, {
+          signal: context.signal,
+          legDistance: Math.min(28, Math.max(12, Math.floor(radius / 2))),
+          legTimeoutMs: 12000
+        })
+        if (found) continue
+      }
+      break
+    }
+    const key = block.position.x + ',' + block.position.y + ',' + block.position.z
+    attempted.add(key)
+    attempts++
+    const itemCountBefore = inventoryTotal()
+    const operation = bot.collectBlock.collect([block])
+    try {
+      await withPathDigging(context.movements, step.allowDigging, () => bounded(
+        operation, COLLECT_ONE_TIMEOUT_MS,
+        cancelAndWait(operation, () => {
+          try { bot.pathfinder.setGoal(null) } catch (_) {}
+          try { return bot.collectBlock.cancelTask() } catch (_) { return undefined }
+        }),
+        context.signal
+      ))
+      if (inventoryTotal() > itemCountBefore) {
+        collectedBlocks++
+        failed.delete(key)
+      } else {
+        failed.set(key, Date.now())
+        failures.push(block.name + ' at ' + key + ': inventory did not increase')
+      }
+    } catch (error) {
+      if (context.signal && context.signal.aborted) throw error
+      failed.set(key, Date.now())
+      failures.push(block.name + ' at ' + key + ': ' + String(error && error.message || error).slice(0, 120))
+    }
+  }
+  while (failed.size > 512) failed.delete(failed.keys().next().value)
+  const inventoryDelta = Math.max(0, inventoryTotal() - before)
+  if (collectedBlocks <= 0) {
+    const detail = failures.slice(0, 3).join('; ')
+    throw new Error('No matching blocks could be collected after ' + attempts +
+      ' individual target attempt(s).' + (detail ? ' Recent failures: ' + detail : ''))
+  }
+  return {
+    tool: 'collect', targets: names, requestedBlocks: count,
+    collectedBlocks, attemptedBlocks: attempts,
+    skippedUnreachable: failures.length, inventoryDelta
+  }
 }
-
 async function craftItem (bot, step, signal) {
   const item = itemInfo(bot, step.item)
   const tableId = bot.registry.blocksByName && bot.registry.blocksByName.crafting_table
@@ -297,19 +361,13 @@ async function moveTo (bot, step, signal, movements) {
   const y = integerCoordinate(step.y)
   const z = integerCoordinate(step.z)
   if (y < -64 || y > 320) throw new Error('The requested Y coordinate is outside the supported world height.')
-  const { GoalNear } = require('mineflayer-pathfinder').goals
   const radius = step.radius || 2
-  const goal = new GoalNear(x, y, z, radius)
-  await withPathDigging(movements, step.allowDigging, () => {
-    const operation = bot.pathfinder.goto(goal)
-    return bounded(operation, 90000, cancelAndWait(operation, () => {
-      try { bot.pathfinder.setGoal(null) } catch (_) {}
-      try { bot.clearControlStates() } catch (_) {}
-    }), signal)
-  })
-  return { tool: 'move', position: { x, y, z } }
+  const result = await withPathDigging(movements, step.allowDigging, () => navigation.walkToward(
+    bot, () => ({ x, y, z }), radius,
+    { signal, timeoutMs: 45000, longTravelBlocks: 48, noProgressMs: 20000, maxTravelMs: 600000, pollMs: 300 }
+  ))
+  return { tool: 'move', position: { x, y, z }, arrivedDistance: result.distance, elapsedMs: result.elapsedMs }
 }
-
 async function placeBlock (bot, step, signal) {
   const x = integerCoordinate(step.x)
   const y = integerCoordinate(step.y)
