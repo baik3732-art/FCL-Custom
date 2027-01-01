@@ -11,6 +11,39 @@ function protocolEntityId (encodedId) {
   return Number.isSafeInteger(value) && value > 0 ? value - 1 : null
 }
 
+function usesLpVec3EntityVelocity (bot) {
+  try {
+    return Boolean(bot && typeof bot.supportFeature === 'function' &&
+      bot.supportFeature('entityVelocityIsLpVec3'))
+  } catch (_) {
+    return false
+  }
+}
+
+function applyEntityVelocityPacket (packet, bot) {
+  if (!packet || !bot) return null
+  const entityId = Number(packet.entityId)
+  if (!Number.isSafeInteger(entityId)) return null
+  const packetVelocity = finiteVector(packet.velocity)
+  if (!packetVelocity || !usesLpVec3EntityVelocity(bot)) return packetVelocity
+
+  // Since 1.21.9, minecraft-data declares entityVelocityIsLpVec3:
+  // the decoded vector is already in blocks per tick. Mineflayer 4.39.1's
+  // entities plugin still applies the legacy /8000 Notch conversion, shrinking
+  // this new vector by 8000x. Correct that just-applied value for every entity.
+  const entity = Number(bot.entity && bot.entity.id) === entityId
+    ? bot.entity
+    : (bot.entities || {})[entityId]
+  if (entity) {
+    if (entity.velocity && typeof entity.velocity.update === 'function') {
+      entity.velocity.update(packetVelocity)
+    } else {
+      entity.velocity = { ...packetVelocity }
+    }
+  }
+  return packetVelocity
+}
+
 function normalizeDamagePacket (packet, bot) {
   if (!packet || !bot || !bot.entity) return null
   const victimEntityId = Number(packet.entityId)
@@ -53,13 +86,14 @@ function normalizeDamagePacket (packet, bot) {
 function normalizeVelocityPacket (packet, bot) {
   if (!packet || !bot || !bot.entity) return null
   const entityId = Number(packet.entityId)
-  if (!Number.isSafeInteger(entityId) || entityId !== Number(bot.entity.id)) return null
-  const rawVelocity = finiteVector(packet.velocity)
-  if (!rawVelocity) return null
+  if (!Number.isSafeInteger(entityId)) return null
+  const rawVelocity = applyEntityVelocityPacket(packet, bot)
+  if (!rawVelocity || entityId !== Number(bot.entity.id)) return null
   return {
     receivedAt: Date.now(),
     entityId,
     rawVelocity,
+    velocityEncoding: usesLpVec3EntityVelocity(bot) ? 'lpVec3_blocks_per_tick' : 'legacy_notch',
     appliedVelocity: finiteVector(bot.entity.velocity)
   }
 }
@@ -95,6 +129,8 @@ function attachCombatPacketListeners (bot, handlers = {}) {
 
 module.exports = {
   finiteVector,
+  usesLpVec3EntityVelocity,
+  applyEntityVelocityPacket,
   normalizeDamagePacket,
   normalizeVelocityPacket,
   attachCombatPacketListeners
