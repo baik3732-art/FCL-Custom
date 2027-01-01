@@ -68,6 +68,8 @@ async function handleRequest (request) {
       return engine.sendChat(payload.message)
     case 'status':
       return engine.status()
+    case 'validate_planner_response':
+      return engine.validatePlannerResponse(payload.raw)
     case 'planner_response':
       return engine.applyPlannerResponse(payload.raw)
     case 'disconnect':
