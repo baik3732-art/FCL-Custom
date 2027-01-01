@@ -290,15 +290,21 @@ function isMobEntity (entity) {
 }
 
 function isHostileMob (entity) {
-  return Boolean(isMobEntity(entity) && HOSTILE_MOBS.has(String(entity.name || '').toLowerCase()))
-}
-
-// Called only with a concrete damage source from Mineflayer's entityHurt event.
-// Known neutral/conditional mobs are allowed here, but never become hostile by proximity.
-function isMobThreat (entity) {
   if (!isMobEntity(entity)) return false
   const name = String(entity.name || '').toLowerCase()
-  return HOSTILE_MOBS.has(name) || CONDITIONAL_HOSTILE_MOBS.has(name)
+  if (CONDITIONAL_HOSTILE_MOBS.has(name)) return false
+  // Prefer minecraft-data's current entity classification so new vanilla or
+  // modded hostile mobs are not silently ignored by an old name whitelist.
+  return HOSTILE_MOBS.has(name) ||
+    String(entity.type || '').toLowerCase() === 'hostile' ||
+    String(entity.kind || '') === 'Hostile mobs'
+}
+
+// Called only with a concrete damage source from Mineflayer's damage_event.
+// Any recognized mob that actually caused damage is a threat, including a
+// passive/custom mob or a neutral mob that has just become aggressive.
+function isMobThreat (entity) {
+  return isMobEntity(entity)
 }
 
 function isResourceHuntTarget (resource, entityName) {
