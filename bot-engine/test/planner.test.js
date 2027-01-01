@@ -195,6 +195,23 @@ test('older concurrent planner responses are discarded after a newer request sta
 })
 
 
+test('engine defaults model plans to one-action-at-a-time experiment mode', async () => {
+  const engine = createMinecraftBotEngine({ onEvent: () => {} })
+  const applied = await engine.applyPlannerResponse(JSON.stringify({
+    action: 'plan',
+    goal: '试验一个未知的方块放置方法',
+    steps: [
+      { tool: 'place', item: 'obsidian', x: 4, y: 64, z: 4 },
+      { tool: 'place', item: 'obsidian', x: 4, y: 65, z: 4 }
+    ],
+    reply: ''
+  }))
+  assert.equal(applied.mode, 'experiment')
+  const status = engine.status()
+  assert.equal(status.autonomous.mode, 'experiment')
+  assert.equal(status.autonomous.remainingSteps, 2)
+})
+
 test('out-of-order planner request registration rejects the older arrival', () => {
   const engine = createMinecraftBotEngine({ onEvent: () => {} })
   assert.equal(engine.beginPlannerRequest(2).accepted, true)
