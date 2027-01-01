@@ -27,7 +27,7 @@
     {
       "id": "combat_threat_triage",
       "topic": "tactics",
-      "priority": 91,
+      "priority": 85,
       "triggers": [
         "nearby_hostile",
         "multiple_threats",
@@ -54,7 +54,7 @@
     {
       "id": "combat_weapon_choice",
       "topic": "equipment",
-      "priority": 86,
+      "priority": 90,
       "triggers": [
         "nearby_hostile",
         "melee_weapon_available",
