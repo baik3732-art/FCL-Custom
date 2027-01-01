@@ -8,6 +8,7 @@ const { createMinecraftBotEngine } = require('../src/engine')
 test('planner accepts an AI-authored multi-step survival plan', () => {
   const parsed = planner.parsePlannerResponse(JSON.stringify({
     action: 'plan',
+    mode: 'batch',
     goal: '准备可靠的初期生存装备',
     steps: [
       { tool: 'collect', blocks: ['oak_log', 'birch_log'], count: 5, allowDigging: true },
@@ -21,11 +22,32 @@ test('planner accepts an AI-authored multi-step survival plan', () => {
   }))
 
   assert.equal(parsed.action, 'plan')
+  assert.equal(parsed.mode, 'batch')
   assert.equal(parsed.goal, '准备可靠的初期生存装备')
   assert.equal(parsed.steps.length, 6)
   assert.deepEqual(parsed.steps[0].blocks, ['oak_log', 'birch_log'])
   assert.equal(parsed.steps[0].allowDigging, true)
   assert.equal(parsed.steps[4].item, 'wooden_pickaxe')
+})
+
+test('planner defaults uncertain plans to experiment mode and accepts targeted item use', () => {
+  const parsed = planner.normalizeAutonomousPlan({
+    action: 'plan',
+    goal: '尝试点燃已搭好的传送门',
+    steps: [{ tool: 'use_on_block', item: 'flint_and_steel', x: 12, y: 64, z: -4 }],
+    reply: '我先尝试使用打火石，再检查方块状态。'
+  })
+  assert.equal(parsed.mode, 'experiment')
+  assert.deepEqual(parsed.steps[0], {
+    tool: 'use_on_block', item: 'flint_and_steel', x: 12, y: 64, z: -4
+  })
+})
+
+test('planner rejects invalid experiment modes', () => {
+  assert.throws(() => planner.normalizeAutonomousPlan({
+    action: 'plan', mode: 'guess', goal: 'bad mode',
+    steps: [{ tool: 'wait', seconds: 1 }], reply: ''
+  }), /mode must be experiment or batch/i)
 })
 
 test('planner accepts fenced JSON returned by common chat gateways', () => {
