@@ -130,6 +130,35 @@ test('attack tool supports a custom entity only when minecraft-data classifies i
   assert.equal(result.target, 'modded_guardian')
 })
 
+test('cancelled attack cannot leave a delayed PVP pursuit running', async () => {
+  const mob = {
+    id: 24,
+    type: 'hostile',
+    kind: 'Hostile mobs',
+    name: 'zombie',
+    position: { distanceTo: () => 3 },
+    isValid: true
+  }
+  const bot = createAttackBot(mob)
+  let startFinished = false
+  bot.pvp.attack = async entity => {
+    await new Promise(resolve => setTimeout(resolve, 40))
+    bot.pvp.target = entity
+    startFinished = true
+  }
+  const controller = new AbortController()
+  const pending = executeAgentStep(
+    bot,
+    { tool: 'attack', target: 'zombie' },
+    { signal: controller.signal }
+  )
+  setTimeout(() => controller.abort(), 5)
+  await assert.rejects(pending, /Action cancelled/)
+  await new Promise(resolve => setTimeout(resolve, 60))
+  assert.equal(startFinished, true)
+  assert.equal(bot.pvp.target, undefined)
+})
+
 test('attack tool waits for target removal instead of reporting the start of pursuit as completed', async () => {
   const mob = {
     id: 23,
