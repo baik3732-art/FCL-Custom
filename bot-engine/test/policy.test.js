@@ -95,6 +95,9 @@ test('PVE recognizes current Mineflayer hostile entity categories', () => {
   assert.equal(policy.isHostileMob({ type: 'player', name: 'zombie', kind: 'Hostile mobs' }), false)
   assert.equal(policy.isHostileMob({ type: 'projectile', name: 'zombie', kind: 'Hostile mobs' }), false)
   assert.equal(policy.isHostileMob({ type: 'mob', name: 'unknown_new_mob' }), false)
+  assert.equal(policy.isHostileMob({ type: 'hostile', name: 'new_vanilla_hostile', kind: 'Hostile mobs' }), true)
+  assert.equal(policy.isHostileMob({ type: 'custom_mod_mob', name: 'modded_hostile', kind: 'Hostile mobs' }), true)
+  assert.equal(policy.isHostileMob({ type: 'hostile', name: 'enderman', kind: 'Hostile mobs' }), false)
 })
 
 test('neutral mobs across modern entity categories are retaliation-only', () => {
@@ -106,6 +109,8 @@ test('neutral mobs across modern entity categories are retaliation-only', () => 
   assert.equal(policy.isMobThreat({ type: 'animal', name: 'cow', kind: 'Passive mobs' }), false)
   assert.equal(policy.isMobThreat({ type: 'player', name: 'Alex' }), false)
   assert.equal(policy.isMobThreat({ type: 'projectile', name: 'arrow' }), false)
+  assert.equal(policy.isMobThreat({ type: 'hostile', name: 'new_vanilla_hostile', kind: 'Hostile mobs' }), true)
+  assert.equal(policy.isMobThreat({ type: 'animal', name: 'angry_modded_animal', kind: 'Passive mobs' }), true)
   assert.equal(policy.isMobThreat(null), false)
 })
 
