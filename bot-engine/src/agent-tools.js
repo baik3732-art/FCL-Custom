@@ -10,6 +10,11 @@ const DANGEROUS_BLOCKS = new Set([
 const FUEL_PRIORITY = ['coal', 'charcoal', 'blaze_rod', 'dried_kelp_block', 'bamboo', 'oak_planks']
 const COLLECT_ONE_TIMEOUT_MS = 30000
 
+function registryName (value) {
+  const name = String(value || '').trim().toLowerCase()
+  return name.startsWith('minecraft:') ? name.slice('minecraft:'.length) : name
+}
+
 const FACE_OFFSETS = [
   [0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]
 ]
@@ -111,7 +116,8 @@ function integerCoordinate (value) {
 function itemInfo (bot, name) {
   const key = String(name || '').trim().toLowerCase()
   if (!/^(?:[a-z0-9_.-]+:)?[a-z0-9_.-]{1,64}$/.test(key)) throw new Error('Invalid item or block identifier.')
-  const found = bot.registry.itemsByName && bot.registry.itemsByName[key]
+  const lookupName = registryName(key)
+  const found = bot.registry.itemsByName && bot.registry.itemsByName[lookupName]
   if (!found || !Number.isInteger(found.id)) throw new Error('Unknown item: ' + key)
   return found
 }
@@ -167,7 +173,7 @@ function executeAgentStep (bot, step, options = {}) {
 async function collectBlocks (bot, step, context) {
   const names = step.blocks
   const ids = names.map(name => {
-    const block = bot.registry.blocksByName && bot.registry.blocksByName[name]
+    const block = bot.registry.blocksByName && bot.registry.blocksByName[registryName(name)]
     if (!block || !Number.isInteger(block.id)) throw new Error('Unknown block: ' + name)
     return block.id
   })
@@ -285,13 +291,13 @@ async function craftItem (bot, step, signal) {
 async function smeltItem (bot, step, signal) {
   const input = itemInfo(bot, step.item)
   const furnaceNames = ['furnace', 'blast_furnace', 'smoker']
-  const furnaceIds = furnaceNames.map(name => bot.registry.blocksByName && bot.registry.blocksByName[name])
+  const furnaceIds = furnaceNames.map(name => bot.registry.blocksByName && bot.registry.blocksByName[registryName(name)])
     .filter(Boolean).map(block => block.id)
   if (!furnaceIds.length) throw new Error('Furnace blocks are unavailable in this Minecraft registry.')
   const furnaceBlock = bot.findBlock({ matching: furnaceIds, maxDistance: 6, count: 1 })
   if (!furnaceBlock) throw new Error('No furnace or blast furnace is nearby; craft and place one first.')
   const fuel = step.fuel
-    ? bot.inventory.items().find(item => item.name === step.fuel)
+    ? bot.inventory.items().find(item => item.name === registryName(step.fuel))
     : FUEL_PRIORITY.map(name => bot.inventory.items().find(item => item.name === name)).find(Boolean)
   if (!fuel) throw new Error(step.fuel ? 'Selected furnace fuel is not in inventory: ' + step.fuel : 'No usable furnace fuel is in the inventory.')
   const opening = bot.openFurnace(furnaceBlock)
@@ -333,7 +339,7 @@ async function smeltItem (bot, step, signal) {
 }
 
 async function equipItem (bot, step, signal) {
-  const item = bot.inventory.items().find(entry => entry.name === step.item)
+  const item = bot.inventory.items().find(entry => entry.name === registryName(step.item))
   if (!item) throw new Error('Item is not in inventory: ' + step.item)
   const operation = bot.equip(item, step.slot || 'hand')
   await bounded(operation, 12000, cancelAndWait(operation), signal)
@@ -341,7 +347,7 @@ async function equipItem (bot, step, signal) {
 }
 
 async function useItem (bot, step, signal) {
-  const item = bot.inventory.items().find(entry => entry.name === step.item)
+  const item = bot.inventory.items().find(entry => entry.name === registryName(step.item))
   if (!item) throw new Error('Item is not in inventory: ' + step.item)
   const equip = bot.equip(item, 'hand')
   await bounded(equip, 10000, cancelAndWait(equip), signal)
@@ -377,7 +383,7 @@ async function placeBlock (bot, step, signal) {
   if (!targetBlock || (targetBlock.name !== 'air' && targetBlock.boundingBox !== 'empty')) {
     throw new Error('The target position is not empty.')
   }
-  const item = bot.inventory.items().find(entry => entry.name === step.item)
+  const item = bot.inventory.items().find(entry => entry.name === registryName(step.item))
   if (!item) throw new Error('Building item is not in inventory: ' + step.item)
   let reference = null
   let face = null
@@ -444,7 +450,7 @@ async function attackMob (bot, step, signal) {
 }
 
 async function useItemOnBlock (bot, step, signal) {
-  const item = bot.inventory.items().find(entry => entry.name === step.item)
+  const item = bot.inventory.items().find(entry => entry.name === registryName(step.item))
   if (!item) throw new Error('Required item is not in inventory: ' + step.item)
   const x = integerCoordinate(step.x)
   const y = integerCoordinate(step.y)
@@ -465,7 +471,7 @@ async function useItemOnBlock (bot, step, signal) {
 }
 
 async function interactBlock (bot, step, signal) {
-  const blockInfo = bot.registry.blocksByName && bot.registry.blocksByName[step.block]
+  const blockInfo = bot.registry.blocksByName && bot.registry.blocksByName[registryName(step.block)]
   if (!blockInfo || !Number.isInteger(blockInfo.id)) throw new Error('Unknown block to interact with: ' + step.block)
   const block = bot.findBlock({ matching: blockInfo.id, maxDistance: 6, count: 1 })
   if (!block) throw new Error('The requested block is not nearby: ' + step.block)
@@ -478,7 +484,7 @@ async function interactBlock (bot, step, signal) {
 
 async function depositItems (bot, step, signal) {
   const chestNames = ['chest', 'trapped_chest', 'barrel']
-  const chestIds = chestNames.map(name => bot.registry.blocksByName && bot.registry.blocksByName[name])
+  const chestIds = chestNames.map(name => bot.registry.blocksByName && bot.registry.blocksByName[registryName(name)])
     .filter(Boolean).map(block => block.id)
   const chest = chestIds.length ? bot.findBlock({ matching: chestIds, maxDistance: 6, count: 1 }) : null
   if (!chest) throw new Error('No nearby chest or barrel is available.')
@@ -486,7 +492,7 @@ async function depositItems (bot, step, signal) {
   const container = await bounded(opening, 12000, cancelAndWait(opening, () => {
     try { if (bot.currentWindow) bot.closeWindow(bot.currentWindow) } catch (_) {}
   }), signal)
-  const selected = new Set(step.items)
+  const selected = new Set(step.items.map(registryName))
   let deposited = 0
   try {
     for (const item of bot.inventory.items()) {
@@ -528,7 +534,7 @@ async function pickupDrops (bot, step, signal) {
 
 async function withdrawItem (bot, step, signal) {
   const chestNames = ['chest', 'trapped_chest', 'barrel']
-  const chestIds = chestNames.map(name => bot.registry.blocksByName && bot.registry.blocksByName[name])
+  const chestIds = chestNames.map(name => bot.registry.blocksByName && bot.registry.blocksByName[registryName(name)])
     .filter(Boolean).map(block => block.id)
   const chest = chestIds.length ? bot.findBlock({ matching: chestIds, maxDistance: 6, count: 1 }) : null
   if (!chest) throw new Error('No nearby chest or barrel is available.')
@@ -567,7 +573,7 @@ async function fishForFood (bot, step, signal) {
 
 async function eatFood (bot, step, signal) {
   const food = step.item
-    ? bot.inventory.items().find(item => item.name === step.item)
+    ? bot.inventory.items().find(item => item.name === registryName(step.item))
     : bot.inventory.items().find(item => policy.FOOD_ITEMS.has(item.name))
   if (!food) throw new Error(step.item ? 'Selected food is not in inventory: ' + step.item : 'No known food item is available in inventory.')
   const equip = bot.equip(food, 'hand')

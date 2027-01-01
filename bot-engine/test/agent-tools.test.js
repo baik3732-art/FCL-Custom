@@ -128,7 +128,7 @@ test('use action releases the active item when its session is cancelled', async 
   const controller = new AbortController()
   let activated = false
   let deactivated = false
-  const item = { name: 'minecraft:bow', type: 261, count: 1 }
+  const item = { name: 'bow', type: 261, count: 1 }
   const bot = {
     entity: { position: { distanceTo: () => 0 } },
     inventory: { items: () => [item] },
@@ -318,4 +318,56 @@ test('collect accepts an adjacent log block one block away from the bot', async 
   })
   assert.equal(result.collectedBlocks, 1)
   assert.equal(result.inventoryDelta, 1)
+})
+
+
+test('vanilla minecraft namespace aliases resolve against unnamespaced Mineflayer registries', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+  }
+
+  const log = { name: 'oak_log', diggable: true, position: new Position(1, 64, 0) }
+  const inventory = []
+  const collectBot = {
+    entity: { position: new Position(0, 64, 0) },
+    registry: { blocksByName: { oak_log: { id: 17 } } },
+    findBlocks: () => [log.position],
+    blockAt: () => log,
+    inventory: { items: () => inventory },
+    collectBlock: {
+      collect: async () => { inventory.push({ name: 'oak_log', count: 1 }) },
+      cancelTask: async () => {}
+    },
+    pathfinder: { setGoal: () => {} }
+  }
+  const collected = await executeAgentStep(collectBot, {
+    tool: 'collect', blocks: ['minecraft:oak_log'], count: 1, radius: 8
+  })
+  assert.equal(collected.collectedBlocks, 1)
+
+  let crafted = false
+  const craftBot = {
+    entity: { position: new Position(0, 64, 0) },
+    registry: { itemsByName: { oak_planks: { id: 5 } }, blocksByName: {} },
+    inventory: { items: () => [] },
+    recipesFor: itemId => itemId === 5 ? [{ result: { count: 4 }, requiresTable: false }] : [],
+    craft: async () => { crafted = true }
+  }
+  const craftedResult = await executeAgentStep(craftBot, {
+    tool: 'craft', item: 'minecraft:oak_planks', count: 4
+  })
+  assert.equal(crafted, true)
+  assert.equal(craftedResult.item, 'minecraft:oak_planks')
+
+  let equipped = null
+  const swordBot = {
+    entity: { position: new Position(0, 64, 0) },
+    inventory: { items: () => [{ name: 'diamond_sword', type: 276, count: 1 }] },
+    equip: async item => { equipped = item.name }
+  }
+  await executeAgentStep(swordBot, {
+    tool: 'equip', item: 'minecraft:diamond_sword'
+  })
+  assert.equal(equipped, 'diamond_sword')
 })

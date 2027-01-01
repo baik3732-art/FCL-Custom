@@ -7,6 +7,7 @@ const navigation = require('./navigation')
 const { installMindcraftReflexes } = require('./mindcraft-reflexes')
 const combatKnowledge = require('./combat-knowledge')
 const { createExperienceMemory } = require('./experience-memory')
+const nativeTools = require('./native-tools')
 
 const LOOP_MS = 1000
 const ORE_SCAN_MS = 6500
@@ -50,6 +51,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let lastScaffoldingGatherAt = 0
   let lastAiDecisionAt = 0
   let latestPlannerRequestId = 0
+  let nativeToolRunRequestId = 0
+  let nativeToolRunHadAction = false
   const urgentReplanReasons = new Set()
   let lastWoodScan = 0
   let woodCollectedThisMission = 0
@@ -1295,15 +1298,25 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     }
     if (id > latestPlannerRequestId) {
       latestPlannerRequestId = id
+      nativeToolRunRequestId = id
+      nativeToolRunHadAction = false
       if (pendingAutonomousPlan) {
         pendingAutonomousPlan = null
         autonomousPaused = false
         combatDecisionPendingUntil = 0
-          lastAiDecisionAt = Date.now()
+        lastAiDecisionAt = Date.now()
         emit('autonomous_plan_handoff_cancelled', {
           requestId: id,
           reason: 'newer_planner_request'
         })
+      }
+      // A newer player/urgent decision supersedes an action already in flight.
+      if (autonomousStepBusy) {
+        autonomousSteps = []
+        pendingAutonomousPlan = null
+        autonomousPaused = true
+        interruptAutonomousAction()
+        emit('native_tool_interrupted', { requestId: id, reason: 'newer_planner_request' })
       }
     }
     const accepted = id === latestPlannerRequestId
@@ -1407,6 +1420,130 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return true
   }
 
+  function getNativeTools () {
+    return { tools: nativeTools.getNativeToolDefinitions() }
+  }
+
+  async function executeNativeTool (name, args, requestId, goal = '') {
+    const responseId = Number(requestId)
+    if (!Number.isSafeInteger(responseId) || responseId < 1) {
+      throw new Error('Native tool request ID must be a positive safe integer.')
+    }
+    if (responseId !== latestPlannerRequestId) {
+      throw new Error('This native tool call is stale and was not executed.')
+    }
+    const step = nativeTools.normalizeNativeToolCall(name, args)
+    requireBot()
+
+    if (autonomousStepBusy) {
+      interruptAutonomousAction()
+      const deadline = Date.now() + 7000
+      while (autonomousStepBusy && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 40))
+      }
+      if (autonomousStepBusy) throw new Error('The previous Minecraft action has not released control yet.')
+    }
+    if (responseId !== latestPlannerRequestId) {
+      throw new Error('This native tool call was superseded before execution.')
+    }
+    if (mission.type !== 'idle') await setMission({ type: 'idle' })
+    if (responseId !== latestPlannerRequestId) {
+      throw new Error('This native tool call was superseded before execution.')
+    }
+
+    autonomousSteps = []
+    const actionGoal = String(goal || ('Native tool: ' + name)).trim().slice(0, 180)
+    autonomousGoal = actionGoal
+    autonomousPlanMode = 'experiment'
+    autonomousPaused = false
+    nativeToolRunRequestId = responseId
+    nativeToolRunHadAction = true
+    const before = learningSnapshot()
+    const controller = new AbortController()
+    autonomousController = controller
+    autonomousStepBusy = true
+    if (step.tool === 'collect') mining = true
+    emit('native_tool_started', { requestId: responseId, name, goal: actionGoal, step })
+
+    let result = null
+    let failure = null
+    try {
+      result = await agentTools.executeAgentStep(bot, step, {
+        signal: controller.signal,
+        home: home ? { ...home } : null,
+        movements: pathfinderMovements
+      })
+    } catch (error) {
+      failure = String(error && error.message || error).slice(0, 280)
+    } finally {
+      mining = false
+      autonomousStepBusy = false
+      if (autonomousController === controller) autonomousController = null
+      lastAiDecisionAt = Date.now()
+    }
+
+    const superseded = responseId !== latestPlannerRequestId
+    const interrupted = controller.signal.aborted || superseded
+    const outcome = interrupted ? 'interrupted' : (failure ? 'action_failed' : 'action_succeeded')
+    const after = learningSnapshot()
+    const experience = experienceMemory.record({
+      goal: actionGoal,
+      mode: 'experiment',
+      step,
+      outcome,
+      result,
+      error: failure,
+      before,
+      after
+    })
+    emit('learning_experience_recorded', {
+      id: experience.id,
+      goal: experience.goal,
+      tool: step.tool,
+      outcome
+    })
+
+    const toolStatus = interrupted ? 'cancelled' : (failure ? 'failed' : 'ok')
+    emit('native_tool_finished', {
+      requestId: responseId,
+      name,
+      status: toolStatus,
+      result,
+      error: failure
+    })
+    return {
+      status: toolStatus,
+      name,
+      action: step.tool,
+      result,
+      error: failure,
+      before,
+      after,
+      observation: status(goal)
+    }
+  }
+
+  function finishNativeToolRun (requestId) {
+    const responseId = Number(requestId)
+    if (!Number.isSafeInteger(responseId) || responseId < 1) {
+      throw new Error('Native tool request ID must be a positive safe integer.')
+    }
+    if (responseId !== latestPlannerRequestId) return { finished: false, stale: true }
+    if (nativeToolRunRequestId === responseId) {
+      if (nativeToolRunHadAction) {
+        autonomousGoal = ''
+        if (mission.type === 'idle' && !autonomousStepBusy) {
+          setState('idle', { nativeToolRunFinished: true, force: true })
+        }
+      }
+      nativeToolRunRequestId = 0
+      nativeToolRunHadAction = false
+    }
+    if (!autonomousStepBusy && mission.type === 'idle') autonomousPaused = false
+    lastAiDecisionAt = Date.now()
+    return { finished: true }
+  }
+
   function status (experienceQuery = '') {
     const current = bot
     const pos = current && current.entity && current.entity.position
@@ -1491,7 +1628,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     // Knowledge is reference material; observed attempts are supplied separately as experience.
     return { combatKnowledge: retrievedCombatKnowledge, learning, ...snapshot }
   }
-  return { applyPlannerResponse, attackPlayer, beginPlannerRequest, connect, disconnect, sendChat, setDisplayName, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
+  return { applyPlannerResponse, attackPlayer, beginPlannerRequest, connect, disconnect, executeNativeTool, finishNativeToolRun, getNativeTools, sendChat, setDisplayName, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
 }
 
 module.exports = { createMinecraftBotEngine }
