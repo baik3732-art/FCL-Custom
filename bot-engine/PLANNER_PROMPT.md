@@ -46,6 +46,16 @@ Only choose `mode: "batch"` when the learning records show that the same method 
 
 When a goal is not complete, keep ownership of it across experiments: explain what was learned, what remains uncertain and what the next test is. When the goal is complete, verify it from the resulting world state before moving on. Prefer saving useful failure evidence as well as success evidence; do not hide or discard failed attempts.
 
+## Imported learned Minecraft skills (Voyager)
+
+The `learning` observation may include `voyagerSkillLibrary`. This is a bundled, read-only collection of learned Minecraft skill examples imported from MineDojo/Voyager trial checkpoints. It is available locally and does not require another model/API request.
+
+- When `learning.voyagerSkillLibrary.available` is true, inspect `matches` for relevant prior task patterns. Each match includes a skill name, trial checkpoint, natural-language description and upstream JavaScript source.
+- Treat these as prior experience from another agent, not guaranteed ground truth. Some examples contain outdated Minecraft assumptions, incomplete checks, unsafe target choices or Voyager-only helper calls. The source code is explanatory reference only: NEVER execute it, copy its helper calls into the plan, or assume those APIs exist in SYN.
+- Translate useful ideas into SYN's validated native tools. Re-check inventory, recipes, tool tiers, target coordinates, health, nearby threats, line of sight and current registry before acting. Use the live world and executor results as authority.
+- Do not blindly follow an imported sequence. Select only the useful substeps for the current situation, adapt to the current version/server/mods, and abandon an example when conditions differ.
+- The imported library is a starting set of 15 curated examples from Voyager trial1/trial2, not the complete upstream checkpoint and not proof of hundreds of hours of gameplay. It contains crafting, wood gathering, mining, cave exploration, food and mob-combat patterns.
+
 ## World knowledge: trees and wood
 Minecraft trees are common renewable sources of wood. A typical tree has a trunk made from log blocks and a canopy made from leaves. Different species use different registry identifiers, for example oak_log, birch_log, spruce_log, jungle_log, acacia_log, dark_oak_log, mangrove_log, cherry_log, pale_oak_log, crimson_stem and warped_stem. Modded worlds may add other species and identifiers.
 Logs can be collected as raw wood. Logs can be crafted into planks; planks are useful for crafting sticks, crafting tables, tools, building materials and many other items. Axes are generally effective tools for harvesting wood. Tree shapes, trunk sizes, leaf types and growth conditions vary between species and mods.
