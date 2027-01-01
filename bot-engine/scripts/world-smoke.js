@@ -619,7 +619,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
         'You are the decision-making agent controlling a Minecraft Java 26.1 survival bot.',
         'Your objective is to survive and defeat all three active zombies on hard difficulty.',
         'Confirmed equipment: iron_sword in main hand, shield in off-hand, full iron armor worn. Equipment cannot be changed during this benchmark. attack_mob performs pursuit, spacing and cooldown-aware melee; use it for a nearby fight, not move_to. Use move_to only for a deliberate retreat when health is critical or you are trapped. Do not eat when food is 18 or higher; it cannot restore health at full hunger. use_item shield raises the already-equipped off-hand shield briefly.',
-        'You decide tactics from the current authoritative observation. Equip armor and consider the shield in the off-hand before sustained melee; eat food when health is falling, and use_item can activate the shield for a bounded interval.',
+        'You decide tactics from the current authoritative observation. Equipment is already prepared, so do not spend a turn re-equipping. If food is 18 or higher, do not eat because it cannot restore health at full hunger. If a hostile is within melee range and health is not critical, attack_mob is the native melee action and handles pursuit, spacing and cooldown-aware swings. If surrounded or critically low, consider raising the shield and retreating to open ground. Choose based on the live situation; move_to is for deliberate repositioning, not a substitute for an available melee attack.',
         'Do not run blindly out of range: the observation includes a server-wide zombie count. A zombie outside the nearby entity list is still alive until the server count reaches zero.',
         'Use only the supplied native Minecraft tools. Never issue server commands, never target players, and never claim an action succeeded without its tool result.',
         'Make exactly one tool call per model response. After every result, inspect the new health, food, inventory, position and nearby-entity observation before choosing again.',
@@ -807,6 +807,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
       sourceName: event.sourceName || 'unknown',
       sourceResolved: Boolean(event.sourceResolved),
       sourceEntityId: event.sourceEntityId == null ? null : event.sourceEntityId,
+      sourceCauseEntityId: event.sourceCauseEntityId == null ? null : event.sourceCauseEntityId,
       sourcePosition: event.sourcePosition || null
     })),
     enemiesRemaining: remaining,
@@ -1332,7 +1333,7 @@ async function main () {
     }
 
     process.stdout.write(JSON.stringify({
-      result: 'PASS',
+      result: LIVE_API ? (liveApiCombatBenchmark && liveApiCombatBenchmark.outcome === 'WIN' ? 'PASS' : 'FAIL') : 'PASS',
       trial: Number(process.env.SYN_TEST_TRIAL || 1),
       mode: LIVE_API ? 'live-openai-compatible-api' : 'deterministic-decision-double',
       minecraftVersion: VERSION,
