@@ -1,4 +1,18 @@
-## [1.3.12.11] - 2027-01-01
+## [1.3.12.12] - 2027-01-01
+
+### 中文
+- 修复 AI 机器人“能聊天但不能执行”的计划链路：区分模型文本、Responses function_call 与 Chat Completions tool_calls，无法执行的远程工具调用会明确报错，不再被误当成空回复。
+- 兼容中转 API 常见返回形式：Responses output_text/message content，以及 Chat Completions 的字符串或文本块数组。
+- 增强计划解析，兼容 Markdown JSON 围栏和少量前后说明文字；仍必须通过本地严格 schema 校验，未知工具、命令和不安全字段不会执行。
+- 新增独立计划预校验；格式错误时将具体错误反馈给模型并自动纠正一次，随后才提交本地 Mineflayer 执行器。
+- 增加通道不兼容、计划校验失败和提交执行失败的明确提示；升级至 1.3.12.12 / versionCode 13132。
+
+### English
+- Fix the model-to-executor path for cases where chat works but gameplay actions do not: distinguish text output from Responses function_call and Chat Completions tool_calls, and report unsupported remote calls explicitly instead of treating them as empty replies.
+- Support common gateway response shapes, including Responses output_text/message content and Chat Completions string or text-block-array content.
+- Make plan parsing tolerant of fenced JSON and limited surrounding prose while retaining strict local schema validation; unknown tools, commands and unsafe fields remain non-executable.
+- Add a separate plan-validation IPC step. When a plan is malformed, send the concrete validation error back to the model for one correction attempt before submitting it to the local Mineflayer executor.
+- Add clear diagnostics for channel incompatibility, validation failure and executor submission failure; bump to 1.3.12.12 / versionCode 13132.
 
 ### 中文
 - 修复 AI 采集计划的半径参数容错：将异常半径限制到 4–96，缺失或无效值回退为 48，避免单个参数使整份计划失效。
