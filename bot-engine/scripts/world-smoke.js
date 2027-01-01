@@ -330,6 +330,18 @@ async function runKnockbackProbe (engine, events = []) {
   assert.ok(knockback.knockbackObserved,
     'The server hit was observed but no measurable knockback was applied: ' +
     JSON.stringify({ knockback, combatNetwork: after.combatNetwork }))
+  const actualDisplacement = Math.hypot(
+    Number(knockback.horizontalDisplacement || 0),
+    Number(knockback.verticalDisplacement || 0)
+  )
+  assert.ok(actualDisplacement >= 0.08,
+    'Velocity was reported but the bot did not physically change position: ' +
+    JSON.stringify({ knockback, combatNetwork: after.combatNetwork }))
+  assert.equal(
+    after.combatNetwork.lastVelocityPacket && after.combatNetwork.lastVelocityPacket.velocityEncoding,
+    'lpVec3_blocks_per_tick',
+    'Java 26.1 entity velocity must use the lpVec3 blocks-per-tick representation.'
+  )
   assert.ok(events.some(event => event.type === 'damage_packet_received'),
     'The raw damage packet did not reach the engine event stream.')
   assert.ok(events.some(event => event.type === 'ai_decision_request' && event.reason === 'knockback_decision'),
