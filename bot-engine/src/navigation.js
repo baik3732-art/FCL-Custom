@@ -131,11 +131,17 @@ async function searchOutward (bot, isPresent, options = {}) {
     legTimeoutMs = 12000,
     onLeg = null
   } = options
+  const origin = {
+    x: bot.entity.position.x,
+    y: bot.entity.position.y,
+    z: bot.entity.position.z
+  }
   for (let index = 0; index < legs.length; index++) {
     if (signal && signal.aborted) throw new Error('Action cancelled.')
     if (isPresent()) return true
     const [dx, dz] = legs[index]
-    const origin = bot.entity.position
+    // Calculate every spoke from the same origin; using the current position
+    // here would make opposite legs retrace the previous route.
     const target = {
       x: Math.floor(origin.x + dx * legDistance),
       y: Math.floor(origin.y),
