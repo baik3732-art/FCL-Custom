@@ -6,7 +6,20 @@ const path = require('node:path')
 const MAX_RECORDS = 120
 const MAX_FILE_BYTES = 256 * 1024
 const MAX_TEXT = 240
+const VOYAGER_LIBRARY_PATH = path.join(__dirname, 'voyager-skill-library.json')
 let sequence = 0
+
+function loadVoyagerSkillLibrary () {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(VOYAGER_LIBRARY_PATH, 'utf8'))
+    if (parsed && parsed.schemaVersion === 1 && Array.isArray(parsed.skills)) {
+      return parsed.skills.filter(skill => skill && typeof skill.name === 'string' && typeof skill.description === 'string')
+    }
+  } catch (_) {}
+  return []
+}
+
+const voyagerSkillLibrary = loadVoyagerSkillLibrary()
 
 function cleanText (value, max = MAX_TEXT) {
   return String(value == null ? '' : value).replace(/[\r\n\t\u0000-\u001f]+/g, ' ').trim().slice(0, max)
@@ -135,6 +148,21 @@ function createExperienceMemory (filePath) {
       return { entry, score, index }
     }).sort((a, b) => b.score - a.score || b.index - a.index)
     const selected = ranked.slice(0, Math.max(1, Math.min(10, Number(limit) || 6))).map(value => value.entry)
+    const voyagerRanked = voyagerSkillLibrary.map(skill => {
+      const haystack = [skill.name, skill.description, skill.source].join(' ').toLowerCase()
+      const skillTerms = new Set(searchTerms(haystack))
+      const score = terms.reduce((sum, term) => sum + (skillTerms.has(term) ? 1 : 0), 0)
+      return { skill, score }
+    }).filter(value => value.score > 0)
+      .sort((a, b) => b.score - a.score || a.skill.name.localeCompare(b.skill.name))
+      .slice(0, 3)
+      .map(value => ({
+        source: 'MineDojo/Voyager',
+        trial: value.skill.trial,
+        name: value.skill.name,
+        description: value.skill.description,
+        sourceCode: value.skill.source
+      }))
     const successfulActions = records.filter(entry => entry.outcome === 'action_succeeded').length
     const failedActions = records.filter(entry => entry.outcome === 'action_failed').length
     return {
@@ -142,7 +170,8 @@ function createExperienceMemory (filePath) {
       totalAttempts: records.length,
       successfulActions,
       failedActions,
-      recent: selected
+      recent: selected,
+      voyagerSkillLibrary: { available: voyagerSkillLibrary.length > 0, totalSkills: voyagerSkillLibrary.length, matches: voyagerRanked }
     }
   }
 
