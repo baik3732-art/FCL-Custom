@@ -27,6 +27,9 @@ jobs:
       - name: Install pinned engine dependencies
         working-directory: bot-engine
         run: npm install --no-audit --no-fund
+      - name: Apply pinned upstream Pathfinder recovery patch
+        working-directory: bot-engine
+        run: npm run apply:upstream-patches
       - name: Run engine policy tests
         working-directory: bot-engine
         run: npm test
