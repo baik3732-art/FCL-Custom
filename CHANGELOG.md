@@ -7,7 +7,7 @@
 - 新增 experiment/batch 两种规划模式：默认 experiment 每次仅执行一个动作，随后记录结果、刷新状态并让模型重新判断；只有相关经验支持时才应使用 batch 执行一组已验证动作。
 - 新增 app-private 持久经验日志，记录目标、动作、成功/失败、工具结果及动作前后状态；按当前玩家请求/目标检索相关经验并提供给规划模型。记录的是动作层经验，不等同于整项任务成功或模型权重训练。
 - 新增通用 use_on_block 工具，可由模型选择物品与具体方块坐标执行定点交互，例如尝试使用打火石；是否点燃传送门仍需检查世界状态，不包含硬编码传送门流程。
-- 新增经验存储、规划模式和定点物品交互测试；升级至 1.3.12.22 / versionCode 13142。自动化 CI 与 Android/真实服务器验证以本次工作流结果为准。
+- 新增经验存储、规划模式和定点物品交互测试；移除跨 planner turn 的失败采集目标黑名单，允许 AI 改变条件后重试同一目标，同时保留单次动作内防止无限重试的保护；升级至 1.3.12.22 / versionCode 13142。自动化 CI 与 Android/真实服务器验证以本次工作流结果为准。
 
 ### English
 - Revert the fixed ground-only tree-harvesting strategy from 1.3.12.21. Remove its dedicated collector and forced interception of model-authored collect steps; restore general Mineflayer collectblock so the AI chooses targets, routes and harvesting methods.
