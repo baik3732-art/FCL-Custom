@@ -96,6 +96,17 @@ test('entity_velocity is recognized only for the local player and records applie
   }, bot), null)
 })
 
+test('lpVec3 feature detection covers 1.21.9 and calendar-version Java 26.1', () => {
+  const bot = makeBot()
+  bot.supportFeature = () => false
+  bot.version = '1.21.8'
+  assert.equal(usesLpVec3EntityVelocity(bot), false)
+  bot.version = '1.21.9'
+  assert.equal(usesLpVec3EntityVelocity(bot), true)
+  bot.version = '26.1'
+  assert.equal(usesLpVec3EntityVelocity(bot), true)
+})
+
 test('26.1 lpVec3 velocity is applied directly instead of being divided by 8000', () => {
   const bot = makeBot()
   bot.supportFeature = feature => feature === 'entityVelocityIsLpVec3'
