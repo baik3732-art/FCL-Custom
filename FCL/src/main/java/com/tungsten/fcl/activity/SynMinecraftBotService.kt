@@ -300,7 +300,7 @@ class SynMinecraftBotService : Service() {
                         if (knockback != null) {
                             append("击退观察：是否检测到击退=${knockback.optBoolean("knockbackObserved", false)}，水平位移=${knockback.optDouble("horizontalDisplacement", 0.0)} 格，垂直位移=${knockback.optDouble("verticalDisplacement", 0.0)} 格，峰值水平速度=${knockback.optDouble("peakHorizontalSpeed", 0.0)}，物理采样 tick=${knockback.optInt("physicsTicks", 0)}，攻击者当前可见=${knockback.optBoolean("attackerVisible", false)}，攻击者距离=${knockback.optDouble("attackerDistance", -1.0)}。")
                         }
-                        append("现在必须根据血量、饥饿、武器与护甲、敌人数目、地形和击退后的真实位置，主动判断反击还是撤退/重新站位。不要因为刚被打就无条件冲回去，也不要无条件逃跑；给出可执行的 action=plan。")
+                        append("现在必须根据血量、饥饿、武器与护甲、敌人数目、地形和击退后的真实位置，主动判断反击还是撤退/重新站位。不要因为刚被打就无条件冲回去，也不要无条件逃跑；必须通过已注册的 Minecraft 原生 function tools 调用一个实际动作，不要输出旧版 action=plan JSON。")
                     }
                 }
                 requestAiPlanner(
