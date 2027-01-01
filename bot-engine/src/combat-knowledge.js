@@ -42,7 +42,7 @@ function deriveCombatSignals (state = {}, now = Date.now()) {
   const hasShield = [...names].some(name => name.includes('shield'))
   const physics = state.physics || {}
   const knockback = state.lastKnockback
-  const knockbackAt = knockback && Number(knockback.observedAt)
+  const knockbackAt = knockback && knockback.observedAt != null ? Number(knockback.observedAt) : NaN
   const recentKnockback = Number.isFinite(knockbackAt) && now >= knockbackAt && now - knockbackAt <= KNOCKBACK_MEMORY_MS
   const players = entities.filter(entity => entity && String(entity.type || '').toLowerCase() === 'player')
   const allowed = new Set((state.pvp && Array.isArray(state.pvp.allowedTargets) ? state.pvp.allowedTargets : []).map(name => String(name).toLowerCase()))
@@ -55,6 +55,7 @@ function deriveCombatSignals (state = {}, now = Date.now()) {
   if (mobs.some(entity => String(entity.name).toLowerCase().replace(/^minecraft:/, '') === 'phantom' && distance(entity) <= 24)) signals.add('phantom')
   if (conditionalMobs.some(entity => String(entity.name).toLowerCase().replace(/^minecraft:/, '') === 'enderman' && distance(entity) <= 24)) signals.add('enderman')
   if (conditionalMobs.some(entity => distance(entity) <= 14)) signals.add('neutral_mob')
+  const explicitHunt = Boolean(state.mission && state.mission.type === 'hunt' && conditionalMobs.length > 0)
   if (recentKnockback) signals.add('knockback')
   if (physics.inLava === true || physics.onFire === true || state.inLava === true || state.onFire === true) signals.add('hazard')
   if (state.health != null && Number.isFinite(Number(state.health)) && Number(state.health) <= 8) signals.add('critical_health')
@@ -67,7 +68,7 @@ function deriveCombatSignals (state = {}, now = Date.now()) {
   if (authorizedPlayerNearby) signals.add('authorized_player_pvp')
 
   const active = signals.has('nearby_hostile') || signals.has('knockback') || signals.has('hazard') ||
-    signals.has('critical_health') && nearbyHostiles.length > 0 || authorizedPlayerNearby
+    signals.has('critical_health') && nearbyHostiles.length > 0 || authorizedPlayerNearby || explicitHunt
   if (active) signals.add('combat')
   return [...signals]
 }
