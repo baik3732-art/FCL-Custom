@@ -141,7 +141,7 @@ function countFixtureTreeLogs (tree) {
       'scoreboard', 'players', 'add', '#syn_tree_remaining', objective, '1')
   }
   const output = rcon('scoreboard', 'players', 'get', '#syn_tree_remaining', objective)
-  const match = output.match(/has\\s+(-?\\d+)/i)
+  const match = output.match(/\bhas\s+(-?\d+)\b/i)
   if (!match) throw new Error('Unable to read remaining tree logs from Minecraft: ' + output)
   return Number(match[1])
 }
