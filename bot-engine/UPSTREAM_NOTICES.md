@@ -47,3 +47,12 @@ No third-party project is copied as a complete application. SYN retains its own 
 - License: MIT.
 - Reuse/adaptation: SYN uses these sources as references for attack-range awareness, weapon-dependent attack cooldown, target-loss handling and shield-aware creeper defense. The combat knowledge catalog paraphrases the concepts; it does not copy the upstream plugin implementation or replace the pinned `mineflayer-pvp@1.3.2` runtime dependency.
 - Compatibility note: upstream defaults and metadata assumptions are not copied as universal Java 26.1 rules. Live server behavior and the installed plugin remain authoritative.
+
+
+## PrismarineJS — attack cooldown timing reference
+
+- Repository: https://github.com/PrismarineJS/mineflayer-pvp
+- Source ref: current repository source, files `src/TimingSolver.ts`, `src/Cooldown.ts`, `src/AttackSpeeds.json`, and `src/PVP.ts`.
+- License: MIT.
+- Reuse/adaptation: SYN implements its own timing-solver object against the public `meleeAttackRate.getTicks(bot)` hook and uses the published weapon attack-speed/cooldown concepts to schedule a jump before a full-cooldown attack. SYN does not copy the upstream PVP class or timing-solver source. The separate controller adds bounded left/right strafe bursts and skips critical jumps in unsafe movement states.
+- Validation note: a locally estimated falling window is not proof of a server-registered critical hit. Timing, entity physics, latency, terrain and anti-cheat compatibility require real Java 26.1 server testing.
