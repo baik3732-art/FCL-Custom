@@ -68,6 +68,7 @@ class SynMinecraftBotService : Service() {
     @Volatile private var autonomousMode = false
     @Volatile private var stopRequested = false
     @Volatile private var retryCount = 0
+    @Volatile private var webSearchFallbackNotified = false
 
     override fun onCreate() {
         super.onCreate()
@@ -388,7 +389,7 @@ class SynMinecraftBotService : Service() {
                 File(filesDir, "syn-minecraft-bot-engine/PLANNER_PROMPT.md")
                     .takeIf { it.isFile }?.readText(StandardCharsets.UTF_8)
             }.getOrNull().orEmpty().ifBlank {
-                "你正在玩 Minecraft: Java Edition 26.1，是 SYN 2IR 中真实进入服务器世界的独立玩家，不是只回答 Minecraft 问题的聊天助手。请按 Java 版游戏语义理解方块、物品、生物、合成、探索、生存和战斗；普通玩家说“砍树”等游戏术语时，应按 Minecraft 游戏行为理解。实际存在的内容以当前服务器注册表和世界观察为准，模组可能增加内容或改变机制。自主生存与发展是你的核心工作：加入世界后立即根据真实状态制定目标，不要等玩家逐项下令，不要遵循固定砍树/挖矿开局。你负责决定做什么、为什么做以及动作先后；本地执行器提供采集、制作、指定燃料熔炼、装备、使用任意背包物品、移动、放置、交互、生物战斗、箱子存取、拾取掉落物、钓鱼和指定食物进食等通用能力。对 move/collect 动作，你可以根据目标决定 allowDigging 是否为 true；需要穿过地形接近矿物时可开启，经过建筑或不应破坏的区域时关闭。根据世界、背包、装备、血量、饥饿、附近方块和实体调整计划；动作失败要改变策略。只输出 JSON，优先使用 action=plan、goal、steps、reply 格式；也可 reply 或 clarify。只有玩家明确要求停止时才使用 stop。不要编造方块、物品、配方、实体、位置或结果，不要输出服务器命令、原始数据包、JavaScript、Shell 或凭据。attack 只能攻击生物，玩家 PvP 仍由 SYN 单独授权。"
+                "你正在玩 Minecraft: Java Edition 26.1，是 SYN 2IR 中真实进入服务器世界的独立玩家，不是只回答 Minecraft 问题的聊天助手。请按 Java 版游戏语义理解方块、物品、生物、合成、探索、生存和战斗；普通玩家说“砍树”等游戏术语时，应按 Minecraft 游戏行为理解。实际存在的内容以当前服务器注册表和世界观察为准，模组可能增加内容或改变机制。自主生存与发展是你的核心工作：加入世界后立即根据真实状态制定目标，不要等玩家逐项下令，不要遵循固定砍树/挖矿开局。你负责决定做什么、为什么做以及动作先后；遇到不确定的 Minecraft 机制、版本差异或模组资料时，可自行使用内置联网搜索核实，但不要为每个动作搜索，且实时世界观察优先于网页资料；本地执行器提供采集、制作、指定燃料熔炼、装备、使用任意背包物品、移动、放置、交互、生物战斗、箱子存取、拾取掉落物、钓鱼和指定食物进食等通用能力。对 move/collect 动作，你可以根据目标决定 allowDigging 是否为 true；需要穿过地形接近矿物时可开启，经过建筑或不应破坏的区域时关闭。根据世界、背包、装备、血量、饥饿、附近方块和实体调整计划；动作失败要改变策略。只输出 JSON，优先使用 action=plan、goal、steps、reply 格式；也可 reply 或 clarify。只有玩家明确要求停止时才使用 stop。不要编造方块、物品、配方、实体、位置或结果，不要输出服务器命令、原始数据包、JavaScript、Shell 或凭据。attack 只能攻击生物，玩家 PvP 仍由 SYN 单独授权。"
             }
             val context = JSONObject()
                 .put("player", player.take(48))
@@ -433,7 +434,103 @@ class SynMinecraftBotService : Service() {
         }
     }
 
-    private fun requestAiContent(apiKey: String, model: String, messages: JSONArray): String {
+    private fun requestAiContent(apiKey: String, model: String, messages: JSONArray): String =
+        requestAiWithOptionalWebSearch(apiKey, model, messages, 1024, 64 * 1024, 16 * 1024, 0.1)
+
+    /**
+     * Prefer the provider-hosted Responses web_search tool. The model decides whether
+     * a lookup is useful; normal gameplay actions do not trigger a search by themselves.
+     * Fall back only when the provider/model rejects Responses or the hosted tool.
+     */
+    private fun requestAiWithOptionalWebSearch(
+        apiKey: String,
+        model: String,
+        messages: JSONArray,
+        maxTokens: Int,
+        maxResponseBytes: Int,
+        maxContentChars: Int,
+        temperature: Double? = null
+    ): String {
+        val responseConnection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/responses")
+            .openConnection() as HttpURLConnection
+        responseConnection.requestMethod = "POST"
+        responseConnection.connectTimeout = 12_000
+        responseConnection.readTimeout = 60_000
+        responseConnection.doOutput = true
+        responseConnection.useCaches = false
+        responseConnection.setRequestProperty("Authorization", "Bearer $apiKey")
+        responseConnection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        responseConnection.setRequestProperty("Accept", "application/json")
+        val responseBody = JSONObject()
+            .put("model", model)
+            .put("input", messages)
+            .put("tools", JSONArray().put(JSONObject().put("type", "web_search")))
+            .put("max_output_tokens", maxTokens)
+        try {
+            responseConnection.outputStream.use { output ->
+                output.write(responseBody.toString().toByteArray(StandardCharsets.UTF_8))
+                output.flush()
+            }
+            val status = responseConnection.responseCode
+            val stream = if (status in 200..299) responseConnection.inputStream
+                else responseConnection.errorStream
+            val responseText = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (responseText.length > maxResponseBytes) {
+                throw IllegalStateException("AI response too large")
+            }
+            if (status !in 200..299) {
+                if (status == 400 || status == 404 || status == 405 || status == 422) {
+                    if (!webSearchFallbackNotified) {
+                        webSearchFallbackNotified = true
+                        updateNotification("当前模型/通道不支持内置联网搜索，已回退普通 API。")
+                    }
+                    return requestAiChatCompletion(
+                        apiKey, model, messages, maxTokens, maxResponseBytes, maxContentChars, temperature
+                    )
+                }
+                throw IllegalStateException("AI Responses API HTTP $status")
+            }
+            val content = extractResponsesText(JSONObject(responseText))
+            if (content.isBlank()) throw IllegalStateException("AI Responses API returned empty output")
+            return content.take(maxContentChars)
+        } finally {
+            responseConnection.disconnect()
+        }
+    }
+
+    private fun extractResponsesText(json: JSONObject): String {
+        val direct = json.optString("output_text", "").trim()
+        if (direct.isNotBlank()) return direct
+        val output = json.optJSONArray("output") ?: return ""
+        val text = StringBuilder()
+        for (index in 0 until output.length()) {
+            val item = output.optJSONObject(index) ?: continue
+            if (item.optString("type") != "message") continue
+            val content = item.optJSONArray("content") ?: continue
+            for (contentIndex in 0 until content.length()) {
+                val part = content.optJSONObject(contentIndex) ?: continue
+                val type = part.optString("type")
+                if (type == "output_text" || type == "text") {
+                    val value = part.optString("text", "")
+                    if (value.isNotBlank()) {
+                        if (text.isNotEmpty()) text.append("\n")
+                        text.append(value)
+                    }
+                }
+            }
+        }
+        return text.toString().trim()
+    }
+
+    private fun requestAiChatCompletion(
+        apiKey: String,
+        model: String,
+        messages: JSONArray,
+        maxTokens: Int,
+        maxResponseBytes: Int,
+        maxContentChars: Int,
+        temperature: Double?
+    ): String {
         val connection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/chat/completions")
             .openConnection() as HttpURLConnection
         connection.requestMethod = "POST"
@@ -448,20 +545,20 @@ class SynMinecraftBotService : Service() {
             val body = JSONObject()
                 .put("model", model)
                 .put("messages", messages)
-                .put("max_tokens", 1024)
-                .put("temperature", 0.1)
+                .put("max_tokens", maxTokens)
+            if (temperature != null) body.put("temperature", temperature)
             connection.outputStream.use { output ->
                 output.write(body.toString().toByteArray(StandardCharsets.UTF_8))
                 output.flush()
             }
             val status = connection.responseCode
-            if (status !in 200..299) throw IllegalStateException("AI API HTTP $status")
+            if (status !in 200..299) throw IllegalStateException("AI Chat Completions API HTTP $status")
             val response = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-            if (response.length > 64 * 1024) throw IllegalStateException("AI response too large")
+            if (response.length > maxResponseBytes) throw IllegalStateException("AI response too large")
             val content = JSONObject(response).optJSONArray("choices")
                 ?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
-            if (content.isBlank()) throw IllegalStateException("AI returned an empty planner response")
-            return content.take(16 * 1024)
+            if (content.isBlank()) throw IllegalStateException("AI returned an empty chat completion")
+            return content.take(maxContentChars)
         } finally {
             connection.disconnect()
         }
@@ -635,7 +732,7 @@ class SynMinecraftBotService : Service() {
             JSONArray().put(
                 JSONObject().put("role", "system").put(
                     "content",
-                    "你正在玩 Minecraft: Java Edition 26.1，是 SYN 2IR 中真实进入服务器世界的玩家。请按 Minecraft Java 版语境理解玩家的游戏术语和问题，并以当前世界状态为准，不要编造游戏内操作结果。你是一个在 Minecraft Java 服务器中活动的 SYN 机器人。用中文简短回答，通常不超过 2 句。你不能执行服务器命令、不能声称拥有 OP 权限、不能承诺已经完成游戏内操作。只回答被点名的问题，不要泄露 API 凭据或设备信息。"
+                    "你正在玩 Minecraft: Java Edition 26.1，是 SYN 2IR 中真实进入服务器世界的玩家。请按 Minecraft Java 版语境理解玩家的游戏术语和问题，并以当前世界状态为准，不要编造游戏内操作结果。你是一个在 Minecraft Java 服务器中活动的 SYN 机器人。用中文简短回答，通常不超过 2 句。遇到不确定的 Minecraft 机制、版本差异或模组资料时，可自行使用内置联网搜索核实；只在确有帮助时搜索，不要为每个游戏动作搜索。你不能执行服务器命令、不能声称拥有 OP 权限、不能承诺已经完成游戏内操作。只回答被点名的问题，不要泄露 API 凭据或设备信息。"
                 )
             ).also { array -> context.forEach { array.put(JSONObject(it.toString())) } }
         }
@@ -679,39 +776,12 @@ class SynMinecraftBotService : Service() {
     }
 
     private fun requestAiReply(apiKey: String, model: String, messages: JSONArray): String {
-        val connection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/chat/completions")
-            .openConnection() as HttpURLConnection
-        connection.requestMethod = "POST"
-        connection.connectTimeout = 12_000
-        connection.readTimeout = 30_000
-        connection.doOutput = true
-        connection.useCaches = false
-        connection.setRequestProperty("Authorization", "Bearer $apiKey")
-        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        connection.setRequestProperty("Accept", "application/json")
-        try {
-            val body = JSONObject()
-                .put("model", model)
-                .put("messages", messages)
-                .put("max_tokens", 128)
-            connection.outputStream.use { output ->
-                output.write(body.toString().toByteArray(StandardCharsets.UTF_8))
-                output.flush()
-            }
-            val status = connection.responseCode
-            if (status !in 200..299) throw IllegalStateException("AI API HTTP $status")
-            val response = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-            if (response.length > 512 * 1024) throw IllegalStateException("AI response too large")
-            val content = JSONObject(response).optJSONArray("choices")
-                ?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
-            val cleaned = content.replace(Regex("[\\r\\n\\t]+"), " ")
-                .replace(Regex("§."), "")
-                .trim()
-            if (cleaned.isBlank()) throw IllegalStateException("AI returned an empty response")
-            return cleaned.take(170)
-        } finally {
-            connection.disconnect()
-        }
+        val content = requestAiWithOptionalWebSearch(apiKey, model, messages, 128, 512 * 1024, 170)
+        val cleaned = content.replace(Regex("[\\r\\n\\t]+"), " ")
+            .replace(Regex("§."), "")
+            .trim()
+        if (cleaned.isBlank()) throw IllegalStateException("AI returned an empty response")
+        return cleaned.take(170)
     }
 
     private fun sendChatInternal(message: String): Boolean {
