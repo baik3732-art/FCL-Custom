@@ -9,12 +9,16 @@ const {
   installCombatMovement
 } = require('../src/combat-movement')
 
+function vector (x, y, z) {
+  return { x, y, z, offset: (dx, dy, dz) => vector(x + dx, y + dy, z + dz) }
+}
+
 function fakeBot (targetName = 'zombie') {
   const bot = new EventEmitter()
   bot.controlState = { left: false, right: false, jump: false, sprint: true, sneak: false }
   bot.setControlState = (name, value) => { bot.controlState[name] = Boolean(value) }
   bot.entity = {
-    position: { x: 0, y: 64, z: 0 },
+    position: vector(0, 64, 0),
     velocity: { x: 0, y: 0, z: 0 },
     onGround: true,
     yaw: 0,
@@ -31,7 +35,7 @@ function fakeBot (targetName = 'zombie') {
     target: {
       name: targetName,
       type: 'mob',
-      position: { x: 2.4, y: 64, z: 0 }
+      position: vector(2.4, 64, 0)
     },
     meleeAttackRate: { getTicks: () => 12 }
   }
