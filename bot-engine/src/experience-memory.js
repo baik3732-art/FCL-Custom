@@ -15,7 +15,33 @@ function cleanText (value, max = MAX_TEXT) {
 function compactValue (value, max = 1600) {
   try {
     const json = JSON.stringify(value == null ? null : value)
-    return JSON.parse(json.length > max ? json.slice(0, max) : json)
+    if (json.length <= max) return JSON.parse(json)
+    if (value && typeof value === 'object' && Array.isArray(value.cells)) {
+      // Spatial scans can contain hundreds of cells. Preserve bounds and state
+      // counts plus a small non-air sample instead of losing the result entirely
+      // when it exceeds the journal's per-field budget.
+      return {
+        tool: value.tool || 'inspect_area',
+        center: value.center || null,
+        bounds: value.bounds || null,
+        cellCount: Number(value.cellCount) || value.cells.length,
+        counts: value.counts || null,
+        sampledCells: value.cells.filter(cell => cell && cell.state !== 'air').slice(0, 8),
+        truncated: true
+      }
+    }
+    if (Array.isArray(value)) return value.slice(0, 8).map(item => compactValue(item, 180))
+    if (value && typeof value === 'object') {
+      const compact = {}
+      for (const [key, item] of Object.entries(value).slice(0, 16)) {
+        if (Array.isArray(item)) compact[key] = item.slice(0, 8).map(entry => compactValue(entry, 120))
+        else if (typeof item === 'string') compact[key] = item.slice(0, 180)
+        else if (item && typeof item === 'object') compact[key] = compactValue(item, 240)
+        else compact[key] = item
+      }
+      return compact
+    }
+    return null
   } catch (_) {
     return null
   }
