@@ -121,7 +121,21 @@ function createExperienceMemory (filePath) {
     const terms = new Set(normalized.split(/[^a-z0-9_]+/).filter(term => term.length >= 2))
     // Chinese prompts commonly paraphrase a goal. Add overlapping bigrams and
     // trigrams so "帮我建一个下界的传送门" can retrieve "搭建下界传送门".
-    const phrases = normalized.match(/[\u4e00-\u9fff]{2,}/g) || []
+    const phrases = normalized.match(/[\\u4e00-\\u9fff]{2,}/g) || []
+    const aliases = [
+      [/砍树|木头|原木|树木/, ['wood', 'log', 'tree', 'collect']],
+      [/挖矿|矿石|铁矿|煤矿|钻石/, ['mine', 'ore', 'iron', 'coal', 'diamond']],
+      [/僵尸/, ['zombie', 'combat', 'fight']],
+      [/蜘蛛/, ['spider', 'combat', 'fight']],
+      [/末影人|小黑/, ['enderman', 'combat', 'fight']],
+      [/战斗|打怪|攻击|怪物/, ['combat', 'fight', 'kill', 'mob']],
+      [/制作|合成|工具|镐子|剑|盾牌/, ['craft', 'pickaxe', 'sword', 'shield']],
+      [/食物|吃饭|饥饿|羊肉/, ['food', 'eat', 'mutton']],
+      [/洞穴|矿洞|探索/, ['cave', 'explore', 'gather']]
+    ]
+    for (const [pattern, values] of aliases) {
+      if (pattern.test(normalized)) for (const value of values) terms.add(value)
+    }
     for (const phrase of phrases) {
       if (phrase.length <= 4) terms.add(phrase)
       for (let size = 2; size <= 3; size++) {
