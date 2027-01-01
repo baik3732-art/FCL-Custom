@@ -43,6 +43,24 @@ test('planner defaults uncertain plans to experiment mode and accepts targeted i
   })
 })
 
+test('planner accepts bounded area inspection and rejects excessive scan sizes', () => {
+  const parsed = planner.normalizeAutonomousPlan({
+    action: 'plan',
+    goal: '检查传送门候选位置的空间',
+    steps: [{ tool: 'inspect_area', x: 12, y: 64, z: -4 }],
+    reply: ''
+  })
+  assert.deepEqual(parsed.steps[0], {
+    tool: 'inspect_area', x: 12, y: 64, z: -4, radius: 2, verticalRadius: 2
+  })
+  assert.throws(() => planner.normalizeAutonomousPlan({
+    action: 'plan',
+    goal: 'oversized scan',
+    steps: [{ tool: 'inspect_area', x: 0, y: 64, z: 0, radius: 4 }],
+    reply: ''
+  }), /radius must be from 1 to 3/i)
+})
+
 test('planner rejects invalid experiment modes', () => {
   assert.throws(() => planner.normalizeAutonomousPlan({
     action: 'plan', mode: 'guess', goal: 'bad mode',
