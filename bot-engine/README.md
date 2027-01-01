@@ -78,3 +78,12 @@ The bot starts a model decision immediately after spawn and respawn. The model c
 Available capabilities are exposed as general actions (collect blocks, craft, smelt with model-selected fuel in furnaces/blast furnaces/smokers, equip, use any inventory item, move, place, attack mobs, interact, deposit, withdraw, pick up dropped items, fish, eat model-selected food, look and wait). Each action uses the current registry and observed world; the result or failure is emitted back to SYN so the model can re-plan. The plan queue is continuously replenished after a goal completes. Action cancellation, per-action timeouts and entity checks are execution reliability measures, not a fixed survival progression.
 
 This is still an experimental agent capability. Real gameplay quality, long sessions, food acquisition, safe navigation, crafting-table/furnace placement, storage use, server anti-cheat compatibility and device resource use require testing in an authorized Java 26.1 world.
+
+
+## Upstream navigation and recovery reuse (1.3.12.13)
+
+SYN now applies the MIT Mindcraft Pathfinder 2.4.5 recovery patch during CI packaging. The Node engine also adapts the long-travel progress loop, no-progress watchdog, jump/repath recovery and per-target collection timeout patterns from XnUnknown/Minecraft-Agent. Provenance and license notices are in [UPSTREAM_NOTICES.md](UPSTREAM_NOTICES.md).
+
+Long trips no longer fail merely because they exceed one flat 90-second action window. The navigation helper scales the deadline with distance, watches actual distance progress, refreshes the current goal once after a prolonged stall, and fails with a concrete reason only after recovery makes no progress. The collection executor works target-by-target so an unreachable log is skipped rather than blocking the entire collection request. The global Pathfinder profile enables sprint, parkour and door use but keeps terrain digging disabled by default; only an individual model-selected action can opt into digging.
+
+These changes still require play testing on an authorized Java 26.1 server and the target Android device.
