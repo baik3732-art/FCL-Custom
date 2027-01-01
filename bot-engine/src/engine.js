@@ -1572,8 +1572,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         attempts: explorationIndex
       } : { target: null, attempts: explorationIndex }
     }
-    snapshot.combatKnowledge = combatKnowledge.retrieveCombatKnowledge(snapshot)
-    return snapshot
+    const retrievedCombatKnowledge = combatKnowledge.retrieveCombatKnowledge(snapshot)
+    // Put the compact knowledge block first so Android's bounded planner prompt cannot truncate it.
+    return { combatKnowledge: retrievedCombatKnowledge, ...snapshot }
   }
   return { applyPlannerResponse, attackPlayer, beginPlannerRequest, connect, disconnect, sendChat, setDisplayName, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
 }
