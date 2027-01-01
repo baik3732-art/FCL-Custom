@@ -167,11 +167,15 @@ function installCombatMovement (bot, { onEvent = () => {} } = {}) {
         else {
           setControl('left', false)
           setControl('right', false)
-          return
         }
       }
-      setControl('left', strafeDirection < 0)
-      setControl('right', strafeDirection > 0)
+      if (hasSafeLateralStep(strafeDirection)) {
+        setControl('left', strafeDirection < 0)
+        setControl('right', strafeDirection > 0)
+      } else {
+        setControl('left', false)
+        setControl('right', false)
+      }
     } else {
       setControl('left', false)
       setControl('right', false)
