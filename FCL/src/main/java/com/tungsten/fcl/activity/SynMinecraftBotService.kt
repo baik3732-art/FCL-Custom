@@ -513,6 +513,7 @@ class SynMinecraftBotService : Service() {
         val maxTurns = 16
         var executedToolCalls = 0
         var knowledgeSearchCalls = 0
+        var legacyPlanCorrections = 0
 
         repeat(maxTurns) {
             if (requestId != plannerRequestSequence.get() || stopRequested) return ""
@@ -592,6 +593,31 @@ class SynMinecraftBotService : Service() {
                 if (assistantText.isBlank()) {
                     val refusal = message.optString("refusal", "")
                     throw IllegalStateException(refusal.ifBlank { "模型返回空内容，也没有调用 Minecraft 工具。" })
+                }
+                val legacy = if (assistantText.startsWith("{")) {
+                    runCatching { JSONObject(assistantText) }.getOrNull()
+                } else null
+                when (legacy?.optString("action")) {
+                    "plan" -> {
+                        if (legacyPlanCorrections >= 1) {
+                            throw IllegalStateException(
+                                "模型连续输出旧版 JSON 计划而没有调用原生 Minecraft function tools。当前模型或 API 分组可能没有正确执行工具调用。请更换支持 Function Calling 的模型。"
+                            )
+                        }
+                        legacyPlanCorrections++
+                        messages.put(JSONObject().put("role", "assistant").put("content", assistantText))
+                        messages.put(
+                            JSONObject()
+                                .put("role", "user")
+                                .put("content", "你刚才输出的是旧版 JSON 计划，SYN 不会把它当成已执行的动作。本轮必须通过已提供的 Minecraft function tools 选择并调用一个实际动作；如果没有有用动作，再用自然语言回复。")
+                        )
+                        return@repeat
+                    }
+                    "reply", "clarify" -> {
+                        val reply = legacy.optString("reply", "").trim()
+                        if (reply.isNotBlank()) return reply.take(220)
+                    }
+                    "stop" -> return "已停止当前工作。"
                 }
                 return assistantText.replace(Regex("[\\r\\n]+"), " ").trim().take(220)
             }
