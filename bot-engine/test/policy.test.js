@@ -89,6 +89,7 @@ test('pathfinder uses only curated common blocks for safe one-block scaffolding'
 test('PVE only targets known hostile mob entities', () => {
   assert.equal(policy.isHostileMob({ type: 'mob', name: 'zombie' }), true)
   assert.equal(policy.isHostileMob({ type: 'mob', name: 'creeper' }), true)
+  assert.equal(policy.isHostileMob({ type: 'mob', name: 'spider' }), true)
   assert.equal(policy.isHostileMob({ type: 'mob', name: 'cow' }), false)
   assert.equal(policy.isHostileMob({ type: 'player', name: 'Alex' }), false)
   assert.equal(policy.isHostileMob({ type: 'mob', name: 'unknown_new_mob' }), false)
