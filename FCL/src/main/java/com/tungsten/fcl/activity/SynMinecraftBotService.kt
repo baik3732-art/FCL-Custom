@@ -69,6 +69,9 @@ class SynMinecraftBotService : Service() {
     private val connecting = AtomicBoolean(false)
     // Dispatch planner requests immediately; sequence IDs protect against stale results.
     private val plannerRequestSequence = AtomicLong(0L)
+    // Only duplicate idle watchdog ticks are coalesced. Urgent combat and player
+    // events bypass this flag and can interrupt the current decision immediately.
+    private val periodicPlannerRequestActive = AtomicBoolean(false)
     private val playerContexts = LinkedHashMap<String, MutableList<JSONObject>>()
     @Volatile private var clientSession: ClientSession? = null
     @Volatile private var nodeClient: SynMinecraftBotNodeClient? = null
@@ -291,7 +294,8 @@ class SynMinecraftBotService : Service() {
                 requestAiPlanner(
                     "SYN自主决策",
                     "你现在需要作为独立 Minecraft 玩家继续自主发展。触发原因：$reason。$feedback 请基于真实状态决定当前最值得做的目标，返回 action=plan 和一组连贯动作；不要套用固定开局，不要默认一定砍树或挖矿。完成当前目标后还要根据新状态继续规划。最新观察：${observation.toString().take(9000)}。",
-                    config
+                    config,
+                    periodicReview = reason == "periodic_world_review"
                 )
             }
             "nickname_proposed" -> handleNodeNickname(event)
@@ -370,8 +374,10 @@ class SynMinecraftBotService : Service() {
     private fun requestAiPlanner(
         player: String,
         prompt: String,
-        config: SynMinecraftBotPolicy.ConnectionConfig
+        config: SynMinecraftBotPolicy.ConnectionConfig,
+        periodicReview: Boolean = false
     ) {
+        if (periodicReview && !periodicPlannerRequestActive.compareAndSet(false, true)) return
         val requestId = plannerRequestSequence.incrementAndGet()
         scope.launch {
             try {
@@ -439,6 +445,7 @@ class SynMinecraftBotService : Service() {
                 node.request("validate_planner_response", JSONObject().put("raw", raw), 10_000L)
             }.exceptionOrNull()
             if (validationError != null) {
+                if (requestId != plannerRequestSequence.get()) return@launch
                 updateNotification("AI 已回复，正在修正计划格式…")
                 val repairMessages = JSONArray(messages.toString())
                     .put(JSONObject().put("role", "assistant").put("content", raw.take(8_000)))
@@ -459,6 +466,7 @@ class SynMinecraftBotService : Service() {
                         updateNotification("AI 计划修正请求失败：$detail".take(140))
                         return@launch
                     }
+                if (requestId != plannerRequestSequence.get()) return@launch
                 validationError = runCatching {
                     node.request("validate_planner_response", JSONObject().put("raw", raw), 10_000L)
                 }.exceptionOrNull()
@@ -503,6 +511,8 @@ class SynMinecraftBotService : Service() {
                 if (requestId == plannerRequestSequence.get() && !stopRequested) {
                     updateNotification("自主规划异常：" + (error.message ?: "未知错误"))
                 }
+            } finally {
+                if (periodicReview) periodicPlannerRequestActive.set(false)
             }
         }
     }
