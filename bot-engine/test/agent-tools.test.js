@@ -74,7 +74,7 @@ test('eat tool accepts a model-selected modded food without a vanilla food white
 
 
 test('use tool equips and activates an AI-selected inventory item, then releases it', async () => {
-  const selected = { name: 'minecraft:ender_pearl', type: 368, count: 2 }
+  const selected = { name: 'ender_pearl', type: 368, count: 2 }
   let equipped = null
   let activated = false
   let deactivated = false
