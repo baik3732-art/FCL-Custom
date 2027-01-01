@@ -1008,11 +1008,24 @@ function countNearbyZombies (engine) {
 }
 
 async function runPressureCombatBenchmark (engine, events = []) {
-  const before = engine.status()
+  let before = engine.status()
   assert.ok(before.position, 'The bot must have a live position before the pressure combat benchmark.')
   rcon('kill', '@e[type=minecraft:zombie]')
   rcon('difficulty', 'hard')
   rcon('time', 'set', 'midnight')
+  rcon('item', 'replace', 'entity', USERNAME, 'weapon.mainhand', 'with', 'minecraft:iron_sword')
+  rcon('item', 'replace', 'entity', USERNAME, 'weapon.offhand', 'with', 'minecraft:shield')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.head', 'with', 'minecraft:iron_helmet')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.chest', 'with', 'minecraft:iron_chestplate')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.legs', 'with', 'minecraft:iron_leggings')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.feet', 'with', 'minecraft:iron_boots')
+  rcon('give', USERNAME, 'minecraft:cooked_beef', '8')
+  await waitUntil(() => {
+    const equipment = engine.status().equipment || []
+    return equipment.includes('iron_sword') && equipment.includes('shield') &&
+      equipment.includes('iron_helmet') && equipment.includes('iron_chestplate')
+  }, 'iron sword, shield and armor to be equipped for pressure combat', 5000)
+  before = engine.status()
 
   const p = before.position
   const spawns = [
@@ -1117,6 +1130,8 @@ async function runPressureCombatBenchmark (engine, events = []) {
     damageTakenHearts: Number((healthLost / 2).toFixed(1)),
     incomingDamagePackets: Math.max(0, damagePacketsAfter - damagePacketsBefore),
     incomingDamageSources: incomingEvents.map(event => event.sourceName || 'unknown'),
+    startingEquipment: before.equipment || [],
+    reflexEvents: events.filter(event => event.at >= startedAt && String(event.type || '').startsWith('reflex_')).slice(-40),
     enemiesRemaining: remainingZombies,
     attackAttempts: attempts,
     pathLengthBlocks: Number(pathLength.toFixed(2)),
