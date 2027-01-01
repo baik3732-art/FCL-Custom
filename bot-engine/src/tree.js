@@ -1,6 +1,5 @@
 'use strict'
 const SOIL = new Set(['grass_block','dirt','podzol','coarse_dirt','rooted_dirt','mycelium','moss_block','mud','muddy_mangrove_roots','sand','red_sand','snow_block','netherrack','soul_sand','soul_soil','crimson_nylium','warped_nylium'])
-const HAZARDS = new Set(['water','flowing_water','lava','flowing_lava','fire','soul_fire','cactus','sweet_berry_bush','powder_snow'])
 function isNaturalLogName(name){const n=String(name||'').toLowerCase();return /_(?:log|stem|hyphae)$/.test(n)&&!n.startsWith('stripped_')}
 function family(name){return String(name||'').replace(/_(?:log|stem|hyphae)$/,'')}
 function key(p){return Math.floor(p.x)+','+Math.floor(p.y)+','+Math.floor(p.z)}
