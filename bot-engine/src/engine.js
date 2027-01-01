@@ -50,6 +50,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let lastScaffoldingGatherAt = 0
   let lastAiDecisionAt = 0
   let latestPlannerRequestId = 0
+  const urgentReplanReasons = new Set()
   let lastWoodScan = 0
   let woodCollectedThisMission = 0
   let pendingWoodTree = null
@@ -245,13 +246,18 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   function requestUrgentReplan (reason) {
     if (!bot || !bot.entity || autonomousPaused) return false
-    const now = Date.now()
+    const key = String(reason || 'world_update')
+    if (urgentReplanReasons.has(key)) {
+      emitThrottled('urgent_replan_deduplicated', { reason: key })
+      return false
+    }
+    urgentReplanReasons.add(key)
     autonomousSteps = []
     autonomousGoal = ''
     pendingAutonomousPlan = null
     if (autonomousStepBusy) interruptAutonomousAction()
-    lastAiDecisionAt = now
-    emit('ai_decision_request', { reason, observation: status() })
+    lastAiDecisionAt = Date.now()
+    emit('ai_decision_request', { reason: key, observation: status() })
     return true
   }
 
@@ -288,6 +294,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       pendingRetaliation = null
       knockbackAssessment = null
       lastKnockback = null
+      urgentReplanReasons.clear()
       combatDecisionPendingUntil = 0
       combatPlanUntil = 0
       // Keep Mineflayer's normal physics active so server-authored velocity impulses
@@ -390,6 +397,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       pendingRetaliation = null
       knockbackAssessment = null
       lastKnockback = null
+      urgentReplanReasons.clear()
       combatDecisionPendingUntil = 0
       combatPlanUntil = 0
       autonomousSteps = []
@@ -1216,6 +1224,21 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     try {
       // Retaliation to a verified mob damage source takes priority over normal work.
       if (await retaliateFromConfirmedAttacker()) return
+      if (Number.isFinite(bot.health) && bot.health > 8) {
+        urgentReplanReasons.delete('critical_health')
+        urgentReplanReasons.delete('critical_health_no_home')
+      }
+      if (Number.isFinite(bot.food) && bot.food > 12) {
+        urgentReplanReasons.delete('food_critical')
+        urgentReplanReasons.delete('food_critical_no_food_in_inventory')
+      } else if (bot.inventory.items().some(item => policy.FOOD_ITEMS.has(item.name))) {
+        urgentReplanReasons.delete('food_critical_no_food_in_inventory')
+      }
+      const currentThreat = nearestHostile()
+      if (!currentThreat) {
+        urgentReplanReasons.delete('nearby_hostile_mob')
+        urgentReplanReasons.delete('retreat_from_threat')
+      }
       const awaitingCombatChoice = Date.now() < combatDecisionPendingUntil || Date.now() < combatPlanUntil
       if (!awaitingCombatChoice) {
         const threat = nearestHostile()
@@ -1389,6 +1412,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (!isCurrentRequest()) return discardStaleResponse()
     let plan = validatePlannerResponse(raw)
     if (plan.action === 'plan') {
+      urgentReplanReasons.clear()
       const nextPlan = { goal: plan.goal, steps: plan.steps }
       if (autonomousStepBusy) {
         // Keep proximity auto-defence from overriding the model's combat choice
