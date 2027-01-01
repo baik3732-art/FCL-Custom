@@ -8,6 +8,7 @@ const { installMindcraftReflexes } = require('./mindcraft-reflexes')
 const combatKnowledge = require('./combat-knowledge')
 const { createExperienceMemory } = require('./experience-memory')
 const nativeTools = require('./native-tools')
+const { attachCombatPacketListeners } = require('./combat-network')
 const { NativeToolStallGuard } = require('./native-tool-stall-guard')
 
 const LOOP_MS = 1000
@@ -47,6 +48,13 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let pendingDamageSource = null
   let knockbackAssessment = null
   let lastKnockback = null
+  let detachCombatPacketListeners = null
+  let combatNetworkStats = {
+    damageEventCount: 0,
+    velocityPacketCount: 0,
+    lastDamagePacket: null,
+    lastVelocityPacket: null
+  }
   let combatDecisionPendingUntil = 0
   let lastHuntScan = 0
   let lastScaffoldingGatherAt = 0
@@ -324,6 +332,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   function requestUrgentReplan (reason) {
     if (!bot || !bot.entity || autonomousPaused) return false
     const key = String(reason || 'world_update')
+    if (Date.now() < combatDecisionPendingUntil) {
+      urgentReplanReasons.add(key)
+      emitThrottled('urgent_replan_deferred', { reason: key })
+      return false
+    }
     if (urgentReplanReasons.has(key)) {
       emitThrottled('urgent_replan_deduplicated', { reason: key })
       return false
@@ -374,6 +387,52 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       lastKnockback = null
       urgentReplanReasons.clear()
       combatDecisionPendingUntil = 0
+      combatNetworkStats = {
+        damageEventCount: 0,
+        velocityPacketCount: 0,
+        lastDamagePacket: null,
+        lastVelocityPacket: null
+      }
+      if (detachCombatPacketListeners) detachCombatPacketListeners()
+      detachCombatPacketListeners = attachCombatPacketListeners(bot, {
+        onDamage: damage => {
+          combatNetworkStats.damageEventCount++
+          const packetSummary = {
+            receivedAt: damage.receivedAt,
+            victimEntityId: damage.victimEntityId,
+            sourceTypeId: damage.sourceTypeId,
+            sourceCauseEntityId: damage.sourceCauseEntityId,
+            sourceDirectEntityId: damage.sourceDirectEntityId,
+            sourceEntityId: damage.sourceEntityId,
+            sourceName: damage.sourceName,
+            sourceResolved: damage.sourceResolved,
+            sourcePosition: damage.sourcePosition
+          }
+          combatNetworkStats.lastDamagePacket = packetSummary
+          pendingDamageSource = damage
+          // The following supervisor tick must not replace this hit-specific
+          // decision with a duplicate generic nearby-hostile request.
+          urgentReplanReasons.add('nearby_hostile_mob')
+          if (Number.isFinite(bot.health) && bot.health <= 8) urgentReplanReasons.add('critical_health')
+          emit('damage_packet_received', packetSummary)
+          emit('threat_detected', {
+            target: damage.sourceName,
+            targetType: damage.sourceEntity ? (damage.sourceEntity.type || 'entity') : 'unknown',
+            targetId: damage.sourceEntityId,
+            sourceVerified: damage.sourceResolved,
+            damageTypeId: damage.sourceTypeId
+          })
+          void observeConfirmedDamageSource().catch(error => {
+            emit('knockback_assessment_error', {
+              message: String(error && error.message || error).slice(0, 180)
+            })
+          })
+        },
+        onVelocity: update => {
+          combatNetworkStats.velocityPacketCount++
+          combatNetworkStats.lastVelocityPacket = update
+        }
+      })
       // Keep Mineflayer's normal physics active so server-authored velocity impulses
       // are simulated instead of being overwritten by the agent's movement controls.
       bot.physicsEnabled = true
@@ -454,27 +513,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         void restoreSuspendedMission('home_reached', { home: reachedHome })
       }
     })
-    // Mineflayer 4.39.1 emits entityHurt(victim, source) from damage_event.
-    // Capture the server-reported source even when it is an unknown/modded mob
-    // or projectile. This is evidence for the model, not permission to retaliate.
-    bot.on('entityHurt', (hurtEntity, source) => {
-      if (hurtEntity !== bot.entity || !source || !source.position) return
-      pendingDamageSource = source
-      emit('threat_detected', {
-        target: String(source.name || source.username || source.displayName || source.type || 'unknown'),
-        targetType: source.type || 'unknown',
-        targetId: source.id == null ? null : source.id,
-        sourceVerified: true
-      })
-      // Start sampling immediately on the hit event; do not wait for the 1-second
-      // supervisor interval or the initial velocity/displacement may already be gone.
-      void observeConfirmedDamageSource().catch(error => {
-        emit('knockback_assessment_error', {
-          message: String(error && error.message || error).slice(0, 180)
-        })
-      })
-    })
-
     bot.on('respawn', () => {
       if (!bot || !bot.entity) return
       pendingDamageSource = null
@@ -492,6 +530,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.on('kicked', reason => emit('kicked', { reason: String(reason).slice(0, 300) }))
     bot.on('error', error => emit('error', { message: String(error && error.message || error).slice(0, 300) }))
     bot.on('end', reason => {
+      if (detachCombatPacketListeners) {
+        detachCombatPacketListeners()
+        detachCombatPacketListeners = null
+      }
       stopLoop()
       if (stuckMonitor) {
         stuckMonitor.stop()
@@ -651,10 +693,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   async function observeConfirmedDamageSource () {
     if (knockbackAssessment) return true
-    const attacker = pendingDamageSource
+    const damage = pendingDamageSource
     pendingDamageSource = null
-    if (!bot || !attacker || !attacker.position) return false
+    if (!bot || !damage) return false
 
+    const attacker = damage.sourceEntity || null
     const current = bot
     // Stop active pathfinding/combat commands so they cannot immediately cancel
     // or mask the server's knockback. Do not inject any client-side movement.
@@ -667,12 +710,19 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
     const position = current.entity.position
     const velocity = current.entity.velocity
+    const velocityPacketCountAtStart = combatNetworkStats.velocityPacketCount
     const assessment = {
       startedAt: Date.now(),
-      attacker: String(attacker.name || 'unknown'),
-      attackerId: attacker.id == null ? null : attacker.id,
+      attacker: damage.sourceName || 'unknown damage source',
+      attackerId: damage.sourceEntityId == null ? null : damage.sourceEntityId,
+      sourceTypeId: damage.sourceTypeId,
+      sourceCauseEntityId: damage.sourceCauseEntityId,
+      sourceDirectEntityId: damage.sourceDirectEntityId,
+      sourceResolved: Boolean(damage.sourceResolved),
+      damagePacketReceivedAt: damage.receivedAt,
       startPosition: position ? { x: position.x, y: position.y, z: position.z } : null,
       startVelocity: velocity ? { x: velocity.x, y: velocity.y, z: velocity.z } : null,
+      velocityPacketCountAtStart,
       physicsTicks: 0,
       peakVelocity: { x: 0, y: 0, z: 0 },
       peakHorizontalSpeed: 0
@@ -722,8 +772,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const finalVelocity = current.entity.velocity
       ? { x: current.entity.velocity.x, y: current.entity.velocity.y, z: current.entity.velocity.z }
       : null
-    const attackerVisible = attacker.id != null && current.entities[attacker.id] === attacker
-    const attackerDistance = attacker.position && current.entity.position
+    const attackerVisible = Boolean(
+      attacker && attacker.id != null && current.entities[attacker.id] === attacker
+    )
+    const attackerDistance = attacker && attacker.position && current.entity.position &&
+      typeof attacker.position.distanceTo === 'function'
       ? Number(attacker.position.distanceTo(current.entity.position).toFixed(2))
       : null
     lastKnockback = {
@@ -735,20 +788,29 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         assessment.physicsTicks
       ),
       attacker: assessment.attacker,
+      attackerId: assessment.attackerId,
+      sourceTypeId: assessment.sourceTypeId,
+      sourceCauseEntityId: assessment.sourceCauseEntityId,
+      sourceDirectEntityId: assessment.sourceDirectEntityId,
+      sourceResolved: assessment.sourceResolved,
       attackerVisible,
       attackerDistance,
+      damagePacketReceivedAt: assessment.damagePacketReceivedAt,
+      velocityPacketsDuringSample: Math.max(0, combatNetworkStats.velocityPacketCount - assessment.velocityPacketCountAtStart),
+      latestVelocityPacket: combatNetworkStats.lastVelocityPacket,
       observedAt: Date.now(),
       physicsEnabled: current.physicsEnabled !== false
     }
 
-    // Do not decide attack versus retreat locally. Keep the verified hit and
-    // measured knockback as evidence; the autonomous planner chooses the response.
+    // Do not decide attack versus retreat locally. Keep the verified hit,
+    // packet path and measured movement as evidence for the model.
     emit('damage_source_observed', {
       target: assessment.attacker,
       distance: attackerDistance,
       attackerVisible,
       health: current.health,
-      sourceVerified: true
+      damagePacketVerified: true,
+      sourceResolved: assessment.sourceResolved
     })
 
     lastAiDecisionAt = Date.now()
@@ -1295,6 +1357,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     await cancelMining()
     await stopCombat()
     if (bot) {
+      if (detachCombatPacketListeners) {
+        detachCombatPacketListeners()
+        detachCombatPacketListeners = null
+      }
       const current = bot
       bot = null
       try { current.quit(String(reason).slice(0, 120)) } catch (_) {}
@@ -1604,6 +1670,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         onFire: Boolean(current.entity && current.entity.isOnFire)
       } : null,
       lastKnockback,
+      combatNetwork: {
+        damageEventCount: combatNetworkStats.damageEventCount,
+        velocityPacketCount: combatNetworkStats.velocityPacketCount,
+        lastDamagePacket: combatNetworkStats.lastDamagePacket,
+        lastVelocityPacket: combatNetworkStats.lastVelocityPacket
+      },
       world: current ? {
         timeOfDay: current.time && Number.isFinite(current.time.timeOfDay) ? current.time.timeOfDay : null,
         day: current.time && Number.isFinite(current.time.day) ? current.time.day : null,
