@@ -153,6 +153,8 @@ function executeAgentStep (bot, step, options = {}) {
       return fishForFood(bot, step, signal)
     case 'eat':
       return eatFood(bot, step, signal)
+    case 'inspect_area':
+      return inspectArea(bot, step, signal)
     case 'look':
       return lookAt(bot, step, signal)
     case 'wait':
@@ -573,6 +575,76 @@ async function eatFood (bot, step, signal) {
     try { bot.deactivateItem() } catch (_) {}
   }), signal)
   return { tool: 'eat', item: food.name, food: bot.food }
+}
+
+function inspectArea (bot, step, signal) {
+  const x = integerCoordinate(step.x)
+  const y = integerCoordinate(step.y)
+  const z = integerCoordinate(step.z)
+  const radius = step.radius == null ? 2 : Number(step.radius)
+  const verticalRadius = step.verticalRadius == null ? 2 : Number(step.verticalRadius)
+  if (!Number.isInteger(radius) || radius < 1 || radius > 3) {
+    throw new Error('inspect_area.radius must be from 1 to 3.')
+  }
+  if (!Number.isInteger(verticalRadius) || verticalRadius < 1 || verticalRadius > 2) {
+    throw new Error('inspect_area.verticalRadius must be from 1 to 2.')
+  }
+  if (y - verticalRadius < -64 || y + verticalRadius > 320) {
+    throw new Error('The requested inspection area is outside the supported world height.')
+  }
+  const center = new bot.entity.position.constructor(x, y, z)
+  if (center.distanceTo(bot.entity.position) > 16) {
+    throw new Error('Move closer before inspecting this area.')
+  }
+
+  const airNames = new Set(['air', 'cave_air', 'void_air', 'structure_void'])
+  const liquidNames = new Set(['water', 'flowing_water', 'lava', 'flowing_lava'])
+  const hazardNames = new Set([
+    'fire', 'soul_fire', 'magma_block', 'cactus', 'sweet_berry_bush',
+    'powder_snow', 'pointed_dripstone'
+  ])
+  const counts = { air: 0, solid: 0, passable: 0, liquid: 0, hazard: 0, unknown: 0, other: 0 }
+  const cells = []
+  for (let cy = y - verticalRadius; cy <= y + verticalRadius; cy++) {
+    for (let cz = z - radius; cz <= z + radius; cz++) {
+      for (let cx = x - radius; cx <= x + radius; cx++) {
+        if (signal && signal.aborted) throw new Error('Action cancelled.')
+        const block = bot.blockAt(new center.constructor(cx, cy, cz), false)
+        let state = 'unknown'
+        if (block) {
+          if (airNames.has(block.name)) state = 'air'
+          else if (liquidNames.has(block.name)) state = 'liquid'
+          else if (hazardNames.has(block.name)) state = 'hazard'
+          else if (block.boundingBox === 'block') state = 'solid'
+          else if (block.boundingBox === 'empty') state = 'passable'
+          else state = 'other'
+        }
+        counts[state]++
+        cells.push({
+          x: cx,
+          y: cy,
+          z: cz,
+          name: block ? block.name : null,
+          state,
+          boundingBox: block ? block.boundingBox || null : null
+        })
+      }
+    }
+  }
+
+  return {
+    tool: 'inspect_area',
+    center: { x, y, z },
+    radius,
+    verticalRadius,
+    bounds: {
+      min: { x: x - radius, y: y - verticalRadius, z: z - radius },
+      max: { x: x + radius, y: y + verticalRadius, z: z + radius }
+    },
+    cellCount: cells.length,
+    counts,
+    cells
+  }
 }
 
 async function lookAt (bot, step, signal) {
