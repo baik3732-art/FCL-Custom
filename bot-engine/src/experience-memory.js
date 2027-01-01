@@ -77,8 +77,25 @@ function createExperienceMemory (filePath) {
     return saved
   }
 
+  function searchTerms (value) {
+    const normalized = cleanText(value, 180).toLowerCase()
+    const terms = new Set(normalized.split(/[^a-z0-9_]+/).filter(term => term.length >= 2))
+    // Chinese prompts commonly paraphrase a goal. Add overlapping bigrams and
+    // trigrams so "帮我建一个下界的传送门" can retrieve "搭建下界传送门".
+    const phrases = normalized.match(/[\u4e00-\u9fff]{2,}/g) || []
+    for (const phrase of phrases) {
+      if (phrase.length <= 4) terms.add(phrase)
+      for (let size = 2; size <= 3; size++) {
+        for (let index = 0; index + size <= phrase.length; index++) {
+          terms.add(phrase.slice(index, index + size))
+        }
+      }
+    }
+    return [...terms]
+  }
+
   function context (query = '', limit = 6) {
-    const terms = cleanText(query, 180).toLowerCase().split(/[^a-z0-9_:\u4e00-\u9fff]+/).filter(term => term.length >= 2)
+    const terms = searchTerms(query)
     const ranked = records.map((entry, index) => {
       const haystack = [
         entry.goal,
@@ -87,7 +104,8 @@ function createExperienceMemory (filePath) {
         ...(entry.step && Array.isArray(entry.step.blocks) ? entry.step.blocks : []),
         entry.error
       ].join(' ').toLowerCase()
-      const score = terms.reduce((sum, term) => sum + (haystack.includes(term) ? 1 : 0), 0)
+      const haystackTerms = new Set(searchTerms(haystack))
+      const score = terms.reduce((sum, term) => sum + (haystackTerms.has(term) ? 1 : 0), 0)
       return { entry, score, index }
     }).sort((a, b) => b.score - a.score || b.index - a.index)
     const selected = ranked.slice(0, Math.max(1, Math.min(10, Number(limit) || 6))).map(value => value.entry)
