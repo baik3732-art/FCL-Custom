@@ -1,0 +1,136 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { EventEmitter } = require('node:events')
+const {
+  attackCooldownTicks,
+  canJumpCrit,
+  installCombatMovement
+} = require('../src/combat-movement')
+
+function fakeBot (targetName = 'zombie') {
+  const bot = new EventEmitter()
+  bot.controlState = { left: false, right: false, jump: false, sprint: true, sneak: false }
+  bot.setControlState = (name, value) => { bot.controlState[name] = Boolean(value) }
+  bot.entity = {
+    position: { x: 0, y: 64, z: 0 },
+    velocity: { x: 0, y: 0, z: 0 },
+    onGround: true,
+    isInWater: false,
+    isInLava: false,
+    isInWeb: false,
+    isOnLadder: false,
+    vehicle: null
+  }
+  bot.heldItem = { name: 'iron_sword' }
+  bot.pvp = {
+    attackRange: 3,
+    target: {
+      name: targetName,
+      type: 'mob',
+      position: { x: 2.4, y: 64, z: 0 }
+    },
+    meleeAttackRate: { getTicks: () => 12 }
+  }
+  return bot
+}
+
+test('weapon cooldown follows the Mineflayer PVP attack-speed table', () => {
+  assert.equal(attackCooldownTicks('iron_sword'), 12)
+  assert.equal(attackCooldownTicks('diamond_axe'), 20)
+  assert.equal(attackCooldownTicks('minecraft:iron_axe'), 22)
+  assert.equal(attackCooldownTicks(''), 5)
+})
+
+test('critical jump starts late enough to reach descent at the scheduled full-cooldown hit', () => {
+  const bot = fakeBot()
+  const events = []
+  const controller = installCombatMovement(bot, { onEvent: event => events.push(event) })
+  const ticks = bot.pvp.meleeAttackRate.getTicks(bot)
+  assert.equal(ticks, 12)
+
+  bot.emit('physicsTick')
+  bot.emit('physicsTick')
+  assert.equal(bot.controlState.jump, false)
+  bot.emit('physicsTick')
+  assert.equal(bot.controlState.jump, true)
+  assert.equal(bot.controlState.sprint, false)
+
+  bot.emit('physicsTick')
+  assert.equal(bot.controlState.jump, false)
+  for (let i = 0; i < 8; i++) bot.emit('physicsTick')
+  bot.entity.onGround = false
+  bot.entity.velocity.y = -0.18
+  bot.emit('attackedTarget')
+
+  const estimate = events.find(event => event.type === 'combat_crit_window_estimated')
+  assert.ok(estimate)
+  assert.equal(estimate.likelyCriticalWindow, true)
+  assert.equal(estimate.cooldownTicks, undefined)
+  controller.stop()
+})
+
+test('critical jumps are skipped in water, lava and while airborne', () => {
+  for (const patch of [
+    { isInWater: true },
+    { isInLava: true },
+    { onGround: false }
+  ]) {
+    const bot = fakeBot()
+    Object.assign(bot.entity, patch)
+    const controller = installCombatMovement(bot)
+    bot.pvp.meleeAttackRate.getTicks(bot)
+    for (let i = 0; i < 5; i++) bot.emit('physicsTick')
+    assert.equal(bot.controlState.jump, false)
+    controller.stop()
+  }
+})
+
+test('strafe alternates sides around ordinary targets but avoids creepers', () => {
+  const bot = fakeBot('zombie')
+  const controller = installCombatMovement(bot)
+  for (let i = 0; i < 8; i++) bot.emit('physicsTick')
+  assert.equal(bot.controlState.right, true)
+  assert.equal(bot.controlState.left, false)
+  bot.emit('physicsTick')
+  assert.equal(bot.controlState.left, true)
+  assert.equal(bot.controlState.right, false)
+  controller.stop()
+  assert.equal(bot.controlState.left, false)
+  assert.equal(bot.controlState.right, false)
+
+  const creeperBot = fakeBot('creeper')
+  const creeperController = installCombatMovement(creeperBot)
+  for (let i = 0; i < 10; i++) creeperBot.emit('physicsTick')
+  assert.equal(creeperBot.controlState.left, false)
+  assert.equal(creeperBot.controlState.right, false)
+  creeperController.stop()
+})
+
+test('controller restores the original attack timing solver on stop', () => {
+  const bot = fakeBot()
+  const original = bot.pvp.meleeAttackRate
+  const controller = installCombatMovement(bot)
+  assert.notEqual(bot.pvp.meleeAttackRate, original)
+  controller.stop()
+  assert.equal(bot.pvp.meleeAttackRate, original)
+})
+
+test('critical eligibility rejects water, lava, webs, ladders and vehicles', () => {
+  const bot = fakeBot()
+  assert.equal(canJumpCrit(bot), true)
+  for (const patch of [
+    { isInWater: true },
+    { isInLava: true },
+    { isInWeb: true },
+    { isOnLadder: true },
+    { vehicle: {} }
+  ]) {
+    Object.assign(bot.entity, patch)
+    assert.equal(canJumpCrit(bot), false)
+    Object.assign(bot.entity, {
+      isInWater: false, isInLava: false, isInWeb: false, isOnLadder: false, vehicle: null
+    })
+  }
+})
