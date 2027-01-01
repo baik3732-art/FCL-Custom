@@ -97,3 +97,35 @@ test('stuck monitor uses a jump pulse then reissues the same dynamic goal', () =
   monitor.stop()
   assert.equal(controls().jump, false)
 })
+
+
+test('outward search checks four distinct spokes from its original position', async () => {
+  const { searchOutward } = require('../src/navigation')
+  const position = { x: 0, y: 64, z: 0 }
+  const visited = []
+  let activeGoal = null
+  const bot = {
+    entity: { position },
+    pathfinder: {
+      goal: null,
+      setGoal (goal) {
+        activeGoal = goal
+        bot.pathfinder.goal = goal
+        if (goal) {
+          visited.push([goal.x, goal.z])
+          position.x = goal.x
+          position.z = goal.z
+        }
+      },
+      isMoving: () => Boolean(activeGoal)
+    },
+    clearControlStates: () => {}
+  }
+  const found = await searchOutward(bot, () => false, {
+    legs: [[1, 0], [-1, 0], [0, 1], [0, -1]],
+    legDistance: 28,
+    legTimeoutMs: 40
+  })
+  assert.equal(found, false)
+  assert.deepEqual(visited, [[28, 0], [-28, 0], [0, 28], [0, -28]])
+})
