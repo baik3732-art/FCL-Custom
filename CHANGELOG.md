@@ -1,3 +1,23 @@
+## [1.3.12.11] - 2027-01-01
+
+### 中文
+- 修复 AI 采集计划的半径参数容错：将异常半径限制到 4–96，缺失或无效值回退为 48，避免单个参数使整份计划失效。
+- 增强初期武器与战斗决策知识；自动防御和模型攻击前会优先装备背包中等级最高的近战武器。
+- 将普通蜘蛛纳入敌对生物识别。
+- 修复受击后立即重新寻路可能掩盖击退的问题：受击事件当下暂停主动追击，保留 Mineflayer 正常物理模拟，采样真实速度与位移后交给 AI 判断反击、撤退或重新站位。
+- 增加击退观测数据、决策窗口、冷却后的一次紧急 AI 请求重试，以及死亡/重生/断线状态清理。
+- 新增击退位移和速度摘要回归测试；升级至 1.3.12.11 / versionCode 13131。
+
+### English
+- Normalize invalid AI collection radii to the safe 4–96 range, defaulting missing or invalid values to 48 so one bad parameter cannot invalidate an entire plan.
+- Improve early weapon progression and combat guidance; automatic defense and model-authored attacks equip the strongest available melee weapon first.
+- Recognize ordinary spiders as hostile mobs.
+- Prevent immediate pathfinding after a confirmed hit from masking knockback: stop active pursuit at the damage event, preserve Mineflayer's normal physics, measure actual velocity/displacement, then ask the model to choose counterattack, retreat or repositioning.
+- Add knockback telemetry, a tactical decision window, one urgent AI retry after cooldown, and lifecycle cleanup on death/respawn/disconnect.
+- Add regression tests for knockback displacement and velocity summaries; bump to 1.3.12.11 / versionCode 13131.
+
+---
+
 ## [1.3.12.10] - 2026-12-31
 
 ### 中文
