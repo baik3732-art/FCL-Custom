@@ -111,3 +111,24 @@ test('planner rejects oversized or empty plans', () => {
     reply: ''
   }), /between 1 and 20 steps/i)
 })
+
+test('planner safely normalizes invalid collect radii instead of rejecting the whole plan', () => {
+  const radius = value => planner.normalizePlanStep({
+    tool: 'collect',
+    blocks: ['oak_log'],
+    count: 1,
+    radius: value
+  }).radius
+
+  assert.equal(radius(0), 4)
+  assert.equal(radius(3), 4)
+  assert.equal(radius(4), 4)
+  assert.equal(radius(48), 48)
+  assert.equal(radius(96), 96)
+  assert.equal(radius(97), 96)
+  assert.equal(radius(200), 96)
+  assert.equal(radius(4.6), 5)
+  assert.equal(radius('not-a-number'), 48)
+  assert.equal(radius(null), 48)
+  assert.equal(radius(undefined), 48)
+})
