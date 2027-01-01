@@ -1,3 +1,22 @@
+## [1.3.12.18] - 2027-01-01
+
+### 中文
+- 移除应用层人为设置的 AI 规划/聊天每小时额度与最短请求间隔；有效事件不再因本地额度进入等待队列。
+- 移除规划请求全局单飞锁和待处理请求队列；多个新事件可立即触发独立请求。
+- 加入单调递增的规划请求编号：较旧请求即使晚返回，也会被执行器丢弃，不能覆盖较新的计划。
+- 移除应用内 HTTP 429 指数退避等待；服务商真实限流/余额错误会立即显示，不再让机器人静默排队。是否能继续请求仍取决于服务商实际响应。
+- 移除紧急重规划的 5 秒本地冷却；保留空闲状态的 10 秒世界复查看门狗。
+- 升级至 1.3.12.18 / versionCode 13138。CI 和 Android 真机服务器验证仍待完成。
+
+### English
+- Remove app-imposed hourly budgets and minimum request intervals for planner and chat calls, so valid events are no longer queued behind a local quota.
+- Remove the global planner single-flight lock and pending-request queue; new events can dispatch independent requests immediately.
+- Add monotonic planner request IDs so late responses from older requests are discarded instead of replacing newer plans.
+- Remove the app's HTTP 429 exponential-backoff wait. Genuine provider throttling or billing errors are surfaced immediately rather than silently queued; further requests still depend on the provider's actual response.
+- Remove the local five-second urgent-replan cooldown while retaining the ten-second idle world-review watchdog.
+- Bump to 1.3.12.18 / versionCode 13138. CI and Android real-server validation remain pending.
+
+---
 ## [1.3.12.17] - 2027-01-01
 
 ### 中文
