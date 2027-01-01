@@ -196,6 +196,53 @@ test('the collectblock auto-tool dependency is installed and exposes a Mineflaye
 
 
 
+test('inspect_area reports exact local air, solid, liquid and unloaded cells', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+  }
+  const center = new Position(0, 64, 0)
+  const bot = {
+    entity: { position: center },
+    blockAt: position => {
+      const key = position.x + ',' + position.y + ',' + position.z
+      if (key === '1,64,0') return { name: 'obsidian', boundingBox: 'block' }
+      if (key === '0,65,0') return { name: 'water', boundingBox: 'empty' }
+      if (key === '-1,64,0') return null
+      return { name: 'air', boundingBox: 'empty' }
+    }
+  }
+
+  const result = await executeAgentStep(bot, {
+    tool: 'inspect_area', x: 0, y: 64, z: 0, radius: 1, verticalRadius: 1
+  })
+  assert.equal(result.cellCount, 27)
+  assert.equal(result.counts.solid, 1)
+  assert.equal(result.counts.liquid, 1)
+  assert.equal(result.counts.unknown, 1)
+  assert.equal(result.counts.air, 24)
+  assert.equal(result.cells.find(cell => cell.name === 'obsidian').state, 'solid')
+  assert.equal(result.cells.find(cell => cell.name === 'water').state, 'liquid')
+  assert.equal(result.cells.find(cell => cell.state === 'unknown').name, null)
+})
+
+test('inspect_area rejects oversized scans and distant inspection centers', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+  }
+  const bot = {
+    entity: { position: new Position(0, 64, 0) },
+    blockAt: () => ({ name: 'air', boundingBox: 'empty' })
+  }
+  await assert.rejects(executeAgentStep(bot, {
+    tool: 'inspect_area', x: 0, y: 64, z: 0, radius: 4
+  }), /radius must be from 1 to 3/)
+  await assert.rejects(executeAgentStep(bot, {
+    tool: 'inspect_area', x: 17, y: 64, z: 0
+  }), /Move closer/)
+})
+
 test('collect skips an unreachable first block and continues to the next target', async () => {
   class Position {
     constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
