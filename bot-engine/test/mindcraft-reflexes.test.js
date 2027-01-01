@@ -156,8 +156,12 @@ test('damage reflex finds an off-hand shield from entity equipment when inventor
   bot.inventory = { slots: Array(46).fill(null), items: () => [] }
   bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
   bot.equip = async () => { throw new Error('entity equipment already confirms the shield is equipped') }
-  bot.lookAt = async () => {}
-  bot.activateItem = offhand => { bot.activatedOffhand = offhand }
+  const actionOrder = []
+  const sprintChanges = []
+  bot.getControlState = control => control === 'sprint'
+  bot.setControlState = (control, value) => { if (control === 'sprint') sprintChanges.push(value) }
+  bot.lookAt = async () => { actionOrder.push('look') }
+  bot.activateItem = offhand => { bot.activatedOffhand = offhand; actionOrder.push('activate') }
   bot.deactivateItem = () => { bot.deactivated = true }
   bot.pvp = { target: null }
   const reflex = installMindcraftReflexes(bot)
@@ -192,6 +196,9 @@ test('damage reflex raises the off-hand shield before its close-range counterstr
   assert.equal(blocked, true)
   assert.equal(bot.activatedOffhand, true)
   assert.equal(bot.deactivated, true)
+  assert.ok(actionOrder.indexOf('activate') < actionOrder.indexOf('look'))
+  assert.equal(sprintChanges[0], false)
+  assert.equal(sprintChanges[sprintChanges.length - 1], true)
   assert.equal(bot.attacked, zombie)
   assert.ok(events.some(event => event.type === 'reflex_shield_block_started'))
   assert.ok(events.some(event => event.type === 'reflex_retaliation'))

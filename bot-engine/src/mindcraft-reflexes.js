@@ -7,8 +7,8 @@ const HOLLOW_BLOCKS = new Set(['composter', 'cauldron', 'water_cauldron', 'lava_
 const BAD_BLOCKS = new Set(['lava', 'fire', 'soul_fire', 'magma_block'])
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const HOSTILE_TYPES = new Set(['mob', 'hostile'])
-const SHIELD_REFLEX_COOLDOWN_MS = 450
-const SHIELD_REFLEX_HOLD_MS = 300
+const SHIELD_REFLEX_COOLDOWN_MS = 650
+const SHIELD_REFLEX_HOLD_MS = 550
 
 
 const HOSTILE_NAMES = new Set([
@@ -192,11 +192,16 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
     shieldBlockActive = true
     let activated = false
     let blocked = false
+    let sprintLockTimer = null
+    let previousSprint = false
     try {
       if (!alreadyEquipped) await bot.equip(shield, 'off-hand')
-      if (attacker.position && typeof bot.lookAt === 'function') {
-        const height = Number.isFinite(attacker.height) ? attacker.height * 0.7 : 1.2
-        await bot.lookAt(attacker.position.offset(0, height, 0), true)
+      if (typeof bot.getControlState === 'function') previousSprint = Boolean(bot.getControlState('sprint'))
+      if (typeof bot.setControlState === 'function') {
+        bot.setControlState('sprint', false)
+        sprintLockTimer = setInterval(() => {
+          try { if (!ended) bot.setControlState('sprint', false) } catch (_) {}
+        }, 50)
       }
       if (ended) return false
       bot.activateItem(true)
@@ -206,6 +211,10 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
         attackerId: attacker.id == null ? null : attacker.id,
         durationMs: SHIELD_REFLEX_HOLD_MS
       })
+      if (attacker.position && typeof bot.lookAt === 'function') {
+        const height = Number.isFinite(attacker.height) ? attacker.height * 0.7 : 1.2
+        await bot.lookAt(attacker.position.offset(0, height, 0), true)
+      }
       await new Promise(resolve => {
         shieldBlockResolve = resolve
         shieldBlockTimer = setTimeout(resolve, SHIELD_REFLEX_HOLD_MS)
@@ -220,11 +229,15 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
       if (shieldBlockTimer) clearTimeout(shieldBlockTimer)
       shieldBlockTimer = null
       shieldBlockResolve = null
+      if (sprintLockTimer) clearInterval(sprintLockTimer)
       if (activated) {
         try { bot.deactivateItem() } catch (_) {}
         emit('reflex_shield_block_released', {
           attacker: String(attacker.name || attacker.type || 'hostile')
         })
+      }
+      if (typeof bot.setControlState === 'function') {
+        try { bot.setControlState('sprint', previousSprint) } catch (_) {}
       }
       shieldBlockActive = false
     }

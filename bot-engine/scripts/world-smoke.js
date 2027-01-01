@@ -557,6 +557,24 @@ function countServerZombies () {
   return Number(match[1])
 }
 
+async function prepareCombatArena (engine, referencePosition, label = 'combat') {
+  const centerX = Math.floor(referencePosition.x)
+  const centerZ = Math.floor(referencePosition.z)
+  const floorY = -61
+  const radius = 9
+  rcon('fill', centerX - radius, floorY, centerZ - radius, centerX + radius, floorY, centerZ + radius, 'stone')
+  rcon('fill', centerX - radius, floorY + 1, centerZ - radius, centerX + radius, floorY + 6, centerZ + radius, 'air')
+  rcon('tp', USERNAME, centerX + 0.5, floorY + 1, centerZ + 0.5)
+  await waitUntil(() => {
+    const position = engine.status().position
+    return position &&
+      Math.abs(position.x - (centerX + 0.5)) < 1 &&
+      Math.abs(position.y - (floorY + 1)) < 0.5 &&
+      Math.abs(position.z - (centerZ + 0.5)) < 1
+  }, label + ' flat arena positioning', 10000)
+  return engine.status().position
+}
+
 async function runLiveApiCombatDecisions (engine, events = []) {
   const allowedNames = new Set([
     'attack_mob',
@@ -585,6 +603,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   rcon('time', 'set', 'midnight')
   // Remove any effect left by another test process before measuring survival.
   rcon('effect', 'clear', USERNAME)
+  await prepareCombatArena(engine, startingStatus.position, 'live-model combat')
   rcon('effect', 'give', USERNAME, 'minecraft:instant_health', '1', '4', 'true')
   rcon('item', 'replace', 'entity', USERNAME, 'weapon.mainhand', 'with', 'minecraft:iron_sword')
   rcon('item', 'replace', 'entity', USERNAME, 'weapon.offhand', 'with', 'minecraft:shield')
@@ -1013,6 +1032,9 @@ async function runPressureCombatBenchmark (engine, events = []) {
   rcon('kill', '@e[type=minecraft:zombie]')
   rcon('difficulty', 'hard')
   rcon('time', 'set', 'midnight')
+  await prepareCombatArena(engine, before.position, 'pressure combat')
+  rcon('effect', 'clear', USERNAME)
+  rcon('effect', 'give', USERNAME, 'minecraft:instant_health', '1', '4', 'true')
   rcon('item', 'replace', 'entity', USERNAME, 'weapon.mainhand', 'with', 'minecraft:iron_sword')
   rcon('item', 'replace', 'entity', USERNAME, 'weapon.offhand', 'with', 'minecraft:shield')
   rcon('item', 'replace', 'entity', USERNAME, 'armor.head', 'with', 'minecraft:iron_helmet')

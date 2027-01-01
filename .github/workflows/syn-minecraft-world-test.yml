@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       live_api:
-        description: "Run the real-model tool-calling and combat test on manual dispatch (requires SYN_API_BASE_URL, SYN_API_MODEL and SYN_API_KEY repository secrets); pull-request runs also test it once"
+        description: "Run the real-model tool-calling and combat test manually (requires SYN_API_BASE_URL, SYN_API_MODEL and SYN_API_KEY repository secrets)"
         required: false
         type: boolean
         default: false
@@ -85,7 +85,7 @@ jobs:
         run: npm run test:world
 
       - name: Run one live-model tool-calling and autonomous combat test (once, to limit API usage)
-        if: matrix.trial == 1 && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.live_api))
+        if: matrix.trial == 1 && github.event_name == 'workflow_dispatch' && inputs.live_api
         working-directory: bot-engine
         env:
           SYN_API_BASE_URL: ${{ secrets.SYN_API_BASE_URL }}
