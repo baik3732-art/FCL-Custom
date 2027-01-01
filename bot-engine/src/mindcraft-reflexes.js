@@ -8,7 +8,7 @@ const BAD_BLOCKS = new Set(['lava', 'fire', 'soul_fire', 'magma_block'])
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const HOSTILE_TYPES = new Set(['mob', 'hostile'])
 const SHIELD_REFLEX_COOLDOWN_MS = 450
-const SHIELD_REFLEX_HOLD_MS = 220
+const SHIELD_REFLEX_HOLD_MS = 300
 
 
 const HOSTILE_NAMES = new Set([
@@ -16,7 +16,7 @@ const HOSTILE_NAMES = new Set([
   'enderman', 'endermite', 'evoker', 'ghast', 'guardian', 'hoglin', 'husk',
   'magma_cube', 'phantom', 'piglin_brute', 'pillager', 'ravager', 'shulker',
   'silverfish', 'skeleton', 'slime', 'spider', 'stray', 'vex', 'vindicator',
-  'warden', 'witch', 'wither_skeleton', ' zoglin', 'zoglin', 'zombie',
+  'warden', 'witch', 'wither_skeleton', 'zoglin', 'zombie',
   'zombie_villager', 'zombified_piglin'
 ])
 
@@ -79,6 +79,8 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
   let lastPhantomHit = 0
   let lastHazardEscape = 0
   let lastShieldBlockAt = 0
+  let lastRetaliationAt = 0
+  let lastShieldDiagnosticAt = 0
   let shieldBlockActive = false
   let shieldBlockTimer = null
   let shieldBlockResolve = null
@@ -89,30 +91,99 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
   }
   bot.__synReflexEmit = emit
 
+  function attemptRetaliation (attacker) {
+    const now = Date.now()
+    if (now - lastRetaliationAt < 700 || !attacker || !attacker.position ||
+        !bot.entity || !bot.entity.position || typeof bot.attack !== 'function' ||
+        (bot.pvp && bot.pvp.target)) return false
+    const weapon = bot.heldItem
+    if (!weapon || !/(sword|axe)$/.test(String(weapon.name || ''))) return false
+    const distance = attacker.position.distanceTo(bot.entity.position)
+    if (!Number.isFinite(distance) || distance > 3.4) return false
+    try {
+      bot.attack(attacker)
+      lastRetaliationAt = now
+      emit('reflex_retaliation', {
+        attacker: String(attacker.name || attacker.type || 'hostile'),
+        attackerId: attacker.id == null ? null : attacker.id,
+        weapon: weapon.name,
+        distance: Number(distance.toFixed(2))
+      })
+      return true
+    } catch (error) {
+      emit('reflex_retaliation_failed', {
+        attacker: String(attacker.name || attacker.type || 'hostile'),
+        message: String(error && error.message || error).slice(0, 120)
+      })
+      return false
+    }
+  }
+
   async function onDamage (damage) {
     const attacker = resolveHostileAttacker(bot, damage)
-    if (!attacker || attacker.username || String(attacker.type || '').toLowerCase() === 'player') return false
+    const sourceName = String(damage && damage.sourceName || 'unknown')
+    if (!attacker || attacker.username || String(attacker.type || '').toLowerCase() === 'player') {
+      emit('reflex_damage_ignored', {
+        sourceName,
+        sourceResolved: Boolean(damage && damage.sourceResolved),
+        sourceType: attacker ? String(attacker.type || 'unknown') : 'unresolved'
+      })
+      return false
+    }
     if (!HOSTILE_TYPES.has(String(attacker.type || '').toLowerCase()) &&
-        String(attacker.kind || '') !== 'Hostile mobs') return false
+        String(attacker.kind || '') !== 'Hostile mobs') {
+      emit('reflex_damage_ignored', { sourceName, sourceType: String(attacker.type || 'unknown') })
+      return false
+    }
+    emit('reflex_damage_received', {
+      sourceName,
+      sourceType: String(attacker.type || 'unknown'),
+      sourceResolved: Boolean(damage && damage.sourceResolved),
+      attackerId: attacker.id == null ? null : attacker.id
+    })
+    if (ended) return false
+    if (shieldBlockActive) return false
+    if (Date.now() - lastShieldBlockAt < SHIELD_REFLEX_COOLDOWN_MS) {
+      attemptRetaliation(attacker)
+      return false
+    }
     if (!bot.inventory || typeof bot.inventory.items !== 'function' ||
         typeof bot.getEquipmentDestSlot !== 'function' ||
         typeof bot.equip !== 'function' ||
         typeof bot.activateItem !== 'function' ||
-        typeof bot.deactivateItem !== 'function') return false
-    if (typeof bot.supportFeature === 'function' && bot.supportFeature('doesntHaveOffHandSlot')) return false
-    const now = Date.now()
-    if (ended || shieldBlockActive || now - lastShieldBlockAt < SHIELD_REFLEX_COOLDOWN_MS) return false
+        typeof bot.deactivateItem !== 'function') {
+      emit('reflex_shield_unavailable', { reason: 'offhand_api_missing', sourceName })
+      attemptRetaliation(attacker)
+      return false
+    }
 
     let offhandIndex
-    try { offhandIndex = bot.getEquipmentDestSlot('off-hand') } catch (_) { return false }
+    try { offhandIndex = bot.getEquipmentDestSlot('off-hand') } catch (_) {
+      emit('reflex_shield_unavailable', { reason: 'offhand_slot_lookup_failed', sourceName })
+      attemptRetaliation(attacker)
+      return false
+    }
     const slots = bot.inventory.slots || []
+    if (!Number.isInteger(offhandIndex) || offhandIndex < 0 || offhandIndex >= slots.length) {
+      emit('reflex_shield_unavailable', { reason: 'offhand_slot_out_of_range', offhandIndex, sourceName })
+      attemptRetaliation(attacker)
+      return false
+    }
     let shield = slots[offhandIndex]
     if (!shield || !String(shield.name || '').includes('shield')) {
       shield = bot.inventory.items().find(item => String(item.name || '').includes('shield'))
     }
-    if (!shield) return false
+    if (!shield) {
+      const now = Date.now()
+      if (now - lastShieldDiagnosticAt > 1000) {
+        lastShieldDiagnosticAt = now
+        emit('reflex_shield_unavailable', { reason: 'no_shield_found', offhandIndex, sourceName })
+      }
+      attemptRetaliation(attacker)
+      return false
+    }
 
-    lastShieldBlockAt = now
+    lastShieldBlockAt = Date.now()
     shieldBlockActive = true
     let activated = false
     try {
@@ -154,6 +225,7 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
       }
       shieldBlockActive = false
     }
+    attemptRetaliation(attacker)
   }
   function blockAt (x, y, z) {
     try {

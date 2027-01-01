@@ -123,6 +123,25 @@ test('damage reflex resolves an unlinked hostile packet to the nearest zombie', 
   reflex.stop()
 })
 
+
+test('damage reflex performs one close-range retaliation when no PVP action is active', async () => {
+  const bot = makeBot()
+  const zombie = {
+    id: 25, name: 'zombie', type: 'hostile', kind: 'Hostile mobs',
+    position: new TestVec3(2.4, 64, 0.5), height: 1.95
+  }
+  bot.entities[25] = zombie
+  bot.heldItem = { name: 'iron_sword' }
+  bot.attack = target => { bot.attacked = target }
+  bot.pvp = { target: null }
+  const events = []
+  const reflex = installMindcraftReflexes(bot, { onEvent: event => events.push(event) })
+  await reflex.onDamage({ sourceEntity: zombie, sourceName: 'zombie', sourceResolved: true })
+  assert.equal(bot.attacked, zombie)
+  assert.equal(events.some(event => event.type === 'reflex_retaliation'), true)
+  reflex.stop()
+})
+
 test('damage reflex never activates a shield for player damage', async () => {
   const bot = makeBot()
   const shield = { name: 'shield', type: 442, count: 1 }

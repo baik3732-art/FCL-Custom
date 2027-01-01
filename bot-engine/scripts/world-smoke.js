@@ -556,7 +556,6 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   const allowedNames = new Set([
     'attack_mob',
     'move_to',
-    'equip_item',
     'eat_food',
     'use_item',
     'inspect_area',
@@ -575,8 +574,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   const startingStatus = engine.status()
   assert.ok(startingStatus.position, 'The bot must have a live position before the model-driven combat test.')
 
-  // Keep the encounter reproducible while giving the model meaningful choices:
-  // an iron sword, shield, partial iron armor and food are available but not equipped.
+  // Keep the encounter reproducible: the iron sword, shield and full iron armor are equipped before the model starts.
   rcon('kill', '@e[type=minecraft:zombie]')
   rcon('difficulty', 'hard')
   rcon('time', 'set', 'midnight')
@@ -614,7 +612,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
       content: [
         'You are the decision-making agent controlling a Minecraft Java 26.1 survival bot.',
         'Your objective is to survive and defeat all three active zombies on hard difficulty.',
-        'An iron sword is already held, the shield is already equipped in the off-hand, and full iron armor is already worn. Do not waste the opening turn re-equipping them. Cooked beef is in inventory.',
+        'Confirmed equipment: iron_sword in main hand, shield in off-hand, full iron armor worn. Equipment cannot be changed during this benchmark. attack_mob performs pursuit, spacing and cooldown-aware melee; use it for a nearby fight, not move_to. Use move_to only for a deliberate retreat when health is critical or you are trapped. Do not eat when food is 18 or higher; it cannot restore health at full hunger. use_item shield raises the already-equipped off-hand shield briefly.',
         'You decide tactics from the current authoritative observation. Equip armor and consider the shield in the off-hand before sustained melee; eat food when health is falling, and use_item can activate the shield for a bounded interval.',
         'Do not run blindly out of range: the observation includes a server-wide zombie count. A zombie outside the nearby entity list is still alive until the server count reaches zero.',
         'Use only the supplied native Minecraft tools. Never issue server commands, never target players, and never claim an action succeeded without its tool result.',
@@ -732,6 +730,9 @@ async function runLiveApiCombatDecisions (engine, events = []) {
         const actionRecord = {
           turn,
           name: String(name || 'unknown'),
+          args,
+          toolResult: result && result.result ? result.result : null,
+          toolError: result && result.error ? result.error : null,
           status: result && result.status ? result.status : 'failed',
           elapsedMs: Date.now() - actionStartedAt,
           healthAfter: statusAfter.health,
@@ -818,7 +819,8 @@ async function runLiveApiCombatDecisions (engine, events = []) {
           : defeatedAll
             ? 'C'
             : 'D',
-    reflexEvents: events.filter(event => event.at >= startedAt && String(event.type || '').startsWith('reflex_')).slice(-30),
+    startingEquipment: startingStatus.equipment || [],
+    reflexEvents: events.filter(event => event.at >= startedAt && String(event.type || '').startsWith('reflex_')).slice(-40),
     instrumentationLimitations: [
       'The model chooses each high-level tool call from a fresh world observation; Mineflayer performs the low-level pursuit and hit timing after attack_mob is selected.',
       'Jump and strafe are reported only when those control states are observed; move_to does not itself guarantee a dodge or critical hit.'

@@ -427,17 +427,40 @@ async function equipItem (bot, step, signal) {
 }
 
 async function useItem (bot, step, signal) {
-  const item = bot.inventory.items().find(entry => entry.name === registryName(step.item))
-  if (!item) throw new Error('Item is not in inventory: ' + step.item)
-  const equip = bot.equip(item, 'hand')
-  await bounded(equip, 10000, cancelAndWait(equip), signal)
+  const wanted = registryName(step.item)
+  let item = null
+  let offhand = false
+  if (String(wanted).includes('shield') && bot.inventory && Array.isArray(bot.inventory.slots) &&
+      typeof bot.getEquipmentDestSlot === 'function') {
+    let offhandIndex = -1
+    try { offhandIndex = bot.getEquipmentDestSlot('off-hand') } catch (_) {}
+    const equipped = Number.isInteger(offhandIndex) ? bot.inventory.slots[offhandIndex] : null
+    if (equipped && equipped.name === wanted) {
+      item = equipped
+      offhand = true
+    } else {
+      item = bot.inventory.items().find(entry => entry.name === wanted)
+      if (item) {
+        const equip = bot.equip(item, 'off-hand')
+        await bounded(equip, 10000, cancelAndWait(equip), signal)
+        offhand = true
+      }
+    }
+  } else {
+    item = bot.inventory.items().find(entry => entry.name === wanted)
+  }
+  if (!item) throw new Error('Item is not in inventory or an available equipment slot: ' + step.item)
+  if (!offhand) {
+    const equip = bot.equip(item, 'hand')
+    await bounded(equip, 10000, cancelAndWait(equip), signal)
+  }
   try {
-    bot.activateItem()
+    bot.activateItem(offhand)
     await delay(step.durationMs, signal)
   } finally {
     try { bot.deactivateItem() } catch (_) {}
   }
-  return { tool: 'use', item: item.name, durationMs: step.durationMs }
+  return { tool: 'use', item: item.name, slot: offhand ? 'off-hand' : 'hand', durationMs: step.durationMs }
 }
 
 async function moveTo (bot, step, signal, movements) {
@@ -879,6 +902,9 @@ async function fishForFood (bot, step, signal) {
 }
 
 async function eatFood (bot, step, signal) {
+  if (Number.isFinite(bot.food) && bot.food >= 18) {
+    return { tool: 'eat', skipped: 'hunger_satisfied', food: bot.food, consumed: false }
+  }
   const food = step.item
     ? bot.inventory.items().find(item => item.name === registryName(step.item))
     : bot.inventory.items().find(item => policy.FOOD_ITEMS.has(item.name))

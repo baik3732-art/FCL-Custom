@@ -648,6 +648,36 @@ test('collect waits for delayed inventory updates before counting a broken block
   assert.equal(result.skippedUnreachable, 0)
 })
 
+
+test('use_item can raise a shield that is already equipped in the off-hand', async () => {
+  const bot = {
+    entity: { position: { distanceTo: () => 0 } },
+    inventory: { slots: Array(46).fill(null), items: () => [] },
+    getEquipmentDestSlot: slot => slot === 'off-hand' ? 45 : 36,
+    equip: async () => { throw new Error('already equipped shield should not be re-equipped') },
+    activateItem: offhand => { bot.activatedOffhand = offhand },
+    deactivateItem: () => { bot.deactivated = true }
+  }
+  bot.inventory.slots[45] = { name: 'shield', count: 1 }
+  const result = await executeAgentStep(bot, { tool: 'use', item: 'shield', durationMs: 40 })
+  assert.equal(result.slot, 'off-hand')
+  assert.equal(bot.activatedOffhand, true)
+  assert.equal(bot.deactivated, true)
+})
+
+test('eat_food returns a no-op when hunger is already full', async () => {
+  const bot = {
+    entity: { position: { distanceTo: () => 0 } },
+    food: 20,
+    inventory: { items: () => [] },
+    equip: async () => { throw new Error('must not equip food when hunger is full') }
+  }
+  const result = await executeAgentStep(bot, { tool: 'eat' })
+  assert.equal(result.skipped, 'hunger_satisfied')
+  assert.equal(result.consumed, false)
+  assert.equal(result.food, 20)
+})
+
 test('collect accepts an adjacent log block one block away from the bot', async () => {
   class Position {
     constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
