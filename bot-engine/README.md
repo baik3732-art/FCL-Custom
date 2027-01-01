@@ -34,6 +34,12 @@ The local skill set now includes bounded natural-tree detection and wood gatheri
 
 The Android host owns the API key and calls the configured model for natural-language mission parsing, periodic world-state decisions and explicitly addressed conversation. Decisions are rate-limited; movement, pathfinding, mining, pickup, eating and routine PVE execution remain local. Movement, pathfinding, mining, pickup, eating and routine PVE decisions remain local. The model is not called every tick or for each block.
 
+## Local critical-hit timing and combat movement
+
+`src/combat-movement.js` installs a local physics-tick controller while Mineflayer PVP has an active target. It reuses the PVP plugin's public `meleeAttackRate.getTicks(bot)` timing hook with the same weapon attack-speed/cooldown table, then schedules a short jump so a full-cooldown melee hit is expected during descent. It suppresses sprint during that window because sprinting invalidates Java critical hits. It also alternates left/right movement in short bursts at safe close range; creepers and unsafe movement states are excluded. The controller does not add model calls or dependencies and restores the original timing solver when stopped.
+
+This is timing and movement assistance, not proof that the server registered a critical hit. The engine emits an estimated critical-window event from local airborne/falling/sprint state. Server-side damage/critical confirmation and tuning against moving player targets, mobs, latency, terrain and anti-cheat still require real-world testing. If the geometry or movement state is unsafe, the controller skips the jump/strafe rather than forcing it.
+
 ## Local combat knowledge
 
 The runtime bundles a curated combat catalog in `src/combat-knowledge-data.json`. `src/combat-knowledge.js` selects at most six relevant entries from live observations (nearby hostile/conditional mobs, crowd size, ranged threats, health/food, available weapons/shield, hazards, recent knockback and explicitly allowlisted PvP context). The engine attaches the compact result to `status().combatKnowledge`, which travels with normal planner observations. Retrieval is local, deterministic and does not call the model or add an API request. The entries are tactical guidance, not hard-coded action sequences; live world state and the executor remain authoritative.
