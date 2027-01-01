@@ -153,15 +153,20 @@ function normalizePlanStep (input) {
  */
 function normalizeAutonomousPlan (input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Autonomous plan must be an object.')
-  const allowed = ['action', 'goal', 'steps', 'reply']
+  const allowed = ['action', 'mode', 'goal', 'steps', 'reply']
   if (Object.keys(input).some(key => !allowed.includes(key))) throw new Error('Autonomous plan contains unsupported fields.')
   const goal = String(input.goal || '').trim().slice(0, 300)
   if (!goal) throw new Error('Autonomous plan requires a goal.')
   if (!Array.isArray(input.steps) || input.steps.length < 1 || input.steps.length > MAX_PLAN_STEPS) {
     throw new Error('Autonomous plan must contain between 1 and ' + MAX_PLAN_STEPS + ' steps.')
   }
+  const mode = input.mode == null ? 'experiment' : String(input.mode).trim().toLowerCase()
+  if (!['experiment', 'batch'].includes(mode)) {
+    throw new Error('Plan mode must be experiment or batch.')
+  }
   return {
     action: 'plan',
+    mode,
     goal,
     steps: input.steps.map(normalizePlanStep),
     reply: cleanReply(input.reply == null ? '' : input.reply)
