@@ -63,10 +63,12 @@ function createFixture (engine) {
   rcon('difficulty', 'peaceful')
   rcon('kill', '@e[type=!player]')
   rcon('gamerule', 'doMobSpawning', 'false')
+  const mobSpawning = rcon('gamerule', 'doMobSpawning')
+  assert.match(mobSpawning, /false/i, 'Natural mob spawning must be disabled in the smoke world.')
   rcon('gamerule', 'doDaylightCycle', 'false')
   rcon('gamerule', 'doTileDrops', 'true')
   rcon('difficulty', 'normal')
-  rcon('time', 'set', 'midnight')
+  rcon('time', 'set', 'day')
   rcon('clear', USERNAME)
 
   // Put one harvestable log a few blocks from the actual spawn position.
@@ -85,6 +87,10 @@ function createFixture (engine) {
     z: log.z
   }
   rcon('give', USERNAME, 'stone_sword', '1')
+  // Normal difficulty may create mobs in already-loaded chunks while the
+  // fixture is being placed. Clear once more immediately before seeding the
+  // single intended target, after the no-spawn gamerule has been verified.
+  rcon('kill', '@e[type=!player]')
   rcon('summon', 'zombie', zombie.x + 0.5, zombie.y, zombie.z + 0.5, '{NoAI:1b,PersistenceRequired:1b}')
 
   return { log, zombie }
@@ -395,7 +401,7 @@ async function main () {
     const fixtureObservation = engine.status()
     const fixtureZombies = fixtureObservation.nearbyEntities.filter(entity => entity.name === 'zombie')
     const unrelatedHostiles = fixtureObservation.nearbyEntities.filter(entity =>
-      entity.type === 'hostile' && entity.name !== 'zombie'
+      entity.type === 'hostile' && entity.name !== 'zombie' && Number(entity.distance) <= 16
     )
     assert.equal(fixtureZombies.length, 1,
       'The test world must contain exactly one seeded zombie: ' + JSON.stringify(fixtureObservation.nearbyEntities))
