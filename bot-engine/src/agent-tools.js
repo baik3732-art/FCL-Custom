@@ -351,7 +351,7 @@ function meleeWeaponScore (name) {
   if (!match) return 0
   const tier = WEAPON_TIER[match[1]] || 0
   // Prefer swords for sustained combat; use an axe when no sword is available.
-  return (match[2] === 'sword' ? 100 : 50) + tier
+  return tier * 10 + (match[2] === 'sword' ? 2 : 1)
 }
 
 async function equipBestMeleeWeapon (bot) {
