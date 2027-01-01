@@ -94,7 +94,7 @@ const definitions = [
   },
   {
     name: 'attack_mob', step: 'attack',
-    description: '攻击附近可见的指定怪物。只允许实体类型为 mob 的目标；此工具不能攻击玩家。',
+    description: '攻击附近可见的生物目标，包括 hostile、animal、passive、water_creature 等 Mineflayer 生物类别；明确排除玩家、箭矢、掉落物、载具和非生物对象。近战追击苦力怕必须已在副手装备盾牌；没有盾牌时应改用远程方式或撤退。',
     parameters: parameters({ target: identifier }, ['target'])
   },
   {
