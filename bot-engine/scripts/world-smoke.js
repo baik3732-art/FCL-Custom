@@ -57,9 +57,15 @@ function createFixture (engine) {
   const position = engine.status().position
   assert.ok(position, 'The bot must have a live position before the world fixture is created.')
 
+  // The disposable flat server can spawn mobs before the bot joins and
+  // before gamerules are configured. Remove those entities before seeding
+  // fixtures so unrelated damage cannot cancel the scripted executor probe.
+  rcon('difficulty', 'peaceful')
+  rcon('kill', '@e[type=!player]')
   rcon('gamerule', 'doMobSpawning', 'false')
   rcon('gamerule', 'doDaylightCycle', 'false')
   rcon('gamerule', 'doTileDrops', 'true')
+  rcon('difficulty', 'normal')
   rcon('time', 'set', 'midnight')
   rcon('clear', USERNAME)
 
