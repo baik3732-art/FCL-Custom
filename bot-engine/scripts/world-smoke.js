@@ -91,7 +91,7 @@ function createFixture (engine) {
 
   // The first combat objective checks tool wiring. A second active-zombie
   // encounter below measures actual survival and movement behaviour.
-  const zombie = { x: log.x + 3, y: log.y, z: log.z }
+  const zombie = { x: log.x + 9, y: log.y, z: log.z }
   rcon('give', USERNAME, 'stone_sword', '1')
   rcon('give', USERNAME, 'stone_pickaxe', '1')
   rcon('kill', '@e[type=!player]')
@@ -336,9 +336,9 @@ async function runCombatBenchmark (engine, events = []) {
     15000
   )
 
-  const before = engine.status()
-  const healthAtStart = Number(before.health)
-  const damagePacketsBefore = Number((before.combatNetwork || {}).damageEventCount || 0)
+  const before = clean
+  const healthAtStart = Number(clean.health)
+  const damagePacketsBefore = Number((clean.combatNetwork || {}).damageEventCount || 0)
   const samples = []
   const controlTicks = { forward: 0, back: 0, left: 0, right: 0, jump: 0, sprint: 0, sneak: 0 }
   let pathLength = 0
