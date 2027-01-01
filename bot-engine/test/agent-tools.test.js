@@ -95,7 +95,7 @@ test('use tool equips and activates an AI-selected inventory item, then releases
   assert.equal(equipped, selected)
   assert.equal(activated, true)
   assert.equal(deactivated, true)
-  assert.equal(result.item, 'minecraft:ender_pearl')
+  assert.equal(result.item, 'ender_pearl')
 })
 
 
