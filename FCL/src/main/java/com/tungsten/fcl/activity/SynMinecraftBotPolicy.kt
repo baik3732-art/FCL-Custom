@@ -121,6 +121,38 @@ object SynMinecraftBotPolicy {
             normalized.startsWith("!syn name ")
     }
 
+    data class RequestBudgetDecision(val allowed: Boolean, val retryAfterMillis: Long = 0L)
+
+    /**
+     * Evaluate a persisted rolling-window request budget and return the exact delay
+     * until both the cooldown and hourly window permit another request.
+     */
+    fun evaluateRequestBudget(
+        nowMillis: Long,
+        requestTimestamps: List<Long>,
+        cooldownMillis: Long,
+        maximumRequests: Int,
+        windowMillis: Long = 60L * 60L * 1000L
+    ): RequestBudgetDecision {
+        require(cooldownMillis >= 0L && maximumRequests > 0 && windowMillis > 0L)
+        val recent = requestTimestamps.asSequence()
+            .filter { it > 0L && it <= nowMillis && nowMillis - it < windowMillis }
+            .sorted()
+            .toList()
+        val cooldownWait = recent.lastOrNull()?.let {
+            (cooldownMillis - (nowMillis - it)).coerceAtLeast(0L)
+        } ?: 0L
+        val windowWait = if (recent.size >= maximumRequests) {
+            (recent.first() + windowMillis - nowMillis).coerceAtLeast(1L)
+        } else 0L
+        val retryAfter = maxOf(cooldownWait, windowWait)
+        return if (retryAfter > 0L) {
+            RequestBudgetDecision(allowed = false, retryAfterMillis = retryAfter)
+        } else {
+            RequestBudgetDecision(allowed = true)
+        }
+    }
+
     /** In-memory rolling budget. It does not persist timestamps or disclose chat history. */
     class RequestBudget(
         private val cooldownMillis: Long = 5_000L,
