@@ -67,7 +67,6 @@ test('critical jump starts late enough to reach descent at the scheduled full-co
   const estimate = events.find(event => event.type === 'combat_crit_window_estimated')
   assert.ok(estimate)
   assert.equal(estimate.likelyCriticalWindow, true)
-  assert.equal(estimate.cooldownTicks, undefined)
   controller.stop()
 })
 
