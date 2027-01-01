@@ -150,20 +150,40 @@ async function runTreeMissionBenchmark (engine, tree, events = []) {
   const before = itemCount(engine.status(), 'oak_log')
   const startedAt = Date.now()
   rcon('give', USERNAME, 'stone_axe', '1')
-  await engine.setMission({ type: 'gather_wood', count: 4 })
-  await waitUntil(() => {
-    const chopped = events.some(event =>
-      event.type === 'tree_chopped' &&
-      event.base && event.base.x === tree.base.x &&
-      event.base.y === tree.base.y &&
-      event.base.z === tree.base.z
-    )
-    return chopped && itemCount(engine.status(), 'oak_log') >= before + 4
-  }, 'the real gather_wood mission to chop the natural oak tree and collect at least four logs', 65000)
+  await engine.setMission({ type: 'gather_wood', count: 5 })
+  try {
+    await waitUntil(() => {
+      const chopped = events.some(event =>
+        event.type === 'tree_chopped' &&
+        event.base && event.base.x === tree.base.x &&
+        event.base.y === tree.base.y &&
+        event.base.z === tree.base.z
+      )
+      return chopped && itemCount(engine.status(), 'oak_log') >= before + 5
+    }, 'the real gather_wood mission to chop all five logs of the natural oak tree', 65000)
+  } catch (error) {
+    const status = engine.status()
+    const diagnostics = {
+      error: String(error && error.message || error),
+      treeLogsRemaining: countFixtureTreeLogs(tree),
+      botWood: status.wood,
+      mission: status.mission,
+      state: status.state,
+      position: status.position,
+      inventory: status.inventory,
+      relevantEvents: events.filter(event => [
+        'natural_tree_found', 'tree_chop_progress', 'tree_chopped',
+        'tree_unreachable', 'wood_gather_complete', 'action_error',
+        'supervisor_error'
+      ].includes(event.type)).slice(-20)
+    }
+    process.stderr.write('[SYN tree-test] ' + JSON.stringify(diagnostics) + '\n')
+    throw error
+  }
 
   const collected = itemCount(engine.status(), 'oak_log') - before
   const remainingLogs = countFixtureTreeLogs(tree)
-  assert.ok(collected >= 4, 'The wood mission did not collect four logs: ' + collected)
+  assert.ok(collected >= 5, 'The wood mission did not collect all five trunk logs: ' + collected)
   assert.equal(remainingLogs, 0, 'The wood mission left trunk logs behind: ' + remainingLogs)
 
   await engine.setMission({ type: 'idle' })
@@ -172,7 +192,7 @@ async function runTreeMissionBenchmark (engine, tree, events = []) {
     outcome: 'PASS',
     mission: 'gather_wood',
     treeBase: tree.base,
-    requestedLogs: 4,
+    requestedLogs: 5,
     collectedLogs: collected,
     treeLogsRemaining: remainingLogs,
     elapsedMs: Date.now() - startedAt,

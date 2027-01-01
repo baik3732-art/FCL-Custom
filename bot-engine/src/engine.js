@@ -1109,7 +1109,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   async function gatherWoodStep () {
     if (!bot || mission.type !== 'gather_wood' || mining || eating) return
     const target = mission.count || 8
-    if (woodCollectedThisMission >= target) {
+    if (treeSkills.isWoodMissionComplete(woodCollectedThisMission, target, pendingWoodTree)) {
       const count = woodCollectedThisMission, automatic = mission.autonomous === true
       await restoreSuspendedMission('wood_gather_complete', { collected: count, target })
       if (bot && bot.entity) sendChat('砍树完成，已收集 ' + count + ' 个原木。')
@@ -1149,7 +1149,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         pendingWoodTree = null; woodRetryCount = 0
       }
     } else { woodRetryCount = 0; emit('tree_chop_progress', { gained, remainingLogs: remaining.length, totalCollected: woodCollectedThisMission, target }) }
-    if (!pendingWoodTree && woodCollectedThisMission >= target) {
+    if (treeSkills.isWoodMissionComplete(woodCollectedThisMission, target, pendingWoodTree)) {
       const count = woodCollectedThisMission, automatic = mission.autonomous === true
       await restoreSuspendedMission('wood_gather_complete', { collected: count, target })
       if (bot && bot.entity) sendChat('砍树完成，已收集 ' + count + ' 个原木。')
