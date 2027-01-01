@@ -84,7 +84,8 @@ async function collectNaturalLogsFromGround(bot, positions, options={}){
   const reachable=blocks.filter(block=>{
    const p=block.position
    return p.y<=base.y+3&&eye.distanceTo(p.offset(0.5,0.5,0.5))<=4.5
-  }).sort((a,b)=>a.position.y-b.position.y||a.position.distanceTo(bot.entity.position)-b.position.distanceTo(bot.entity.position))
+  }).sort((a,b)=>a.position.y-b.position.y||a.position.distanceTo(bot.entity.position)-b.position.distanceTo(bot.entity.position)).slice(0,Math.max(1,Number(options.maxBlocks)||blocks.length))
+  const inventoryBefore=bot.inventory.items().reduce((sum,item)=>sum+item.count,0)
   let collectedBlocks=0
   for(const target of reachable){
    if(signal&&signal.aborted)throw new Error('Action cancelled.')
@@ -93,8 +94,9 @@ async function collectNaturalLogsFromGround(bot, positions, options={}){
    await bot.collectBlock.collect(current)
    collectedBlocks++
   }
+  const inventoryAfter=bot.inventory.items().reduce((sum,item)=>sum+item.count,0)
   const remainingLogs=blocks.filter(block=>{const current=bot.blockAt(block.position);return current&&isNaturalLogName(current.name)}).length
-  return {collectedBlocks,remainingLogs,skippedUpperLogs:Math.max(0,remainingLogs)}
+  return {collectedBlocks:Math.max(0,inventoryAfter-inventoryBefore),remainingLogs,skippedUpperLogs:Math.max(0,remainingLogs)}
  }finally{
   if(movements&&previous){movements.canDig=previous.canDig;movements.allowParkour=previous.allowParkour}
  }
