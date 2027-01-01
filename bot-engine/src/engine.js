@@ -354,6 +354,51 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return true
   }
 
+  function attachCombatListeners () {
+    if (!bot || !bot._client) return false
+    if (detachCombatPacketListeners) detachCombatPacketListeners()
+    detachCombatPacketListeners = attachCombatPacketListeners(bot, {
+      onDamage: damage => {
+        combatNetworkStats.damageEventCount++
+        const packetSummary = {
+          receivedAt: damage.receivedAt,
+          victimEntityId: damage.victimEntityId,
+          sourceTypeId: damage.sourceTypeId,
+          sourceCauseEntityId: damage.sourceCauseEntityId,
+          sourceDirectEntityId: damage.sourceDirectEntityId,
+          sourceEntityId: damage.sourceEntityId,
+          sourceName: damage.sourceName,
+          sourceResolved: damage.sourceResolved,
+          sourcePosition: damage.sourcePosition
+        }
+        combatNetworkStats.lastDamagePacket = packetSummary
+        pendingDamageSource = damage
+        // The following supervisor tick must not replace this hit-specific
+        // decision with a duplicate generic nearby-hostile request.
+        urgentReplanReasons.add('nearby_hostile_mob')
+        if (Number.isFinite(bot.health) && bot.health <= 8) urgentReplanReasons.add('critical_health')
+        emit('damage_packet_received', packetSummary)
+        emit('threat_detected', {
+          target: damage.sourceName,
+          targetType: damage.sourceEntity ? (damage.sourceEntity.type || 'entity') : 'unknown',
+          targetId: damage.sourceEntityId,
+          sourceVerified: damage.sourceResolved,
+          damageTypeId: damage.sourceTypeId
+        })
+        void observeConfirmedDamageSource().catch(error => {
+          emit('knockback_assessment_error', {
+            message: String(error && error.message || error).slice(0, 180)
+          })
+        })
+      },
+      onVelocity: update => {
+        combatNetworkStats.velocityPacketCount++
+        combatNetworkStats.lastVelocityPacket = update
+      }
+    })
+    return true
+  }
+
   function connect (config) {
     const error = policy.validateConnection(config)
     if (error) throw new Error(error)
@@ -384,6 +429,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.loadPlugin(toolPlugin)
     bot.loadPlugin(collectBlock)
 
+    // Attach before spawn so initial spawn_entity packets for mobs/projectiles
+    // are corrected after Mineflayer's older velocity conversion.
+    attachCombatListeners()
+
     bot.once('spawn', () => {
       pendingDamageSource = null
       knockbackAssessment = null
@@ -396,46 +445,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         lastDamagePacket: null,
         lastVelocityPacket: null
       }
-      if (detachCombatPacketListeners) detachCombatPacketListeners()
-      detachCombatPacketListeners = attachCombatPacketListeners(bot, {
-        onDamage: damage => {
-          combatNetworkStats.damageEventCount++
-          const packetSummary = {
-            receivedAt: damage.receivedAt,
-            victimEntityId: damage.victimEntityId,
-            sourceTypeId: damage.sourceTypeId,
-            sourceCauseEntityId: damage.sourceCauseEntityId,
-            sourceDirectEntityId: damage.sourceDirectEntityId,
-            sourceEntityId: damage.sourceEntityId,
-            sourceName: damage.sourceName,
-            sourceResolved: damage.sourceResolved,
-            sourcePosition: damage.sourcePosition
-          }
-          combatNetworkStats.lastDamagePacket = packetSummary
-          pendingDamageSource = damage
-          // The following supervisor tick must not replace this hit-specific
-          // decision with a duplicate generic nearby-hostile request.
-          urgentReplanReasons.add('nearby_hostile_mob')
-          if (Number.isFinite(bot.health) && bot.health <= 8) urgentReplanReasons.add('critical_health')
-          emit('damage_packet_received', packetSummary)
-          emit('threat_detected', {
-            target: damage.sourceName,
-            targetType: damage.sourceEntity ? (damage.sourceEntity.type || 'entity') : 'unknown',
-            targetId: damage.sourceEntityId,
-            sourceVerified: damage.sourceResolved,
-            damageTypeId: damage.sourceTypeId
-          })
-          void observeConfirmedDamageSource().catch(error => {
-            emit('knockback_assessment_error', {
-              message: String(error && error.message || error).slice(0, 180)
-            })
-          })
-        },
-        onVelocity: update => {
-          combatNetworkStats.velocityPacketCount++
-          combatNetworkStats.lastVelocityPacket = update
-        }
-      })
       // Keep Mineflayer's normal physics active so server-authored velocity impulses
       // are simulated instead of being overwritten by the agent's movement controls.
       bot.physicsEnabled = true
