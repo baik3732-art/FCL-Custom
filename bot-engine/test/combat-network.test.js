@@ -7,7 +7,6 @@ const {
   normalizeDamagePacket,
   normalizeVelocityPacket,
   usesLpVec3EntityVelocity,
-  applyEntityVelocityPacket,
   attachCombatPacketListeners
 } = require('../src/combat-network')
 
