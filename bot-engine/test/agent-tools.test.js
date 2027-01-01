@@ -124,44 +124,40 @@ test('use action releases the active item when its session is cancelled', async 
   assert.equal(deactivated, true)
 })
 
-test('move action stops the pathfinder goal and waits for cancellation', async () => {
+test('move action clears the active pathfinder goal when cancelled', async () => {
   const controller = new AbortController()
-  let rejectPath
   let goalCleared = false
   let controlsCleared = false
-  let canDigWhenPathStarted = null
+  let canDigWhenGoalIssued = null
+  let activeGoal = null
   const movements = { canDig: false }
-  const pathPromise = new Promise((resolve, reject) => { rejectPath = reject })
   const bot = {
     entity: { position: { x: 0, y: 64, z: 0 } },
     pathfinder: {
-      goto: () => {
-        canDigWhenPathStarted = movements.canDig
-        return pathPromise
-      },
+      goal: null,
       setGoal: goal => {
         if (goal == null) {
           goalCleared = true
-          rejectPath(new Error('Pathfinder goal cancelled'))
+          activeGoal = null
+          bot.pathfinder.goal = null
+        } else {
+          canDigWhenGoalIssued = movements.canDig
+          activeGoal = goal
+          bot.pathfinder.goal = goal
         }
-      }
+      },
+      isMoving: () => Boolean(activeGoal)
     },
     clearControlStates: () => { controlsCleared = true }
   }
-
   const action = executeAgentStep(bot, {
-    tool: 'move',
-    x: 24,
-    y: 64,
-    z: -8,
-    allowDigging: true
+    tool: 'move', x: 240, y: 64, z: -80, allowDigging: true
   }, { signal: controller.signal, movements })
   setTimeout(() => controller.abort(), 25)
-
   await assert.rejects(action, /Action cancelled/)
   assert.equal(goalCleared, true)
   assert.equal(controlsCleared, true)
-  assert.equal(canDigWhenPathStarted, true)
+  assert.equal(canDigWhenGoalIssued, true)
   assert.equal(movements.canDig, false)
 })
 
@@ -171,4 +167,44 @@ test('the collectblock auto-tool dependency is installed and exposes a Mineflaye
   assert.equal(packageInfo.dependencies['mineflayer-tool'], '1.2.0')
   const toolPlugin = require('mineflayer-tool').plugin
   assert.equal(typeof toolPlugin, 'function')
+})
+
+
+
+test('collect skips an unreachable first block and continues to the next target', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+    equals (other) { return this.x === other.x && this.y === other.y && this.z === other.z }
+  }
+  const first = { name: 'oak_log', diggable: true, position: new Position(4, 64, 0) }
+  const second = { name: 'oak_log', diggable: true, position: new Position(6, 64, 0) }
+  const inventory = []
+  const attempts = []
+  const blocks = new Map([['4,64,0', first], ['6,64,0', second]])
+  const bot = {
+    entity: { position: new Position(0, 64, 0) },
+    registry: { blocksByName: { oak_log: { id: 17 } } },
+    findBlocks: () => [first.position, second.position],
+    blockAt: position => blocks.get(position.x + ',' + position.y + ',' + position.z) || null,
+    inventory: { items: () => inventory },
+    collectBlock: {
+      collect: async targets => {
+        const target = targets[0]
+        attempts.push(target.position.x)
+        if (target.position.x === 4) throw new Error('No path to the first log')
+        inventory.push({ name: 'oak_log', count: 1 })
+        blocks.delete('6,64,0')
+      },
+      cancelTask: async () => {}
+    },
+    pathfinder: { setGoal: () => {} }
+  }
+  const result = await executeAgentStep(bot, {
+    tool: 'collect', blocks: ['oak_log'], count: 1, radius: 16, allowDigging: false
+  }, { movements: { canDig: false } })
+  assert.deepEqual(attempts, [4, 6])
+  assert.equal(result.collectedBlocks, 1)
+  assert.equal(result.skippedUnreachable, 1)
+  assert.equal(result.inventoryDelta, 1)
 })
