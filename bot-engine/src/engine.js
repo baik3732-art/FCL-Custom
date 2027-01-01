@@ -1276,6 +1276,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   async function disconnect (reason = 'SYN user stopped the bot') {
     stopLoop()
+    // Failure history survives ordinary model turns, but never crosses server sessions.
+    nativeToolStallGuard.reset()
     autonomousPaused = true
     autonomousSteps = []
     autonomousGoal = ''
@@ -1309,7 +1311,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (id > latestPlannerRequestId) {
       latestPlannerRequestId = id
       nativeToolRunActive = true
-      nativeToolStallGuard.reset()
       nativeToolRunRequestId = id
       emit('native_tool_run_started', { requestId: id })
       nativeToolRunHadAction = false

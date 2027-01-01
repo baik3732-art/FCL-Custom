@@ -46,3 +46,18 @@ test('different parameters and cancelled actions are not blacklisted', () => {
   assert.equal(guard.check('collect_blocks', { blocks: ['birch_log'], count: 1 }, before).blocked, false)
   assert.equal(guard.record('collect_blocks', { blocks: ['oak_log'], count: 1 }, 'cancelled', '', before, before).count, 0)
 })
+
+
+test('failure history persists across separate model decision rounds until world progress', () => {
+  const guard = new NativeToolStallGuard()
+  const before = snapshot()
+  const args = { blocks: ['oak_log'], count: 1 }
+  guard.record('collect_blocks', args, 'failed', 'No path to block', before, before)
+  assert.equal(guard.check('collect_blocks', args, before).blocked, false)
+  // A new model response is not itself progress and must not clear the guard.
+  assert.equal(guard.record('collect_blocks', args, 'failed', 'No path to block', before, before).warning.includes('失败两次'), true)
+  assert.equal(guard.check('collect_blocks', args, before).blocked, true)
+  // Moving or changing inventory is actual progress, so the same action may be retried.
+  assert.equal(guard.record('move_to', { x: 3, y: 64, z: 0 }, 'ok', '', before, snapshot(3)).progressed, true)
+  assert.equal(guard.check('collect_blocks', args, snapshot(3)).blocked, false)
+})
