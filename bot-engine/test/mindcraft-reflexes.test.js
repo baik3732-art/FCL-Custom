@@ -186,8 +186,15 @@ test('damage reflex raises the off-hand shield before its close-range counterstr
   bot.equip = async () => { throw new Error('equipped shield should not be swapped') }
   const actionOrder = []
   const sprintChanges = []
-  bot.getControlState = control => control === 'sprint'
-  bot.setControlState = (control, value) => { if (control === 'sprint') sprintChanges.push(value) }
+  const backChanges = []
+  bot.getControlState = control => control === 'sprint' ? true : false
+  bot.setControlState = (control, value) => {
+    if (control === 'sprint') sprintChanges.push(value)
+    if (control === 'back') backChanges.push(value)
+  }
+  bot.blockAt = position => Math.floor(position.y) === 63
+    ? { name: 'stone', boundingBox: 'block' }
+    : { name: 'air', boundingBox: 'empty' }
   bot.lookAt = async () => { actionOrder.push('look') }
   bot.activateItem = offhand => { bot.activatedOffhand = offhand; actionOrder.push('activate') }
   bot.deactivateItem = () => { bot.deactivated = true }
@@ -203,6 +210,8 @@ test('damage reflex raises the off-hand shield before its close-range counterstr
   assert.ok(actionOrder.indexOf('activate') < actionOrder.indexOf('look'))
   assert.equal(sprintChanges[0], false)
   assert.equal(sprintChanges[sprintChanges.length - 1], true)
+  assert.equal(backChanges[0], true)
+  assert.equal(backChanges[backChanges.length - 1], false)
   assert.equal(bot.attacked, zombie)
   assert.ok(events.some(event => event.type === 'reflex_shield_block_started'))
   assert.ok(events.some(event => event.type === 'reflex_retaliation'))

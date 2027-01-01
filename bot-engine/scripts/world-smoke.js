@@ -1377,7 +1377,7 @@ async function main () {
     }
 
     process.stdout.write(JSON.stringify({
-      result: LIVE_API ? (liveApiCombatBenchmark && liveApiCombatBenchmark.outcome === 'WIN' ? 'PASS' : 'FAIL') : 'PASS',
+      result: pressureCombatBenchmark && pressureCombatBenchmark.outcome === 'WIN' && combatBenchmark && combatBenchmark.outcome === 'WIN' && (!LIVE_API || (liveApiCombatBenchmark && liveApiCombatBenchmark.outcome === 'WIN')) ? 'PASS' : 'FAIL',
       trial: Number(process.env.SYN_TEST_TRIAL || 1),
       mode: LIVE_API ? 'live-openai-compatible-api' : 'deterministic-decision-double',
       minecraftVersion: VERSION,
@@ -1405,6 +1405,8 @@ async function main () {
       assert.equal(combatBenchmark.outcome, 'WIN',
         'The active executor combat benchmark was not completed successfully: ' + JSON.stringify(combatBenchmark))
     }
+    assert.equal(pressureCombatBenchmark.outcome, 'WIN',
+      'Hard three-zombie pressure combat must be survived with every enemy defeated: ' + JSON.stringify(pressureCombatBenchmark))
   } finally {
     try { await engine.disconnect('SYN world-test completed') } catch (_) {}
     try { fs.rmSync(experienceFile, { force: true }) } catch (_) {}

@@ -194,13 +194,29 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
     let blocked = false
     let sprintLockTimer = null
     let previousSprint = false
+    let previousForward = false
+    let previousBack = false
+    let evasiveBackstep = false
     try {
       if (!alreadyEquipped) await bot.equip(shield, 'off-hand')
-      if (typeof bot.getControlState === 'function') previousSprint = Boolean(bot.getControlState('sprint'))
+      if (typeof bot.getControlState === 'function') {
+        previousSprint = Boolean(bot.getControlState('sprint'))
+        previousForward = Boolean(bot.getControlState('forward'))
+        previousBack = Boolean(bot.getControlState('back'))
+      }
       if (typeof bot.setControlState === 'function') {
         bot.setControlState('sprint', false)
+        bot.setControlState('forward', false)
         sprintLockTimer = setInterval(() => {
-          try { if (!ended) bot.setControlState('sprint', false) } catch (_) {}
+          try {
+            if (!ended) {
+              bot.setControlState('sprint', false)
+              if (evasiveBackstep) {
+                bot.setControlState('forward', false)
+                bot.setControlState('back', true)
+              }
+            }
+          } catch (_) {}
         }, 50)
       }
       if (ended) return false
@@ -214,6 +230,15 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
       if (attacker.position && typeof bot.lookAt === 'function') {
         const height = Number.isFinite(attacker.height) ? attacker.height * 0.7 : 1.2
         await bot.lookAt(attacker.position.offset(0, height, 0), true)
+      }
+      if (typeof bot.setControlState === 'function' && bot.entity && bot.entity.position) {
+        const yaw = Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0
+        const backward = bot.entity.position.offset(-Math.sin(yaw) * 0.8, 0, Math.cos(yaw) * 0.8)
+        if (safeStandAt(backward)) {
+          evasiveBackstep = true
+          bot.setControlState('back', true)
+          emit('reflex_evasive_step_started', { direction: 'back', distance: 0.8, durationMs: SHIELD_REFLEX_HOLD_MS })
+        }
       }
       await new Promise(resolve => {
         shieldBlockResolve = resolve
@@ -237,8 +262,13 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
         })
       }
       if (typeof bot.setControlState === 'function') {
-        try { bot.setControlState('sprint', previousSprint) } catch (_) {}
+        try {
+          bot.setControlState('sprint', previousSprint)
+          bot.setControlState('forward', previousForward)
+          bot.setControlState('back', previousBack)
+        } catch (_) {}
       }
+      if (evasiveBackstep) emit('reflex_evasive_step_released', { direction: 'back' })
       shieldBlockActive = false
     }
     attemptRetaliation(attacker)
@@ -249,6 +279,20 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
       const origin = bot.entity && bot.entity.position
       return origin ? bot.blockAt(new origin.constructor(x, y, z), false) : null
     } catch (_) { return null }
+  }
+  function safeStandAt (position) {
+    if (!position) return false
+    const x = Math.floor(position.x)
+    const y = Math.floor(position.y)
+    const z = Math.floor(position.z)
+    const feet = blockAt(x, y, z)
+    const head = blockAt(x, y + 1, z)
+    const floor = blockAt(x, y - 1, z)
+    return Boolean(feet && head && floor &&
+      feet.boundingBox !== 'block' &&
+      head.boundingBox !== 'block' &&
+      floor.boundingBox === 'block' &&
+      !BAD_BLOCKS.has(String(floor.name || '')))
   }
   function isFree (x, y, z) {
     const block = blockAt(x, y, z)
