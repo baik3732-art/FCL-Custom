@@ -367,6 +367,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
     bot.on('respawn', () => {
       if (!bot || !bot.entity) return
+      pendingRetaliation = null
+      knockbackAssessment = null
+      lastKnockback = null
+      combatDecisionPendingUntil = 0
       autonomousSteps = []
       autonomousGoal = ''
       autonomousPaused = false
@@ -384,6 +388,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       mining = false
       eating = false
       pendingRetaliation = null
+      knockbackAssessment = null
+      combatDecisionPendingUntil = 0
     })
     return { state }
   }
@@ -659,8 +665,14 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       current.on('physicsTick', onPhysicsTick)
     })
 
-    if (knockbackAssessment === assessment) knockbackAssessment = null
-    if (bot !== current || !current.entity) return true
+    // Respawn/disconnect invalidates an in-flight sample; never make a stale
+    // fight-or-retreat decision from the previous life/session.
+    if (knockbackAssessment !== assessment) return true
+    knockbackAssessment = null
+    if (bot !== current || !current.entity || current.isAlive === false) {
+      combatDecisionPendingUntil = 0
+      return true
+    }
 
     const endPosition = current.entity.position
       ? { x: current.entity.position.x, y: current.entity.position.y, z: current.entity.position.z }
@@ -1227,6 +1239,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     mission = { type: 'idle' }
     resumeMission = null
     pendingRetaliation = null
+    knockbackAssessment = null
+    combatDecisionPendingUntil = 0
     manualPvpTarget = ''
     await cancelMining()
     await stopCombat()
