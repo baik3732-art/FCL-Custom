@@ -194,6 +194,7 @@ class SynMinecraftBotService : Service() {
             .put("displayName", currentDisplayName())
             .put("version", "26.1")
             .put("serverOfflineModeConfirmed", config.serverOfflineModeConfirmed)
+            .put("experienceFile", File(filesDir, "syn-minecraft-experiences.json").absolutePath)
 
     private fun startNodeConnection(config: SynMinecraftBotPolicy.ConnectionConfig) {
         if (nodeClient != null && preferences().getString(KEY_NODE_STATE, "") == "connected") return
@@ -276,13 +277,24 @@ class SynMinecraftBotService : Service() {
                 val failedGoal = event.optString("failedGoal", "")
                 val failure = event.optString("failure", "")
                 val completedGoal = event.optString("completedGoal", "")
+                val completedStep = event.optJSONObject("completedStep")
+                val actionResult = event.optJSONObject("actionResult")
+                val unexecutedProposal = event.optJSONArray("unexecutedProposal")
                 val observation = event.optJSONObject("observation") ?: JSONObject()
                 val knockback = event.optJSONObject("knockback")
                 val attacker = event.optString("attacker", knockback?.optString("attacker", "未知生物") ?: "未知生物")
                 val feedback = buildString {
                     if (failedGoal.isNotBlank()) append("上一个目标：$failedGoal。")
-                    if (failure.isNotBlank()) append("上一个动作失败信息：$failure。请根据这个具体错误更换策略，不要盲目重复同一动作。")
-                    if (completedGoal.isNotBlank()) append("刚刚完成的目标：$completedGoal。请评估新状态并选择新的发展目标。")
+                    if (failure.isNotBlank()) append("上一个动作失败信息：$failure。请根据这个具体错误更换方法或目标，不要原样重复。")
+                    if (completedGoal.isNotBlank()) append("当前目标仍需验证是否真正达成：$completedGoal。请检查最新世界状态，不要把单个动作成功等同于目标完成。")
+                    if (reason == "experiment_step_completed") {
+                        append("刚刚只执行了一个试验动作，执行器已返回真实结果。请先分析动作前后状态变化，再决定下一次尝试；不要继续盲跑旧步骤。")
+                        if (completedStep != null) append("刚完成的动作：").append(completedStep.toString()).append("。")
+                        if (actionResult != null) append("执行结果：").append(actionResult.toString()).append("。")
+                        if (unexecutedProposal != null && unexecutedProposal.length() > 0) {
+                            append("旧计划中尚未执行的提案仅供参考，必须根据新观察重新判断：").append(unexecutedProposal.toString()).append("。")
+                        }
+                    }
                     if (reason == "knockback_decision") {
                         append("你刚刚被 ${attacker} 击中。系统已短暂停止主动寻路，让服务器驱动的自然击退和物理模拟先完成；没有伪造位移。")
                         if (knockback != null) {
@@ -318,7 +330,7 @@ class SynMinecraftBotService : Service() {
             "home_saved" -> updateState("connected", "基地坐标已保存：${event.optJSONObject("home")}")
             "home_reached" -> updateState("at_home", "AI 玩家已抵达基地。")
             "ore_collected" -> appendChat("SYN", "已采集 ${event.optString("block")}。")
-            "threat_detected" -> appendChat("SYN", "受到 " + event.optString("target") + " 攻击，正在自卫。")
+            "threat_detected" -> appendChat("SYN", "受到 " + event.optString("target") + " 攻击，正在观察局势并决定应对方式。")
             "hunt_complete" -> appendChat(
                 "SYN",
                 "已收集 " + event.optInt("count") + " 个 " + event.optString("resource") +
