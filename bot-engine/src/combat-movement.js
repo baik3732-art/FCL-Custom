@@ -79,6 +79,24 @@ function installCombatMovement (bot, { onEvent = () => {} } = {}) {
       !entity.isInWeb && !entity.isOnLadder && !entity.vehicle)
   }
 
+  function hasSafeLateralStep (direction) {
+    const entity = bot.entity
+    if (!entity || !entity.position || typeof bot.blockAt !== 'function') return false
+    const yaw = Number(entity.yaw) || 0
+    const sideX = Math.cos(yaw) * direction
+    const sideZ = -Math.sin(yaw) * direction
+    const destination = entity.position.offset(sideX * 0.85, 0, sideZ * 0.85)
+    try {
+      const support = bot.blockAt(destination.offset(0, -1, 0))
+      const body = bot.blockAt(destination)
+      const head = bot.blockAt(destination.offset(0, 1, 0))
+      return Boolean(support && support.boundingBox === 'block' &&
+        body && body.boundingBox === 'empty' && head && head.boundingBox === 'empty')
+    } catch (_) {
+      return false
+    }
+  }
+
   function scheduleCrit (currentBot, cooldown) {
     const target = currentBot.pvp && currentBot.pvp.target
     const distance = distanceToTarget(currentBot, target)
@@ -143,6 +161,14 @@ function installCombatMovement (bot, { onEvent = () => {} } = {}) {
       if (strafeTicks >= STRAFE_SWITCH_TICKS) {
         strafeTicks = 0
         strafeDirection *= -1
+      }
+      if (!hasSafeLateralStep(strafeDirection)) {
+        if (hasSafeLateralStep(-strafeDirection)) strafeDirection *= -1
+        else {
+          setControl('left', false)
+          setControl('right', false)
+          return
+        }
       }
       setControl('left', strafeDirection < 0)
       setControl('right', strafeDirection > 0)
