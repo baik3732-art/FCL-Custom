@@ -1277,6 +1277,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (plan.action === 'plan') {
       const nextPlan = { goal: plan.goal, steps: plan.steps }
       if (autonomousStepBusy) {
+        // Keep proximity auto-defence from overriding the model's combat choice
+        // while the interrupted action is still unwinding and the new plan waits.
+        combatDecisionPendingUntil = Date.now() + COMBAT_PLAN_WINDOW_MS + 10000
         pendingAutonomousPlan = nextPlan
         autonomousPaused = true
         autonomousSteps = []
