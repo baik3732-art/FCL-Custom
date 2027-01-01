@@ -204,6 +204,31 @@ test('raw packet listener restores lpVec3 after Mineflayer legacy scaling runs f
   assert.deepEqual(seen[0].appliedVelocity, vector)
 })
 
+test('lpVec3 velocity for non-player entities can be corrected before local player spawn', () => {
+  const bot = makeBot()
+  bot.entity = null
+  bot.supportFeature = feature => feature === 'entityVelocityIsLpVec3'
+  bot.entities[7].velocity = {
+    x: 0.00004, y: 0.00002, z: -0.00001,
+    update (value) {
+      this.x = value.x
+      this.y = value.y
+      this.z = value.z
+    }
+  }
+
+  const result = normalizeVelocityPacket({
+    entityId: 7,
+    velocity: { x: 0.32, y: 0.16, z: -0.08 }
+  }, bot)
+
+  assert.equal(result, null, 'pre-spawn non-player velocity is not local-player combat telemetry')
+  assert.deepEqual(
+    { x: bot.entities[7].velocity.x, y: bot.entities[7].velocity.y, z: bot.entities[7].velocity.z },
+    { x: 0.32, y: 0.16, z: -0.08 }
+  )
+})
+
 test('spawn_entity lpVec3 initial velocity is corrected after Mineflayer creates the entity', () => {
   const bot = makeBot()
   bot.supportFeature = feature => feature === 'entityVelocityIsLpVec3'
