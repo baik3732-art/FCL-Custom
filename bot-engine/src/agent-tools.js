@@ -502,6 +502,7 @@ function isAttackableMobEntity (entity, bot) {
 
 function waitForPvpTargetEnd (bot, target) {
   let settled = false
+  let targetGone = false
   let finish = () => {}
   let detach = () => {}
   const promise = new Promise(resolve => {
@@ -512,19 +513,25 @@ function waitForPvpTargetEnd (bot, target) {
       resolve(outcome)
     }
     const onGone = entity => {
-      if (entity === target) finish('target_disappeared')
+      if (entity === target) targetGone = true
+      // mineflayer-pvp handles entityGone by asynchronously stopping
+      // Pathfinder. Wait for stoppedAttacking so the next model action cannot
+      // race that pathfinder cleanup.
     }
-    const onStopped = () => finish('pursuit_stopped')
+    const onStopped = () => finish(targetGone ? 'target_disappeared' : 'pursuit_stopped')
     detach = () => {
       bot.removeListener('entityGone', onGone)
       bot.removeListener('stoppedAttacking', onStopped)
     }
     bot.on('entityGone', onGone)
     bot.on('stoppedAttacking', onStopped)
+
     // The target can vanish between attack() resolving and these listeners
     // being attached. PVP.target is public in mineflayer-pvp 1.3.2.
     if (!bot.pvp || bot.pvp.target !== target) {
-      queueMicrotask(() => finish('pursuit_stopped'))
+      const absentFromWorld = target.isValid === false ||
+        (target.id != null && bot.entities && bot.entities[target.id] !== target)
+      queueMicrotask(() => finish(absentFromWorld ? 'target_disappeared' : 'pursuit_stopped'))
     }
   })
   return {
