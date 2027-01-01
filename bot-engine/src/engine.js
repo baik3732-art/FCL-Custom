@@ -429,9 +429,13 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.loadPlugin(toolPlugin)
     bot.loadPlugin(collectBlock)
 
-    // Attach before spawn so initial spawn_entity packets for mobs/projectiles
-    // are corrected after Mineflayer's older velocity conversion.
-    attachCombatListeners()
+    // Mineflayer defers its internal plugin injection until "inject_allowed".
+    // Register SYN's correction listener after that event: Mineflayer 4.39.1
+    // otherwise applies its legacy /8000 velocity conversion after SYN restores
+    // the 1.21.9+ lpVec3 value, silently shrinking knockback back to zero.
+    bot.once('inject_allowed', () => {
+      attachCombatListeners()
+    })
 
     bot.once('spawn', () => {
       pendingDamageSource = null
