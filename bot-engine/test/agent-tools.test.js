@@ -161,6 +161,43 @@ test('cancelled attack cannot leave a delayed PVP pursuit running', async () => 
   assert.equal(bot.pvp.target, undefined)
 })
 
+test('attack tool rejects creeper melee pursuit without an off-hand shield', async () => {
+  const creeper = {
+    id: 25,
+    type: 'hostile',
+    kind: 'Hostile mobs',
+    name: 'creeper',
+    position: { distanceTo: () => 20 },
+    isValid: true
+  }
+  const bot = createAttackBot(creeper)
+  bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
+  bot.inventory.slots = []
+  await assert.rejects(
+    executeAgentStep(bot, { tool: 'attack', target: 'minecraft:creeper' }),
+    /shield.*off-hand.*ranged action or retreat/i
+  )
+  assert.equal(bot.pvp.target, undefined)
+})
+
+test('attack tool permits creeper pursuit only when a shield is actually equipped off-hand', async () => {
+  const creeper = {
+    id: 26,
+    type: 'hostile',
+    kind: 'Hostile mobs',
+    name: 'creeper',
+    position: { distanceTo: () => 9 },
+    isValid: true
+  }
+  const bot = createAttackBot(creeper, (current, entity) => finishAttackOnEntityGone(current, entity))
+  bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
+  bot.inventory.slots = []
+  bot.inventory.slots[45] = { name: 'shield', count: 1 }
+  const result = await executeAgentStep(bot, { tool: 'attack', target: 'minecraft:creeper' })
+  assert.equal(bot.pvp.target, undefined)
+  assert.equal(result.outcome, 'target_disappeared')
+})
+
 test('attack tool waits for target removal instead of reporting the start of pursuit as completed', async () => {
   const mob = {
     id: 23,
