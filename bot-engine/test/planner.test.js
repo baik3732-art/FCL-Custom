@@ -171,3 +171,10 @@ test('older concurrent planner responses are discarded after a newer request sta
   assert.equal(current.action, 'plan')
   assert.equal(events.some(event => event.type === 'planner_applied'), true)
 })
+
+
+test('out-of-order planner request registration rejects the older arrival', () => {
+  const engine = createMinecraftBotEngine({ onEvent: () => {} })
+  assert.equal(engine.beginPlannerRequest(2).accepted, true)
+  assert.equal(engine.beginPlannerRequest(1).accepted, false)
+})
