@@ -502,11 +502,10 @@ function isAttackableMobEntity (entity, bot) {
 
 function waitForPvpTargetEnd (bot, target) {
   let settled = false
-  let resolveWait
+  let finish = () => {}
   let detach = () => {}
   const promise = new Promise(resolve => {
-    resolveWait = resolve
-    const finish = outcome => {
+    finish = outcome => {
       if (settled) return
       settled = true
       detach()
@@ -533,9 +532,7 @@ function waitForPvpTargetEnd (bot, target) {
     cancel: () => {
       if (settled) return
       try { bot.pvp.forceStop() } catch (_) {}
-      if (!bot.pvp || bot.pvp.target !== target) {
-        if (typeof resolveWait === 'function') resolveWait('pursuit_stopped')
-      }
+      if (!bot.pvp || bot.pvp.target !== target) finish('pursuit_stopped')
     }
   }
 }
