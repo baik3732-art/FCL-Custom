@@ -714,6 +714,18 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const position = current.entity.position
     const velocity = current.entity.velocity
     const velocityPacketCountAtStart = combatNetworkStats.velocityPacketCount
+    const previousVelocityPacket = combatNetworkStats.lastVelocityPacket
+    // Some servers send the velocity packet immediately before damage_event.
+    // Preserve a packet from the same hit burst instead of missing it because
+    // the sampler starts after the protocol event has already been delivered.
+    const velocityPacketAtHit = previousVelocityPacket &&
+      previousVelocityPacket.receivedAt >= damage.receivedAt - 250 &&
+      previousVelocityPacket.receivedAt <= Date.now()
+      ? previousVelocityPacket
+      : null
+    const initialVelocity = velocityPacketAtHit && velocityPacketAtHit.appliedVelocity
+      ? velocityPacketAtHit.appliedVelocity
+      : { x: 0, y: 0, z: 0 }
     const assessment = {
       startedAt: Date.now(),
       attacker: damage.sourceName || 'unknown damage source',
@@ -726,9 +738,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       startPosition: position ? { x: position.x, y: position.y, z: position.z } : null,
       startVelocity: velocity ? { x: velocity.x, y: velocity.y, z: velocity.z } : null,
       velocityPacketCountAtStart,
+      velocityPacketAtHit,
       physicsTicks: 0,
-      peakVelocity: { x: 0, y: 0, z: 0 },
-      peakHorizontalSpeed: 0
+      peakVelocity: { x: initialVelocity.x, y: initialVelocity.y, z: initialVelocity.z },
+      peakHorizontalSpeed: Math.hypot(initialVelocity.x, initialVelocity.z)
     }
     knockbackAssessment = assessment
     setState('knockback_assessing', { target: assessment.attacker, force: true })
@@ -800,6 +813,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       attackerDistance,
       damagePacketReceivedAt: assessment.damagePacketReceivedAt,
       velocityPacketsDuringSample: Math.max(0, combatNetworkStats.velocityPacketCount - assessment.velocityPacketCountAtStart),
+      velocityPacketAtHit: assessment.velocityPacketAtHit,
       latestVelocityPacket: combatNetworkStats.lastVelocityPacket,
       observedAt: Date.now(),
       physicsEnabled: current.physicsEnabled !== false
