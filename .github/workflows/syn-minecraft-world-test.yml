@@ -1,0 +1,108 @@
+name: SYN Minecraft 26.1 World Tests
+
+on:
+  pull_request:
+    paths:
+      - "bot-engine/**"
+      - ".github/workflows/syn-minecraft-world-test.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "bot-engine/**"
+      - ".github/workflows/syn-minecraft-world-test.yml"
+  workflow_dispatch:
+    inputs:
+      live_api:
+        description: "Also test real model Tool Calling (requires SYN_API_BASE_URL, SYN_API_MODEL and SYN_API_KEY repository secrets)"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  minecraft-world-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      MC_SERVER_CONTAINER: syn-minecraft-world
+      MC_HOST: 127.0.0.1
+      MC_PORT: 25565
+      MC_USERNAME: SynWorldBot
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.12.0"
+
+      - name: Install the pinned SYN engine dependencies
+        working-directory: bot-engine
+        run: npm install --no-audit --no-fund
+
+      - name: Apply the pinned Pathfinder recovery patch
+        working-directory: bot-engine
+        run: npm run apply:upstream-patches
+
+      - name: Run engine policy tests
+        working-directory: bot-engine
+        run: npm test
+
+      - name: Start an isolated Minecraft Java 26.1 server
+        run: |
+          docker run --detach --name "$MC_SERVER_CONTAINER" \\
+            --publish 25565:25565 \\
+            --env EULA=TRUE \\
+            --env VERSION=26.1 \\
+            --env TYPE=VANILLA \\
+            --env ONLINE_MODE=FALSE \\
+            --env MODE=survival \\
+            --env DIFFICULTY=normal \\
+            --env LEVEL_TYPE=flat \\
+            --env GENERATE_STRUCTURES=false \\
+            --env SPAWN_PROTECTION=0 \\
+            --env ENABLE_RCON=true \\
+            --env RCON_PASSWORD=syn-ci-rcon \\
+            --env INIT_MEMORY=1G \\
+            --env MAX_MEMORY=2G \\
+            itzg/minecraft-server:java25
+
+      - name: Wait for Minecraft and RCON readiness
+        run: |
+          for attempt in $(seq 1 90); do
+            if docker logs "$MC_SERVER_CONTAINER" 2>&1 | grep -q "Done ("; then
+              if docker exec "$MC_SERVER_CONTAINER" rcon-cli list >/dev/null 2>&1; then
+                echo "Minecraft Java 26.1 and RCON are ready."
+                exit 0
+              fi
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' "$MC_SERVER_CONTAINER" 2>/dev/null || true)" != "true" ]; then
+              docker logs "$MC_SERVER_CONTAINER" || true
+              echo "Minecraft server container exited before becoming ready."
+              exit 1
+            fi
+            sleep 5
+          done
+          docker logs "$MC_SERVER_CONTAINER" || true
+          echo "Timed out waiting for Minecraft Java 26.1."
+          exit 1
+
+      - name: Run the real-world SYN executor test (no API key required)
+        working-directory: bot-engine
+        run: npm run test:world
+
+      - name: Run the optional live OpenAI-compatible API Tool Calling test
+        if: github.event_name == 'workflow_dispatch' && inputs.live_api
+        working-directory: bot-engine
+        env:
+          SYN_API_BASE_URL: ${{ secrets.SYN_API_BASE_URL }}
+          SYN_API_MODEL: ${{ secrets.SYN_API_MODEL }}
+          SYN_API_KEY: ${{ secrets.SYN_API_KEY }}
+        run: npm run test:world:api
+
+      - name: Collect server logs and remove the disposable world
+        if: always()
+        run: |
+          docker logs --tail 180 "$MC_SERVER_CONTAINER" || true
+          docker rm --force "$MC_SERVER_CONTAINER" || true
