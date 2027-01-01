@@ -427,22 +427,69 @@ class SynMinecraftBotService : Service() {
                 .put(JSONObject().put("role", "system").put("content", systemPrompt))
                 .put(JSONObject().put("role", "user").put("content", context.toString()))
 
-            val raw = runCatching { requestAiContent(apiKey, model, messages) }
+            var raw = runCatching { requestAiContent(apiKey, model, messages) }
                 .getOrElse {
-                    updateNotification("低成本模型暂时不可用：${it.message ?: "请求失败"}".take(120))
+                    val detail = it.message ?: "请求失败"
+                    nodeRequestChat("AI 通道暂时无法提供可执行的计划：${detail.take(100)}")
+                    updateNotification("AI 通道响应异常：$detail".take(140))
                     return@launch
                 }
-            val normalized = raw.trim()
-                .removePrefix("\u0060\u0060\u0060json")
-                .removePrefix("\u0060\u0060\u0060")
-                .removeSuffix("\u0060\u0060\u0060")
-                .trim()
-            val applied = runCatching {
-                node.request("planner_response", JSONObject().put("raw", normalized), 20_000L)
+
+            // Validate without applying first. If a gateway/model returns prose,
+            // fenced JSON or a malformed plan, give it one explicit correction pass.
+            var validationError = runCatching {
+                node.request("validate_planner_response", JSONObject().put("raw", raw), 10_000L)
+            }.exceptionOrNull()
+            if (validationError != null) {
+                updateNotification("AI 已回复，正在修正计划格式…")
+                val repairMessages = JSONArray(messages.toString())
+                    .put(JSONObject().put("role", "assistant").put("content", raw.take(8_000)))
+                    .put(
+                        JSONObject()
+                            .put("role", "user")
+                            .put(
+                                "content",
+                                "你上一条回复未通过本地计划校验。具体错误：${validationError.message ?: "格式无效"}。" +
+                                    "请根据这个错误修正一次。只返回完整 JSON 对象，不要 Markdown 围栏、解释文字或工具调用。" +
+                                    "只能使用 Minecraft 计划协议允许的 action 和 tool；不要输出命令、代码或任意文件操作。"
+                            )
+                    )
+                raw = runCatching { requestAiContent(apiKey, model, repairMessages) }
+                    .getOrElse {
+                        val detail = it.message ?: "修正请求失败"
+                        nodeRequestChat("我收到你的请求了，但 AI 通道没有返回可执行计划：${detail.take(90)}")
+                        updateNotification("AI 计划修正请求失败：$detail".take(140))
+                        return@launch
+                    }
+                validationError = runCatching {
+                    node.request("validate_planner_response", JSONObject().put("raw", raw), 10_000L)
+                }.exceptionOrNull()
             }
-            if (applied.isFailure) {
-                nodeRequestChat("我理解了你的意思，但暂时没能安全解析这个任务。请换一种说法。")
-                updateNotification("AI 任务计划未通过本地校验：${applied.exceptionOrNull()?.message}".take(120))
+            if (validationError != null) {
+                val detail = validationError.message ?: "未知格式错误"
+                nodeRequestChat("我收到请求了，但计划连续两次未通过本地安全校验：${detail.take(90)}")
+                updateNotification("AI 计划校验失败（已尝试自动修正一次）：$detail".take(150))
+                return@launch
+            }
+
+            updateNotification("AI 计划已通过校验，正在交给 Minecraft 执行器…")
+            val applied = runCatching {
+                node.request("planner_response", JSONObject().put("raw", raw), 20_000L)
+            }
+            if (applied.isSuccess) {
+                val result = applied.getOrNull() ?: JSONObject()
+                val action = result.optString("action", "accepted")
+                val steps = result.optInt("steps", 0)
+                val goal = result.optString("goal", "").take(60)
+                val description = if (goal.isNotBlank()) "：$goal" else ""
+                updateNotification(
+                    if (action == "plan") "AI 计划已提交本地执行器（$steps 步）$description"
+                    else "AI 已处理请求（$action）$description"
+                )
+            } else {
+                val detail = applied.exceptionOrNull()?.message ?: "本地执行器拒绝了计划"
+                nodeRequestChat("计划格式有效，但本地执行器暂时无法接收：${detail.take(90)}")
+                updateNotification("AI 计划已通过格式校验，但提交执行失败：$detail".take(150))
             }
         }
     }
@@ -522,25 +569,51 @@ class SynMinecraftBotService : Service() {
     private fun extractResponsesText(json: JSONObject): String {
         val direct = json.optString("output_text", "").trim()
         if (direct.isNotBlank()) return direct
-        val output = json.optJSONArray("output") ?: return ""
+        val output = json.optJSONArray("output")
+            ?: throw IllegalStateException("AI Responses API 没有 output 字段。")
         val text = StringBuilder()
+        val functionCalls = mutableListOf<String>()
+        var hostedSearchOnly = false
+        var refusal = ""
         for (index in 0 until output.length()) {
             val item = output.optJSONObject(index) ?: continue
-            if (item.optString("type") != "message") continue
-            val content = item.optJSONArray("content") ?: continue
-            for (contentIndex in 0 until content.length()) {
-                val part = content.optJSONObject(contentIndex) ?: continue
-                val type = part.optString("type")
-                if (type == "output_text" || type == "text") {
-                    val value = part.optString("text", "")
-                    if (value.isNotBlank()) {
-                        if (text.isNotEmpty()) text.append("\n")
-                        text.append(value)
+            when (item.optString("type")) {
+                "function_call" -> functionCalls.add(item.optString("name", "unknown"))
+                "web_search_call" -> hostedSearchOnly = true
+                "message" -> {
+                    val content = item.optJSONArray("content") ?: continue
+                    for (contentIndex in 0 until content.length()) {
+                        val part = content.optJSONObject(contentIndex) ?: continue
+                        when (part.optString("type")) {
+                            "output_text", "text" -> {
+                                val value = part.optString("text", "")
+                                if (value.isNotBlank()) {
+                                    if (text.isNotEmpty()) text.append("\n")
+                                    text.append(value)
+                                }
+                            }
+                            "refusal" -> refusal = part.optString("refusal", part.optString("text", ""))
+                        }
                     }
                 }
             }
         }
-        return text.toString().trim()
+        val extracted = text.toString().trim()
+        if (extracted.isNotBlank()) return extracted
+        if (functionCalls.isNotEmpty()) {
+            throw IllegalStateException(
+                "AI 通道返回了 function_call（${functionCalls.distinct().joinToString()}），而不是计划文本；当前 Minecraft 工具由本地执行器管理，不会执行未授权的远程函数调用。"
+            )
+        }
+        if (refusal.isNotBlank()) throw IllegalStateException("AI 拒绝生成游戏计划：$refusal")
+        if (hostedSearchOnly) {
+            throw IllegalStateException("AI 通道只返回了联网搜索调用，没有返回最终计划文本。")
+        }
+        val incompleteReason = json.optJSONObject("incomplete_details")?.optString("reason").orEmpty()
+        if (incompleteReason.isNotBlank()) {
+            throw IllegalStateException("AI Responses 输出不完整：$incompleteReason")
+        }
+        throw IllegalStateException("AI Responses API 返回了非文本输出，未找到可校验的游戏计划。")
     }
 
     private fun requestAiChatCompletion(
@@ -576,10 +649,44 @@ class SynMinecraftBotService : Service() {
             if (status !in 200..299) throw IllegalStateException("AI Chat Completions API HTTP $status")
             val response = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
             if (response.length > maxResponseBytes) throw IllegalStateException("AI response too large")
-            val content = JSONObject(response).optJSONArray("choices")
-                ?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
-            if (content.isBlank()) throw IllegalStateException("AI returned an empty chat completion")
-            return content.take(maxContentChars)
+            val message = JSONObject(response).optJSONArray("choices")
+                ?.optJSONObject(0)?.optJSONObject("message")
+                ?: throw IllegalStateException("AI Chat Completions 没有返回 message。")
+            val contentValue = message.opt("content")
+            val content = when (contentValue) {
+                is String -> contentValue
+                is JSONArray -> {
+                    val parts = StringBuilder()
+                    for (index in 0 until contentValue.length()) {
+                        val part = contentValue.optJSONObject(index) ?: continue
+                        val type = part.optString("type")
+                        if (type == "text" || type == "output_text") {
+                            val value = part.optString("text", "")
+                            if (value.isNotBlank()) {
+                                if (parts.isNotEmpty()) parts.append("\n")
+                                parts.append(value)
+                            }
+                        }
+                    }
+                    parts.toString()
+                }
+                else -> ""
+            }.trim()
+            if (content.isNotBlank()) return content.take(maxContentChars)
+
+            val toolCalls = message.optJSONArray("tool_calls")
+            if (toolCalls != null && toolCalls.length() > 0) {
+                val names = (0 until toolCalls.length()).mapNotNull { index ->
+                    toolCalls.optJSONObject(index)?.optJSONObject("function")?.optString("name")
+                        ?.takeIf { it.isNotBlank() }
+                }.distinct()
+                throw IllegalStateException(
+                    "AI 通道只返回了原生 tool_calls${if (names.isEmpty()) "" else "（${names.joinToString()}）"}，没有返回 Minecraft 计划文本；SYN 不会直接执行未授权的远程工具调用。"
+                )
+            }
+            val refusal = message.optString("refusal", "")
+            if (refusal.isNotBlank()) throw IllegalStateException("AI 拒绝生成游戏计划：$refusal")
+            throw IllegalStateException("AI 返回了空的 Chat Completion 内容，未找到可校验的游戏计划。")
         } finally {
             connection.disconnect()
         }
