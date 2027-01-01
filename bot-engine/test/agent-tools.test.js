@@ -198,6 +198,24 @@ test('attack tool permits creeper pursuit only when a shield is actually equippe
   assert.equal(result.outcome, 'target_disappeared')
 })
 
+test('attack tool reports pursuit stop as failure while the target remains in the world', async () => {
+  const mob = {
+    id: 27,
+    type: 'hostile',
+    kind: 'Hostile mobs',
+    name: 'zombie',
+    position: { distanceTo: () => 3 },
+    isValid: true
+  }
+  const bot = createAttackBot(mob)
+  const pending = executeAgentStep(bot, { tool: 'attack', target: 'zombie' })
+  await new Promise(resolve => setTimeout(resolve, 10))
+  bot.pvp.target = undefined
+  bot.emit('stoppedAttacking')
+  await assert.rejects(pending, /ended before the target disappeared/i)
+  assert.equal(bot.entities[mob.id], mob)
+})
+
 test('attack tool waits for target removal instead of reporting the start of pursuit as completed', async () => {
   const mob = {
     id: 23,
