@@ -72,7 +72,10 @@ async function collectNaturalLogsFromGround(bot, positions, options={}){
  const movements=options.movements||bot.collectBlock.movements
  const blocks=(positions||[]).map(pos=>bot.blockAt(pos)).filter(block=>block&&block.diggable&&isNaturalLogName(block.name))
  if(!blocks.length)return {collectedBlocks:0,remainingLogs:0,skippedUpperLogs:0}
- const base=blocks.reduce((a,b)=>b.position.y<a.position.y?b:a).position
+ const seed=blocks.reduce((a,b)=>a.position.distanceTo(bot.entity.position)<=b.position.distanceTo(bot.entity.position)?a:b)
+ const connected=collectConnectedTreeLogs(bot,seed,48)
+ const treeBlocks=(connected.length?connected.map(pos=>bot.blockAt(pos)):blocks).filter(block=>block&&block.diggable&&isNaturalLogName(block.name))
+ const base=treeBlocks.reduce((a,b)=>b.position.y<a.position.y?b:a).position
  const approach=findSafeGroundApproach(bot,base)
  if(!approach)throw new Error('No safe ground-level standing position beside this tree.')
  const previous=movements?{canDig:movements.canDig,allowParkour:movements.allowParkour}:null
@@ -81,7 +84,7 @@ async function collectNaturalLogsFromGround(bot, positions, options={}){
   const navigation=require('./navigation')
   await navigation.walkToward(bot,approach,1,{signal,timeoutMs:30000,noProgressMs:10000,pollMs:250,longTravelBlocks:32})
   const eye=bot.entity.position.offset(0,1.62,0)
-  const reachable=blocks.filter(block=>{
+  const reachable=treeBlocks.filter(block=>{
    const p=block.position
    return p.y<=base.y+3&&eye.distanceTo(p.offset(0.5,0.5,0.5))<=4.5
   }).sort((a,b)=>a.position.y-b.position.y||a.position.distanceTo(bot.entity.position)-b.position.distanceTo(bot.entity.position)).slice(0,Math.max(1,Number(options.maxBlocks)||blocks.length))
@@ -95,7 +98,7 @@ async function collectNaturalLogsFromGround(bot, positions, options={}){
    collectedBlocks++
   }
   const inventoryAfter=bot.inventory.items().reduce((sum,item)=>sum+item.count,0)
-  const remainingLogs=blocks.filter(block=>{const current=bot.blockAt(block.position);return current&&isNaturalLogName(current.name)}).length
+  const remainingLogs=treeBlocks.filter(block=>{const current=bot.blockAt(block.position);return current&&isNaturalLogName(current.name)}).length
   return {collectedBlocks:Math.max(0,inventoryAfter-inventoryBefore),remainingLogs,skippedUpperLogs:Math.max(0,remainingLogs)}
  }finally{
   if(movements&&previous){movements.canDig=previous.canDig;movements.allowParkour=previous.allowParkour}
