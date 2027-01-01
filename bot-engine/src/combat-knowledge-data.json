@@ -1,0 +1,213 @@
+{
+  "version": "1.0.0",
+  "description": "Curated local Minecraft Java combat knowledge. Retrieved by state signals; this file is guidance, not an action script.",
+  "entries": [
+    {
+      "id": "combat_role_separation",
+      "topic": "decision",
+      "priority": 100,
+      "triggers": [
+        "combat"
+      ],
+      "title": "分离保命、自卫与主动进攻",
+      "guidance": "把战斗拆成三个独立判断：保命（是否应脱离危险）、自卫（是否必须处理正在威胁或攻击自己的敌人）、主动进攻（是否值得追击一个尚未构成威胁的目标）。自卫不等于追杀；主动进攻必须先比较收益、风险、路线和装备。",
+      "source": "Mindcraft src/agent/combat.js"
+    },
+    {
+      "id": "combat_survival_first",
+      "topic": "survival",
+      "priority": 98,
+      "triggers": [
+        "combat"
+      ],
+      "title": "先保证存活，再追求击杀",
+      "guidance": "先评估当前生命、食物、护甲、武器耐久、敌人数目、远程火力、地形和撤退路线。处于明显劣势时，重新站位、找掩体或撤退通常比硬拼更合理。生命值 8/20 是当前实现使用的保守提示阈值，不是所有战斗都必须套用的绝对规则。",
+      "source": "Mindcraft combat challenge scoring and self_preservation mode"
+    },
+    {
+      "id": "combat_threat_triage",
+      "topic": "tactics",
+      "priority": 91,
+      "triggers": [
+        "nearby_hostile",
+        "multiple_threats",
+        "ranged_threat"
+      ],
+      "title": "先区分眼前威胁和远处目标",
+      "guidance": "优先处理正在攻击自己、即将进入攻击范围或能够持续造成伤害的目标。不要为了一个很远、暂时无法威胁自己的敌人，擅自离开安全位置或正在进行的有价值工作。远程敌人即使距离较远，只要正在持续射击，也应计入威胁。",
+      "source": "Mindcraft src/agent/combat.js threat selection"
+    },
+    {
+      "id": "combat_melee_timing",
+      "topic": "melee",
+      "priority": 88,
+      "triggers": [
+        "nearby_hostile",
+        "melee_weapon_available"
+      ],
+      "title": "近战要考虑攻击距离和武器冷却",
+      "guidance": "接近目标时同时检查真实距离、视线、目标移动和可达路径。Java 版近战伤害受武器攻击速度与攻击冷却影响，不要把连续调用攻击当作连续满伤害。Mineflayer PVP 使用武器攻击速度估算间隔，并在接近攻击距离时安排攻击；以当前服务端和运行库行为为准。",
+      "source": "PrismarineJS/mineflayer-pvp src/PVP.ts and src/TimingSolver.ts"
+    },
+    {
+      "id": "combat_weapon_choice",
+      "topic": "equipment",
+      "priority": 86,
+      "triggers": [
+        "nearby_hostile",
+        "melee_weapon_available",
+        "no_weapon_available"
+      ],
+      "title": "按实际装备选择武器",
+      "guidance": "优先检查背包和手持装备中真实存在且可用的武器，再比较伤害、攻击速度、耐久、附魔和模组属性。剑适合稳定近战；斧可能单次伤害更高但攻击节奏较慢。不要假设背包里有武器，也不要在敌人正攻击时停下来进行不必要的制作。",
+      "source": "Mindcraft src/agent/library/skills.js weaponWorth/bestWeapon"
+    },
+    {
+      "id": "combat_creeper_shield",
+      "topic": "defense",
+      "priority": 110,
+      "triggers": [
+        "creeper_close",
+        "shield_available"
+      ],
+      "title": "苦力怕爆炸时优先防御和拉开距离",
+      "guidance": "苦力怕靠近或进入点燃阶段时，不要继续贴身追击。若盾牌已装备且能正面朝向爆炸来源，可用盾牌防御，同时准备撤离路线；不要假设盾牌能覆盖背后或所有方向。优先避免爆炸范围和地形破坏造成的二次危险。",
+      "source": "PrismarineJS/mineflayer-pvp src/PVP.ts shield/explosion handling"
+    },
+    {
+      "id": "combat_creeper_avoid",
+      "topic": "mobs",
+      "priority": 112,
+      "triggers": [
+        "creeper_close"
+      ],
+      "title": "苦力怕不是普通近战目标",
+      "guidance": "不要沿普通追击路径贴近苦力怕。根据距离、是否开始膨胀、周围障碍和可退空间，选择拉开距离、隔障碍攻击或安全撤离。不要因为装备好就忽视爆炸风险。",
+      "source": "Mindcraft src/agent/combat.js creeper prioritization"
+    },
+    {
+      "id": "combat_ranged_attackers",
+      "topic": "ranged",
+      "priority": 94,
+      "triggers": [
+        "ranged_threat"
+      ],
+      "title": "处理骷髅等远程敌人",
+      "guidance": "骷髅、流浪者、沼骸、掠夺者、女巫、烈焰人和恶魂等远程威胁，应结合射程、弹道、视线和掩体决策。能用弓或弩安全还击时可保持距离；没有远程武器时，利用遮挡和不规则移动接近，避免在开阔地直线承受持续攻击。",
+      "source": "Mindcraft src/agent/combat.js archer/flyer handling and combat course"
+    },
+    {
+      "id": "combat_cover_and_position",
+      "topic": "positioning",
+      "priority": 84,
+      "triggers": [
+        "ranged_threat",
+        "multiple_threats",
+        "critical_health"
+      ],
+      "title": "利用掩体和地形改变战局",
+      "guidance": "墙体、门口、转角、洞穴入口和高低差会改变敌人的可攻击路线。被远程火力压制时先切断视线；被多个近战敌人包围时尝试通过狭窄通道分散敌人。不要为了登高或建造掩体走进熔岩、悬崖或未知区域。",
+      "source": "Mindcraft combat courses with cover, walls, caves and platforms"
+    },
+    {
+      "id": "combat_group_threat",
+      "topic": "tactics",
+      "priority": 96,
+      "triggers": [
+        "multiple_threats"
+      ],
+      "title": "避免同时承受多个敌人的攻击",
+      "guidance": "多个敌人同时靠近时，避免停在开阔地交换伤害。优先制造距离、掩体或狭窄接近方向，必要时撤退并逐个处理。若无法安全分割敌人，不要因为单个目标血量低就忽视整体包围风险。",
+      "source": "Mindcraft src/agent/combat.js pack threat and tower decisions"
+    },
+    {
+      "id": "combat_knockback_choice",
+      "topic": "knockback",
+      "priority": 108,
+      "triggers": [
+        "knockback"
+      ],
+      "title": "击退后重新判断，不要条件反射式冲回去",
+      "guidance": "使用击退后的真实位置、位移、速度、攻击者是否仍可见、攻击者距离、周围危险和自身状态重新决策。若仍有优势且目标可达，可以反击；若被击退到危险地形、血量低或陷入人数劣势，应先撤离或重新站位。击退本身既不是强制追击命令，也不是强制逃跑命令。",
+      "source": "SYN confirmed-damage knockback sampling and Mindcraft combat role separation"
+    },
+    {
+      "id": "combat_enderman",
+      "topic": "mobs",
+      "priority": 82,
+      "triggers": [
+        "enderman"
+      ],
+      "title": "末影人需要特殊处理",
+      "guidance": "末影人属于条件敌对生物。没有主动招惹时不要无故攻击；若要为末影珍珠主动狩猎，应先准备安全空间和撤退方案，避免持续直视其面部。已经被激怒时，利用低矮遮挡或水等环境优势，不要在开阔地盲目追逐瞬移目标。",
+      "source": "Minecraft Java enderman behavior knowledge; SYN conditional-hostile policy"
+    },
+    {
+      "id": "combat_phantom",
+      "topic": "mobs",
+      "priority": 89,
+      "triggers": [
+        "phantom"
+      ],
+      "title": "幻翼需要识别俯冲窗口",
+      "guidance": "幻翼在空中盘旋，不代表近战武器始终够得到。观察它俯冲接近的时机，在真实攻击距离内再挥击；若有弓或弩，可考虑远程处理。不要为了追逐高空目标而走入其他危险地形。",
+      "source": "Mindcraft src/agent/combat.js phantom handling and SYN physics reflex"
+    },
+    {
+      "id": "combat_hazard_escape",
+      "topic": "survival",
+      "priority": 120,
+      "triggers": [
+        "hazard"
+      ],
+      "title": "熔岩和火焰优先于普通战斗",
+      "guidance": "身处熔岩或着火时，先寻找安全的脱离方向并停止无关战斗动作。检查脚下、前方和落脚空间，避免从一种危险直接走进另一种危险。脱险后再重新评估敌人和装备。",
+      "source": "SYN local hazard reflex architecture"
+    },
+    {
+      "id": "combat_critical_state",
+      "topic": "survival",
+      "priority": 105,
+      "triggers": [
+        "critical_health",
+        "critical_food"
+      ],
+      "title": "危急状态下停止冒险交换伤害",
+      "guidance": "生命值极低或饥饿已威胁生存时，优先寻找安全位置、恢复生命或补充食物；不要继续追逐非必要目标，也不要在受到攻击时制作装备。若没有基地坐标，不要编造回家位置，应根据可见地形选择可达的安全方案。",
+      "source": "Mindcraft self_preservation and SYN survival planner"
+    },
+    {
+      "id": "combat_neutral_mobs",
+      "topic": "policy",
+      "priority": 87,
+      "triggers": [
+        "neutral_mob"
+      ],
+      "title": "中立生物不应被无故攻击",
+      "guidance": "末影人、猪灵、蜜蜂、狼和铁傀儡等条件敌对生物不能仅因出现在附近就被当作普通敌人。只有观察到其确实攻击自己，或当前目标明确需要对应资源且风险可接受时，才考虑反击或主动狩猎。",
+      "source": "SYN conditional-hostile policy and confirmed-damage events"
+    },
+    {
+      "id": "combat_pvp_authorization",
+      "topic": "pvp",
+      "priority": 115,
+      "triggers": [
+        "authorized_player_pvp"
+      ],
+      "title": "玩家 PVP 必须遵守独立授权",
+      "guidance": "玩家目标与怪物自卫分开处理。只有 SYN 已显式启用玩家 PVP、目标名称在允许名单中，并且当前计划明确要求对该玩家采取行动时，才可将其作为 PVP 目标。知识库不能授予攻击玩家的权限；附近出现玩家本身不是攻击理由。",
+      "source": "SYN existing explicit PvP allowlist policy"
+    },
+    {
+      "id": "combat_after_fight",
+      "topic": "recovery",
+      "priority": 70,
+      "triggers": [
+        "combat"
+      ],
+      "title": "战斗结束后检查损耗再继续发展",
+      "guidance": "确认附近威胁消失后，检查生命、食物、护甲和武器耐久、弹药、掉落物以及背包空间。根据缺口补给或修整，然后恢复原本的发展目标；不要无限追击已经消失的目标。",
+      "source": "Mindcraft combat cycle and SYN autonomous progression contract"
+    }
+  ]
+}
