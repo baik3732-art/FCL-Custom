@@ -1345,10 +1345,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
       // A running model request/native action owns the current path. Do not
       // launch a competing request or cancel combat while it is still active.
-      if (nativeToolRunActive) {
-        if (criticalHealth || criticalFood) deferredCombatDecision = true
-        return
-      }
+      if (criticalHealth || criticalFood) deferredCombatDecision = true
+      if (nativeToolRunActive) return
       if (deferredCombatDecision && bot.pvp && bot.pvp.target) return
       if (deferredCombatDecision && !autonomousStepBusy) {
         deferredCombatDecision = false
