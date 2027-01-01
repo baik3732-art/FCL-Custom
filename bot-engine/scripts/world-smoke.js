@@ -260,7 +260,7 @@ async function runLiveApiDecisions (engine) {
   return executions
 }
 
-async function runKnockbackProbe (engine) {
+async function runKnockbackProbe (engine, events = []) {
   const before = engine.status()
   const beforeNetwork = before.combatNetwork || {}
   const beforeDamagePackets = Number(beforeNetwork.damageEventCount || 0)
@@ -309,6 +309,10 @@ async function runKnockbackProbe (engine) {
   assert.ok(knockback.knockbackObserved,
     'The server hit was observed but no measurable knockback was applied: ' +
     JSON.stringify({ knockback, combatNetwork: after.combatNetwork }))
+  assert.ok(events.some(event => event.type === 'damage_packet_received'),
+    'The raw damage packet did not reach the engine event stream.')
+  assert.ok(events.some(event => event.type === 'ai_decision_request' && event.reason === 'knockback_decision'),
+    'The confirmed hit did not trigger an AI knockback decision request.')
 
   const result = {
     damagePackets: Number(after.combatNetwork.damageEventCount || 0) - beforeDamagePackets,
@@ -368,7 +372,7 @@ async function main () {
     }, 'verified oak-plank crafting and zombie defeat', 20000)
 
     const finalStatus = engine.status()
-    const knockbackProbe = await runKnockbackProbe(engine)
+    const knockbackProbe = await runKnockbackProbe(engine, events)
     for (const required of ['collect_blocks', 'craft_item', 'attack_mob']) {
       assert.ok(
         executions.some(entry => entry.name === required && entry.status === 'ok'),
