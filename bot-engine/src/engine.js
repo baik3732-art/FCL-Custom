@@ -1749,6 +1749,25 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       } : null,
       position: pos ? { x: Number(pos.x.toFixed(1)), y: Number(pos.y.toFixed(1)), z: Number(pos.z.toFixed(1)) } : null,
       pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
+      combat: current ? (() => {
+        const target = current.pvp && current.pvp.target ? current.pvp.target : null
+        const controls = {}
+        for (const name of ['forward', 'back', 'left', 'right', 'jump', 'sprint', 'sneak']) {
+          try {
+            controls[name] = typeof current.getControlState === 'function' && current.getControlState(name)
+          } catch (_) {
+            controls[name] = false
+          }
+        }
+        return {
+          targetActive: Boolean(target),
+          targetName: target ? String(target.name || target.username || target.type || 'unknown') : null,
+          targetDistance: target && target.position && pos
+            ? Number(target.position.distanceTo(pos).toFixed(2))
+            : null,
+          controls
+        }
+      })() : null,
       home: home ? { ...home } : null,
       nativeToolRun: { active: nativeToolRunActive, requestId: nativeToolRunRequestId || null },
       autonomous: {
