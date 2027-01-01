@@ -235,10 +235,10 @@ test('inspect_area rejects oversized scans and distant inspection centers', asyn
     entity: { position: new Position(0, 64, 0) },
     blockAt: () => ({ name: 'air', boundingBox: 'empty' })
   }
-  await assert.rejects(executeAgentStep(bot, {
+  assert.throws(() => executeAgentStep(bot, {
     tool: 'inspect_area', x: 0, y: 64, z: 0, radius: 4
   }), /radius must be from 1 to 3/)
-  await assert.rejects(executeAgentStep(bot, {
+  assert.throws(() => executeAgentStep(bot, {
     tool: 'inspect_area', x: 17, y: 64, z: 0
   }), /Move closer/)
 })
