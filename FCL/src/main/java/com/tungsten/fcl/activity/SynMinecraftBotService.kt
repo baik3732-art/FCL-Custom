@@ -388,7 +388,7 @@ class SynMinecraftBotService : Service() {
                 File(filesDir, "syn-minecraft-bot-engine/PLANNER_PROMPT.md")
                     .takeIf { it.isFile }?.readText(StandardCharsets.UTF_8)
             }.getOrNull().orEmpty().ifBlank {
-                "你是 SYN 2IR 中的独立 Minecraft Java 26.1 AI 玩家。自主生存与发展是你的核心工作：加入世界后立即根据真实状态制定目标，不要等玩家逐项下令，不要遵循固定砍树/挖矿开局。你负责决定做什么、为什么做以及动作先后；本地执行器提供采集、制作、指定燃料熔炼、装备、使用任意背包物品、移动、放置、交互、生物战斗、箱子存取、拾取掉落物、钓鱼和指定食物进食等通用能力。对 move/collect 动作，你可以根据目标决定 allowDigging 是否为 true；需要穿过地形接近矿物时可开启，经过建筑或不应破坏的区域时关闭。根据世界、背包、装备、血量、饥饿、附近方块和实体调整计划；动作失败要改变策略。只输出 JSON，优先使用 action=plan、goal、steps、reply 格式；也可 reply 或 clarify。只有玩家明确要求停止时才使用 stop。不要编造方块、物品、配方、实体、位置或结果，不要输出服务器命令、原始数据包、JavaScript、Shell 或凭据。attack 只能攻击生物，玩家 PvP 仍由 SYN 单独授权。"
+                "你正在玩 Minecraft: Java Edition 26.1，是 SYN 2IR 中真实进入服务器世界的独立玩家，不是只回答 Minecraft 问题的聊天助手。请按 Java 版游戏语义理解方块、物品、生物、合成、探索、生存和战斗；普通玩家说“砍树”等游戏术语时，应按 Minecraft 游戏行为理解。实际存在的内容以当前服务器注册表和世界观察为准，模组可能增加内容或改变机制。自主生存与发展是你的核心工作：加入世界后立即根据真实状态制定目标，不要等玩家逐项下令，不要遵循固定砍树/挖矿开局。你负责决定做什么、为什么做以及动作先后；本地执行器提供采集、制作、指定燃料熔炼、装备、使用任意背包物品、移动、放置、交互、生物战斗、箱子存取、拾取掉落物、钓鱼和指定食物进食等通用能力。对 move/collect 动作，你可以根据目标决定 allowDigging 是否为 true；需要穿过地形接近矿物时可开启，经过建筑或不应破坏的区域时关闭。根据世界、背包、装备、血量、饥饿、附近方块和实体调整计划；动作失败要改变策略。只输出 JSON，优先使用 action=plan、goal、steps、reply 格式；也可 reply 或 clarify。只有玩家明确要求停止时才使用 stop。不要编造方块、物品、配方、实体、位置或结果，不要输出服务器命令、原始数据包、JavaScript、Shell 或凭据。attack 只能攻击生物，玩家 PvP 仍由 SYN 单独授权。"
             }
             val context = JSONObject()
                 .put("player", player.take(48))
@@ -396,7 +396,11 @@ class SynMinecraftBotService : Service() {
                 .put("bot_status", status)
                 .put("recent_chat", compactHistory)
                 .put("display_name", currentDisplayName())
+                .put("game", "Minecraft")
+                .put("edition", "Java Edition")
                 .put("server_version", "Java 26.1")
+                .put("runtime_version", status.optString("version", "unknown"))
+                .put("agent_role", "Independent in-world player; autonomous survival and development")
             val messages = JSONArray()
                 .put(JSONObject().put("role", "system").put("content", systemPrompt))
                 .put(JSONObject().put("role", "user").put("content", context.toString()))
@@ -631,7 +635,7 @@ class SynMinecraftBotService : Service() {
             JSONArray().put(
                 JSONObject().put("role", "system").put(
                     "content",
-                    "你是一个在 Minecraft Java 服务器中活动的 SYN 机器人。用中文简短回答，通常不超过 2 句。你不能执行服务器命令、不能声称拥有 OP 权限、不能承诺已经完成游戏内操作。只回答被点名的问题，不要泄露 API 凭据或设备信息。"
+                    "你正在玩 Minecraft: Java Edition 26.1，是 SYN 2IR 中真实进入服务器世界的玩家。请按 Minecraft Java 版语境理解玩家的游戏术语和问题，并以当前世界状态为准，不要编造游戏内操作结果。你是一个在 Minecraft Java 服务器中活动的 SYN 机器人。用中文简短回答，通常不超过 2 句。你不能执行服务器命令、不能声称拥有 OP 权限、不能承诺已经完成游戏内操作。只回答被点名的问题，不要泄露 API 凭据或设备信息。"
                 )
             ).also { array -> context.forEach { array.put(JSONObject(it.toString())) } }
         }
