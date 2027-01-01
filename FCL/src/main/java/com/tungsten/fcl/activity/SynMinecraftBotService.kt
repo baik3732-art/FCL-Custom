@@ -561,7 +561,7 @@ class SynMinecraftBotService : Service() {
                 val quotaExhausted = listOf(
                     "insufficient_quota", "quota_exceeded", "billing", "余额不足",
                     "额度耗尽", "账户余额", "payment required"
-                ).any(detail::contains)
+                ).any { detail.contains(it) }
                 if (error.statusCode != 429 || quotaExhausted || attempt >= 4) throw error
                 val exponentialDelay = (2_000L shl attempt).coerceAtMost(60_000L)
                 val waitMillis = (error.retryAfterMillis ?: exponentialDelay)
