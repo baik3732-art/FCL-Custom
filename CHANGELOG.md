@@ -1,3 +1,21 @@
+## [1.3.12.19] - 2027-01-01
+
+### 中文
+- 新增本地 Minecraft 战斗快捷知识库，借鉴 Mindcraft 的保命/自卫/主动进攻职责分离，以及按相关度检索少量技能知识的设计。
+- 借鉴 Mineflayer PVP 对攻击距离、武器攻击冷却、目标处理和盾牌防御的实现思路，整理近战、武器选择、苦力怕、远程敌人、群体威胁、击退判断、末影人、幻翼、危险脱离和玩家 PVP 授权等战斗知识。
+- 引擎根据真实世界观察本地检索最多 6 条相关知识，并随既有 planner observation 提供给模型；无战斗上下文时不注入条目，不增加联网请求或模型调用。
+- 增加知识检索回归测试，覆盖威胁分类、击退有效期、苦力怕/低血量、远程/群体威胁、中立生物和玩家 PVP 白名单。
+- 升级至 1.3.12.19 / versionCode 13139。CI 与 Android 真机服务器战斗验证仍待完成。
+
+### English
+- Add a local Minecraft combat quick-reference catalog, adapting Mindcraft's separation of self-preservation, self-defense and optional aggression, plus its relevance-based skill retrieval approach.
+- Curate guidance for melee timing, weapon choice, creepers, ranged attackers, groups, knockback decisions, endermen, phantoms, hazards and explicit player-PvP authorization, informed by Mineflayer PVP range, weapon-cooldown, target-handling and shield-defense implementation.
+- Retrieve at most six entries locally from live world observations and attach them to the existing planner observation. No combat context means no entries; retrieval adds no network request or model call.
+- Add regression tests for threat classification, knockback expiry, creeper/critical-health handling, ranged/group threats, conditional-neutral mobs and PvP allowlisting.
+- Bump to 1.3.12.19 / versionCode 13139. CI and Android real-server combat validation remain pending.
+
+---
+
 ## [1.3.12.18] - 2027-01-01
 
 ### 中文
