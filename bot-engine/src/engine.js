@@ -9,6 +9,9 @@ const ORE_SCAN_MS = 6500
 const EVENT_THROTTLE_MS = 30000
 const RETREAT_MS = 1300
 const AI_DECISION_INTERVAL_MS = 5 * 60 * 1000
+const KNOCKBACK_SAMPLE_TICKS = 8
+const KNOCKBACK_SAMPLE_TIMEOUT_MS = 900
+const COMBAT_DECISION_TIMEOUT_MS = 20000
 
 function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let bot = null
@@ -34,6 +37,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let manualPvpTarget = ''
   let resumeMission = null
   let pendingRetaliation = null
+  let knockbackAssessment = null
+  let lastKnockback = null
+  let combatDecisionPendingUntil = 0
   let lastHuntScan = 0
   let lastScaffoldingGatherAt = 0
   let lastAiDecisionAt = 0
@@ -275,6 +281,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.loadPlugin(collectBlock)
 
     bot.once('spawn', () => {
+      // Keep Mineflayer's normal physics active so server-authored velocity impulses
+      // are simulated instead of being overwritten by the agent's movement controls.
+      bot.physicsEnabled = true
       const movements = new pathfinderPlugin.Movements(bot)
       pathfinderMovements = movements
       // The AI can opt into digging for a specific route or collection action.
@@ -585,40 +594,97 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   }
 
   async function retaliateFromConfirmedAttacker () {
+    if (knockbackAssessment) return true
     const attacker = pendingRetaliation
     pendingRetaliation = null
-    if (!bot || !attacker || !policy.isMobThreat(attacker) || !attacker.position) return false
-    if (autonomousStepBusy) {
-      requestUrgentReplan('confirmed_mob_damage')
-      pendingRetaliation = attacker
-      return true
-    }
-    if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('confirmed_mob_damage')
+    if (!bot || !attacker || !policy.isMobThreat(attacker)) return false
 
-    // Ignore sources that despawned before this supervisor tick.
-    if (attacker.id != null && bot.entities[attacker.id] !== attacker) return false
-    const distance = attacker.position.distanceTo(bot.entity.position)
-    if (!Number.isFinite(distance) || distance > 48) {
-      emitThrottled('retaliation_source_out_of_range', { target: attacker.name })
-      return false
-    }
+    const current = bot
+    // Stop active pathfinding/combat commands so they cannot immediately cancel
+    // or mask the server's knockback. Do not inject any client-side movement.
+    autonomousSteps = []
+    autonomousGoal = ''
+    pendingAutonomousPlan = null
+    autonomousPaused = false
+    interruptAutonomousAction()
+    combatDecisionPendingUntil = Date.now() + COMBAT_DECISION_TIMEOUT_MS
 
-    // Critical health and creepers remain retreat cases, not melee chases.
-    if ((Number.isFinite(bot.health) && bot.health <= 8) || attacker.name === 'creeper') {
-      await retreatFrom(attacker)
-      return true
+    const position = current.entity.position
+    const velocity = current.entity.velocity
+    const assessment = {
+      startedAt: Date.now(),
+      attacker: String(attacker.name || 'unknown'),
+      attackerId: attacker.id == null ? null : attacker.id,
+      startPosition: position ? { x: position.x, y: position.y, z: position.z } : null,
+      startVelocity: velocity ? { x: velocity.x, y: velocity.y, z: velocity.z } : null,
+      physicsTicks: 0,
+      peakVelocity: { x: 0, y: 0, z: 0 },
+      peakHorizontalSpeed: 0
     }
+    knockbackAssessment = assessment
+    setState('knockback_assessing', { target: assessment.attacker, force: true })
 
-    manualPvpTarget = ''
-    await cancelMining()
-    await stopCombat()
-    bot.pathfinder.setGoal(null)
-    await agentTools.equipBestMeleeWeapon(bot)
-    await bot.pvp.attack(attacker)
-    setState('defending', {
-      target: attacker.name,
-      distance: Number(distance.toFixed(1)),
-      retaliation: true
+    await new Promise(resolve => {
+      let finished = false
+      let timer = null
+      const finish = () => {
+        if (finished) return
+        finished = true
+        if (timer) clearTimeout(timer)
+        current.removeListener('physicsTick', onPhysicsTick)
+        resolve()
+      }
+      const onPhysicsTick = () => {
+        if (bot !== current || !current.entity) return finish()
+        assessment.physicsTicks++
+        const v = current.entity.velocity
+        if (v && [v.x, v.y, v.z].every(Number.isFinite)) {
+          const horizontal = Math.hypot(v.x, v.z)
+          if (horizontal >= assessment.peakHorizontalSpeed) {
+            assessment.peakHorizontalSpeed = horizontal
+            assessment.peakVelocity = { x: v.x, y: v.y, z: v.z }
+          }
+        }
+        if (assessment.physicsTicks >= KNOCKBACK_SAMPLE_TICKS) finish()
+      }
+      timer = setTimeout(finish, KNOCKBACK_SAMPLE_TIMEOUT_MS)
+      current.on('physicsTick', onPhysicsTick)
+    })
+
+    if (knockbackAssessment === assessment) knockbackAssessment = null
+    if (bot !== current || !current.entity) return true
+
+    const endPosition = current.entity.position
+      ? { x: current.entity.position.x, y: current.entity.position.y, z: current.entity.position.z }
+      : null
+    const finalVelocity = current.entity.velocity
+      ? { x: current.entity.velocity.x, y: current.entity.velocity.y, z: current.entity.velocity.z }
+      : null
+    const attackerVisible = attacker.id != null && current.entities[attacker.id] === attacker
+    const attackerDistance = attacker.position && current.entity.position
+      ? Number(attacker.position.distanceTo(current.entity.position).toFixed(2))
+      : null
+    lastKnockback = {
+      ...policy.summarizeKnockback(
+        assessment.startPosition,
+        endPosition,
+        assessment.peakVelocity,
+        finalVelocity,
+        assessment.physicsTicks
+      ),
+      attacker: assessment.attacker,
+      attackerVisible,
+      attackerDistance,
+      observedAt: Date.now(),
+      physicsEnabled: current.physicsEnabled !== false
+    }
+    lastAiDecisionAt = Date.now()
+    emit('knockback_assessed', lastKnockback)
+    emit('ai_decision_request', {
+      reason: 'knockback_decision',
+      attacker: assessment.attacker,
+      knockback: lastKnockback,
+      observation: status()
     })
     return true
   }
@@ -1044,8 +1110,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     try {
       // Retaliation to a verified mob damage source takes priority over normal work.
       if (await retaliateFromConfirmedAttacker()) return
-      const threat = nearestHostile()
-      if (threat && await defend()) return
+      const awaitingCombatChoice = Date.now() < combatDecisionPendingUntil
+      if (!awaitingCombatChoice) {
+        const threat = nearestHostile()
+        if (threat && await defend()) return
+      }
 
       // Survival overrides a manual PvP order when health/food becomes critical.
       if (Number.isFinite(bot.health) && bot.health <= 8) {
@@ -1089,6 +1158,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           setState('inventory_full_no_home')
           emitThrottled('inventory_full_no_home', { emptySlots: bot.inventory.emptySlotCount() })
         }
+        return
+      }
+
+      if (Date.now() < combatDecisionPendingUntil) {
+        setState('combat_decision_pending', { target: lastKnockback ? lastKnockback.attacker : null })
         return
       }
 
@@ -1163,6 +1237,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   async function applyPlannerResponse (raw) {
     let plan = validatePlannerResponse(raw)
+    if (plan.action === 'plan' || plan.action === 'stop') combatDecisionPendingUntil = 0
     if (plan.action === 'plan') {
       const nextPlan = { goal: plan.goal, steps: plan.steps }
       if (autonomousStepBusy) {
@@ -1235,6 +1310,16 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       version: current ? current.version : policy.TARGET_VERSION,
       health: current && Number.isFinite(current.health) ? current.health : null,
       food: current && Number.isFinite(current.food) ? current.food : null,
+      physics: current ? {
+        enabled: current.physicsEnabled !== false,
+        velocity: current.entity && current.entity.velocity
+          ? { x: Number(current.entity.velocity.x.toFixed(3)), y: Number(current.entity.velocity.y.toFixed(3)), z: Number(current.entity.velocity.z.toFixed(3)) }
+          : null,
+        onGround: Boolean(current.entity && current.entity.onGround),
+        inWater: Boolean(current.entity && current.entity.isInWater),
+        inLava: Boolean(current.entity && current.entity.isInLava)
+      } : null,
+      lastKnockback,
       world: current ? {
         timeOfDay: current.time && Number.isFinite(current.time.timeOfDay) ? current.time.timeOfDay : null,
         day: current.time && Number.isFinite(current.time.day) ? current.time.day : null,
