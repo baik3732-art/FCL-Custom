@@ -68,10 +68,12 @@ async function handleRequest (request) {
       return engine.sendChat(payload.message)
     case 'status':
       return engine.status()
+    case 'planner_request_started':
+      return engine.beginPlannerRequest(payload.requestId)
     case 'validate_planner_response':
       return engine.validatePlannerResponse(payload.raw)
     case 'planner_response':
-      return engine.applyPlannerResponse(payload.raw)
+      return engine.applyPlannerResponse(payload.raw, payload.requestId)
     case 'disconnect':
       await engine.disconnect('SYN Android service stopped the bot')
       serverClosing = true
