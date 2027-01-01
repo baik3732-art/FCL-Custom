@@ -245,6 +245,7 @@ jobs:
         run: |
           set -euo pipefail
           npm install --omit=dev --ignore-scripts --no-audit --no-fund
+          npm run apply:upstream-patches
           npm ls --omit=dev --depth=0
           node -e "require('./src/policy'); require('./src/planner'); require('./src/engine')"
 
@@ -285,6 +286,7 @@ jobs:
           git -C nodejs-mobile-source checkout --detach d4aedf536d035bf4eeab7a7a6e18b73d154d0ea5
           cp nodejs-mobile-source/LICENSE output/assets/licenses/NodeJS-Mobile-LICENSE.txt
           cp nodejs-mobile-source/NOTICE.md output/assets/licenses/NodeJS-Mobile-NOTICE.md
+          cp -R fcl/bot-engine/licenses/* output/assets/licenses/
 
       - name: Build compressed Mineflayer application runtime
         run: |
