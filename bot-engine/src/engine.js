@@ -1180,44 +1180,41 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     try {
       // Retaliation to a verified mob damage source takes priority over normal work.
       if (await retaliateFromConfirmedAttacker()) return
-      if (Number.isFinite(bot.health) && bot.health > 8) {
-        urgentReplanReasons.delete('critical_health')
-        urgentReplanReasons.delete('critical_health_no_home')
-      }
-      if (Number.isFinite(bot.food) && bot.food > 12) {
-        urgentReplanReasons.delete('food_critical')
-        urgentReplanReasons.delete('food_critical_no_food_in_inventory')
-      } else if (bot.inventory.items().some(item => policy.FOOD_ITEMS.has(item.name))) {
-        urgentReplanReasons.delete('food_critical_no_food_in_inventory')
-      }
-      const currentThreat = nearestHostile()
-      if (!currentThreat) {
-        urgentReplanReasons.delete('nearby_hostile_mob')
-        urgentReplanReasons.delete('retreat_from_threat')
-      } else if (Date.now() >= combatPlanUntil && !urgentReplanReasons.has('nearby_hostile_mob')) {
-        requestUrgentReplan('nearby_hostile_mob')
-        return
-      }
+      const criticalHealth = Number.isFinite(bot.health) && bot.health <= 8
+      const criticalFood = Number.isFinite(bot.food) && bot.food <= 12
+      if (!criticalHealth) urgentReplanReasons.delete('critical_health')
+      if (!criticalFood) urgentReplanReasons.delete('food_critical')
 
-      // Danger changes priorities, but the model chooses the response instead of
-      // an unconditional local attack, food action or saved-home retreat.
-      if (Number.isFinite(bot.health) && bot.health <= 8 && !urgentReplanReasons.has('critical_health')) {
+      // Prioritize survival in the planner context without choosing the action
+      // locally. One request carries both health and food observations.
+      if (criticalHealth && !urgentReplanReasons.has('critical_health')) {
         setState('low_health_decision_pending', { health: bot.health })
         requestUrgentReplan('critical_health')
         return
       }
-      if (Number.isFinite(bot.food) && bot.food <= 12 && !urgentReplanReasons.has('food_critical')) {
+      if (!criticalHealth && criticalFood && !urgentReplanReasons.has('food_critical')) {
         setState('needs_food_decision', { food: bot.food })
         requestUrgentReplan('food_critical')
         return
       }
+
+      const currentThreat = nearestHostile()
+      if (!currentThreat) {
+        urgentReplanReasons.delete('nearby_hostile_mob')
+        urgentReplanReasons.delete('retreat_from_threat')
+      } else if (!criticalHealth && !criticalFood &&
+          Date.now() >= combatPlanUntil && !urgentReplanReasons.has('nearby_hostile_mob')) {
+        requestUrgentReplan('nearby_hostile_mob')
+        return
+      }
+
       if (Date.now() < combatDecisionPendingUntil) {
         setState('combat_decision_pending', { target: lastKnockback ? lastKnockback.attacker : null })
         return
       }
 
-      // Player PvP remains an explicit SYN-authorized order. The PVP plugin is
-      // only the low-level executor; tactical movement is no longer forced here.
+      // Player PvP remains an explicit SYN-authorized order. Mineflayer PVP
+      // executes the approved target; no local jump/strafe policy is installed.
       if (manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)) {
         const entry = Object.entries(bot.players).find(([name]) => name.toLowerCase() === manualPvpTarget.toLowerCase())
         const player = entry && entry[1]
@@ -1243,29 +1240,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           emitThrottled('inventory_full_no_home', { emptySlots: bot.inventory.emptySlotCount() })
         }
         return
-      }
-
-      if (Date.now() < combatDecisionPendingUntil) {
-        setState('combat_decision_pending', { target: lastKnockback ? lastKnockback.attacker : null })
-        return
-      }
-
-      // A player can only be pursued after an explicit SYN-side approval and command.
-      if (manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)) {
-        const entry = Object.entries(bot.players).find(([name]) => name.toLowerCase() === manualPvpTarget.toLowerCase())
-        const player = entry && entry[1]
-        if (player && player.entity) {
-          if (bot.pvp.target !== player.entity) {
-            await cancelMining()
-            await bot.pvp.attack(player.entity)
-          }
-          setState('pvp_engaged', { target: entry[0] })
-          return
-        }
-        if (bot.pvp.target && bot.pvp.target.type === 'player') await stopCombat()
-        emitThrottled('pvp_target_not_visible', { player: manualPvpTarget })
-      } else if (bot.pvp.target && bot.pvp.target.type !== 'player') {
-        await stopCombat()
       }
 
       if (mission.type === 'follow') return await followStep()
