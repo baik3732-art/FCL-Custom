@@ -10,6 +10,18 @@ const DANGEROUS_BLOCKS = new Set([
 const FUEL_PRIORITY = ['coal', 'charcoal', 'blaze_rod', 'dried_kelp_block', 'bamboo', 'oak_planks']
 const COLLECT_ONE_TIMEOUT_MS = 30000
 
+// Mineflayer uses minecraft-data's entity taxonomy, not a single "mob" type.
+// In current registries zombies are "hostile", animals "animal", villagers
+// "passive", etc. Keep this an allowlist: projectiles, dropped items, objects,
+// armor stands, players and unknown entities must never become mob targets.
+const ATTACKABLE_ENTITY_TYPES = new Set([
+  'mob', 'hostile', 'animal', 'passive', 'water_creature', 'water_ambient', 'ambient'
+])
+const ATTACKABLE_ENTITY_KINDS = new Set(['Hostile mobs', 'Passive mobs'])
+const NON_ATTACKABLE_ENTITY_TYPES = new Set([
+  'player', 'projectile', 'other', 'object', 'orb', 'global', 'vehicle', 'living'
+])
+
 function registryName (value) {
   const name = String(value || '').trim().toLowerCase()
   return name.startsWith('minecraft:') ? name.slice('minecraft:'.length) : name
@@ -479,10 +491,21 @@ async function equipBestMeleeWeapon (bot) {
   return best.name
 }
 
+function isAttackableMobEntity (entity, bot) {
+  if (!entity || entity === (bot && bot.entity)) return false
+  if (entity.type === 'player' || entity.username) return false
+  if (NON_ATTACKABLE_ENTITY_TYPES.has(String(entity.type || '').toLowerCase())) return false
+  const type = String(entity.type || '').toLowerCase()
+  const kind = String(entity.kind || '')
+  return ATTACKABLE_ENTITY_TYPES.has(type) || ATTACKABLE_ENTITY_KINDS.has(kind)
+}
+
 async function attackMob (bot, step, signal) {
   const targetName = String(step.target || '').toLowerCase()
   const target = Object.values(bot.entities || {})
-    .filter(entity => entity && entity.type === 'mob' && entity.name === targetName && entity.position && entity.isValid !== false)
+    .filter(entity => isAttackableMobEntity(entity, bot) &&
+      registryName(entity.name) === registryName(targetName) &&
+      entity.position && entity.isValid !== false)
     .map(entity => ({ entity, distance: entity.position.distanceTo(bot.entity.position) }))
     .filter(value => Number.isFinite(value.distance) && value.distance <= 48)
     .sort((a, b) => a.distance - b.distance)[0]
