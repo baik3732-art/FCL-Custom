@@ -58,6 +58,14 @@ import kotlin.math.min
  * A Microsoft-authenticated server requires a separate account flow and is intentionally rejected.
  */
 class SynMinecraftBotService : Service() {
+    private enum class AiRequestLane(
+        val preferenceKey: String,
+        val maximumPerHour: Int,
+        val cooldownMillis: Long
+    ) {
+        PLANNER("ai_planner_request_timestamps", 120, 2_000L),
+        CHAT("ai_chat_request_timestamps", 24, 5_000L)
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val plainText = PlainTextComponentSerializer.plainText()
     private val connecting = AtomicBoolean(false)
@@ -376,24 +384,31 @@ class SynMinecraftBotService : Service() {
                 updateNotification("尚未配置可用的 AI 模型：自主规划暂不可用。")
                 return@launch
             }
-            if (!acquirePersistentRequestBudget(System.currentTimeMillis())) {
-                // A knockback decision is time-sensitive. Retry once after the normal
-                // cooldown; the hourly request cap still remains enforced.
-                if (urgentCombatDecision) {
-                    delay(AI_REQUEST_COOLDOWN_MS)
-                    if (!acquirePersistentRequestBudget(System.currentTimeMillis())) {
-                        updateNotification("AI 战斗决策仍受调用频率保护，机器人暂时保持停止追击。")
-                        return@launch
-                    }
+            var budgetAcquired = false
+            var waitingForBudgetNotified = false
+            while (!stopRequested && !budgetAcquired) {
+                val budget = acquirePersistentRequestBudget(
+                    System.currentTimeMillis(),
+                    AiRequestLane.PLANNER
+                )
+                if (budget.allowed) {
+                    budgetAcquired = true
                 } else {
-                    if (player != "SYN自主决策") {
-                        nodeRequestChat("$player，AI 暂时需要休息一下，请稍后再叫我。")
-                    } else {
-                        updateNotification("AI 决策请求达到当前频率保护，机器人保持安全状态。")
+                    if (!waitingForBudgetNotified) {
+                        val message = when {
+                            urgentCombatDecision -> "战术决策正在等待 AI 请求窗口恢复；机器人暂时保持防御距离。"
+                            player == "SYN自主决策" -> "自主决策已排队等待 AI 请求窗口恢复；不会因限流直接丢弃计划。"
+                            else -> "$player 的请求已排队，等待 AI 请求窗口恢复。"
+                        }
+                        updateNotification(message)
+                        waitingForBudgetNotified = true
                     }
-                    return@launch
+                    // Do not discard autonomous decisions at a transient cooldown or
+                    // rolling-window boundary. Wake periodically so Stop is responsive.
+                    delay(budget.retryAfterMillis.coerceIn(250L, 10_000L))
                 }
             }
+            if (!budgetAcquired || stopRequested) return@launch
 
             val status = runCatching { node.request("status") }.getOrDefault(JSONObject())
             val recent = recentChat(this@SynMinecraftBotService, 6).optJSONArray("messages") ?: JSONArray()
@@ -842,8 +857,12 @@ class SynMinecraftBotService : Service() {
 
     private fun answerPlayer(player: String, prompt: String) {
 
-        if (!acquirePersistentRequestBudget(System.currentTimeMillis())) {
-            sendChatInternal("$player，提问太频繁了，请稍后再试。")
+        val chatBudget = acquirePersistentRequestBudget(
+            System.currentTimeMillis(),
+            AiRequestLane.CHAT
+        )
+        if (!chatBudget.allowed) {
+            sendChatInternal("$player，聊天请求达到独立频率上限，请稍后再试。")
             return
         }
         val model = ApiKeyStore.getDefaultModel(this)?.trim().orEmpty()
@@ -881,9 +900,12 @@ class SynMinecraftBotService : Service() {
      * hourly model-call limit. Only timestamps are retained; ordinary chat text is not used
      * by the budget.
      */
-    private fun acquirePersistentRequestBudget(nowMillis: Long): Boolean = synchronized(requestBudgetLock) {
+    private fun acquirePersistentRequestBudget(
+        nowMillis: Long,
+        lane: AiRequestLane
+    ): SynMinecraftBotPolicy.RequestBudgetDecision = synchronized(requestBudgetLock) {
         val prefs = preferences()
-        val stored = runCatching { JSONArray(prefs.getString(KEY_AI_REQUEST_TIMES, "[]")) }
+        val stored = runCatching { JSONArray(prefs.getString(lane.preferenceKey, "[]")) }
             .getOrDefault(JSONArray())
         val recent = ArrayList<Long>()
         for (index in 0 until stored.length()) {
@@ -893,14 +915,22 @@ class SynMinecraftBotService : Service() {
             ) recent += timestamp
         }
         recent.sort()
-        if (recent.size >= MAX_AI_REQUESTS_PER_HOUR) return@synchronized false
-        if (recent.isNotEmpty() && nowMillis - recent.last() < AI_REQUEST_COOLDOWN_MS) {
-            return@synchronized false
-        }
+        val decision = SynMinecraftBotPolicy.evaluateRequestBudget(
+            nowMillis = nowMillis,
+            requestTimestamps = recent,
+            cooldownMillis = lane.cooldownMillis,
+            maximumRequests = lane.maximumPerHour
+        )
+        if (!decision.allowed) return@synchronized decision
+
         recent += nowMillis
         val updated = JSONArray()
         recent.forEach { timestamp -> updated.put(timestamp) }
-        prefs.edit().putString(KEY_AI_REQUEST_TIMES, updated.toString()).commit()
+        if (prefs.edit().putString(lane.preferenceKey, updated.toString()).commit()) {
+            SynMinecraftBotPolicy.RequestBudgetDecision(allowed = true)
+        } else {
+            SynMinecraftBotPolicy.RequestBudgetDecision(allowed = false, retryAfterMillis = 1_000L)
+        }
     }
 
     private fun requestAiReply(apiKey: String, model: String, messages: JSONArray): String {
@@ -1102,10 +1132,7 @@ class SynMinecraftBotService : Service() {
         private const val KEY_LABEL = "label"
         private const val KEY_UPDATED = "updated_at"
         private const val KEY_CHAT = "chat"
-        private const val KEY_AI_REQUEST_TIMES = "ai_request_timestamps"
         private const val MAX_CHAT_MESSAGES = 80
-        private const val MAX_AI_REQUESTS_PER_HOUR = 24
-        private const val AI_REQUEST_COOLDOWN_MS = 5_000L
 
         private const val CHANNEL_ID = "syn_minecraft_bot"
         private const val NOTIFICATION_ID = 1326
