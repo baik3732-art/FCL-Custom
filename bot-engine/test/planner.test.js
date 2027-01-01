@@ -27,6 +27,23 @@ test('planner accepts an AI-authored multi-step survival plan', () => {
   assert.equal(parsed.steps[4].item, 'wooden_pickaxe')
 })
 
+test('planner accepts fenced JSON returned by common chat gateways', () => {
+  const parsed = planner.parsePlannerResponse('\x60\x60\x60json\n{"action":"plan","goal":"准备工具","steps":[{"tool":"collect","blocks":["oak_log"],"count":2}],"reply":"开始收集木材。"}\n\x60\x60\x60')
+  assert.equal(parsed.action, 'plan')
+  assert.equal(parsed.steps[0].blocks[0], 'oak_log')
+})
+
+test('planner extracts one complete JSON object from short gateway wrapper text', () => {
+  const parsed = planner.parsePlannerResponse('已生成计划：\n{"action":"plan","goal":"观察周围","steps":[{"tool":"look","x":1,"y":64,"z":2}],"reply":"我先观察环境。"}\n请求完成。')
+  assert.equal(parsed.goal, '观察周围')
+  assert.equal(parsed.steps[0].tool, 'look')
+})
+
+test('planner does not treat invalid JSON or unsupported tools as executable plans', () => {
+  assert.throws(() => planner.parsePlannerResponse('{"action":"plan","goal":"bad","steps":[{"tool":"shell","command":"whoami"}],"reply":"x"}'), /unsupported autonomous tool/i)
+  assert.throws(() => planner.parsePlannerResponse('Here is a plan but no JSON.'), /complete JSON object/i)
+})
+
 test('planner supports broad registry-backed modded identifiers without hard-coded resource lists', () => {
   const parsed = planner.parsePlannerResponse(JSON.stringify({
     action: 'plan',
