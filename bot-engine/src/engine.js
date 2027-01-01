@@ -5,6 +5,7 @@ const treeSkills = require('./tree')
 const agentTools = require('./agent-tools')
 const navigation = require('./navigation')
 const { installMindcraftReflexes } = require('./mindcraft-reflexes')
+const combatKnowledge = require('./combat-knowledge')
 
 const LOOP_MS = 1000
 const ORE_SCAN_MS = 6500
@@ -1496,7 +1497,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   function status () {
     const current = bot
     const pos = current && current.entity && current.entity.position
-    return {
+    const snapshot = {
       state,
       mission: { ...mission },
       username: current ? current.username : '',
@@ -1510,7 +1511,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           : null,
         onGround: Boolean(current.entity && current.entity.onGround),
         inWater: Boolean(current.entity && current.entity.isInWater),
-        inLava: Boolean(current.entity && current.entity.isInLava)
+        inLava: Boolean(current.entity && current.entity.isInLava),
+        onFire: Boolean(current.entity && current.entity.isOnFire)
       } : null,
       lastKnockback,
       world: current ? {
@@ -1570,8 +1572,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         attempts: explorationIndex
       } : { target: null, attempts: explorationIndex }
     }
+    snapshot.combatKnowledge = combatKnowledge.retrieveCombatKnowledge(snapshot)
+    return snapshot
   }
-
   return { applyPlannerResponse, attackPlayer, beginPlannerRequest, connect, disconnect, sendChat, setDisplayName, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
 }
 
