@@ -267,10 +267,19 @@ class SynMinecraftBotService : Service() {
                 val failure = event.optString("failure", "")
                 val completedGoal = event.optString("completedGoal", "")
                 val observation = event.optJSONObject("observation") ?: JSONObject()
+                val knockback = event.optJSONObject("knockback")
+                val attacker = event.optString("attacker", knockback?.optString("attacker", "未知生物") ?: "未知生物")
                 val feedback = buildString {
                     if (failedGoal.isNotBlank()) append("上一个目标：$failedGoal。")
                     if (failure.isNotBlank()) append("上一个动作失败信息：$failure。请根据这个具体错误更换策略，不要盲目重复同一动作。")
                     if (completedGoal.isNotBlank()) append("刚刚完成的目标：$completedGoal。请评估新状态并选择新的发展目标。")
+                    if (reason == "knockback_decision") {
+                        append("你刚刚被 ${attacker} 击中。系统已短暂停止主动寻路，让服务器驱动的自然击退和物理模拟先完成；没有伪造位移。")
+                        if (knockback != null) {
+                            append("击退观察：是否检测到击退=${knockback.optBoolean("knockbackObserved", false)}，水平位移=${knockback.optDouble("horizontalDisplacement", 0.0)} 格，垂直位移=${knockback.optDouble("verticalDisplacement", 0.0)} 格，峰值水平速度=${knockback.optDouble("peakHorizontalSpeed", 0.0)}，物理采样 tick=${knockback.optInt("physicsTicks", 0)}，攻击者当前可见=${knockback.optBoolean("attackerVisible", false)}，攻击者距离=${knockback.optDouble("attackerDistance", -1.0)}。")
+                        }
+                        append("现在必须根据血量、饥饿、武器与护甲、敌人数目、地形和击退后的真实位置，主动判断反击还是撤退/重新站位。不要因为刚被打就无条件冲回去，也不要无条件逃跑；给出可执行的 action=plan。")
+                    }
                 }
                 requestAiPlanner(
                     "SYN自主决策",
