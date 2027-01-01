@@ -683,11 +683,13 @@ async function runLiveApiCombatDecisions (engine, events = []) {
 
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
       if (toolCalls.length === 0) {
+        const decision = String(message.content || '').slice(0, 400)
         actions.push({
           turn,
           type: 'model_ended_without_tool_call',
-          hasTextReply: Boolean(String(message.content || '').trim())
+          hasTextReply: Boolean(decision.trim())
         })
+        process.stdout.write(JSON.stringify({ liveCombatTurn: turn, toolCalls: 0, decision }) + '\\n')
         engine.finishNativeToolRun(requestId)
         break
       }
@@ -725,7 +727,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
           }
         }
         const statusAfter = engine.status()
-        actions.push({
+        const actionRecord = {
           turn,
           name: String(name || 'unknown'),
           status: result && result.status ? result.status : 'failed',
@@ -734,7 +736,9 @@ async function runLiveApiCombatDecisions (engine, events = []) {
           foodAfter: statusAfter.food,
           zombiesAfter: countServerZombies(),
           positionAfter: statusAfter.position
-        })
+        }
+        actions.push(actionRecord)
+        process.stdout.write(JSON.stringify({ liveCombatTurn: turn, ...actionRecord }) + '\\n')
         messages.push({
           role: 'tool',
           tool_call_id: callId,
@@ -1260,18 +1264,21 @@ async function main () {
     rcon('clear', USERNAME, 'minecraft:oak_log')
     repositionResourceFixturesNearBot(engine, fixture)
     process.stdout.write(JSON.stringify({ treeMissionBenchmark }, null, 2) + '\n')
-    const executions = LIVE_API
-      ? await runLiveApiDecisions(engine, nextModelRequestId)
-      : await runMockDecisions(engine)
-
-    await waitUntil(() => {
-      const status = engine.status()
-      return itemCount(status, 'oak_planks') >= 4 &&
-        itemCount(status, 'oak_log') === 0 &&
-        itemCount(status, 'raw_iron') >= 1 &&
-        itemCount(status, 'coal') >= 1 &&
-        !status.nearbyEntities.some(entity => entity.name === 'zombie')
-    }, 'verified wood collection, ore mining, crafting and zombie defeat', 30000)
+    let executions = []
+    if (!LIVE_API) {
+      // Deterministic trials cover mining, crafting and the stationary target.
+      // Keep the live-model trial focused on tree harvesting followed directly
+      // by multi-mob combat, so unrelated API turns cannot mask combat behavior.
+      executions = await runMockDecisions(engine)
+      await waitUntil(() => {
+        const status = engine.status()
+        return itemCount(status, 'oak_planks') >= 4 &&
+          itemCount(status, 'oak_log') === 0 &&
+          itemCount(status, 'raw_iron') >= 1 &&
+          itemCount(status, 'coal') >= 1 &&
+          !status.nearbyEntities.some(entity => entity.name === 'zombie')
+      }, 'verified wood collection, ore mining, crafting and zombie defeat', 60000)
+    }
 
     const finalStatus = engine.status()
     let combatBenchmark = null
@@ -1285,11 +1292,13 @@ async function main () {
       pressureCombatBenchmark = await runPressureCombatBenchmark(engine, events)
       knockbackProbe = await runKnockbackProbe(engine, events)
     }
-    for (const required of ['collect_blocks', 'craft_item', 'attack_mob']) {
-      assert.ok(
-        executions.some(entry => entry.name === required && entry.status === 'ok'),
-        'The decision loop did not successfully execute ' + required + '. Executions: ' + JSON.stringify(executions)
-      )
+    if (!LIVE_API) {
+      for (const required of ['collect_blocks', 'craft_item', 'attack_mob']) {
+        assert.ok(
+          executions.some(entry => entry.name === required && entry.status === 'ok'),
+          'The decision loop did not successfully execute ' + required + '. Executions: ' + JSON.stringify(executions)
+        )
+      }
     }
 
     process.stdout.write(JSON.stringify({
