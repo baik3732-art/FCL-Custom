@@ -99,7 +99,7 @@
     {
       "id": "combat_cover_and_position",
       "topic": "positioning",
-      "priority": 84,
+      "priority": 95,
       "triggers": [
         "ranged_threat",
         "multiple_threats",
@@ -134,7 +134,7 @@
     {
       "id": "combat_enderman",
       "topic": "mobs",
-      "priority": 82,
+      "priority": 101,
       "triggers": [
         "enderman"
       ],
@@ -179,7 +179,7 @@
     {
       "id": "combat_neutral_mobs",
       "topic": "policy",
-      "priority": 87,
+      "priority": 94,
       "triggers": [
         "neutral_mob"
       ],
