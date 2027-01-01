@@ -87,6 +87,8 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
   let shieldBlockActive = false
   let shieldBlockTimer = null
   let shieldBlockResolve = null
+  let activeShieldTarget = null
+  let activeEvasiveControl = null
   let ended = false
 
   function emit (type, detail = {}) {
@@ -145,7 +147,10 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
       attackerId: attacker.id == null ? null : attacker.id
     })
     if (ended) return false
-    if (shieldBlockActive) return false
+    if (shieldBlockActive) {
+      await retargetActiveShield(attacker)
+      return false
+    }
     if (Date.now() - lastShieldBlockAt < SHIELD_REFLEX_COOLDOWN_MS) {
       attemptRetaliation(attacker)
       return false
@@ -190,19 +195,24 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
 
     lastShieldBlockAt = Date.now()
     shieldBlockActive = true
+    activeShieldTarget = attacker
+    activeEvasiveControl = null
     let activated = false
     let blocked = false
     let sprintLockTimer = null
     let previousSprint = false
     let previousForward = false
     let previousBack = false
-    let evasiveBackstep = false
+    let previousLeft = false
+    let previousRight = false
     try {
       if (!alreadyEquipped) await bot.equip(shield, 'off-hand')
       if (typeof bot.getControlState === 'function') {
         previousSprint = Boolean(bot.getControlState('sprint'))
         previousForward = Boolean(bot.getControlState('forward'))
         previousBack = Boolean(bot.getControlState('back'))
+        previousLeft = Boolean(bot.getControlState('left'))
+        previousRight = Boolean(bot.getControlState('right'))
       }
       if (typeof bot.setControlState === 'function') {
         bot.setControlState('sprint', false)
@@ -211,10 +221,7 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
           try {
             if (!ended) {
               bot.setControlState('sprint', false)
-              if (evasiveBackstep) {
-                bot.setControlState('forward', false)
-                bot.setControlState('back', true)
-              }
+              applyEvasiveControl()
             }
           } catch (_) {}
         }, 50)
@@ -227,18 +234,11 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
         attackerId: attacker.id == null ? null : attacker.id,
         durationMs: SHIELD_REFLEX_HOLD_MS
       })
-      if (attacker.position && typeof bot.lookAt === 'function') {
-        const height = Number.isFinite(attacker.height) ? attacker.height * 0.7 : 1.2
-        await bot.lookAt(attacker.position.offset(0, height, 0), true)
-      }
-      if (typeof bot.setControlState === 'function' && bot.entity && bot.entity.position) {
-        const yaw = Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0
-        const backward = bot.entity.position.offset(-Math.sin(yaw) * 0.8, 0, Math.cos(yaw) * 0.8)
-        if (safeStandAt(backward)) {
-          evasiveBackstep = true
-          bot.setControlState('back', true)
-          emit('reflex_evasive_step_started', { direction: 'back', distance: 0.8, durationMs: SHIELD_REFLEX_HOLD_MS })
-        }
+      await lookAtThreat(attacker)
+      activeEvasiveControl = chooseEvasiveControl(attacker)
+      applyEvasiveControl()
+      if (activeEvasiveControl) {
+        emit('reflex_evasive_step_started', { direction: activeEvasiveControl, distance: 0.8, durationMs: SHIELD_REFLEX_HOLD_MS })
       }
       await new Promise(resolve => {
         shieldBlockResolve = resolve
@@ -266,14 +266,83 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
           bot.setControlState('sprint', previousSprint)
           bot.setControlState('forward', previousForward)
           bot.setControlState('back', previousBack)
+          bot.setControlState('left', previousLeft)
+          bot.setControlState('right', previousRight)
         } catch (_) {}
       }
-      if (evasiveBackstep) emit('reflex_evasive_step_released', { direction: 'back' })
+      if (activeEvasiveControl) emit('reflex_evasive_step_released', { direction: activeEvasiveControl })
+      const counterTarget = activeShieldTarget || attacker
+      activeShieldTarget = null
+      activeEvasiveControl = null
       shieldBlockActive = false
+      attemptRetaliation(counterTarget)
     }
-    attemptRetaliation(attacker)
     return blocked
   }
+  async function lookAtThreat (attacker) {
+    if (!attacker || !attacker.position || typeof bot.lookAt !== 'function') return
+    try {
+      const height = Number.isFinite(attacker.height) ? attacker.height * 0.7 : 1.2
+      const looking = Promise.resolve(bot.lookAt(attacker.position.offset(0, height, 0), true)).catch(() => {})
+      await Promise.race([looking, new Promise(resolve => setTimeout(resolve, 150))])
+    } catch (_) {}
+  }
+
+  function refreshShieldHold () {
+    if (!shieldBlockResolve) return
+    if (shieldBlockTimer) clearTimeout(shieldBlockTimer)
+    shieldBlockTimer = setTimeout(() => {
+      if (shieldBlockResolve) shieldBlockResolve()
+    }, SHIELD_REFLEX_HOLD_MS)
+  }
+
+  async function retargetActiveShield (attacker) {
+    activeShieldTarget = attacker || activeShieldTarget
+    await lookAtThreat(attacker)
+    activeEvasiveControl = chooseEvasiveControl(attacker)
+    applyEvasiveControl()
+    refreshShieldHold()
+    emit('reflex_shield_retargeted', {
+      attacker: String(attacker.name || attacker.type || 'hostile'),
+      attackerId: attacker.id == null ? null : attacker.id,
+      evasiveControl: activeEvasiveControl
+    })
+  }
+
+  function chooseEvasiveControl (attacker) {
+    const position = bot.entity && bot.entity.position
+    if (!position || typeof position.offset !== 'function') return null
+    const yaw = Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0
+    const directions = [
+      { control: 'back', dx: -Math.sin(yaw), dz: Math.cos(yaw) },
+      { control: 'left', dx: -Math.cos(yaw), dz: -Math.sin(yaw) },
+      { control: 'right', dx: Math.cos(yaw), dz: Math.sin(yaw) }
+    ]
+    const hostiles = Object.values(bot.entities || {}).filter(entity =>
+      entity && entity.position && !entity.username &&
+      (HOSTILE_TYPES.has(String(entity.type || '').toLowerCase()) || String(entity.kind || '') === 'Hostile mobs')
+    )
+    if (attacker && attacker.position && !hostiles.some(entity => entity.id === attacker.id)) hostiles.push(attacker)
+    const candidates = directions.map(direction => {
+      const candidate = position.offset(direction.dx * 0.8, 0, direction.dz * 0.8)
+      if (!safeStandAt(candidate)) return null
+      const distances = hostiles.map(entity => candidate.distanceTo(entity.position)).filter(Number.isFinite)
+      const minimumDistance = distances.length ? Math.min(...distances) : 0
+      return { control: direction.control, score: minimumDistance }
+    }).filter(Boolean)
+    candidates.sort((a, b) => b.score - a.score)
+    return candidates.length ? candidates[0].control : null
+  }
+
+  function applyEvasiveControl () {
+    if (typeof bot.setControlState !== 'function') return
+    for (const control of ['back', 'left', 'right']) {
+      bot.setControlState(control, control === activeEvasiveControl)
+    }
+    bot.setControlState('forward', false)
+    bot.setControlState('sprint', false)
+  }
+
   function blockAt (x, y, z) {
     try {
       const origin = bot.entity && bot.entity.position

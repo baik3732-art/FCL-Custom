@@ -144,6 +144,47 @@ test('damage reflex performs one close-range retaliation when no PVP action is a
 
 
 
+
+test('damage reflex retargets an active shield and refreshes its hold for a second attacker', async () => {
+  const bot = makeBot()
+  const firstZombie = {
+    id: 41, name: 'zombie', type: 'hostile', kind: 'Hostile mobs',
+    position: new TestVec3(2.4, 64, 0.5), height: 1.95
+  }
+  const secondZombie = {
+    id: 42, name: 'zombie', type: 'hostile', kind: 'Hostile mobs',
+    position: new TestVec3(0.5, 64, 2.4), height: 1.95
+  }
+  bot.entities[41] = firstZombie
+  bot.entities[42] = secondZombie
+  bot.heldItem = { name: 'iron_sword' }
+  bot.entity.equipment = [{ name: 'iron_sword' }, { name: 'shield' }]
+  bot.inventory = { slots: Array(46).fill(null), items: () => [] }
+  bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
+  bot.equip = async () => { throw new Error('shield is already equipped') }
+  bot.blockAt = position => Math.floor(position.y) === 63
+    ? { name: 'stone', boundingBox: 'block' }
+    : { name: 'air', boundingBox: 'empty' }
+  const lookedAt = []
+  bot.lookAt = async position => { lookedAt.push(position) }
+  let activations = 0
+  bot.activateItem = offhand => { if (offhand) activations++ }
+  bot.deactivateItem = () => { bot.deactivated = true }
+  bot.pvp = { target: null }
+  const events = []
+  const reflex = installMindcraftReflexes(bot, { onEvent: event => events.push(event) })
+  const firstBlock = reflex.onDamage({ sourceEntity: firstZombie, sourceName: 'zombie', sourceResolved: true })
+  await new Promise(resolve => setTimeout(resolve, 40))
+  const secondResult = await reflex.onDamage({ sourceEntity: secondZombie, sourceName: 'zombie', sourceResolved: true })
+  assert.equal(secondResult, false)
+  assert.equal(activations, 1)
+  assert.ok(lookedAt.length >= 2)
+  assert.ok(events.some(event => event.type === 'reflex_shield_retargeted' && event.attackerId === 42))
+  await firstBlock
+  assert.equal(bot.deactivated, true)
+  reflex.stop()
+})
+
 test('damage reflex finds an off-hand shield from entity equipment when inventory slot is empty', async () => {
   const bot = makeBot()
   const zombie = {
@@ -186,11 +227,11 @@ test('damage reflex raises the off-hand shield before its close-range counterstr
   bot.equip = async () => { throw new Error('equipped shield should not be swapped') }
   const actionOrder = []
   const sprintChanges = []
-  const backChanges = []
+  const evasiveChanges = []
   bot.getControlState = control => control === 'sprint' ? true : false
   bot.setControlState = (control, value) => {
     if (control === 'sprint') sprintChanges.push(value)
-    if (control === 'back') backChanges.push(value)
+    if (['back', 'left', 'right'].includes(control)) evasiveChanges.push([control, value])
   }
   bot.blockAt = position => Math.floor(position.y) === 63
     ? { name: 'stone', boundingBox: 'block' }
@@ -210,8 +251,8 @@ test('damage reflex raises the off-hand shield before its close-range counterstr
   assert.ok(actionOrder.indexOf('activate') < actionOrder.indexOf('look'))
   assert.equal(sprintChanges[0], false)
   assert.equal(sprintChanges[sprintChanges.length - 1], true)
-  assert.equal(backChanges[0], true)
-  assert.equal(backChanges[backChanges.length - 1], false)
+  assert.ok(evasiveChanges.some(([, value]) => value === true))
+  assert.ok(evasiveChanges.some(([control, value], index) => value === true && evasiveChanges.slice(index + 1).some(([laterControl, laterValue]) => laterControl === control && laterValue === false)))
   assert.equal(bot.attacked, zombie)
   assert.ok(events.some(event => event.type === 'reflex_shield_block_started'))
   assert.ok(events.some(event => event.type === 'reflex_retaliation'))
