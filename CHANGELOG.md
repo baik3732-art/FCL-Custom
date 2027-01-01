@@ -1,3 +1,23 @@
+## [1.3.12.13] - 2027-01-01
+
+### 中文
+- 移植成熟 Mineflayer 导航恢复机制：长途移动按距离扩展总期限，以持续无进展作为卡住判据；检测到停滞后先重新寻路，仍无进展才报告失败。
+- 增加本地停滞监视器：不与 Pathfinder 抢夺前进控制；短暂尝试跳跃恢复，随后重新下发当前路径目标，并保留动态目标属性。
+- 采集改为逐个方块执行，每个目标单独设定 30 秒期限；不可达方块会被跳过并短期记忆，不再拖死整批砍树/采集任务。
+- 当前区域没有目标时，按有限的外围路线移动并重新检查已加载区块；模型仍决定采集目标，未加入强制开局路线。
+- 引入 Mindcraft 的 MIT Pathfinder 2.4.5 恢复补丁，并在 CI/打包阶段自动校验和应用；保留上游 MIT 许可文件。
+- 增加导航与采集回归测试；升级至 1.3.12.13 / versionCode 13133。真实 Android 设备和 Java 26.1 服务器验证仍待完成。
+
+### English
+- Adapt distance-scaled navigation deadlines and no-progress recovery from mature Mineflayer agent code.
+- Add a local stuck monitor that never fights Pathfinder for forward controls: it tries a short jump pulse, then reissues the current goal while preserving dynamic-goal behavior.
+- Collect blocks one at a time with a 30-second per-target deadline. Unreachable blocks are skipped and remembered temporarily so one bad tree log cannot stall the whole gathering batch.
+- When the selected resource is absent from loaded chunks, perform a bounded outward search and refresh the world query; this does not add a mandatory opening route.
+- Apply Mindcraft's MIT Pathfinder 2.4.5 recovery patch during CI packaging and preserve upstream license notices.
+- Add navigation and collection regression tests; bump to 1.3.12.13 / versionCode 13133. Real Android-device and Java 26.1 server validation remains pending.
+
+---
+
 ## [1.3.12.12] - 2027-01-01
 
 ### 中文
