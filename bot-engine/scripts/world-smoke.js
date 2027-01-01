@@ -23,8 +23,12 @@ function sleep (ms) {
 }
 
 function rcon (...args) {
+  // rcon-cli parses negative coordinates such as -1 as its own flags when
+  // passed as separate argv entries. It accepts one complete RCON command.
+  const command = args.map(value => String(value)).join(' ')
+  if (!command) throw new Error('An RCON command is required.')
   return execFileSync('docker', [
-    'exec', SERVER_CONTAINER, 'rcon-cli', ...args.map(value => String(value))
+    'exec', SERVER_CONTAINER, 'rcon-cli', command
   ], {
     encoding: 'utf8',
     timeout: 20000,
@@ -256,6 +260,67 @@ async function runLiveApiDecisions (engine) {
   return executions
 }
 
+async function runKnockbackProbe (engine) {
+  const before = engine.status()
+  const beforeNetwork = before.combatNetwork || {}
+  const beforeDamagePackets = Number(beforeNetwork.damageEventCount || 0)
+  const beforeVelocityPackets = Number(beforeNetwork.velocityPacketCount || 0)
+  const position = before.position
+  assert.ok(position, 'The bot must have a live position before the knockback probe.')
+
+  // Absorption increases the safety margin without disabling damage or knockback.
+  rcon('effect', 'give', USERNAME, 'minecraft:absorption', '120', '10', 'true')
+  const zombiePosition = {
+    x: Math.floor(position.x) + 2.5,
+    y: Math.floor(position.y),
+    z: Math.floor(position.z) + 0.5
+  }
+  const startedAt = Date.now()
+  rcon(
+    'summon',
+    'minecraft:zombie',
+    zombiePosition.x,
+    zombiePosition.y,
+    zombiePosition.z,
+    '{PersistenceRequired:1b}'
+  )
+
+  let after
+  try {
+    after = await waitUntil(() => {
+      const status = engine.status()
+      const network = status.combatNetwork || {}
+      const damageReceived = Number(network.damageEventCount || 0) > beforeDamagePackets
+      const assessmentIsFresh = status.lastKnockback &&
+        Number(status.lastKnockback.damagePacketReceivedAt || 0) >= startedAt
+      return damageReceived && assessmentIsFresh ? status : false
+    }, 'a real zombie hit, damage packet and completed knockback assessment', 30000)
+  } catch (error) {
+    throw new Error(
+      String(error && error.message || error) +
+      ' Combat packet diagnostics: ' +
+      JSON.stringify(engine.status().combatNetwork || {})
+    )
+  }
+
+  const knockback = after.lastKnockback
+  assert.ok(knockback.physicsTicks > 0,
+    'Damage arrived, but the Mineflayer physics sampler did not tick: ' + JSON.stringify(knockback))
+  assert.ok(knockback.knockbackObserved,
+    'The server hit was observed but no measurable knockback was applied: ' +
+    JSON.stringify({ knockback, combatNetwork: after.combatNetwork }))
+
+  const result = {
+    damagePackets: Number(after.combatNetwork.damageEventCount || 0) - beforeDamagePackets,
+    velocityPackets: Number(after.combatNetwork.velocityPacketCount || 0) - beforeVelocityPackets,
+    source: after.combatNetwork.lastDamagePacket,
+    knockback
+  }
+
+  try { rcon('kill', '@e[type=minecraft:zombie,limit=1,sort=nearest]') } catch (_) {}
+  return result
+}
+
 async function main () {
   const events = []
   const experienceFile = path.join(os.tmpdir(), 'syn-world-test-' + process.pid + '.json')
@@ -303,6 +368,7 @@ async function main () {
     }, 'verified oak-plank crafting and zombie defeat', 20000)
 
     const finalStatus = engine.status()
+    const knockbackProbe = await runKnockbackProbe(engine)
     for (const required of ['collect_blocks', 'craft_item', 'attack_mob']) {
       assert.ok(
         executions.some(entry => entry.name === required && entry.status === 'ok'),
@@ -318,7 +384,8 @@ async function main () {
       fixture,
       executions,
       finalInventory: finalStatus.inventory.items,
-      remainingZombie: finalStatus.nearbyEntities.some(entity => entity.name === 'zombie')
+      remainingZombie: finalStatus.nearbyEntities.some(entity => entity.name === 'zombie'),
+      knockbackProbe
     }, null, 2) + '\n')
   } finally {
     try { await engine.disconnect('SYN world-test completed') } catch (_) {}
