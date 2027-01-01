@@ -8,6 +8,7 @@ const { installMindcraftReflexes } = require('./mindcraft-reflexes')
 const combatKnowledge = require('./combat-knowledge')
 const { createExperienceMemory } = require('./experience-memory')
 const nativeTools = require('./native-tools')
+const { NativeToolStallGuard } = require('./native-tool-stall-guard')
 
 const LOOP_MS = 1000
 const ORE_SCAN_MS = 6500
@@ -54,6 +55,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let nativeToolRunRequestId = 0
   let nativeToolRunHadAction = false
   let nativeToolRunActive = false
+  const nativeToolStallGuard = new NativeToolStallGuard()
   const urgentReplanReasons = new Set()
   let lastWoodScan = 0
   let woodCollectedThisMission = 0
@@ -1307,6 +1309,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (id > latestPlannerRequestId) {
       latestPlannerRequestId = id
       nativeToolRunActive = true
+      nativeToolStallGuard.reset()
       nativeToolRunRequestId = id
       emit('native_tool_run_started', { requestId: id })
       nativeToolRunHadAction = false
@@ -1461,6 +1464,26 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       throw new Error('This native tool call was superseded before execution.')
     }
 
+    const before = learningSnapshot()
+    const stallCheck = nativeToolStallGuard.check(name, args, before)
+    if (stallCheck.blocked) {
+      emit('native_tool_stall_blocked', {
+        requestId: responseId,
+        name,
+        error: stallCheck.error,
+        previousError: stallCheck.previousError,
+        count: stallCheck.count
+      })
+      return {
+        status: 'blocked',
+        name,
+        action: step.tool,
+        error: stallCheck.error,
+        previousError: stallCheck.previousError,
+        observation: status(goal)
+      }
+    }
+
     autonomousSteps = []
     const actionGoal = String(goal || ('Native tool: ' + name)).trim().slice(0, 180)
     autonomousGoal = actionGoal
@@ -1468,7 +1491,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     autonomousPaused = false
     nativeToolRunRequestId = responseId
     nativeToolRunHadAction = true
-    const before = learningSnapshot()
     const controller = new AbortController()
     autonomousController = controller
     autonomousStepBusy = true
@@ -1496,6 +1518,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const interrupted = controller.signal.aborted || superseded
     const outcome = interrupted ? 'interrupted' : (failure ? 'action_failed' : 'action_succeeded')
     const after = learningSnapshot()
+    const stall = nativeToolStallGuard.record(
+      name, args, interrupted ? 'cancelled' : (failure ? 'failed' : 'ok'), failure, before, after
+    )
+    if (stall.warning) emit('native_tool_stall_warning', { requestId: responseId, name, count: stall.count, warning: stall.warning })
     const experience = experienceMemory.record({
       goal: actionGoal,
       mode: 'experiment',
@@ -1527,6 +1553,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       action: step.tool,
       result,
       error: failure,
+      warning: stall.warning,
       before,
       after,
       observation: status(goal)

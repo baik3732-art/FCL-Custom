@@ -446,13 +446,14 @@ class SynMinecraftBotService : Service() {
                 由你决定目标、策略、动作顺序和是否继续发展。不要把砍树、挖矿、制作或战斗写成固定开局脚本。面对未知情况先观察；不确定时每次只试一个有意义的动作。
                 可以采集、移动、制作、熔炼、装备、使用物品、放置、交互、扫描区域、攻击可见怪物、存取箱子、拾取掉落物、钓鱼、进食、转向和等待。只能攻击怪物；没有针对玩家的攻击工具，PvP 仍由 SYN 单独授权。
                 不存在任意 JavaScript、Shell、服务器命令、OP、数据包或任意文件操作工具。不要要求或声称绕过这些边界。
-                工具返回成功只表示该动作执行成功，不代表更大的任务已经完成。只有观察到足够证据时才报告目标完成。当前工具回合没有联网搜索函数，不要声称已经搜索网页。
+                工具返回成功只表示该动作执行成功，不代表更大的任务已经完成。只有观察到足够证据时才报告目标完成。可使用 minecraft_knowledge_search 查找 Minecraft 版本机制或模组资料，但每轮最多两次；不要为普通动作搜索，实时世界观察优先。
                 若当前不需要动作，直接用自然语言回复玩家。
             """.trimIndent()
             val tools = runCatching { node.request("native_tools", JSONObject(), 5_000L).optJSONArray("tools") }
                 .getOrElse { throw IllegalStateException("无法读取本地 Minecraft 工具注册表：" + (it.message ?: "未知错误"), it) }
                 ?: throw IllegalStateException("本地 Minecraft 工具注册表为空。")
             if (tools.length() == 0) throw IllegalStateException("本地没有可供模型调用的 Minecraft 工具。")
+            tools.put(JSONObject("{\"type\":\"function\",\"function\":{\"name\":\"minecraft_knowledge_search\",\"description\":\"搜索 Minecraft Java 版或当前模组版本的游戏机制、配方、物品用途和实体行为。只有实时世界状态或已知知识不足时才调用，不要为普通移动、采集或每个动作搜索。\",\"parameters\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"minLength\":3,\"maxLength\":500}},\"required\":[\"query\"],\"additionalProperties\":false}}}"))
             val messages = JSONArray()
                 .put(JSONObject().put("role", "system").put("content", systemPrompt))
                 .put(JSONObject().put("role", "system").put("content", nativeToolProtocol))
@@ -622,21 +623,47 @@ class SynMinecraftBotService : Service() {
                                 parsed
                             } else {
                                 executedToolCalls++
-                                runCatching {
-                                    node.request(
-                                        "execute_native_tool",
+                                if (toolName == "minecraft_knowledge_search") {
+                                    val query = parsed.optString("query", "").trim().take(500)
+                                    if (query.length < 3) {
+                                        JSONObject().put("status", "failed").put("error", "搜索内容至少需要 3 个字符。")
+                                    } else {
+                                        runCatching {
+                                            val searchMessages = JSONArray()
+                                                .put(JSONObject().put("role", "system").put("content",
+                                                    "你是 Minecraft Java 版机制资料检索助手。只根据联网搜索结果回答具体机制、配方、物品用途、实体行为和版本差异；优先官方文档、Minecraft Wiki 或模组作者资料。区分不同版本与模组。没有可靠结果就明确说未找到，不要猜测。")
+                                                )
+                                                .put(JSONObject().put("role", "user").put("content", query))
+                                            requestAiWithOptionalWebSearch(
+                                                apiKey, model, searchMessages, 768, 64 * 1024, 5_000, null, false
+                                            )
+                                        }.fold(
+                                            onSuccess = { result ->
+                                                JSONObject().put("status", "ok").put("query", query).put("result", result)
+                                            },
+                                            onFailure = { error ->
+                                                JSONObject().put("status", "failed").put("query", query)
+                                                    .put("error", error.message ?: "联网搜索失败")
+                                            }
+                                        )
+                                    }
+                                } else {
+                                    runCatching {
+                                        node.request(
+                                            "execute_native_tool",
+                                            JSONObject()
+                                                .put("requestId", requestId)
+                                                .put("name", toolName)
+                                                .put("arguments", parsed)
+                                                .put("goal", goal.take(180)),
+                                            630_000L
+                                        )
+                                    }.getOrElse { error ->
                                         JSONObject()
-                                            .put("requestId", requestId)
+                                            .put("status", "failed")
                                             .put("name", toolName)
-                                            .put("arguments", parsed)
-                                            .put("goal", goal.take(180)),
-                                        630_000L
-                                    )
-                                }.getOrElse { error ->
-                                    JSONObject()
-                                        .put("status", "failed")
-                                        .put("name", toolName)
-                                        .put("error", error.message ?: "本地工具执行失败")
+                                            .put("error", error.message ?: "本地工具执行失败")
+                                    }
                                 }
                             }
                         }
@@ -678,7 +705,8 @@ class SynMinecraftBotService : Service() {
         maxTokens: Int,
         maxResponseBytes: Int,
         maxContentChars: Int,
-        temperature: Double? = null
+        temperature: Double? = null,
+        allowFallback: Boolean = true
     ): String {
         val responseConnection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/responses")
             .openConnection() as HttpURLConnection
@@ -709,6 +737,10 @@ class SynMinecraftBotService : Service() {
             }
             if (status !in 200..299) {
                 if (status == 400 || status == 404 || status == 405 || status == 422) {
+                    if (!allowFallback) {
+                        val detail = responseText.replace(Regex("[\\r\\n]+"), " ").take(240)
+                        throw AiHttpException(status, detail.ifBlank { "provider does not support Responses web_search" })
+                    }
                     if (!webSearchFallbackNotified) {
                         webSearchFallbackNotified = true
                         updateNotification("当前模型/通道不支持内置联网搜索，已回退普通 API。")
