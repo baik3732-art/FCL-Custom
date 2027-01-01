@@ -8,9 +8,7 @@ const DANGEROUS_BLOCKS = new Set([
   'command_block', 'chain_command_block', 'repeating_command_block'
 ])
 const FUEL_PRIORITY = ['coal', 'charcoal', 'blaze_rod', 'dried_kelp_block', 'bamboo', 'oak_planks']
-const failedCollectTargets = new WeakMap()
 const COLLECT_ONE_TIMEOUT_MS = 30000
-const FAILED_TARGET_TTL_MS = 180000
 
 const FACE_OFFSETS = [
   [0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]
@@ -177,10 +175,8 @@ async function collectBlocks (bot, step, context) {
   const home = context.home
     ? new bot.entity.position.constructor(context.home.x, context.home.y, context.home.z)
     : null
-  let failed = failedCollectTargets.get(bot)
-  if (!failed) { failed = new Map(); failedCollectTargets.set(bot, failed) }
-  const now = Date.now()
-  for (const [key, at] of failed) if (now - at > FAILED_TARGET_TTL_MS) failed.delete(key)
+  // Avoid repeating one target inside this tool invocation, but do not
+  // blacklist it across planner turns: the model may change position or method.
   const attempted = new Set()
   const candidateBlocks = () => {
     const positions = bot.findBlocks({ matching, maxDistance: radius, count: 128 }) || []
@@ -188,7 +184,7 @@ async function collectBlocks (bot, step, context) {
     return positions.map(position => bot.blockAt(position)).filter(block => {
       if (!block || !block.position || !block.diggable || DANGEROUS_BLOCKS.has(block.name)) return false
       const key = block.position.x + ',' + block.position.y + ',' + block.position.z
-      if (attempted.has(key) || failed.has(key)) return false
+      if (attempted.has(key)) return false
       if (block.position.distanceTo(current) < 1.5) return false
       if (home && block.position.distanceTo(home) < 2) return false
       return true
@@ -240,9 +236,7 @@ async function collectBlocks (bot, step, context) {
       ))
       if (inventoryTotal() > itemCountBefore) {
         collectedBlocks++
-        failed.delete(key)
       } else {
-        failed.set(key, Date.now())
         failures.push(block.name + ' at ' + key + ': inventory did not increase')
       }
     } catch (error) {
@@ -251,7 +245,6 @@ async function collectBlocks (bot, step, context) {
       failures.push(block.name + ' at ' + key + ': ' + String(error && error.message || error).slice(0, 120))
     }
   }
-  while (failed.size > 512) failed.delete(failed.keys().next().value)
   const inventoryDelta = Math.max(0, inventoryTotal() - before)
   if (collectedBlocks <= 0) {
     const detail = failures.slice(0, 3).join('; ')
