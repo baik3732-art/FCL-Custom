@@ -561,6 +561,7 @@ async function prepareCombatArena (engine, referencePosition, label = 'combat') 
   const centerX = Math.floor(referencePosition.x)
   const centerZ = Math.floor(referencePosition.z)
   const floorY = -61
+  // Keep the bot and every combat target on the same cleared floor; do not let the tree task's elevation contaminate combat results.
   const radius = 9
   rcon('fill', centerX - radius, floorY, centerZ - radius, centerX + radius, floorY, centerZ + radius, 'stone')
   rcon('fill', centerX - radius, floorY + 1, centerZ - radius, centerX + radius, floorY + 6, centerZ + radius, 'air')

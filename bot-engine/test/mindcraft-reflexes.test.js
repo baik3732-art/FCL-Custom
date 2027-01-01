@@ -184,8 +184,12 @@ test('damage reflex raises the off-hand shield before its close-range counterstr
   bot.inventory.slots[45] = { name: 'shield', count: 1 }
   bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
   bot.equip = async () => { throw new Error('equipped shield should not be swapped') }
-  bot.lookAt = async () => {}
-  bot.activateItem = offhand => { bot.activatedOffhand = offhand }
+  const actionOrder = []
+  const sprintChanges = []
+  bot.getControlState = control => control === 'sprint'
+  bot.setControlState = (control, value) => { if (control === 'sprint') sprintChanges.push(value) }
+  bot.lookAt = async () => { actionOrder.push('look') }
+  bot.activateItem = offhand => { bot.activatedOffhand = offhand; actionOrder.push('activate') }
   bot.deactivateItem = () => { bot.deactivated = true }
   bot.pvp = { target: null }
   bot.attack = target => { bot.attacked = target }
