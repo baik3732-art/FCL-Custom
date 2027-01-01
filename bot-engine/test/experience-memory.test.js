@@ -42,6 +42,18 @@ test('experience memory persists observed successes and failures between session
   }
 })
 
+test('experience memory retrieves Chinese goals when the next prompt paraphrases them', () => {
+  const memory = createExperienceMemory('')
+  memory.record({
+    goal: '搭建下界传送门',
+    step: { tool: 'place', item: 'obsidian' },
+    outcome: 'action_failed',
+    error: 'No solid adjacent block can support placement.'
+  })
+  const context = memory.context('帮我去建一个下界的传送门')
+  assert.equal(context.recent[0].goal, '搭建下界传送门')
+})
+
 test('experience memory stays bounded and does not claim a completed goal', () => {
   const memory = createExperienceMemory('')
   for (let index = 0; index < MAX_RECORDS + 8; index++) {
