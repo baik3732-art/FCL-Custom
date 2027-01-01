@@ -59,6 +59,7 @@ function createFixture (engine) {
 
   rcon('gamerule', 'doMobSpawning', 'false')
   rcon('gamerule', 'doDaylightCycle', 'false')
+  rcon('gamerule', 'doTileDrops', 'true')
   rcon('time', 'set', 'midnight')
   rcon('clear', USERNAME)
 
@@ -92,7 +93,18 @@ async function runNativeTool (engine, requestId, name, args, goal) {
     throw new Error(name + ' did not execute successfully: ' + JSON.stringify({
       status: result.status,
       error: result.error,
-      warning: result.warning
+      warning: result.warning,
+      observation: (() => {
+        const status = engine.status()
+        return {
+          position: status.position,
+          world: status.world,
+          physics: status.physics,
+          inventory: status.inventory,
+          nearbyBlocks: status.nearbyBlocks,
+          nearbyEntities: status.nearbyEntities
+        }
+      })()
     }))
   }
   return result
