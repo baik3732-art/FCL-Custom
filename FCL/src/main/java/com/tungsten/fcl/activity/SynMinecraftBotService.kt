@@ -48,6 +48,7 @@ import java.time.Instant
 import java.util.BitSet
 import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.min
 
 /**
@@ -58,27 +59,16 @@ import kotlin.math.min
  * A Microsoft-authenticated server requires a separate account flow and is intentionally rejected.
  */
 class SynMinecraftBotService : Service() {
-    private enum class AiRequestLane(
-        val preferenceKey: String,
-        val maximumPerHour: Int,
-        val cooldownMillis: Long
-    ) {
-        PLANNER("ai_planner_request_timestamps", 120, 2_000L),
-        CHAT("ai_chat_request_timestamps", 24, 5_000L)
-    }
-
     private class AiHttpException(
-        val statusCode: Int,
-        val retryAfterMillis: Long?,
+        statusCode: Int,
         detail: String
     ) : IllegalStateException("AI HTTP $statusCode: $detail")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val plainText = PlainTextComponentSerializer.plainText()
     private val connecting = AtomicBoolean(false)
-    private val plannerRequestActive = AtomicBoolean(false)
-    private val plannerRequestPending = AtomicBoolean(false)
-    private val requestBudgetLock = Any()
+    // Dispatch planner requests immediately; sequence IDs protect against stale results.
+    private val plannerRequestSequence = AtomicLong(0L)
     private val playerContexts = LinkedHashMap<String, MutableList<JSONObject>>()
     @Volatile private var clientSession: ClientSession? = null
     @Volatile private var nodeClient: SynMinecraftBotNodeClient? = null
@@ -301,8 +291,7 @@ class SynMinecraftBotService : Service() {
                 requestAiPlanner(
                     "SYN自主决策",
                     "你现在需要作为独立 Minecraft 玩家继续自主发展。触发原因：$reason。$feedback 请基于真实状态决定当前最值得做的目标，返回 action=plan 和一组连贯动作；不要套用固定开局，不要默认一定砍树或挖矿。完成当前目标后还要根据新状态继续规划。最新观察：${observation.toString().take(9000)}。",
-                    config,
-                    urgentCombatDecision = reason == "knockback_decision"
+                    config
                 )
             }
             "nickname_proposed" -> handleNodeNickname(event)
@@ -381,53 +370,28 @@ class SynMinecraftBotService : Service() {
     private fun requestAiPlanner(
         player: String,
         prompt: String,
-        config: SynMinecraftBotPolicy.ConnectionConfig,
-        urgentCombatDecision: Boolean = false
+        config: SynMinecraftBotPolicy.ConnectionConfig
     ) {
-        if (!plannerRequestActive.compareAndSet(false, true)) {
-            // Coalesce user/urgent events, but do not turn periodic idle reviews
-            // into an endless retry chain while a provider is throttling us.
-            if (urgentCombatDecision || player != "SYN自主决策") {
-                plannerRequestPending.set(true)
-            }
-            return
-        }
+        val requestId = plannerRequestSequence.incrementAndGet()
         scope.launch {
             try {
-            val node = nodeClient ?: return@launch
-            val model = ApiKeyStore.getDefaultModel(this@SynMinecraftBotService)?.trim().orEmpty()
+                val node = nodeClient ?: return@launch
+                val registration = node.request(
+                    "planner_request_started",
+                    JSONObject().put("requestId", requestId),
+                    5_000L
+                )
+                if (!registration.optBoolean("accepted", false) ||
+                    requestId != plannerRequestSequence.get()
+                ) return@launch
+                val model = ApiKeyStore.getDefaultModel(this@SynMinecraftBotService)?.trim().orEmpty()
             val apiKey = runCatching { ApiKeyStore.getApiKey(this@SynMinecraftBotService) }
                 .getOrNull().orEmpty()
             if (apiKey.isBlank() || model.isBlank()) {
                 updateNotification("尚未配置可用的 AI 模型：自主规划暂不可用。")
                 return@launch
             }
-            var budgetAcquired = false
-            var waitingForBudgetNotified = false
-            while (!stopRequested && !budgetAcquired) {
-                val budget = acquirePersistentRequestBudget(
-                    System.currentTimeMillis(),
-                    AiRequestLane.PLANNER
-                )
-                if (budget.allowed) {
-                    budgetAcquired = true
-                } else {
-                    if (!waitingForBudgetNotified) {
-                        val message = when {
-                            urgentCombatDecision -> "战术决策正在等待 AI 请求窗口恢复；机器人暂时保持防御距离。"
-                            player == "SYN自主决策" -> "自主决策已排队等待 AI 请求窗口恢复；不会因限流直接丢弃计划。"
-                            else -> "$player 的请求已排队，等待 AI 请求窗口恢复。"
-                        }
-                        updateNotification(message)
-                        waitingForBudgetNotified = true
-                    }
-                    // Do not discard autonomous decisions at a transient cooldown or
-                    // rolling-window boundary. Wake periodically so Stop is responsive.
-                    delay(budget.retryAfterMillis.coerceIn(250L, 10_000L))
-                }
-            }
-            if (!budgetAcquired || stopRequested) return@launch
-
+                if (stopRequested) return@launch
             val status = runCatching { node.request("status") }.getOrDefault(JSONObject())
             val recent = recentChat(this@SynMinecraftBotService, 6).optJSONArray("messages") ?: JSONArray()
             val compactHistory = JSONArray()
@@ -460,13 +424,14 @@ class SynMinecraftBotService : Service() {
                 .put(JSONObject().put("role", "system").put("content", systemPrompt))
                 .put(JSONObject().put("role", "user").put("content", context.toString()))
 
-            var raw = runCatching { requestAiContentWithRetry(apiKey, model, messages, "自主规划") }
+                var raw = runCatching { requestAiContent(apiKey, model, messages) }
                 .getOrElse {
                     val detail = it.message ?: "请求失败"
                     nodeRequestChat("AI 通道暂时无法提供可执行的计划：${detail.take(100)}")
                     updateNotification("AI 通道响应异常：$detail".take(140))
                     return@launch
                 }
+                if (requestId != plannerRequestSequence.get()) return@launch
 
             // Validate without applying first. If a gateway/model returns prose,
             // fenced JSON or a malformed plan, give it one explicit correction pass.
@@ -487,7 +452,7 @@ class SynMinecraftBotService : Service() {
                                     "只能使用 Minecraft 计划协议允许的 action 和 tool；不要输出命令、代码或任意文件操作。"
                             )
                     )
-                raw = runCatching { requestAiContentWithRetry(apiKey, model, repairMessages, "计划格式修正") }
+                raw = runCatching { requestAiContent(apiKey, model, repairMessages) }
                     .getOrElse {
                         val detail = it.message ?: "修正请求失败"
                         nodeRequestChat("我收到你的请求了，但 AI 通道没有返回可执行计划：${detail.take(90)}")
@@ -505,9 +470,14 @@ class SynMinecraftBotService : Service() {
                 return@launch
             }
 
+            if (requestId != plannerRequestSequence.get()) return@launch
             updateNotification("AI 计划已通过校验，正在交给 Minecraft 执行器…")
             val applied = runCatching {
-                node.request("planner_response", JSONObject().put("raw", raw), 20_000L)
+                node.request(
+                    "planner_response",
+                    JSONObject().put("raw", raw).put("requestId", requestId),
+                    20_000L
+                )
             }
             if (applied.isSuccess) {
                 val result = applied.getOrNull() ?: JSONObject()
@@ -516,23 +486,22 @@ class SynMinecraftBotService : Service() {
                 val goal = result.optString("goal", "").take(60)
                 val description = if (goal.isNotBlank()) "：$goal" else ""
                 updateNotification(
-                    if (action == "plan") "AI 计划已提交本地执行器（$steps 步）$description"
-                    else "AI 已处理请求（$action）$description"
+                    when (action) {
+                        "stale" -> "较新的世界事件已触发决策，旧计划已丢弃。"
+                        "plan" -> "AI 计划已提交本地执行器（$steps 步）$description"
+                        else -> "AI 已处理请求（$action）$description"
+                    }
                 )
             } else {
                 val detail = applied.exceptionOrNull()?.message ?: "本地执行器拒绝了计划"
                 nodeRequestChat("计划格式有效，但本地执行器暂时无法接收：${detail.take(90)}")
                 updateNotification("AI 计划已通过格式校验，但提交执行失败：$detail".take(150))
             }
-            } finally {
-                plannerRequestActive.set(false)
-                if (plannerRequestPending.getAndSet(false) && !stopRequested) {
-                    requestAiPlanner(
-                        "SYN自主决策",
-                        "上一次 AI 请求期间世界状态发生了变化。请重新检查最新状态并继续自主发展，不要重复已经完成的动作。",
-                        config,
-                        urgentCombatDecision = false
-                    )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                if (requestId == plannerRequestSequence.get() && !stopRequested) {
+                    updateNotification("自主规划异常：" + (error.message ?: "未知错误"))
                 }
             }
         }
@@ -544,44 +513,6 @@ class SynMinecraftBotService : Service() {
         runCatching {
             nodeClient?.request("chat", JSONObject().put("message", cleaned))
         }
-    }
-
-    private suspend fun requestAiContentWithRetry(
-        apiKey: String,
-        model: String,
-        messages: JSONArray,
-        purpose: String
-    ): String {
-        var attempt = 0
-        while (true) {
-            try {
-                return requestAiContent(apiKey, model, messages)
-            } catch (error: AiHttpException) {
-                val detail = error.message.orEmpty().lowercase()
-                val quotaExhausted = listOf(
-                    "insufficient_quota", "quota_exceeded", "billing", "余额不足",
-                    "额度耗尽", "账户余额", "payment required"
-                ).any { detail.contains(it) }
-                if (error.statusCode != 429 || quotaExhausted || attempt >= 4) throw error
-                val exponentialDelay = (2_000L shl attempt).coerceAtMost(60_000L)
-                val waitMillis = (error.retryAfterMillis ?: exponentialDelay)
-                    .coerceIn(1_000L, 900_000L) + (System.nanoTime().ushr(4) % 500L)
-                updateNotification("AI 服务商正在限流，$purpose 将等待 ${waitMillis / 1000} 秒后自动重试（${attempt + 1}/4）…")
-                delay(waitMillis)
-                attempt++
-                if (stopRequested) throw CancellationException("机器人已停止，取消 AI 重试。")
-            }
-        }
-    }
-
-    private fun retryAfterMillis(connection: HttpURLConnection): Long? {
-        connection.getHeaderField("Retry-After-Ms")?.trim()?.toLongOrNull()?.let {
-            return it.coerceIn(1_000L, 900_000L)
-        }
-        connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.let {
-            return (it * 1_000L).coerceIn(1_000L, 900_000L)
-        }
-        return null
     }
 
     private fun requestAiContent(apiKey: String, model: String, messages: JSONArray): String =
@@ -639,7 +570,7 @@ class SynMinecraftBotService : Service() {
                     )
                 }
                 val detail = responseText.replace(Regex("[\\r\\n]+"), " ").take(240)
-                throw AiHttpException(status, retryAfterMillis(responseConnection), detail.ifBlank { "provider rejected request" })
+                throw AiHttpException(status, detail.ifBlank { "provider rejected request" })
             }
             val content = extractResponsesText(JSONObject(responseText))
             if (content.isBlank()) throw IllegalStateException("AI Responses API returned empty output")
@@ -732,7 +663,7 @@ class SynMinecraftBotService : Service() {
             if (status !in 200..299) {
                 val errorText = connection.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
                 val detail = errorText.replace(Regex("[\\r\\n]+"), " ").take(240)
-                throw AiHttpException(status, retryAfterMillis(connection), detail.ifBlank { "provider rejected request" })
+                throw AiHttpException(status, detail.ifBlank { "provider rejected request" })
             }
             val response = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
             if (response.length > maxResponseBytes) throw IllegalStateException("AI response too large")
@@ -929,14 +860,6 @@ class SynMinecraftBotService : Service() {
 
     private fun answerPlayer(player: String, prompt: String) {
 
-        val chatBudget = acquirePersistentRequestBudget(
-            System.currentTimeMillis(),
-            AiRequestLane.CHAT
-        )
-        if (!chatBudget.allowed) {
-            sendChatInternal("$player，聊天请求达到独立频率上限，请稍后再试。")
-            return
-        }
         val model = ApiKeyStore.getDefaultModel(this)?.trim().orEmpty()
         val apiKey = runCatching { ApiKeyStore.getApiKey(this) }.getOrNull().orEmpty()
         if (apiKey.isBlank() || model.isBlank()) {
@@ -964,44 +887,6 @@ class SynMinecraftBotService : Service() {
                 while ((playerContexts[player]?.size ?: 0) > 8) playerContexts[player]?.removeAt(0)
             }
             sendChatInternal("$player：$reply")
-        }
-    }
-
-    /**
-     * Persist the rolling request timestamps so restarting the service cannot reset the
-     * hourly model-call limit. Only timestamps are retained; ordinary chat text is not used
-     * by the budget.
-     */
-    private fun acquirePersistentRequestBudget(
-        nowMillis: Long,
-        lane: AiRequestLane
-    ): SynMinecraftBotPolicy.RequestBudgetDecision = synchronized(requestBudgetLock) {
-        val prefs = preferences()
-        val stored = runCatching { JSONArray(prefs.getString(lane.preferenceKey, "[]")) }
-            .getOrDefault(JSONArray())
-        val recent = ArrayList<Long>()
-        for (index in 0 until stored.length()) {
-            val timestamp = stored.optLong(index, -1L)
-            if (timestamp > 0L && nowMillis >= timestamp &&
-                nowMillis - timestamp < 60L * 60L * 1000L
-            ) recent += timestamp
-        }
-        recent.sort()
-        val decision = SynMinecraftBotPolicy.evaluateRequestBudget(
-            nowMillis = nowMillis,
-            requestTimestamps = recent,
-            cooldownMillis = lane.cooldownMillis,
-            maximumRequests = lane.maximumPerHour
-        )
-        if (!decision.allowed) return@synchronized decision
-
-        recent += nowMillis
-        val updated = JSONArray()
-        recent.forEach { timestamp -> updated.put(timestamp) }
-        if (prefs.edit().putString(lane.preferenceKey, updated.toString()).commit()) {
-            SynMinecraftBotPolicy.RequestBudgetDecision(allowed = true)
-        } else {
-            SynMinecraftBotPolicy.RequestBudgetDecision(allowed = false, retryAfterMillis = 1_000L)
         }
     }
 
