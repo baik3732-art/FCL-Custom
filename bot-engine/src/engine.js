@@ -6,6 +6,7 @@ const agentTools = require('./agent-tools')
 const navigation = require('./navigation')
 const { installMindcraftReflexes } = require('./mindcraft-reflexes')
 const combatKnowledge = require('./combat-knowledge')
+const combatMovement = require('./combat-movement')
 
 const LOOP_MS = 1000
 const ORE_SCAN_MS = 6500
@@ -34,6 +35,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let home = null
   let pathfinderMovements = null
   let stuckMonitor = null
+  let combatMovementController = null
   let displayName = ''
   let explorationOrigin = null
   let explorationIndex = 0
@@ -320,6 +322,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       bot.pathfinder.setMovements(movements)
       // Mindcraft-inspired always-on reflexes run on physics ticks and never wait for the LLM.
       installMindcraftReflexes(bot, { onEvent: event => emit(event.type, event) })
+      if (combatMovementController) combatMovementController.stop()
+      combatMovementController = combatMovement.installCombatMovement(bot, {
+        onEvent: event => emit(event.type, event)
+      })
       bot.pvp.movements = movements
       bot.collectBlock.movements = movements
       explorationOrigin = {
@@ -411,6 +417,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.on('kicked', reason => emit('kicked', { reason: String(reason).slice(0, 300) }))
     bot.on('error', error => emit('error', { message: String(error && error.message || error).slice(0, 300) }))
     bot.on('end', reason => {
+      if (combatMovementController) {
+        combatMovementController.stop()
+        combatMovementController = null
+      }
       stopLoop()
       if (stuckMonitor) {
         stuckMonitor.stop()
