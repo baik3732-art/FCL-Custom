@@ -500,6 +500,46 @@ function isAttackableMobEntity (entity, bot) {
   return ATTACKABLE_ENTITY_TYPES.has(type) || ATTACKABLE_ENTITY_KINDS.has(kind)
 }
 
+function waitForPvpTargetEnd (bot, target) {
+  let settled = false
+  let resolveWait
+  let detach = () => {}
+  const promise = new Promise(resolve => {
+    resolveWait = resolve
+    const finish = outcome => {
+      if (settled) return
+      settled = true
+      detach()
+      resolve(outcome)
+    }
+    const onGone = entity => {
+      if (entity === target) finish('target_disappeared')
+    }
+    const onStopped = () => finish('pursuit_stopped')
+    detach = () => {
+      bot.removeListener('entityGone', onGone)
+      bot.removeListener('stoppedAttacking', onStopped)
+    }
+    bot.on('entityGone', onGone)
+    bot.on('stoppedAttacking', onStopped)
+    // The target can vanish between attack() resolving and these listeners
+    // being attached. PVP.target is public in mineflayer-pvp 1.3.2.
+    if (!bot.pvp || bot.pvp.target !== target) {
+      queueMicrotask(() => finish('pursuit_stopped'))
+    }
+  })
+  return {
+    promise,
+    cancel: () => {
+      if (settled) return
+      try { bot.pvp.forceStop() } catch (_) {}
+      if (!bot.pvp || bot.pvp.target !== target) {
+        if (typeof resolveWait === 'function') resolveWait('pursuit_stopped')
+      }
+    }
+  }
+}
+
 async function attackMob (bot, step, signal) {
   const targetName = String(step.target || '').toLowerCase()
   const target = Object.values(bot.entities || {})
@@ -512,13 +552,37 @@ async function attackMob (bot, step, signal) {
   if (!target) throw new Error('No matching mob is currently visible: ' + targetName)
   if (targetName === 'creeper' && target.distance <= 8) throw new Error('A creeper is too close for a melee approach; retreat first.')
   await equipBestMeleeWeapon(bot)
-  const operation = bot.pvp.attack(target.entity)
-  await bounded(operation, 60000, cancelAndWait(operation, () => {
-    try { bot.pvp.stop() } catch (_) {}
+  const startOperation = bot.pvp.attack(target.entity)
+  await bounded(startOperation, 10000, cancelAndWait(startOperation, () => {
     try { bot.pvp.forceStop() } catch (_) {}
     try { bot.pathfinder.setGoal(null) } catch (_) {}
   }), signal)
-  return { tool: 'attack', target: targetName, distance: Number(target.distance.toFixed(1)) }
+
+  if (bot.pvp.target !== target.entity) {
+    throw new Error('PVP plugin did not retain the selected target after starting the attack.')
+  }
+
+  // mineflayer-pvp 1.3.2 attack() only installs a GoalFollow and returns;
+  // its actual hits happen on physics ticks. Keep this native action active
+  // until the target disappears, PVP stops pursuing, cancellation occurs or
+  // the bounded combat window expires. Otherwise the next model action can
+  // overwrite the PVP path before a single hit is registered.
+  const completion = waitForPvpTargetEnd(bot, target.entity)
+  const outcome = await bounded(completion.promise, 60000, cancelAndWait(
+    completion.promise,
+    () => {
+      completion.cancel()
+      try { bot.pvp.forceStop() } catch (_) {}
+      try { bot.pathfinder.setGoal(null) } catch (_) {}
+    }
+  ), signal)
+
+  return {
+    tool: 'attack',
+    target: targetName,
+    distance: Number(target.distance.toFixed(1)),
+    outcome
+  }
 }
 
 async function useItemOnBlock (bot, step, signal) {
