@@ -6,6 +6,8 @@ const { EventEmitter } = require('node:events')
 const {
   normalizeDamagePacket,
   normalizeVelocityPacket,
+  usesLpVec3EntityVelocity,
+  applyEntityVelocityPacket,
   attachCombatPacketListeners
 } = require('../src/combat-network')
 
@@ -15,6 +17,7 @@ function makeBot () {
   return {
     entity: { id: 1, velocity: { x: 0.4, y: 0.2, z: -0.1 } },
     entities: { 7: zombie, 9: arrow },
+    supportFeature: () => false,
     _client: new EventEmitter()
   }
 }
@@ -92,6 +95,69 @@ test('entity_velocity is recognized only for the local player and records applie
     entityId: 7,
     velocity: { x: 3200, y: 1600, z: -800 }
   }, bot), null)
+})
+
+test('26.1 lpVec3 velocity is applied directly instead of being divided by 8000', () => {
+  const bot = makeBot()
+  bot.supportFeature = feature => feature === 'entityVelocityIsLpVec3'
+  // Simulate Mineflayer 4.39.1's earlier entity_velocity listener applying
+  // the legacy Notch conversion to a decoded lpVec3 packet.
+  bot.entity.velocity = {
+    x: -0.21839711896478053 / 8000,
+    y: 0.2751632790087286 / 8000,
+    z: 0,
+    update (value) {
+      this.x = value.x
+      this.y = value.y
+      this.z = value.z
+    }
+  }
+
+  assert.equal(usesLpVec3EntityVelocity(bot), true)
+  const result = normalizeVelocityPacket({
+    entityId: 1,
+    velocity: { x: -0.21839711896478053, y: 0.2751632790087286, z: 0 }
+  }, bot)
+
+  assert.equal(result.velocityEncoding, 'lpVec3_blocks_per_tick')
+  assert.deepEqual(result.rawVelocity, { x: -0.21839711896478053, y: 0.2751632790087286, z: 0 })
+  assert.deepEqual(result.appliedVelocity, { x: -0.21839711896478053, y: 0.2751632790087286, z: 0 })
+  assert.ok(result.appliedVelocity.y > 0.2, 'the upward knockback impulse must not be scaled to near zero')
+})
+
+test('lpVec3 velocity correction also fixes non-player entities after Mineflayer parsing', () => {
+  const bot = makeBot()
+  bot.supportFeature = feature => feature === 'entityVelocityIsLpVec3'
+  bot.entities[7].velocity = {
+    x: 0, y: 0, z: 0,
+    update (value) {
+      this.x = value.x
+      this.y = value.y
+      this.z = value.z
+    }
+  }
+
+  const result = normalizeVelocityPacket({
+    entityId: 7,
+    velocity: { x: 0.3, y: 0.1, z: -0.2 }
+  }, bot)
+
+  assert.equal(result, null, 'non-player packets are not reported as local-player knockback')
+  assert.deepEqual(bot.entities[7].velocity, { x: 0.3, y: 0.1, z: -0.2, update: bot.entities[7].velocity.update })
+})
+
+test('legacy Notch velocity remains unchanged when the lpVec3 feature is absent', () => {
+  const bot = makeBot()
+  bot.supportFeature = () => false
+  const result = normalizeVelocityPacket({
+    entityId: 1,
+    velocity: { x: 3200, y: 1600, z: -800 }
+  }, bot)
+
+  assert.equal(usesLpVec3EntityVelocity(bot), false)
+  assert.equal(result.velocityEncoding, 'legacy_notch')
+  assert.deepEqual(result.rawVelocity, { x: 3200, y: 1600, z: -800 })
+  assert.deepEqual(result.appliedVelocity, { x: 0.4, y: 0.2, z: -0.1 })
 })
 
 test('packet listeners deliver only local damage and velocity events and can be detached', () => {
