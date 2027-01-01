@@ -80,7 +80,7 @@ jobs:
           exit 1
 
       - name: Run the real-world SYN executor test (no API key required)
-        if: matrix.trial != 1
+        if: matrix.trial != 1 || github.event_name != 'workflow_dispatch' || !inputs.live_api
         working-directory: bot-engine
         run: npm run test:world
 
