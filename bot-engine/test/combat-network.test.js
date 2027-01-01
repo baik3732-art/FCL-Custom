@@ -204,6 +204,40 @@ test('raw packet listener restores lpVec3 after Mineflayer legacy scaling runs f
   assert.deepEqual(seen[0].appliedVelocity, vector)
 })
 
+test('spawn_entity lpVec3 initial velocity is corrected after Mineflayer creates the entity', () => {
+  const bot = makeBot()
+  bot.supportFeature = feature => feature === 'entityVelocityIsLpVec3'
+
+  // Simulate the Mineflayer spawn_entity handler, which creates the entity and
+  // applies the legacy /8000 conversion before later listeners run.
+  bot._client.on('spawn_entity', packet => {
+    const velocity = {
+      x: packet.velocity.x / 8000,
+      y: packet.velocity.y / 8000,
+      z: packet.velocity.z / 8000,
+      update (value) {
+        this.x = value.x
+        this.y = value.y
+        this.z = value.z
+      }
+    }
+    bot.entities[packet.entityId] = { id: packet.entityId, velocity }
+  })
+
+  attachCombatPacketListeners(bot)
+  const vector = { x: 0.42, y: 0.15, z: -0.31 }
+  bot._client.emit('spawn_entity', { entityId: 12, velocity: vector })
+
+  assert.deepEqual(
+    {
+      x: bot.entities[12].velocity.x,
+      y: bot.entities[12].velocity.y,
+      z: bot.entities[12].velocity.z
+    },
+    vector
+  )
+})
+
 test('packet listeners deliver only local damage and velocity events and can be detached', () => {
   const bot = makeBot()
   const damage = []
