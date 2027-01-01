@@ -608,7 +608,9 @@ class SynMinecraftBotService : Service() {
                         .put("status", "blocked")
                         .put("error", "本轮已达到 " + maxToolCalls + " 次动作上限。请根据已有观察总结结果，不要继续调用工具。")
                     else -> {
-                        val arguments = try {
+                        executedToolCalls++
+                        var argumentError: String? = null
+                        val parsed = try {
                             val rawArguments = function.opt("arguments")
                             when (rawArguments) {
                                 is JSONObject -> JSONObject(rawArguments.toString())
@@ -616,61 +618,58 @@ class SynMinecraftBotService : Service() {
                                 else -> throw IllegalArgumentException("工具参数必须是 JSON 对象。")
                             }
                         } catch (error: Throwable) {
+                            argumentError = error.message ?: "参数解析失败"
+                            JSONObject()
+                        }
+                        if (argumentError != null) {
                             JSONObject()
                                 .put("status", "failed")
-                                .put("error", "工具参数 JSON 无效：" + (error.message ?: "解析失败"))
-                        }.let { parsed ->
-                            if (parsed.has("status") && parsed.has("error")) {
-                                parsed
+                                .put("error", "工具参数 JSON 无效：" + argumentError)
+                        } else if (toolName == "minecraft_knowledge_search") {
+                            if (knowledgeSearchCalls >= 2) {
+                                JSONObject().put("status", "blocked").put("error", "本轮联网检索已达到 2 次上限。请使用已获得的信息和实时世界观察继续决策。")
                             } else {
-                                executedToolCalls++
-                                if (toolName == "minecraft_knowledge_search") {
-                                    if (knowledgeSearchCalls >= 2) {
-                                        JSONObject().put("status", "blocked").put("error", "本轮联网检索已达到 2 次上限。请使用已获得的信息和实时世界观察继续决策。")
-                                    } else {
-                                        knowledgeSearchCalls++
-                                        val query = parsed.optString("query", "").trim().take(500)
-                                        if (query.length < 3) {
-                                            JSONObject().put("status", "failed").put("error", "搜索内容至少需要 3 个字符。")
-                                        } else {
-                                            runCatching {
-                                            val searchMessages = JSONArray()
-                                                .put(JSONObject().put("role", "system").put("content",
-                                                    "你是 Minecraft Java 版机制资料检索助手。只根据联网搜索结果回答具体机制、配方、物品用途、实体行为和版本差异；优先官方文档、Minecraft Wiki 或模组作者资料。区分不同版本与模组。没有可靠结果就明确说未找到，不要猜测。")
-                                                )
-                                                .put(JSONObject().put("role", "user").put("content", query))
-                                            requestAiWithOptionalWebSearch(
-                                                apiKey, model, searchMessages, 768, 64 * 1024, 5_000, null, false
-                                            )
-                                            }.fold(
-                                                onSuccess = { result ->
-                                                    JSONObject().put("status", "ok").put("query", query).put("result", result)
-                                                },
-                                                onFailure = { error ->
-                                                    JSONObject().put("status", "failed").put("query", query)
-                                                        .put("error", error.message ?: "联网搜索失败")
-                                                }
-                                            )
-                                        }
-                                    }
+                                knowledgeSearchCalls++
+                                val query = parsed.optString("query", "").trim().take(500)
+                                if (query.length < 3) {
+                                    JSONObject().put("status", "failed").put("error", "搜索内容至少需要 3 个字符。")
                                 } else {
-                                    runCatching {
-                                        node.request(
-                                            "execute_native_tool",
-                                            JSONObject()
-                                                .put("requestId", requestId)
-                                                .put("name", toolName)
-                                                .put("arguments", parsed)
-                                                .put("goal", goal.take(180)),
-                                            630_000L
+                                    val searchMessages = JSONArray()
+                                        .put(JSONObject().put("role", "system").put("content",
+                                            "你是 Minecraft Java 版机制资料检索助手。只根据联网搜索结果回答具体机制、配方、物品用途、实体行为和版本差异；优先官方文档、Minecraft Wiki 或模组作者资料。区分不同版本与模组。没有可靠结果就明确说未找到，不要猜测。")
                                         )
-                                    }.getOrElse { error ->
-                                        JSONObject()
-                                            .put("status", "failed")
-                                            .put("name", toolName)
-                                            .put("error", error.message ?: "本地工具执行失败")
-                                    }
+                                        .put(JSONObject().put("role", "user").put("content", query))
+                                    runCatching {
+                                        requestAiWithOptionalWebSearch(
+                                            apiKey, model, searchMessages, 768, 64 * 1024, 5_000, null, false
+                                        )
+                                    }.fold(
+                                        onSuccess = { result ->
+                                            JSONObject().put("status", "ok").put("query", query).put("result", result)
+                                        },
+                                        onFailure = { error ->
+                                            JSONObject().put("status", "failed").put("query", query)
+                                                .put("error", error.message ?: "联网搜索失败")
+                                        }
+                                    )
                                 }
+                            }
+                        } else {
+                            runCatching {
+                                node.request(
+                                    "execute_native_tool",
+                                    JSONObject()
+                                        .put("requestId", requestId)
+                                        .put("name", toolName)
+                                        .put("arguments", parsed)
+                                        .put("goal", goal.take(180)),
+                                    630_000L
+                                )
+                            }.getOrElse { error ->
+                                JSONObject()
+                                    .put("status", "failed")
+                                    .put("name", toolName)
+                                    .put("error", error.message ?: "本地工具执行失败")
                             }
                         }
                     }

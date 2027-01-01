@@ -140,7 +140,7 @@ const definitions = [
     name: 'look_at', step: 'look',
     description: '转向指定世界坐标，用于改变观察方向。',
     parameters: parameters({
-      x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' }
+      x: coordinate, y: coordinate, z: coordinate
     }, ['x', 'y', 'z'])
   },
   {

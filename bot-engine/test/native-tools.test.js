@@ -46,4 +46,6 @@ test('native tool schemas keep movement and spatial inspection bounded', () => {
   assert.equal(movement.function.parameters.properties.y.maximum, 320)
   assert.equal(inspect.function.parameters.properties.radius.maximum, 3)
   assert.equal(inspect.function.parameters.properties.verticalRadius.maximum, 2)
+  const look = tools.find(tool => tool.function.name === 'look_at')
+  assert.equal(look.function.parameters.properties.x.type, 'integer')
 })
