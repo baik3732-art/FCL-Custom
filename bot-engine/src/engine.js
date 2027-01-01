@@ -4,12 +4,13 @@ const policy = require('./policy')
 const treeSkills = require('./tree')
 const agentTools = require('./agent-tools')
 const navigation = require('./navigation')
+const { installMindcraftReflexes } = require('./mindcraft-reflexes')
 
 const LOOP_MS = 1000
 const ORE_SCAN_MS = 6500
 const EVENT_THROTTLE_MS = 30000
 const RETREAT_MS = 1300
-const AI_DECISION_INTERVAL_MS = 5 * 60 * 1000
+const AI_DECISION_INTERVAL_MS = 45 * 1000
 const KNOCKBACK_SAMPLE_TICKS = 8
 const KNOCKBACK_SAMPLE_TIMEOUT_MS = 900
 const COMBAT_DECISION_TIMEOUT_MS = 20000
@@ -315,6 +316,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       movements.canDig = false
       policy.configureScaffolding(movements, bot.registry)
       bot.pathfinder.setMovements(movements)
+      // Mindcraft-inspired always-on reflexes run on physics ticks and never wait for the LLM.
+      installMindcraftReflexes(bot, { onEvent: event => emit(event.type, event) })
       bot.pvp.movements = movements
       bot.collectBlock.movements = movements
       explorationOrigin = {

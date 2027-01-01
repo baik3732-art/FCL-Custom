@@ -66,9 +66,18 @@ class SynMinecraftBotService : Service() {
         PLANNER("ai_planner_request_timestamps", 120, 2_000L),
         CHAT("ai_chat_request_timestamps", 24, 5_000L)
     }
+
+    private class AiHttpException(
+        val statusCode: Int,
+        val retryAfterMillis: Long?,
+        detail: String
+    ) : IllegalStateException("AI HTTP $statusCode: $detail")
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val plainText = PlainTextComponentSerializer.plainText()
     private val connecting = AtomicBoolean(false)
+    private val plannerRequestActive = AtomicBoolean(false)
+    private val plannerRequestPending = AtomicBoolean(false)
     private val requestBudgetLock = Any()
     private val playerContexts = LinkedHashMap<String, MutableList<JSONObject>>()
     @Volatile private var clientSession: ClientSession? = null
@@ -375,7 +384,12 @@ class SynMinecraftBotService : Service() {
         config: SynMinecraftBotPolicy.ConnectionConfig,
         urgentCombatDecision: Boolean = false
     ) {
+        if (!plannerRequestActive.compareAndSet(false, true)) {
+            plannerRequestPending.set(true)
+            return
+        }
         scope.launch {
+            try {
             val node = nodeClient ?: return@launch
             val model = ApiKeyStore.getDefaultModel(this@SynMinecraftBotService)?.trim().orEmpty()
             val apiKey = runCatching { ApiKeyStore.getApiKey(this@SynMinecraftBotService) }
@@ -442,7 +456,7 @@ class SynMinecraftBotService : Service() {
                 .put(JSONObject().put("role", "system").put("content", systemPrompt))
                 .put(JSONObject().put("role", "user").put("content", context.toString()))
 
-            var raw = runCatching { requestAiContent(apiKey, model, messages) }
+            var raw = runCatching { requestAiContentWithRetry(apiKey, model, messages, "自主规划") }
                 .getOrElse {
                     val detail = it.message ?: "请求失败"
                     nodeRequestChat("AI 通道暂时无法提供可执行的计划：${detail.take(100)}")
@@ -469,7 +483,7 @@ class SynMinecraftBotService : Service() {
                                     "只能使用 Minecraft 计划协议允许的 action 和 tool；不要输出命令、代码或任意文件操作。"
                             )
                     )
-                raw = runCatching { requestAiContent(apiKey, model, repairMessages) }
+                raw = runCatching { requestAiContentWithRetry(apiKey, model, repairMessages, "计划格式修正") }
                     .getOrElse {
                         val detail = it.message ?: "修正请求失败"
                         nodeRequestChat("我收到你的请求了，但 AI 通道没有返回可执行计划：${detail.take(90)}")
@@ -506,6 +520,17 @@ class SynMinecraftBotService : Service() {
                 nodeRequestChat("计划格式有效，但本地执行器暂时无法接收：${detail.take(90)}")
                 updateNotification("AI 计划已通过格式校验，但提交执行失败：$detail".take(150))
             }
+            } finally {
+                plannerRequestActive.set(false)
+                if (plannerRequestPending.getAndSet(false) && !stopRequested) {
+                    requestAiPlanner(
+                        "SYN自主决策",
+                        "上一次 AI 请求期间世界状态发生了变化。请重新检查最新状态并继续自主发展，不要重复已经完成的动作。",
+                        config,
+                        urgentCombatDecision = false
+                    )
+                }
+            }
         }
     }
 
@@ -515,6 +540,39 @@ class SynMinecraftBotService : Service() {
         runCatching {
             nodeClient?.request("chat", JSONObject().put("message", cleaned))
         }
+    }
+
+    private suspend fun requestAiContentWithRetry(
+        apiKey: String,
+        model: String,
+        messages: JSONArray,
+        purpose: String
+    ): String {
+        var attempt = 0
+        while (true) {
+            try {
+                return requestAiContent(apiKey, model, messages)
+            } catch (error: AiHttpException) {
+                if (error.statusCode != 429 || attempt >= 4) throw error
+                val exponentialDelay = (2_000L shl attempt).coerceAtMost(60_000L)
+                val waitMillis = (error.retryAfterMillis ?: exponentialDelay)
+                    .coerceIn(1_000L, 120_000L) + (System.nanoTime().ushr(4) % 500L)
+                updateNotification("AI 服务商正在限流，$purpose 将等待 ${waitMillis / 1000} 秒后自动重试（${attempt + 1}/4）…")
+                delay(waitMillis)
+                attempt++
+                if (stopRequested) throw CancellationException("机器人已停止，取消 AI 重试。")
+            }
+        }
+    }
+
+    private fun retryAfterMillis(connection: HttpURLConnection): Long? {
+        connection.getHeaderField("Retry-After-Ms")?.trim()?.toLongOrNull()?.let {
+            return it.coerceIn(1_000L, 120_000L)
+        }
+        connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.let {
+            return (it * 1_000L).coerceIn(1_000L, 120_000L)
+        }
+        return null
     }
 
     private fun requestAiContent(apiKey: String, model: String, messages: JSONArray): String =
@@ -571,7 +629,8 @@ class SynMinecraftBotService : Service() {
                         apiKey, model, messages, maxTokens, maxResponseBytes, maxContentChars, temperature
                     )
                 }
-                throw IllegalStateException("AI Responses API HTTP $status")
+                val detail = responseText.replace(Regex("[\\r\\n]+"), " ").take(240)
+                throw AiHttpException(status, retryAfterMillis(responseConnection), detail.ifBlank { "provider rejected request" })
             }
             val content = extractResponsesText(JSONObject(responseText))
             if (content.isBlank()) throw IllegalStateException("AI Responses API returned empty output")
@@ -661,7 +720,11 @@ class SynMinecraftBotService : Service() {
                 output.flush()
             }
             val status = connection.responseCode
-            if (status !in 200..299) throw IllegalStateException("AI Chat Completions API HTTP $status")
+            if (status !in 200..299) {
+                val errorText = connection.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val detail = errorText.replace(Regex("[\\r\\n]+"), " ").take(240)
+                throw AiHttpException(status, retryAfterMillis(connection), detail.ifBlank { "provider rejected request" })
+            }
             val response = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
             if (response.length > maxResponseBytes) throw IllegalStateException("AI response too large")
             val message = JSONObject(response).optJSONArray("choices")

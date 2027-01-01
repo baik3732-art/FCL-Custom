@@ -1,3 +1,21 @@
+## [1.3.12.15] - 2027-01-01
+
+### 中文
+- 引入 Mindcraft 风格的常驻反射层：物理 tick 上即时处理幻翼近身攻击、堆肥桶/炼药锅/漏斗等空心方块脱困，以及熔岩/火焰紧急脱离，不等待 AI 请求。
+- 将空闲自主世界复查间隔从 5 分钟缩短至 45 秒，避免模型只回复一句话后机器人长时间停摆；计划完成和动作失败仍优先触发重规划。
+- 为 Responses API 与 Chat Completions 的 HTTP 429 增加服务商级退避重试，尊重 Retry-After / Retry-After-Ms，最多重试 4 次；错误正文纳入诊断，不再把所有 429 混成无信息异常。
+- 强化自主开局规划提示：区分紧急饥饿与普通饥饿，避免持续寻找食物而忽略木材、工具等发展资源；保留模型按实时世界状态自主选择的权利。
+- 新增反射层回归测试；升级至 1.3.12.15 / versionCode 13135。真实服务器战斗与 Android 实机验证仍待完成。
+
+### English
+- Add a Mindcraft-inspired always-on reflex layer for close phantom strikes, escaping hollow blocks, and emergency lava/fire escape without waiting for an LLM request.
+- Shorten idle autonomous world reviews from five minutes to 45 seconds so a reply-only decision cannot leave the bot inactive for an extended period. Plan completion and action failures still trigger immediate replanning.
+- Add provider-level HTTP 429 backoff for Responses and Chat Completions, honoring Retry-After / Retry-After-Ms and retrying at most four times; include bounded response-body diagnostics.
+- Improve autonomous progression guidance to distinguish critical hunger from ordinary hunger and avoid repeatedly seeking food while ignoring useful early resources such as wood and tools. The model still chooses based on live world state.
+- Add reflex-layer regression tests; bump to 1.3.12.15 / versionCode 13135. Real-server combat and Android-device validation remain pending.
+
+---
+
 ## [1.3.12.14] - 2027-01-01
 
 ### 中文
