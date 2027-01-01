@@ -94,11 +94,14 @@ function normalizeDamagePacket (packet, bot) {
 }
 
 function normalizeVelocityPacket (packet, bot) {
-  if (!packet || !bot || !bot.entity) return null
+  if (!packet || !bot) return null
   const entityId = Number(packet.entityId)
   if (!Number.isSafeInteger(entityId)) return null
+  // Correct non-player entity motion too, including packets received before
+  // the local player finishes spawning. Only local-player packets are returned
+  // as combat telemetry.
   const rawVelocity = applyEntityVelocityPacket(packet, bot)
-  if (!rawVelocity || entityId !== Number(bot.entity.id)) return null
+  if (!rawVelocity || !bot.entity || entityId !== Number(bot.entity.id)) return null
   return {
     receivedAt: Date.now(),
     entityId,
