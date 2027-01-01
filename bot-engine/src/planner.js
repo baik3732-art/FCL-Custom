@@ -85,6 +85,13 @@ function normalizePlanStep (input) {
     if (!Number.isInteger(out.durationMs) || out.durationMs < 100 || out.durationMs > 5000) {
       throw new Error('use.durationMs must be from 100 to 5000.')
     }
+  } else if (tool === 'use_on_block') {
+    exactKeys(input, ['tool', 'item', 'x', 'y', 'z'], ['item', 'x', 'y', 'z'])
+    out.item = identifier(input.item, 'item')
+    out.x = coordinate(input.x, 'use_on_block.x')
+    out.y = coordinate(input.y, 'use_on_block.y')
+    out.z = coordinate(input.z, 'use_on_block.z')
+    if (out.y < -64 || out.y > 320) throw new Error('use_on_block.y is outside the supported world height.')
   } else if (tool === 'move') {
     exactKeys(input, ['tool', 'x', 'y', 'z', 'radius', 'allowDigging'], ['x', 'y', 'z'])
     if (input.allowDigging != null && typeof input.allowDigging !== 'boolean') throw new Error('move.allowDigging must be a boolean.')
