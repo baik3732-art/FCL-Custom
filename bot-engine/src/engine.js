@@ -1276,14 +1276,14 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
       // Danger changes priorities, but the model chooses the response instead of
       // an unconditional local attack, food action or saved-home retreat.
-      if (Number.isFinite(bot.health) && bot.health <= 8) {
+      if (Number.isFinite(bot.health) && bot.health <= 8 && !urgentReplanReasons.has('critical_health')) {
         setState('low_health_decision_pending', { health: bot.health })
-        if (!urgentReplanReasons.has('critical_health')) requestUrgentReplan('critical_health')
+        requestUrgentReplan('critical_health')
         return
       }
-      if (Number.isFinite(bot.food) && bot.food <= 12) {
+      if (Number.isFinite(bot.food) && bot.food <= 12 && !urgentReplanReasons.has('food_critical')) {
         setState('needs_food_decision', { food: bot.food })
-        if (!urgentReplanReasons.has('food_critical')) requestUrgentReplan('food_critical')
+        requestUrgentReplan('food_critical')
         return
       }
       if (Date.now() < combatDecisionPendingUntil) {
