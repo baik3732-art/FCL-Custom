@@ -103,6 +103,8 @@ test('lpVec3 feature detection covers 1.21.9 and calendar-version Java 26.1', ()
   assert.equal(usesLpVec3EntityVelocity(bot), false)
   bot.version = '1.21.9'
   assert.equal(usesLpVec3EntityVelocity(bot), true)
+  bot.version = '1.22'
+  assert.equal(usesLpVec3EntityVelocity(bot), true)
   bot.version = '26.1'
   assert.equal(usesLpVec3EntityVelocity(bot), true)
 })
