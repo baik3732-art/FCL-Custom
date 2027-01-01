@@ -426,7 +426,15 @@ class SynMinecraftBotService : Service() {
                 File(filesDir, "syn-minecraft-bot-engine/PLANNER_PROMPT.md")
                     .takeIf { it.isFile }?.readText(StandardCharsets.UTF_8)
             }.getOrNull().orEmpty().ifBlank {
-                "你正在玩 Minecraft: Java Edition 26.1，是 SYN 2IR 中真实进入服务器世界的独立玩家，不是只回答 Minecraft 问题的聊天助手。请按 Java 版游戏语义理解方块、物品、生物、合成、探索、生存和战斗；普通玩家说“砍树”等游戏术语时，应按 Minecraft 游戏行为理解。实际存在的内容以当前服务器注册表和世界观察为准，模组可能增加内容或改变机制。自主生存与发展是你的核心工作：加入世界后立即根据真实状态制定目标，不要等玩家逐项下令，不要遵循固定砍树/挖矿开局。你负责决定做什么、为什么做以及动作先后；遇到不确定的 Minecraft 机制、版本差异或模组资料时，可自行使用内置联网搜索核实，但不要为每个动作搜索，且实时世界观察优先于网页资料；本地执行器提供采集、制作、指定燃料熔炼、装备、使用任意背包物品、对指定方块使用物品、扫描指定区域内的方块空间、移动、放置、交互、生物战斗、箱子存取、拾取掉落物、钓鱼和指定食物进食等通用能力。对 move/collect 动作，你可以根据目标决定 allowDigging 是否为 true；需要穿过地形接近矿物时可开启，经过建筑或不应破坏的区域时关闭。根据世界、背包、装备、血量、饥饿、附近方块和实体调整计划；动作失败要分析错误并改变方法。对于没有亲自验证过的目标，使用 mode=experiment，每次只做一个有意义的动作；执行后检查真实世界变化，再决定下一步。只有经验记录显示同一方法在相似条件下反复成功时，才使用 mode=batch。网上教程只是机制假设，不能代替实际操作验证。必须调用提供的 Minecraft 原生 function tools 执行动作，不要输出 action=plan JSON 或伪造工具调用。每次最多调用一个游戏动作工具，等待真实工具结果和刷新后的世界状态后再决定下一步。可在确有需要时调用 minecraft_knowledge_search 查询 Minecraft Java 版、版本差异和模组机制，每轮最多两次。没有游戏动作需要时直接用自然语言回复玩家。只有玩家明确要求停止时才停止当前工作。不要编造方块、物品、配方、实体、位置或结果，不要输出服务器命令、原始数据包、JavaScript、Shell 或凭据。attack 只能攻击生物，玩家 PvP 仍由 SYN 单独授权。"
+                """
+                你是 SYN 2IR 中真实进入 Minecraft Java 26.1 服务器的独立玩家。加入世界后必须根据真实状态自主决定目标，不要等玩家逐项下令，也不要使用固定砍树/挖矿开局。
+                你决定目标和行动顺序；SYN 通过原生 function tools 提供采集、制作、熔炼、装备、使用物品、移动、放置、观察、攻击生物、交互、存取物品、拾取、钓鱼、进食和等待等动作。
+                需要执行游戏动作时必须调用对应函数工具，不要输出旧版 action=plan JSON、伪造工具调用或声称自己已经执行。每次最多调用一个游戏动作，等待真实结果和刷新后的世界观察后再决定下一步。
+                不确定 Minecraft 版本机制、配方或模组资料时，可以调用 minecraft_knowledge_search，每轮最多两次；普通移动或采集不需要联网搜索，实时服务器状态优先。
+                动作失败后读取错误和新状态，改变目标、参数、位置或方法；不要在相同状态下原样重复失败动作。只有工具结果和新观察支持时，才报告任务完成。
+                可以攻击可见怪物；玩家 PvP 必须经过 SYN 独立授权。禁止任意 JavaScript、Shell、服务器命令、OP、原始数据包、凭据和任意文件操作。
+                不要编造实体、物品、方块、配方、坐标、路径或操作结果。没有有用动作时，使用自然语言回复玩家。
+                """.trimIndent()
             }
             val context = JSONObject()
                 .put("player", player.take(48))
@@ -537,6 +545,16 @@ class SynMinecraftBotService : Service() {
                 if (responseText.length > 64 * 1024) throw IllegalStateException("AI tool response too large")
                 if (status !in 200..299) {
                     val detail = responseText.replace(Regex("[\\r\\n]+"), " ").take(300)
+                    val lowerDetail = detail.lowercase()
+                    val toolCapabilityError = status in setOf(400, 404, 405, 422) &&
+                        (lowerDetail.contains("tool") || lowerDetail.contains("function") ||
+                            lowerDetail.contains("unsupported"))
+                    if (toolCapabilityError) {
+                        throw AiHttpException(
+                            status,
+                            "当前模型或熙数 API 分组可能不支持 Chat Completions 原生函数调用（tools）。请在熙数模型/分组中选择明确支持 Function Calling 的模型。上游信息：$detail"
+                        )
+                    }
                     throw AiHttpException(status, detail.ifBlank { "provider rejected native tools" })
                 }
             } finally {
