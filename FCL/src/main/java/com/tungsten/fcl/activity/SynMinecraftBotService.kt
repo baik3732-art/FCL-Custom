@@ -504,6 +504,7 @@ class SynMinecraftBotService : Service() {
         val maxToolCalls = 12
         val maxTurns = 16
         var executedToolCalls = 0
+        var knowledgeSearchCalls = 0
 
         repeat(maxTurns) {
             if (requestId != plannerRequestSequence.get() || stopRequested) return ""
@@ -624,11 +625,15 @@ class SynMinecraftBotService : Service() {
                             } else {
                                 executedToolCalls++
                                 if (toolName == "minecraft_knowledge_search") {
-                                    val query = parsed.optString("query", "").trim().take(500)
-                                    if (query.length < 3) {
-                                        JSONObject().put("status", "failed").put("error", "搜索内容至少需要 3 个字符。")
+                                    if (knowledgeSearchCalls >= 2) {
+                                        JSONObject().put("status", "blocked").put("error", "本轮联网检索已达到 2 次上限。请使用已获得的信息和实时世界观察继续决策。")
                                     } else {
-                                        runCatching {
+                                        knowledgeSearchCalls++
+                                        val query = parsed.optString("query", "").trim().take(500)
+                                        if (query.length < 3) {
+                                            JSONObject().put("status", "failed").put("error", "搜索内容至少需要 3 个字符。")
+                                        } else {
+                                            runCatching {
                                             val searchMessages = JSONArray()
                                                 .put(JSONObject().put("role", "system").put("content",
                                                     "你是 Minecraft Java 版机制资料检索助手。只根据联网搜索结果回答具体机制、配方、物品用途、实体行为和版本差异；优先官方文档、Minecraft Wiki 或模组作者资料。区分不同版本与模组。没有可靠结果就明确说未找到，不要猜测。")
@@ -637,15 +642,16 @@ class SynMinecraftBotService : Service() {
                                             requestAiWithOptionalWebSearch(
                                                 apiKey, model, searchMessages, 768, 64 * 1024, 5_000, null, false
                                             )
-                                        }.fold(
-                                            onSuccess = { result ->
-                                                JSONObject().put("status", "ok").put("query", query).put("result", result)
-                                            },
-                                            onFailure = { error ->
-                                                JSONObject().put("status", "failed").put("query", query)
-                                                    .put("error", error.message ?: "联网搜索失败")
-                                            }
-                                        )
+                                            }.fold(
+                                                onSuccess = { result ->
+                                                    JSONObject().put("status", "ok").put("query", query).put("result", result)
+                                                },
+                                                onFailure = { error ->
+                                                    JSONObject().put("status", "failed").put("query", query)
+                                                        .put("error", error.message ?: "联网搜索失败")
+                                                }
+                                            )
+                                        }
                                     }
                                 } else {
                                     runCatching {
