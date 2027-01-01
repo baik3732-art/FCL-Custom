@@ -614,7 +614,7 @@ class SynMinecraftBotService : Service() {
                         return@repeat
                     }
                     "reply", "clarify" -> {
-                        val reply = legacy.optString("reply", "").trim()
+                        val reply = legacy?.optString("reply", "").orEmpty().trim()
                         if (reply.isNotBlank()) return reply.take(220)
                     }
                     "stop" -> return "已停止当前工作。"
