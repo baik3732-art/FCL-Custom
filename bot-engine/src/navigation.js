@@ -98,7 +98,7 @@ async function walkToward (bot, getPosition, range = 2, options = {}) {
       const isMoving = typeof bot.pathfinder.isMoving === 'function'
         ? bot.pathfinder.isMoving()
         : Boolean(bot.pathfinder.goal)
-      const pathQuiet = !isMoving && now - lastIssuedAt >= 1500
+      const pathQuiet = !isMoving && now - lastIssuedAt >= 8000
       if (targetMoved || pathQuiet) issueGoal(target)
 
       if (now - lastProgressAt >= noProgressMs) {
