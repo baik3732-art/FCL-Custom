@@ -66,6 +66,7 @@ test('ranged threats and multiple attackers retrieve cover and crowd tactics', (
   assert.ok(ids(result).includes('combat_ranged_attackers'))
   assert.ok(ids(result).includes('combat_cover_and_position'))
   assert.ok(ids(result).includes('combat_group_threat'))
+  assert.ok(!ids(result).includes('combat_creeper_shield'))
 })
 
 test('recent knockback retrieves a counterattack-or-retreat decision guide', () => {
