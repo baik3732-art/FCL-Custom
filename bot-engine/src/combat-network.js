@@ -122,17 +122,31 @@ function attachCombatPacketListeners (bot, handlers = {}) {
     const normalized = normalizeVelocityPacket(packet, bot)
     if (normalized && typeof handlers.onVelocity === 'function') handlers.onVelocity(normalized)
   }
+  const onSpawnEntity = packet => {
+    // Java 26.1 also encodes the initial spawn_entity velocity as lpVec3.
+    // Mineflayer applies its legacy /8000 conversion while creating the
+    // entity, so run the same post-handler correction for newly spawned mobs,
+    // arrows and other moving entities. Non-local packets are corrected but
+    // are not counted as local-player knockback telemetry.
+    const normalized = normalizeVelocityPacket(packet, bot)
+    if (normalized && typeof handlers.onVelocity === 'function') {
+      handlers.onVelocity({ ...normalized, sourcePacket: 'spawn_entity' })
+    }
+  }
 
   client.on('damage_event', onDamage)
   client.on('entity_velocity', onVelocity)
+  client.on('spawn_entity', onSpawnEntity)
 
   return () => {
     if (typeof client.off === 'function') {
       client.off('damage_event', onDamage)
       client.off('entity_velocity', onVelocity)
+      client.off('spawn_entity', onSpawnEntity)
     } else if (typeof client.removeListener === 'function') {
       client.removeListener('damage_event', onDamage)
       client.removeListener('entity_velocity', onVelocity)
+      client.removeListener('spawn_entity', onSpawnEntity)
     }
   }
 }
