@@ -500,6 +500,18 @@ function isAttackableMobEntity (entity, bot) {
   return ATTACKABLE_ENTITY_TYPES.has(type) || ATTACKABLE_ENTITY_KINDS.has(kind)
 }
 
+function hasEquippedOffhandShield (bot) {
+  try {
+    if (!bot || !bot.inventory || typeof bot.getEquipmentDestSlot !== 'function') return false
+    if (typeof bot.supportFeature === 'function' && bot.supportFeature('doesntHaveOffHandSlot')) return false
+    const slot = bot.getEquipmentDestSlot('off-hand')
+    const item = bot.inventory.slots && bot.inventory.slots[slot]
+    return Boolean(item && String(item.name || '').toLowerCase().includes('shield'))
+  } catch (_) {
+    return false
+  }
+}
+
 function waitForPvpTargetEnd (bot, target) {
   let settled = false
   let targetGone = false
@@ -545,7 +557,7 @@ function waitForPvpTargetEnd (bot, target) {
 }
 
 async function attackMob (bot, step, signal) {
-  const targetName = String(step.target || '').toLowerCase()
+  const targetName = registryName(step.target)
   const target = Object.values(bot.entities || {})
     .filter(entity => isAttackableMobEntity(entity, bot) &&
       registryName(entity.name) === registryName(targetName) &&
@@ -554,7 +566,9 @@ async function attackMob (bot, step, signal) {
     .filter(value => Number.isFinite(value.distance) && value.distance <= 48)
     .sort((a, b) => a.distance - b.distance)[0]
   if (!target) throw new Error('No matching mob is currently visible: ' + targetName)
-  if (targetName === 'creeper' && target.distance <= 8) throw new Error('A creeper is too close for a melee approach; retreat first.')
+  if (targetName === 'creeper' && !hasEquippedOffhandShield(bot)) {
+    throw new Error('Melee pursuit of a creeper is disabled unless a shield is equipped in the off-hand; choose a ranged action or retreat.')
+  }
   await equipBestMeleeWeapon(bot)
   const startOperation = Promise.resolve(bot.pvp.attack(target.entity)).then(value => {
     // PVP.attack() may be waiting for a previous target to stop. If this
