@@ -266,6 +266,13 @@ async function collectBlocks (bot, step, context) {
     })
   }
   const inventoryTotal = () => bot.inventory.items().reduce((total, item) => total + item.count, 0)
+  const waitForInventoryIncrease = async itemCountBefore => {
+    const deadline = Date.now() + 1500
+    while (inventoryTotal() <= itemCountBefore && Date.now() < deadline) {
+      await delay(50, context.signal)
+    }
+    return inventoryTotal() > itemCountBefore
+  }
   const before = inventoryTotal()
   let collectedBlocks = 0
   let attempts = 0
@@ -302,19 +309,29 @@ async function collectBlocks (bot, step, context) {
           context.signal
         ))
       )
-      if (inventoryTotal() > itemCountBefore) {
+      const inventoryIncreased = await waitForInventoryIncrease(itemCountBefore)
+      const remainingBlock = bot.blockAt(block.position)
+      const targetRemoved = !remainingBlock || remainingBlock.type !== block.type
+      if (targetRemoved && inventoryIncreased) {
         collectedBlocks++
       } else {
-        const remainingBlock = bot.blockAt(block.position)
-        const targetStillPresent = Boolean(remainingBlock && remainingBlock.type === block.type)
         failures.push(block.name + ' at ' + key + ': ' +
-          (targetStillPresent
-            ? 'collection plugin completed without breaking target block (check canDig/safeToBreak or reachability)'
-            : 'target block was removed but its drop did not enter inventory'))
+          (targetRemoved
+            ? 'target block was removed but its drop did not enter inventory'
+            : inventoryIncreased
+              ? 'inventory changed but the selected target block remains'
+              : 'collection plugin completed without breaking target block (check canDig/safeToBreak or reachability)'))
       }
     } catch (error) {
       if (context.signal && context.signal.aborted) throw error
-      failures.push(block.name + ' at ' + key + ': ' + String(error && error.message || error).slice(0, 120))
+      let inventoryIncreased = false
+      try { inventoryIncreased = await waitForInventoryIncrease(itemCountBefore) } catch (waitError) {
+        if (context.signal && context.signal.aborted) throw waitError
+      }
+      const remainingBlock = bot.blockAt(block.position)
+      const targetRemoved = !remainingBlock || remainingBlock.type !== block.type
+      if (targetRemoved && inventoryIncreased) collectedBlocks++
+      else failures.push(block.name + ' at ' + key + ': ' + String(error && error.message || error).slice(0, 120))
     }
   }
   const inventoryDelta = Math.max(0, inventoryTotal() - before)

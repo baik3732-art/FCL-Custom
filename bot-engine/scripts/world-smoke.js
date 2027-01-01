@@ -133,18 +133,25 @@ function createNaturalTreeFixture (engine) {
 }
 
 
-function repositionResourceLogNearBot (engine, fixture) {
+function repositionResourceFixturesNearBot (engine, fixture) {
   const position = engine.status().position
-  assert.ok(position, 'The bot needs a position before the nearby resource fixture is reset.')
-  const next = {
+  assert.ok(position, 'The bot needs a position before the resource fixtures are reset.')
+  const base = {
     x: Math.floor(position.x) + 3,
     y: Math.floor(position.y),
     z: Math.floor(position.z) + 2
   }
-  if (fixture.log) rcon('setblock', fixture.log.x, fixture.log.y, fixture.log.z, 'air')
-  rcon('setblock', next.x, next.y, next.z, 'oak_log')
-  fixture.log = next
-  return next
+  for (const key of ['log', 'ironOre', 'coalOre']) {
+    const previous = fixture[key]
+    if (previous) rcon('setblock', previous.x, previous.y, previous.z, 'air')
+  }
+  fixture.log = base
+  fixture.ironOre = { x: base.x + 3, y: base.y, z: base.z }
+  fixture.coalOre = { x: base.x + 4, y: base.y, z: base.z }
+  rcon('setblock', fixture.log.x, fixture.log.y, fixture.log.z, 'oak_log')
+  rcon('setblock', fixture.ironOre.x, fixture.ironOre.y, fixture.ironOre.z, 'iron_ore')
+  rcon('setblock', fixture.coalOre.x, fixture.coalOre.y, fixture.coalOre.z, 'coal_ore')
+  return { log: fixture.log, ironOre: fixture.ironOre, coalOre: fixture.coalOre }
 }
 
 function countFixtureTreeLogs (tree) {
@@ -1251,7 +1258,7 @@ async function main () {
     // The bot finishes tree work at the tree, so place the next single-log
     // resource target near its actual new position rather than at the old spawn.
     rcon('clear', USERNAME, 'minecraft:oak_log')
-    repositionResourceLogNearBot(engine, fixture)
+    repositionResourceFixturesNearBot(engine, fixture)
     process.stdout.write(JSON.stringify({ treeMissionBenchmark }, null, 2) + '\n')
     const executions = LIVE_API
       ? await runLiveApiDecisions(engine, nextModelRequestId)

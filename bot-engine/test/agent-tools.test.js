@@ -615,6 +615,39 @@ test('collect can harvest its selected target while route digging stays disabled
   assert.equal(movements.safeToBreak(routeBlock), false)
 })
 
+
+test('collect waits for delayed inventory updates before counting a broken block', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+  }
+  const position = new Position(2, 64, 0)
+  const target = { name: 'oak_log', type: 17, diggable: true, position }
+  const world = new Map([['2,64,0', target]])
+  const inventory = []
+  const bot = {
+    entity: { position: new Position(0, 64, 0) },
+    registry: { blocksByName: { oak_log: { id: 17 } } },
+    findBlocks: () => world.size ? [position] : [],
+    blockAt: pos => world.get(pos.x + ',' + pos.y + ',' + pos.z) || { name: 'air', type: 0, diggable: false, position: pos },
+    inventory: { items: () => inventory },
+    collectBlock: {
+      collect: async () => {
+        world.delete('2,64,0')
+        setTimeout(() => inventory.push({ name: 'oak_log', count: 1 }), 180)
+      },
+      cancelTask: async () => {}
+    },
+    pathfinder: { setGoal: () => {} }
+  }
+  const result = await executeAgentStep(bot, {
+    tool: 'collect', blocks: ['oak_log'], count: 1, radius: 8
+  })
+  assert.equal(result.collectedBlocks, 1)
+  assert.equal(result.inventoryDelta, 1)
+  assert.equal(result.skippedUnreachable, 0)
+})
+
 test('collect accepts an adjacent log block one block away from the bot', async () => {
   class Position {
     constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
