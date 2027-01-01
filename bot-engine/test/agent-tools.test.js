@@ -206,6 +206,7 @@ test('collect skips an unreachable first block and continues to the next target'
   const second = { name: 'oak_log', diggable: true, position: new Position(6, 64, 0) }
   const inventory = []
   const attempts = []
+  let firstBlockFailed = true
   const blocks = new Map([['4,64,0', first], ['6,64,0', second]])
   const bot = {
     entity: { position: new Position(0, 64, 0) },
@@ -217,7 +218,10 @@ test('collect skips an unreachable first block and continues to the next target'
       collect: async targets => {
         const target = targets[0]
         attempts.push(target.position.x)
-        if (target.position.x === 4) throw new Error('No path to the first log')
+        if (target.position.x === 4 && firstBlockFailed) {
+          firstBlockFailed = false
+          throw new Error('No path to the first log')
+        }
         inventory.push({ name: 'oak_log', count: 1 })
         blocks.delete('6,64,0')
       },
@@ -232,4 +236,12 @@ test('collect skips an unreachable first block and continues to the next target'
   assert.equal(result.collectedBlocks, 1)
   assert.equal(result.skippedUnreachable, 1)
   assert.equal(result.inventoryDelta, 1)
+
+  // A new model-authored attempt can retry that same block after changing
+  // its approach; the old failure must not become a cross-turn blacklist.
+  const retry = await executeAgentStep(bot, {
+    tool: 'collect', blocks: ['oak_log'], count: 1, radius: 16, allowDigging: true
+  }, { movements: { canDig: false } })
+  assert.deepEqual(attempts, [4, 6, 4])
+  assert.equal(retry.collectedBlocks, 1)
 })
