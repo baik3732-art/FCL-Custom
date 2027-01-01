@@ -288,6 +288,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.loadPlugin(collectBlock)
 
     bot.once('spawn', () => {
+      pendingRetaliation = null
+      knockbackAssessment = null
+      lastKnockback = null
+      combatDecisionPendingUntil = 0
+      combatPlanUntil = 0
       // Keep Mineflayer's normal physics active so server-authored velocity impulses
       // are simulated instead of being overwritten by the agent's movement controls.
       bot.physicsEnabled = true
@@ -1295,6 +1300,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       await setMission(plan.mission)
     } else if (plan.action === 'stop') {
       combatDecisionPendingUntil = 0
+      combatPlanUntil = 0
       autonomousPaused = true
       autonomousSteps = []
       autonomousGoal = ''
