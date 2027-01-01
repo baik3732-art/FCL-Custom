@@ -389,3 +389,22 @@ test('natural language wood commands are routed locally without model calls', ()
   }
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '小铁，我叫你去砍树'), '我叫你去砍树')
 })
+
+test('combat equips the strongest available melee weapon before attacking', async () => {
+  const { equipBestMeleeWeapon } = require('../src/agent-tools')
+  const inventory = [
+    { name: 'wooden_sword' },
+    { name: 'iron_sword' },
+    { name: 'diamond_axe' },
+    { name: 'diamond_sword' }
+  ]
+  let equipped = null
+  const bot = {
+    inventory: { items: () => inventory },
+    heldItem: null,
+    equip: async item => { equipped = item.name; bot.heldItem = item }
+  }
+  assert.equal(await equipBestMeleeWeapon(bot), 'diamond_sword')
+  assert.equal(equipped, 'diamond_sword')
+  assert.equal(await equipBestMeleeWeapon(bot), 'diamond_sword')
+})
