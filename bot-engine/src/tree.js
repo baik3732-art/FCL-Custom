@@ -79,7 +79,7 @@ async function collectNaturalLogsFromGround(bot, positions, options={}){
  if(movements){movements.canDig=false;movements.allowParkour=false}
  try{
   const navigation=require('./navigation')
-  await navigation.walkToward(bot,approach,0,{signal,timeoutMs:30000,noProgressMs:10000,pollMs:250,longTravelBlocks:32})
+  await navigation.walkToward(bot,approach,1,{signal,timeoutMs:30000,noProgressMs:10000,pollMs:250,longTravelBlocks:32})
   const eye=bot.entity.position.offset(0,1.62,0)
   const reachable=blocks.filter(block=>{
    const p=block.position
