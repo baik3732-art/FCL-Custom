@@ -463,6 +463,150 @@ async function runCombatBenchmark (engine, events = []) {
   return result
 }
 
+function countNearbyZombies (engine) {
+  return engine.status().nearbyEntities.filter(entity => entity.name === 'zombie').length
+}
+
+async function runPressureCombatBenchmark (engine, events = []) {
+  const before = engine.status()
+  assert.ok(before.position, 'The bot must have a live position before the pressure combat benchmark.')
+  rcon('kill', '@e[type=minecraft:zombie]')
+  rcon('difficulty', 'hard')
+  rcon('time', 'set', 'midnight')
+
+  const p = before.position
+  const spawns = [
+    { x: Math.floor(p.x) + 2.0, y: Math.floor(p.y), z: Math.floor(p.z) + 0.5 },
+    { x: Math.floor(p.x) - 2.0, y: Math.floor(p.y), z: Math.floor(p.z) + 0.5 },
+    { x: Math.floor(p.x) + 0.5, y: Math.floor(p.y), z: Math.floor(p.z) + 2.0 }
+  ]
+  const startedAt = Date.now()
+  for (const spawn of spawns) {
+    rcon('summon', 'minecraft:zombie', spawn.x, spawn.y, spawn.z, '{PersistenceRequired:1b}')
+  }
+  await waitUntil(
+    () => countNearbyZombies(engine) >= spawns.length,
+    'three active zombies for the hard-difficulty pressure test',
+    15000
+  )
+
+  const healthAtStart = Number(before.health)
+  const damagePacketsBefore = Number((before.combatNetwork || {}).damageEventCount || 0)
+  const samples = []
+  const controlTicks = { forward: 0, back: 0, left: 0, right: 0, jump: 0, sprint: 0, sneak: 0 }
+  let pathLength = 0
+  let lastPosition = before.position
+  const takeSample = () => {
+    const status = engine.status()
+    const position = status.position
+    if (position && lastPosition) {
+      pathLength += Math.hypot(
+        position.x - lastPosition.x,
+        position.y - lastPosition.y,
+        position.z - lastPosition.z
+      )
+    }
+    if (position) lastPosition = position
+    const controls = status.combat && status.combat.controls ? status.combat.controls : {}
+    for (const key of Object.keys(controlTicks)) {
+      if (controls[key]) controlTicks[key]++
+    }
+    samples.push({
+      at: Date.now(),
+      health: Number(status.health),
+      position,
+      nearbyZombies: status.nearbyEntities.filter(entity => entity.name === 'zombie').length,
+      activeTarget: status.combat && status.combat.targetName
+    })
+  }
+
+  takeSample()
+  const timer = setInterval(takeSample, 200)
+  const attempts = []
+  let requestId = 200
+  try {
+    while (countNearbyZombies(engine) > 0 &&
+      attempts.length < 12 &&
+      Number(engine.status().health) > 0 &&
+      Date.now() - startedAt < 90000) {
+      try {
+        const result = await runNativeTool(
+          engine,
+          requestId++,
+          'attack_mob',
+          { target: 'zombie' },
+          'Survive three nearby hostile zombies on hard difficulty; attack one target, observe incoming hits, then reassess and continue.'
+        )
+        attempts.push({ status: result.status, result: result.result || null })
+      } catch (error) {
+        attempts.push({ status: 'interrupted_or_failed', error: String(error && error.message || error).slice(0, 260) })
+      }
+      takeSample()
+      await sleep(150)
+    }
+  } finally {
+    clearInterval(timer)
+    takeSample()
+  }
+
+  const after = engine.status()
+  const healthSamples = samples.map(sample => sample.health).filter(Number.isFinite)
+  const minimumHealth = healthSamples.length ? Math.min(healthAtStart, ...healthSamples) : healthAtStart
+  const damagePacketsAfter = Number((after.combatNetwork || {}).damageEventCount || 0)
+  const incomingEvents = events.filter(event => event.type === 'damage_packet_received' && event.at >= startedAt)
+  const alive = Number(after.health) > 0 && !samples.some(sample => sample.health <= 0)
+  const remainingZombies = countNearbyZombies(engine)
+  const defeatedAll = remainingZombies === 0
+  const healthLost = Math.max(0, healthAtStart - minimumHealth)
+  const techniquesObserved = {
+    advance: controlTicks.forward > 0,
+    retreat: controlTicks.back > 0,
+    strafe: controlTicks.left > 0 || controlTicks.right > 0,
+    jump: controlTicks.jump > 0,
+    sprint: controlTicks.sprint > 0
+  }
+  const result = {
+    difficulty: 'hard',
+    enemiesSpawned: spawns.length,
+    outcome: defeatedAll && alive ? 'WIN' : (!alive ? 'DEATH' : 'INCOMPLETE'),
+    durationMs: Date.now() - startedAt,
+    healthAtStart,
+    minimumHealth,
+    healthAtEnd: after.health,
+    damageTakenHealthPoints: healthLost,
+    damageTakenHearts: Number((healthLost / 2).toFixed(1)),
+    incomingDamagePackets: Math.max(0, damagePacketsAfter - damagePacketsBefore),
+    incomingDamageSources: incomingEvents.map(event => event.sourceName || 'unknown'),
+    enemiesRemaining: remainingZombies,
+    attackAttempts: attempts,
+    pathLengthBlocks: Number(pathLength.toFixed(2)),
+    techniquesObserved,
+    controlSamples: Object.entries(controlTicks)
+      .filter(([, samples]) => samples > 0)
+      .map(([control, samples]) => ({ control, samples })),
+    survivalGrade: !alive
+      ? 'F'
+      : healthLost <= 2
+        ? 'A'
+        : healthLost <= 6
+          ? 'B'
+          : healthLost <= 10
+            ? 'C'
+            : 'D',
+    movementTacticsGrade: techniquesObserved.jump && techniquesObserved.strafe
+      ? 'A'
+      : techniquesObserved.sprint && (techniquesObserved.strafe || techniquesObserved.retreat)
+        ? 'B'
+        : techniquesObserved.sprint || techniquesObserved.advance
+          ? 'C'
+          : 'D'
+  }
+
+  try { rcon('kill', '@e[type=minecraft:zombie]') } catch (_) {}
+  try { rcon('difficulty', 'normal') } catch (_) {}
+  return result
+}
+
 async function runKnockbackProbe (engine, events = []) {
   const before = engine.status()
   const beforeNetwork = before.combatNetwork || {}
@@ -599,6 +743,7 @@ async function main () {
 
     const finalStatus = engine.status()
     const combatBenchmark = await runCombatBenchmark(engine, events)
+    const pressureCombatBenchmark = await runPressureCombatBenchmark(engine, events)
     const knockbackProbe = await runKnockbackProbe(engine, events)
     for (const required of ['collect_blocks', 'craft_item', 'attack_mob']) {
       assert.ok(
@@ -622,6 +767,7 @@ async function main () {
       },
       remainingZombie: finalStatus.nearbyEntities.some(entity => entity.name === 'zombie'),
       combatBenchmark,
+      pressureCombatBenchmark,
       knockbackProbe
     }, null, 2) + '\n')
     assert.equal(combatBenchmark.outcome, 'WIN',
