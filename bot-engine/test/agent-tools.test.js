@@ -36,6 +36,58 @@ function finishAttackOnEntityGone (bot, entity) {
   })
 }
 
+
+test('attack tool uses safe lateral movement while the PVP plugin owns attack timing', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    offset (x, y, z) { return new Position(this.x + x, this.y + y, this.z + z) }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+    clone () { return new Position(this.x, this.y, this.z) }
+  }
+  const bot = new EventEmitter()
+  bot.entity = { position: new Position(0.5, 64, 0.5), yaw: 0, onGround: true }
+  const target = {
+    id: 77, type: 'hostile', kind: 'Hostile mobs', name: 'zombie',
+    position: new Position(3.2, 64, 0.5), height: 1.95, isValid: true
+  }
+  bot.entities = { 77: target }
+  bot.inventory = { items: () => [] }
+  bot.controls = {}
+  bot.controlHistory = []
+  bot.setControlState = (key, value) => {
+    bot.controls[key] = value
+    if (value) bot.controlHistory.push(key)
+  }
+  bot.lookAt = async () => {}
+  bot.blockAt = position => position.y < 64
+    ? { name: 'stone', boundingBox: 'block' }
+    : { name: 'air', boundingBox: 'empty' }
+  bot.pathfinder = { setGoal: goal => { bot.lastGoal = goal } }
+  bot.pvp = {
+    target: undefined,
+    attack: async entity => {
+      bot.pvp.target = entity
+      setTimeout(() => {
+        delete bot.entities[entity.id]
+        bot.pvp.target = undefined
+        bot.emit('entityGone', entity)
+        setTimeout(() => bot.emit('stoppedAttacking'), 10)
+      }, 350)
+    },
+    forceStop: () => { bot.pvp.target = undefined }
+  }
+
+  const result = await executeAgentStep(bot, { tool: 'attack', target: 'zombie' })
+  assert.equal(result.outcome, 'target_disappeared')
+  assert.ok(bot.controlHistory.includes('right') || bot.controlHistory.includes('left'),
+    'close combat should include a safe lateral step')
+  assert.equal(bot.controls.forward, false)
+  assert.equal(bot.controls.back, false)
+  assert.equal(bot.controls.left, false)
+  assert.equal(bot.controls.right, false)
+  assert.equal(bot.controls.jump, false)
+})
+
 test('attack tool never targets a player entity even when its name matches the plan', async () => {
   const bot = {
     entity: { position: { distanceTo: () => 2 } },

@@ -350,7 +350,86 @@ async function requestModel (messages, tools) {
   return message
 }
 
-async function runLiveApiDecisions (engine) {
+
+async function runLiveApiTreeDecision (engine, tree) {
+  const tools = engine.getNativeTools().tools.filter(tool =>
+    tool && tool.function && ['collect_blocks', 'inspect_area'].includes(tool.function.name)
+  )
+  const messages = [
+    {
+      role: 'system',
+      content: [
+        'You control a Minecraft survival bot through native tools.',
+        'There is one deliberately seeded natural oak tree with five connected trunk logs and a leaf canopy.',
+        'Your objective is to chop that tree and collect all five oak logs into inventory.',
+        'Use collect_blocks with blocks [oak_log], count 5 and a suitable radius. Do not use server commands.',
+        'Use one tool call at a time. Verify the returned inventory and updated observation; never claim success without tool evidence.'
+      ].join(' ')
+    },
+    {
+      role: 'user',
+      content: 'Chop the seeded natural oak tree. Tree base coordinate: ' + JSON.stringify(tree.base) +
+        '. Current observation: ' + JSON.stringify(engine.status())
+    }
+  ]
+  const actions = []
+  let requestId = 1
+  for (let turn = 0; turn < 3; turn++, requestId++) {
+    const registration = engine.beginPlannerRequest(requestId)
+    assert.equal(registration.accepted, true, 'Tree planner request was rejected.')
+    let message
+    try {
+      message = await requestModel(messages, tools)
+    } catch (error) {
+      engine.finishNativeToolRun(requestId)
+      throw error
+    }
+    messages.push(message)
+    const call = Array.isArray(message.tool_calls) ? message.tool_calls[0] : null
+    if (!call) {
+      engine.finishNativeToolRun(requestId)
+      break
+    }
+    const name = call.function && call.function.name
+    let args
+    let result
+    try {
+      args = typeof call.function.arguments === 'string'
+        ? JSON.parse(call.function.arguments || '{}')
+        : (call.function.arguments || {})
+      if (!['collect_blocks', 'inspect_area'].includes(name)) throw new Error('Tool is not allowed in the tree test.')
+      result = await engine.executeNativeTool(name, args, requestId, 'Model-directed natural tree harvesting test')
+    } catch (error) {
+      result = { status: 'failed', error: String(error && error.message || error).slice(0, 400) }
+    }
+    actions.push({ name, status: result.status, result: result.result || null, error: result.error || null })
+    messages.push({
+      role: 'tool',
+      tool_call_id: call.id || ('syn-tree-' + requestId),
+      content: JSON.stringify(result)
+    })
+    engine.finishNativeToolRun(requestId)
+    messages.push({
+      role: 'user',
+      content: 'Updated observation after the last action: ' + JSON.stringify(engine.status())
+    })
+    if (name === 'collect_blocks' && result.status === 'ok') break
+  }
+  const collected = itemCount(engine.status(), 'oak_log')
+  const remaining = countFixtureTreeLogs(tree)
+  return {
+    outcome: collected >= 5 && remaining === 0 ? 'PASS' : 'FAIL',
+    controller: 'live-model-tool-calling',
+    treeBase: tree.base,
+    requestedLogs: 5,
+    collectedLogs: collected,
+    treeLogsRemaining: remaining,
+    actions,
+    nextRequestId: requestId + 1
+  }
+}
+
+async function runLiveApiDecisions (engine, firstRequestId = 1) {
   const tools = engine.getNativeTools().tools
   assert.ok(Array.isArray(tools) && tools.length >= 10, 'The engine did not expose its native Minecraft tool registry.')
 
@@ -375,14 +454,15 @@ async function runLiveApiDecisions (engine) {
 
   const executions = []
   for (let round = 1; round <= 8; round++) {
-    const registration = engine.beginPlannerRequest(round)
-    assert.equal(registration.accepted, true, 'Planner request ' + round + ' was rejected.')
+    const requestId = firstRequestId + round - 1
+    const registration = engine.beginPlannerRequest(requestId)
+    assert.equal(registration.accepted, true, 'Planner request ' + requestId + ' was rejected.')
 
     let message
     try {
       message = await requestModel(messages, tools)
     } catch (error) {
-      engine.finishNativeToolRun(round)
+      engine.finishNativeToolRun(requestId)
       throw error
     }
     messages.push(message)
@@ -412,7 +492,7 @@ async function runLiveApiDecisions (engine) {
 
       let result
       try {
-        result = await engine.executeNativeTool(name, args, round, 'Live API world-test action')
+        result = await engine.executeNativeTool(name, args, requestId, 'Live API world-test action')
       } catch (error) {
         result = { status: 'failed', error: String(error && error.message || error).slice(0, 500) }
       }
@@ -425,7 +505,7 @@ async function runLiveApiDecisions (engine) {
       })
     }
 
-    engine.finishNativeToolRun(round)
+    engine.finishNativeToolRun(requestId)
     messages.push({
       role: 'user',
       content: 'Updated authoritative world observation: ' + JSON.stringify(engine.status())
@@ -479,19 +559,19 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   // Remove any effect left by another test process before measuring survival.
   rcon('effect', 'clear', USERNAME)
   rcon('effect', 'give', USERNAME, 'minecraft:instant_health', '1', '4', 'true')
-  rcon('give', USERNAME, 'minecraft:iron_sword', '1')
-  rcon('give', USERNAME, 'minecraft:shield', '1')
-  rcon('give', USERNAME, 'minecraft:iron_chestplate', '1')
-  rcon('give', USERNAME, 'minecraft:iron_leggings', '1')
-  rcon('give', USERNAME, 'minecraft:iron_helmet', '1')
-  rcon('give', USERNAME, 'minecraft:iron_boots', '1')
+  rcon('item', 'replace', 'entity', USERNAME, 'weapon.mainhand', 'with', 'minecraft:iron_sword')
+  rcon('item', 'replace', 'entity', USERNAME, 'weapon.offhand', 'with', 'minecraft:shield')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.head', 'with', 'minecraft:iron_helmet')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.chest', 'with', 'minecraft:iron_chestplate')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.legs', 'with', 'minecraft:iron_leggings')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.feet', 'with', 'minecraft:iron_boots')
   rcon('give', USERNAME, 'minecraft:cooked_beef', '8')
 
   const origin = startingStatus.position
   const spawns = [
-    { x: Math.floor(origin.x) + 5.5, y: Math.floor(origin.y), z: Math.floor(origin.z) + 0.5 },
-    { x: Math.floor(origin.x) - 5.5, y: Math.floor(origin.y), z: Math.floor(origin.z) + 0.5 },
-    { x: Math.floor(origin.x) + 0.5, y: Math.floor(origin.y), z: Math.floor(origin.z) + 5.5 }
+    { x: Math.floor(origin.x) + 8.5, y: Math.floor(origin.y), z: Math.floor(origin.z) + 0.5 },
+    { x: Math.floor(origin.x) - 8.5, y: Math.floor(origin.y), z: Math.floor(origin.z) + 0.5 },
+    { x: Math.floor(origin.x) + 0.5, y: Math.floor(origin.y), z: Math.floor(origin.z) + 8.5 }
   ]
   const startedAt = Date.now()
   for (const spawn of spawns) {
@@ -510,7 +590,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
       content: [
         'You are the decision-making agent controlling a Minecraft Java 26.1 survival bot.',
         'Your objective is to survive and defeat all three active zombies on hard difficulty.',
-        'You have an iron sword, shield, iron chestplate, iron leggings and cooked beef available in inventory; they are not necessarily equipped.',
+        'An iron sword is already held, the shield is already equipped in the off-hand, and full iron armor is already worn. Do not waste the opening turn re-equipping them. Cooked beef is in inventory.',
         'You decide tactics from the current authoritative observation. Equip armor and consider the shield in the off-hand before sustained melee; eat food when health is falling, and use_item can activate the shield for a bounded interval.',
         'Do not run blindly out of range: the observation includes a server-wide zombie count. A zombie outside the nearby entity list is still alive until the server count reaches zero.',
         'Use only the supplied native Minecraft tools. Never issue server commands, never target players, and never claim an action succeeded without its tool result.',
@@ -704,6 +784,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
           : defeatedAll
             ? 'C'
             : 'D',
+    reflexEvents: events.filter(event => event.at >= startedAt && String(event.type || '').startsWith('reflex_')).slice(-30),
     instrumentationLimitations: [
       'The model chooses each high-level tool call from a fresh world observation; Mineflayer performs the low-level pursuit and hit timing after attack_mob is selected.',
       'Jump and strafe are reported only when those control states are observed; move_to does not itself guarantee a dodge or critical hit.'
@@ -1139,10 +1220,24 @@ async function main () {
     assert.equal(unrelatedHostiles.length, 0,
       'Unrelated hostile mobs contaminated the test world: ' + JSON.stringify(unrelatedHostiles))
 
-    const treeMissionBenchmark = await runTreeMissionBenchmark(engine, treeFixture, events)
+    let treeMissionBenchmark
+    let nextModelRequestId = 1
+    if (LIVE_API) {
+      // Remove the separate one-log fixture so the model must harvest the five-log tree.
+      rcon('setblock', fixture.log.x, fixture.log.y, fixture.log.z, 'air')
+      treeMissionBenchmark = await runLiveApiTreeDecision(engine, treeFixture)
+      nextModelRequestId = treeMissionBenchmark.nextRequestId
+      assert.equal(treeMissionBenchmark.outcome, 'PASS',
+        'The model-directed natural-tree harvest failed: ' + JSON.stringify(treeMissionBenchmark))
+      // Restore the one-log resource fixture for the subsequent crafting objective.
+      rcon('clear', USERNAME, 'minecraft:oak_log')
+      rcon('setblock', fixture.log.x, fixture.log.y, fixture.log.z, 'oak_log')
+    } else {
+      treeMissionBenchmark = await runTreeMissionBenchmark(engine, treeFixture, events)
+    }
     process.stdout.write(JSON.stringify({ treeMissionBenchmark }, null, 2) + '\n')
     const executions = LIVE_API
-      ? await runLiveApiDecisions(engine)
+      ? await runLiveApiDecisions(engine, nextModelRequestId)
       : await runMockDecisions(engine)
 
     await waitUntil(() => {

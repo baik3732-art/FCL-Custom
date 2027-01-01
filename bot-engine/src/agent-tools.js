@@ -558,6 +558,117 @@ function waitForPvpTargetEnd (bot, target) {
   }
 }
 
+
+function safeCombatStand (bot, position) {
+  if (!bot || typeof bot.blockAt !== 'function' || !position) return false
+  const below = bot.blockAt(position.offset(0, -1, 0))
+  const feet = bot.blockAt(position)
+  const head = bot.blockAt(position.offset(0, 1, 0))
+  if (!below || !feet || !head || below.boundingBox !== 'block') return false
+  if (/magma|campfire|cactus/.test(String(below.name || ''))) return false
+  for (const block of [feet, head]) {
+    if (block.boundingBox === 'block') return false
+    if (/lava|water|fire|cactus|sweet_berry|wither_rose|powder_snow|cobweb/.test(String(block.name || ''))) return false
+  }
+  return true
+}
+
+function releaseCombatControls (bot) {
+  if (!bot || typeof bot.setControlState !== 'function') return
+  for (const key of ['forward', 'back', 'left', 'right', 'jump', 'sprint']) {
+    try { bot.setControlState(key, false) } catch (_) {}
+  }
+}
+
+// The model chooses whether to attack. While that action is active, the PVP
+// plugin owns target tracking and attack cooldown; this layer adds safe
+// spacing and lateral movement instead of walking straight into the target.
+async function runMeleeSpacing (bot, target, shouldStop, signal) {
+  if (!target || !target.position ||
+      ![target.position.x, target.position.y, target.position.z].every(Number.isFinite) ||
+      !bot.entity || !bot.entity.position || typeof bot.setControlState !== 'function' ||
+      typeof bot.lookAt !== 'function' || !bot.pathfinder ||
+      typeof bot.pathfinder.setGoal !== 'function') return
+  const { goals } = require('mineflayer-pathfinder')
+  let directMode = false
+  let side = 1
+  let nextSideSwitch = Date.now() + 700
+  let lastPosition = bot.entity.position.clone ? bot.entity.position.clone() : null
+  let stuckSince = 0
+  try {
+    while (!shouldStop() && !(signal && signal.aborted) &&
+      bot.entities && bot.entities[target.id] === target && target.isValid !== false) {
+      const now = Date.now()
+      const me = bot.entity.position
+      const distance = Math.hypot(target.position.x - me.x, target.position.z - me.z)
+      const vertical = Math.abs(target.position.y - me.y)
+      if (!Number.isFinite(distance)) break
+
+      // A* handles obstacles and elevation changes while the target is distant.
+      if (distance > 4.0 || vertical > 1.25) {
+        releaseCombatControls(bot)
+        if (directMode) bot.pathfinder.setGoal(new goals.GoalFollow(target, 2.6), true)
+        directMode = false
+        await delay(80, signal)
+        continue
+      }
+
+      // In melee range, take movement away from GoalFollow. The PVP plugin
+      // remains active and continues to issue its cooldown-aware attack packets.
+      if (!directMode) {
+        bot.pathfinder.setGoal(null)
+        directMode = true
+      }
+      await bot.lookAt(target.position.offset(0, (Number(target.height) || 1.8) * 0.8, 0), true)
+      const yaw = Number(bot.entity.yaw) || 0
+      const ahead = { x: -Math.sin(yaw), z: -Math.cos(yaw) }
+      const right = { x: -ahead.z, z: ahead.x }
+      const makePosition = (x, z) => new me.constructor(x, me.y, z)
+      const canStep = (direction, amount) => safeCombatStand(bot,
+        makePosition(me.x + direction.x * amount, me.z + direction.z * amount))
+      let forward = false, back = false, left = false, strafeRight = false, sprint = false, jump = false
+
+      if (distance > 3.05) {
+        forward = canStep(ahead, 0.8)
+        sprint = distance > 3.65 && forward
+      } else if (distance < 2.35) {
+        const reverse = { x: -ahead.x, z: -ahead.z }
+        if (canStep(reverse, 0.7) && canStep(reverse, 1.35)) back = true
+        else if (canStep(right, 0.7)) strafeRight = true
+        else if (canStep({ x: -right.x, z: -right.z }, 0.7)) left = true
+      } else {
+        if (now >= nextSideSwitch) {
+          side *= -1
+          nextSideSwitch = now + 650
+        }
+        if (side > 0 && canStep(right, 0.75)) strafeRight = true
+        else if (side < 0 && canStep({ x: -right.x, z: -right.z }, 0.75)) left = true
+        else if (canStep({ x: -ahead.x, z: -ahead.z }, 0.7)) back = true
+      }
+
+      const moved = lastPosition &&
+        Math.hypot(me.x - lastPosition.x, me.z - lastPosition.z) > 0.06
+      if (forward && !moved) {
+        if (!stuckSince) stuckSince = now
+        jump = Boolean(bot.entity.onGround && now - stuckSince > 300)
+      } else stuckSince = 0
+
+      bot.setControlState('forward', forward)
+      bot.setControlState('back', back)
+      bot.setControlState('left', left)
+      bot.setControlState('right', strafeRight)
+      bot.setControlState('sprint', sprint)
+      bot.setControlState('jump', jump)
+      if (me.clone) lastPosition = me.clone()
+      await delay(50, signal)
+    }
+  } catch (error) {
+    if (!(signal && signal.aborted) && !shouldStop()) throw error
+  } finally {
+    releaseCombatControls(bot)
+  }
+}
+
 async function attackMob (bot, step, signal) {
   const targetName = registryName(step.target)
   const target = Object.values(bot.entities || {})
@@ -597,14 +708,25 @@ async function attackMob (bot, step, signal) {
   // the bounded combat window expires. Otherwise the next model action can
   // overwrite the PVP path before a single hit is registered.
   const completion = waitForPvpTargetEnd(bot, target.entity)
-  const outcome = await bounded(completion.promise, 60000, cancelAndWait(
-    completion.promise,
-    () => {
-      completion.cancel()
-      try { bot.pvp.forceStop() } catch (_) {}
-      try { bot.pathfinder.setGoal(null) } catch (_) {}
-    }
-  ), signal)
+  let fightFinished = false
+  const spacing = runMeleeSpacing(bot, target.entity, () => fightFinished, signal)
+  let outcome
+  try {
+    outcome = await bounded(completion.promise, 60000, cancelAndWait(
+      completion.promise,
+      () => {
+        fightFinished = true
+        releaseCombatControls(bot)
+        completion.cancel()
+        try { bot.pvp.forceStop() } catch (_) {}
+        try { bot.pathfinder.setGoal(null) } catch (_) {}
+      }
+    ), signal)
+  } finally {
+    fightFinished = true
+    releaseCombatControls(bot)
+    await spacing.catch(() => {})
+  }
   if (outcome !== 'target_disappeared') {
     throw new Error('Attack pursuit ended before the target disappeared from the world (' + outcome + '). Reassess the target and choose another tactic.')
   }
