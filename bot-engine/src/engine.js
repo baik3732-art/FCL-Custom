@@ -1350,6 +1350,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (pendingAutonomousPlan) {
         pendingAutonomousPlan = null
         autonomousPaused = false
+        combatDecisionPendingUntil = 0
+        combatPlanUntil = 0
         lastAiDecisionAt = Date.now()
         emit('autonomous_plan_handoff_cancelled', {
           requestId: id,
