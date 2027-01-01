@@ -34,6 +34,10 @@ The local skill set now includes bounded natural-tree detection and wood gatheri
 
 The Android host owns the API key and calls the configured model for natural-language mission parsing, periodic world-state decisions and explicitly addressed conversation. Decisions are rate-limited; movement, pathfinding, mining, pickup, eating and routine PVE execution remain local. Movement, pathfinding, mining, pickup, eating and routine PVE decisions remain local. The model is not called every tick or for each block.
 
+## Local combat knowledge
+
+The runtime bundles a curated combat catalog in `src/combat-knowledge-data.json`. `src/combat-knowledge.js` selects at most six relevant entries from live observations (nearby hostile/conditional mobs, crowd size, ranged threats, health/food, available weapons/shield, hazards, recent knockback and explicitly allowlisted PvP context). The engine attaches the compact result to `status().combatKnowledge`, which travels with normal planner observations. Retrieval is local, deterministic and does not call the model or add an API request. The entries are tactical guidance, not hard-coded action sequences; live world state and the executor remain authoritative.
+
 ## Android integration status
 
 The arm64 APK build embeds a pinned Node.js Mobile 24.22.1 runtime archive and the Mineflayer application bundle. CI verifies the runtime archive checksum, AArch64 ELF identity, exported Node entry symbol and license notices before staging the runtime assets and native library into the APK. The Kotlin host starts the embedded runtime on a dedicated worker thread, uses a token-authenticated filesystem-domain socket, keeps writable paths inside the app sandbox and caps the runtime heap at 384 MiB.
