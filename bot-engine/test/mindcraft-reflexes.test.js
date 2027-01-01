@@ -5,16 +5,14 @@ const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
 const { installMindcraftReflexes } = require('../src/mindcraft-reflexes')
 
-function vector (x, y, z) {
-  return {
-    x, y, z,
-    offset (dx, dy, dz) { return vector(x + dx, y + dy, z + dz) },
-    distanceTo (other) { return Math.hypot(x - other.x, y - other.y, z - other.z) }
-  }
+class TestVec3 {
+  constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+  offset (dx, dy, dz) { return new TestVec3(this.x + dx, this.y + dy, this.z + dz) }
+  distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
 }
 function makeBot () {
   const bot = new EventEmitter()
-  bot.entity = { position: vector(0.5, 64, 0.5), isInLava: false, isOnFire: false }
+  bot.entity = { position: new TestVec3(0.5, 64, 0.5), isInLava: false, isOnFire: false }
   bot.health = 20
   bot.entities = {}
   bot.registry = {}
@@ -29,7 +27,7 @@ function makeBot () {
 
 test('reflex layer attacks a nearby swooping phantom without an AI request', () => {
   const bot = makeBot()
-  const phantom = { name: 'phantom', id: 7, position: vector(0.5, 65, 1), isValid: true }
+  const phantom = { name: 'phantom', id: 7, position: new TestVec3(0.5, 65, 1), isValid: true }
   bot.entities[7] = phantom
   installMindcraftReflexes(bot)
   for (let i = 0; i < 5; i++) bot.emit('physicsTick')
