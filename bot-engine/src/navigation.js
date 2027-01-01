@@ -213,7 +213,9 @@ function createStuckMonitor (bot, options = {}) {
     const moving = typeof pathfinder.isMoving === 'function'
       ? pathfinder.isMoving()
       : Boolean(pathfinder.goal)
-    if (!moving || pathfinder.isMining?.() || pathfinder.isBuilding?.() || bot.targetDigBlock) {
+    const mining = typeof pathfinder.isMining === 'function' && pathfinder.isMining()
+    const building = typeof pathfinder.isBuilding === 'function' && pathfinder.isBuilding()
+    if (!moving || mining || building || bot.targetDigBlock) {
       return reset()
     }
     const p = bot.entity.position
