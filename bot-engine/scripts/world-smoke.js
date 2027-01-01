@@ -108,7 +108,10 @@ async function runNativeTool (engine, requestId, name, args, goal) {
           physics: status.physics,
           inventory: status.inventory,
           nearbyBlocks: status.nearbyBlocks,
-          nearbyEntities: status.nearbyEntities
+          nearbyEntities: status.nearbyEntities,
+          combatNetwork: status.combatNetwork,
+          lastKnockback: status.lastKnockback,
+          combatKnowledge: status.combatKnowledge
         }
       })()
     }))
@@ -377,6 +380,15 @@ async function main () {
       15000
     )
     await sleep(800)
+    const fixtureObservation = engine.status()
+    const fixtureZombies = fixtureObservation.nearbyEntities.filter(entity => entity.name === 'zombie')
+    const unrelatedHostiles = fixtureObservation.nearbyEntities.filter(entity =>
+      entity.type === 'hostile' && entity.name !== 'zombie'
+    )
+    assert.equal(fixtureZombies.length, 1,
+      'The test world must contain exactly one seeded zombie: ' + JSON.stringify(fixtureObservation.nearbyEntities))
+    assert.equal(unrelatedHostiles.length, 0,
+      'Unrelated hostile mobs contaminated the test world: ' + JSON.stringify(unrelatedHostiles))
 
     const executions = LIVE_API
       ? await runLiveApiDecisions(engine)
