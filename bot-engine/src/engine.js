@@ -1027,7 +1027,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const before = policy.countWoodItems(bot.inventory.items())
     mining = true; setState('chopping_tree', { base: pendingWoodTree.base, remainingLogs: blocks.length, collected: woodCollectedThisMission, target })
     let failure = null
-    try { await bot.collectBlock.collect(blocks) } catch (error) { failure = String(error && error.message || error).slice(0, 180) } finally { mining = false }
+    try { const result = await treeSkills.collectNaturalLogsFromGround(bot, blocks.map(block => block.position), { movements: pathfinderMovements }); if (result.skippedUpperLogs > 0) emit('tree_upper_logs_left_ground_safe', { base: pendingWoodTree.base, skippedUpperLogs: result.skippedUpperLogs }); } catch (error) { failure = String(error && error.message || error).slice(0, 180) } finally { mining = false }
     const gained = Math.max(0, policy.countWoodItems(bot.inventory.items()) - before)
     woodCollectedThisMission += gained
     const remaining = pendingWoodTree.positions.filter(pos => { const block = bot.blockAt(pos); return block && treeSkills.isNaturalLogName(block.name) })
