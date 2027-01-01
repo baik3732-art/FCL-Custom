@@ -449,11 +449,17 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       }
     })
     // Mineflayer 4.39.1 emits entityHurt(victim, source) from damage_event.
-    // A neutral mob is only a threat when it is the concrete damage source.
+    // Capture the server-reported source even when it is an unknown/modded mob
+    // or projectile. This is evidence for the model, not permission to retaliate.
     bot.on('entityHurt', (hurtEntity, source) => {
-      if (hurtEntity !== bot.entity || !policy.isMobThreat(source)) return
+      if (hurtEntity !== bot.entity || !source || !source.position) return
       pendingDamageSource = source
-      emit('threat_detected', { target: source.name, sourceVerified: true })
+      emit('threat_detected', {
+        target: String(source.name || source.username || source.displayName || source.type || 'unknown'),
+        targetType: source.type || 'unknown',
+        targetId: source.id == null ? null : source.id,
+        sourceVerified: true
+      })
       // Start sampling immediately on the hit event; do not wait for the 1-second
       // supervisor interval or the initial velocity/displacement may already be gone.
       void observeConfirmedDamageSource().catch(error => {
@@ -641,7 +647,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (knockbackAssessment) return true
     const attacker = pendingDamageSource
     pendingDamageSource = null
-    if (!bot || !attacker || !policy.isMobThreat(attacker)) return false
+    if (!bot || !attacker || !attacker.position) return false
 
     const current = bot
     // Stop active pathfinding/combat commands so they cannot immediately cancel
