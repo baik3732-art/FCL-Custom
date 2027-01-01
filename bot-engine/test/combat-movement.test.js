@@ -91,10 +91,10 @@ test('critical jumps are skipped in water, lava and while airborne', () => {
 
 test('fast weapons do not delay ready attacks for an impossible jump-critical window', () => {
   const bot = fakeBot()
-  bot.heldItem = { name: 'stone_hoe' }
+  bot.heldItem = { name: 'iron_hoe' }
   const controller = installCombatMovement(bot)
   bot.emit('physicsTick')
-  assert.equal(bot.pvp.meleeAttackRate.getTicks(bot), 10)
+  assert.equal(bot.pvp.meleeAttackRate.getTicks(bot), 6)
   for (let i = 0; i < 10; i++) bot.emit('physicsTick')
   assert.equal(bot.controlState.jump, false)
   controller.stop()
