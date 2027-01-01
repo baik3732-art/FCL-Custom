@@ -557,10 +557,15 @@ class SynMinecraftBotService : Service() {
             try {
                 return requestAiContent(apiKey, model, messages)
             } catch (error: AiHttpException) {
-                if (error.statusCode != 429 || attempt >= 4) throw error
+                val detail = error.message.orEmpty().lowercase()
+                val quotaExhausted = listOf(
+                    "insufficient_quota", "quota_exceeded", "billing", "余额不足",
+                    "额度耗尽", "账户余额", "payment required"
+                ).any(detail::contains)
+                if (error.statusCode != 429 || quotaExhausted || attempt >= 4) throw error
                 val exponentialDelay = (2_000L shl attempt).coerceAtMost(60_000L)
                 val waitMillis = (error.retryAfterMillis ?: exponentialDelay)
-                    .coerceIn(1_000L, 120_000L) + (System.nanoTime().ushr(4) % 500L)
+                    .coerceIn(1_000L, 900_000L) + (System.nanoTime().ushr(4) % 500L)
                 updateNotification("AI 服务商正在限流，$purpose 将等待 ${waitMillis / 1000} 秒后自动重试（${attempt + 1}/4）…")
                 delay(waitMillis)
                 attempt++
@@ -571,10 +576,10 @@ class SynMinecraftBotService : Service() {
 
     private fun retryAfterMillis(connection: HttpURLConnection): Long? {
         connection.getHeaderField("Retry-After-Ms")?.trim()?.toLongOrNull()?.let {
-            return it.coerceIn(1_000L, 120_000L)
+            return it.coerceIn(1_000L, 900_000L)
         }
         connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.let {
-            return (it * 1_000L).coerceIn(1_000L, 120_000L)
+            return (it * 1_000L).coerceIn(1_000L, 900_000L)
         }
         return null
     }
