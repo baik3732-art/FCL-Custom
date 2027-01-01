@@ -86,23 +86,26 @@ test('pathfinder uses only curated common blocks for safe one-block scaffolding'
   assert.equal(policy.SCAFFOLDING_RESERVE_COUNT, 8)
 })
 
-test('PVE only targets known hostile mob entities', () => {
+test('PVE recognizes current Mineflayer hostile entity categories', () => {
   assert.equal(policy.isHostileMob({ type: 'mob', name: 'zombie' }), true)
-  assert.equal(policy.isHostileMob({ type: 'mob', name: 'creeper' }), true)
-  assert.equal(policy.isHostileMob({ type: 'mob', name: 'spider' }), true)
-  assert.equal(policy.isHostileMob({ type: 'mob', name: 'cow' }), false)
-  assert.equal(policy.isHostileMob({ type: 'player', name: 'Alex' }), false)
+  assert.equal(policy.isHostileMob({ type: 'hostile', name: 'zombie', kind: 'Hostile mobs' }), true)
+  assert.equal(policy.isHostileMob({ type: 'hostile', name: 'creeper', kind: 'Hostile mobs' }), true)
+  assert.equal(policy.isHostileMob({ type: 'hostile', name: 'spider', kind: 'Hostile mobs' }), true)
+  assert.equal(policy.isHostileMob({ type: 'animal', name: 'cow', kind: 'Passive mobs' }), false)
+  assert.equal(policy.isHostileMob({ type: 'player', name: 'zombie', kind: 'Hostile mobs' }), false)
+  assert.equal(policy.isHostileMob({ type: 'projectile', name: 'zombie', kind: 'Hostile mobs' }), false)
   assert.equal(policy.isHostileMob({ type: 'mob', name: 'unknown_new_mob' }), false)
 })
 
-test('neutral mobs are retaliation-only and never hostile by proximity', () => {
-  assert.equal(policy.isHostileMob({ type: 'mob', name: 'enderman' }), false)
-  assert.equal(policy.isMobThreat({ type: 'mob', name: 'enderman' }), true)
-  assert.equal(policy.isMobThreat({ type: 'mob', name: 'piglin' }), true)
-  assert.equal(policy.isMobThreat({ type: 'mob', name: 'bee' }), true)
+test('neutral mobs across modern entity categories are retaliation-only', () => {
+  assert.equal(policy.isHostileMob({ type: 'hostile', name: 'enderman', kind: 'Hostile mobs' }), false)
+  assert.equal(policy.isMobThreat({ type: 'hostile', name: 'enderman', kind: 'Hostile mobs' }), true)
+  assert.equal(policy.isMobThreat({ type: 'hostile', name: 'piglin', kind: 'Hostile mobs' }), true)
+  assert.equal(policy.isMobThreat({ type: 'animal', name: 'bee', kind: 'Passive mobs' }), true)
   assert.equal(policy.isMobThreat({ type: 'mob', name: 'iron_golem' }), true)
-  assert.equal(policy.isMobThreat({ type: 'mob', name: 'cow' }), false)
+  assert.equal(policy.isMobThreat({ type: 'animal', name: 'cow', kind: 'Passive mobs' }), false)
   assert.equal(policy.isMobThreat({ type: 'player', name: 'Alex' }), false)
+  assert.equal(policy.isMobThreat({ type: 'projectile', name: 'arrow' }), false)
   assert.equal(policy.isMobThreat(null), false)
 })
 
@@ -156,6 +159,19 @@ test('survival prioritizes retreat, combat, food and inventory before mining', (
   assert.equal(policy.survivalPriority({ health: 20, food: 20, emptySlots: 1, mission }), 'inventory_full')
   assert.equal(policy.survivalPriority({ health: 20, food: 20, emptySlots: 20, hostileDistance: 4, mission }), 'defend')
   assert.equal(policy.survivalPriority({ health: 20, food: 20, emptySlots: 20, mission }), 'work')
+})
+
+test('mob entity classifier accepts documented living mob categories and rejects non-mobs', () => {
+  assert.equal(policy.isMobEntity({ type: 'hostile', name: 'zombie' }), true)
+  assert.equal(policy.isMobEntity({ type: 'animal', name: 'cow' }), true)
+  assert.equal(policy.isMobEntity({ type: 'passive', name: 'villager' }), true)
+  assert.equal(policy.isMobEntity({ type: 'water_creature', name: 'cod' }), true)
+  assert.equal(policy.isMobEntity({ type: 'custom_mod_mob', name: 'guard', kind: 'Hostile mobs' }), true)
+  assert.equal(policy.isMobEntity({ type: 'player', name: 'zombie' }), false)
+  assert.equal(policy.isMobEntity({ type: 'projectile', name: 'arrow' }), false)
+  assert.equal(policy.isMobEntity({ type: 'other', name: 'item' }), false)
+  assert.equal(policy.isMobEntity({ type: 'living', name: 'armor_stand' }), false)
+  assert.equal(policy.isMobEntity({ type: 'hostile', username: 'Player', name: 'zombie' }), false)
 })
 
 test('PVE never classifies non-mob entities as hostile targets', () => {
