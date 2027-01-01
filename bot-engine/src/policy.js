@@ -300,11 +300,16 @@ function isHostileMob (entity) {
     String(entity.kind || '') === 'Hostile mobs'
 }
 
-// Called only with a concrete damage source from Mineflayer's damage_event.
-// Any recognized mob that actually caused damage is a threat, including a
-// passive/custom mob or a neutral mob that has just become aggressive.
+// Used to identify known threats from Mineflayer entity observations.
+// The raw damage_event path separately preserves unknown/custom sources so
+// they still reach the model even when no static category can classify them.
 function isMobThreat (entity) {
-  return isMobEntity(entity)
+  if (!isMobEntity(entity)) return false
+  const name = String(entity.name || '').toLowerCase()
+  return HOSTILE_MOBS.has(name) ||
+    CONDITIONAL_HOSTILE_MOBS.has(name) ||
+    String(entity.type || '').toLowerCase() === 'hostile' ||
+    String(entity.kind || '') === 'Hostile mobs'
 }
 
 function isResourceHuntTarget (resource, entityName) {
