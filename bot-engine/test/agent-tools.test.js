@@ -31,6 +31,8 @@ function finishAttackOnEntityGone (bot, entity) {
     if (bot.pvp.target !== entity) return
     bot.pvp.target = undefined
     bot.emit('entityGone', entity)
+    // The upstream PVP plugin emits stoppedAttacking after Pathfinder stops.
+    setTimeout(() => bot.emit('stoppedAttacking'), 10)
   })
 }
 
@@ -177,6 +179,9 @@ test('attack tool waits for target removal instead of reporting the start of pur
   assert.equal(bot.pvp.target, mob)
   bot.pvp.target = undefined
   bot.emit('entityGone', mob)
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(settled, false, 'action must wait until PVP reports that Pathfinder has stopped')
+  bot.emit('stoppedAttacking')
   const result = await pending
   assert.equal(result.outcome, 'target_disappeared')
   assert.equal(settled, true)
