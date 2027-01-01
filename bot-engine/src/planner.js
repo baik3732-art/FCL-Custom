@@ -55,9 +55,12 @@ function normalizePlanStep (input) {
     }
     out.blocks = [...new Set(input.blocks.map(value => identifier(value, 'block')))]
     out.count = boundedCount(input.count, null, 64, 'collect.count')
-    const radius = input.radius == null ? 48 : Number(input.radius)
-    if (!Number.isInteger(radius) || radius < 4 || radius > 96) throw new Error('collect.radius must be from 4 to 96.')
-    out.radius = radius
+    // Model-generated search radii are advisory. Normalize them to the executor's
+    // safe range instead of rejecting the entire autonomous plan for one bad number.
+    const requestedRadius = input.radius == null ? 48 : Number(input.radius)
+    out.radius = Number.isFinite(requestedRadius)
+      ? Math.max(4, Math.min(96, Math.round(requestedRadius)))
+      : 48
   } else if (tool === 'craft') {
     exactKeys(input, ['tool', 'item', 'count'], ['item', 'count'])
     out.item = identifier(input.item, 'item')
