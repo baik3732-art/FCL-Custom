@@ -36,7 +36,7 @@ The Android host owns the API key and calls the configured model for autonomous 
 
 ## Model-led combat and PvP
 
-The previous deterministic combat-movement controller has been removed. SYN no longer forces a jump on a predicted critical-hit tick or alternates left/right strafing on a fixed timer. Confirmed incoming damage still produces a measured knockback observation, but the model chooses whether to attack, retreat, reposition, equip or resume its previous goal. Nearby threats, low health and hunger are decision triggers, not hard-coded tactical outcomes.
+The previous deterministic combat-movement controller has been removed. SYN no longer forces a jump on a predicted critical-hit tick or alternates left/right strafing on a fixed timer. Any server-reported damage source with a live entity position (including unknown/modded mobs and projectiles) produces a measured knockback observation; it is not filtered through the vanilla hostile-mob whitelist. The model chooses whether to attack, retreat, reposition, equip or resume its previous goal. Nearby threats, low health and hunger are decision triggers, not hard-coded tactical outcomes.
 
 Mineflayer PVP remains as a low-level combat executor for model-selected mob attacks and explicitly authorized player PvP. Player PvP remains disabled by default and requires an exact target approved by SYN. The model can use generic movement, equipment and combat actions to build a response; the current runtime does not claim competitive player-level PvP skill or server-confirmed critical-hit timing.
 
