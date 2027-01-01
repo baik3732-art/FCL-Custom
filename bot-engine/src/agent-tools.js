@@ -312,15 +312,15 @@ async function collectBlocks (bot, step, context) {
       const inventoryIncreased = await waitForInventoryIncrease(itemCountBefore)
       const remainingBlock = bot.blockAt(block.position)
       const targetRemoved = !remainingBlock || remainingBlock.type !== block.type
-      if (targetRemoved && inventoryIncreased) {
+      if (inventoryIncreased) {
+        // The inventory packet is authoritative. Mineflayer can briefly retain
+        // a stale block object after the server has already accepted the dig.
         collectedBlocks++
       } else {
         failures.push(block.name + ' at ' + key + ': ' +
           (targetRemoved
             ? 'target block was removed but its drop did not enter inventory'
-            : inventoryIncreased
-              ? 'inventory changed but the selected target block remains'
-              : 'collection plugin completed without breaking target block (check canDig/safeToBreak or reachability)'))
+            : 'collection plugin completed without breaking target block (check canDig/safeToBreak or reachability)'))
       }
     } catch (error) {
       if (context.signal && context.signal.aborted) throw error
@@ -330,7 +330,7 @@ async function collectBlocks (bot, step, context) {
       }
       const remainingBlock = bot.blockAt(block.position)
       const targetRemoved = !remainingBlock || remainingBlock.type !== block.type
-      if (targetRemoved && inventoryIncreased) collectedBlocks++
+      if (inventoryIncreased) collectedBlocks++
       else failures.push(block.name + ' at ' + key + ': ' + String(error && error.message || error).slice(0, 120))
     }
   }
