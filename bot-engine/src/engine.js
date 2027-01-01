@@ -333,7 +333,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (!bot || !bot.entity || autonomousPaused) return false
     const key = String(reason || 'world_update')
     if (Date.now() < combatDecisionPendingUntil) {
-      urgentReplanReasons.add(key)
+      // Do not mark this reason as handled: the supervisor must retry it after
+      // the knockback sample/decision window closes.
       emitThrottled('urgent_replan_deferred', { reason: key })
       return false
     }
