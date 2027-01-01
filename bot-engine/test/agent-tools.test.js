@@ -2,7 +2,37 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const { EventEmitter } = require('node:events')
 const { executeAgentStep } = require('../src/agent-tools')
+
+function createAttackBot (target, onAttack) {
+  const bot = new EventEmitter()
+  bot.entity = { position: { distanceTo: () => 0 } }
+  bot.entities = target ? { [target.id]: target } : {}
+  bot.inventory = { items: () => [] }
+  bot.pathfinder = { setGoal: () => {} }
+  bot.pvp = {
+    target: undefined,
+    attack: async entity => {
+      bot.pvp.target = entity
+      if (onAttack) onAttack(bot, entity)
+    },
+    forceStop: () => {
+      if (!bot.pvp.target) return
+      bot.pvp.target = undefined
+      bot.emit('stoppedAttacking')
+    }
+  }
+  return bot
+}
+
+function finishAttackOnEntityGone (bot, entity) {
+  setImmediate(() => {
+    if (bot.pvp.target !== entity) return
+    bot.pvp.target = undefined
+    bot.emit('entityGone', entity)
+  })
+}
 
 test('attack tool never targets a player entity even when its name matches the plan', async () => {
   const bot = {
@@ -44,15 +74,14 @@ test('attack tool accepts modern Mineflayer hostile and passive entity types', a
       position: { distanceTo: () => 3 },
       isValid: true
     }
-    const bot = {
-      entity: { position: { distanceTo: () => 0 } },
-      entities: { 20: target },
-      inventory: { items: () => [] },
-      pvp: { attack: async entity => { attacked = entity } }
-    }
+    const bot = createAttackBot(target, (current, entity) => {
+      attacked = entity
+      finishAttackOnEntityGone(current, entity)
+    })
     const result = await executeAgentStep(bot, { tool: 'attack', target: name })
     assert.equal(attacked, target, type + ' should be a supported living mob category')
     assert.equal(result.target, name)
+    assert.equal(result.outcome, 'target_disappeared')
   }
 })
 
@@ -73,12 +102,7 @@ test('attack tool never treats projectiles, dropped items, vehicles or armor sta
       position: { distanceTo: () => 2 },
       isValid: true
     }
-    const bot = {
-      entity: { position: { distanceTo: () => 0 } },
-      entities: { 21: target },
-      inventory: { items: () => [] },
-      pvp: { attack: async () => { attackCalled = true } }
-    }
+    const bot = createAttackBot(target, () => { attackCalled = true })
     await assert.rejects(
       executeAgentStep(bot, { tool: 'attack', target: name }),
       /No matching mob is currently visible/
@@ -97,15 +121,36 @@ test('attack tool supports a custom entity only when minecraft-data classifies i
     position: { distanceTo: () => 4 },
     isValid: true
   }
-  const bot = {
-    entity: { position: { distanceTo: () => 0 } },
-    entities: { 22: customHostile },
-    inventory: { items: () => [] },
-    pvp: { attack: async entity => { attacked = entity } }
-  }
+  const bot = createAttackBot(customHostile, (current, entity) => {
+    attacked = entity
+    finishAttackOnEntityGone(current, entity)
+  })
   const result = await executeAgentStep(bot, { tool: 'attack', target: 'modded_guardian' })
   assert.equal(attacked, customHostile)
   assert.equal(result.target, 'modded_guardian')
+})
+
+test('attack tool waits for target removal instead of reporting the start of pursuit as completed', async () => {
+  const mob = {
+    id: 23,
+    type: 'hostile',
+    kind: 'Hostile mobs',
+    name: 'zombie',
+    position: { distanceTo: () => 3 },
+    isValid: true
+  }
+  const bot = createAttackBot(mob)
+  let settled = false
+  const pending = executeAgentStep(bot, { tool: 'attack', target: 'zombie' })
+    .then(result => { settled = true; return result })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(settled, false, 'attack should remain active while the target still exists')
+  assert.equal(bot.pvp.target, mob)
+  bot.pvp.target = undefined
+  bot.emit('entityGone', mob)
+  const result = await pending
+  assert.equal(result.outcome, 'target_disappeared')
+  assert.equal(settled, true)
 })
 
 test('attack tool only accepts visible mobs', async () => {
@@ -117,15 +162,15 @@ test('attack tool only accepts visible mobs', async () => {
     position: { distanceTo: () => 3 },
     isValid: true
   }
-  const bot = {
-    entity: { position: { distanceTo: () => 0 } },
-    entities: { 2: mob },
-    pvp: { attack: async entity => { attacked = entity } }
-  }
+  const bot = createAttackBot(mob, (current, entity) => {
+    attacked = entity
+    finishAttackOnEntityGone(current, entity)
+  })
 
   const result = await executeAgentStep(bot, { tool: 'attack', target: 'skeleton' })
   assert.equal(attacked, mob)
   assert.equal(result.target, 'skeleton')
+  assert.equal(result.outcome, 'target_disappeared')
 })
 
 
