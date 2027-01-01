@@ -284,6 +284,19 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["tool", "x", "y", "z"],
+          "properties": {
+            "tool": { "const": "inspect_area" },
+            "x": { "$ref": "#/$defs/coordinate" },
+            "y": { "type": "integer", "minimum": -64, "maximum": 320 },
+            "z": { "$ref": "#/$defs/coordinate" },
+            "radius": { "type": "integer", "minimum": 1, "maximum": 3, "default": 2 },
+            "verticalRadius": { "type": "integer", "minimum": 1, "maximum": 2, "default": 2 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": [
             "tool",
             "item",
