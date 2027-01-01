@@ -6,7 +6,7 @@ const agentTools = require('./agent-tools')
 const navigation = require('./navigation')
 const { installMindcraftReflexes } = require('./mindcraft-reflexes')
 const combatKnowledge = require('./combat-knowledge')
-const combatMovement = require('./combat-movement')
+const { createExperienceMemory } = require('./experience-memory')
 
 const LOOP_MS = 1000
 const ORE_SCAN_MS = 6500
@@ -35,7 +35,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let home = null
   let pathfinderMovements = null
   let stuckMonitor = null
-  let combatMovementController = null
+  let experienceMemory = createExperienceMemory('')
+  let autonomousPlanMode = 'experiment'
   let displayName = ''
   let explorationOrigin = null
   let explorationIndex = 0
@@ -87,6 +88,42 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   function requireBot () {
     if (!bot || !bot.entity) throw new Error('Bot is not connected to the world yet.')
     return bot
+  }
+
+  function learningSnapshot () {
+    const current = bot
+    if (!current || !current.entity) return null
+    const position = current.entity.position
+    return {
+      health: Number.isFinite(current.health) ? current.health : null,
+      food: Number.isFinite(current.food) ? current.food : null,
+      position: position ? {
+        x: Number(position.x.toFixed(1)),
+        y: Number(position.y.toFixed(1)),
+        z: Number(position.z.toFixed(1))
+      } : null,
+      dimension: current.game && current.game.dimension ? String(current.game.dimension) : null,
+      timeOfDay: current.time && Number.isFinite(current.time.timeOfDay) ? current.time.timeOfDay : null,
+      heldItem: current.heldItem ? current.heldItem.name : null,
+      inventory: current.inventory ? current.inventory.items().slice(0, 24).map(item => ({
+        name: item.name,
+        count: item.count
+      })) : [],
+      nearbyEntities: Object.values(current.entities || {})
+        .filter(entity => entity && entity !== current.entity && entity.position)
+        .map(entity => ({
+          name: String(entity.name || entity.username || entity.type || 'unknown'),
+          distance: Number(entity.position.distanceTo(position).toFixed(1)),
+          position: {
+            x: Math.floor(entity.position.x),
+            y: Math.floor(entity.position.y),
+            z: Math.floor(entity.position.z)
+          }
+        }))
+        .filter(entity => entity.distance <= 16)
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, 8)
+    }
   }
 
   function defaultAutonomousMission () {
@@ -147,17 +184,20 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       combatPlanUntil = Date.now() + COMBAT_PLAN_WINDOW_MS
     }
     autonomousGoal = plan.goal
+    autonomousPlanMode = plan.mode === 'batch' ? 'batch' : 'experiment'
     autonomousSteps = plan.steps.map(step => ({ ...step }))
     autonomousStepIndex = 0
     autonomousPaused = false
     pendingAutonomousPlan = null
     setState('autonomous_planning', {
       goal: autonomousGoal,
+      mode: autonomousPlanMode,
       steps: autonomousSteps.length,
       force: true
     })
     emit('autonomous_plan_started', {
       goal: autonomousGoal,
+      mode: autonomousPlanMode,
       steps: autonomousSteps.length
     })
   }
@@ -165,6 +205,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   async function runAutonomousStep () {
     if (!bot || !bot.entity || autonomousPaused || autonomousStepBusy || autonomousSteps.length === 0) return false
     const step = autonomousSteps.shift()
+    const beforeObservation = learningSnapshot()
     const index = ++autonomousStepIndex
     const controller = new AbortController()
     autonomousController = controller
@@ -208,6 +249,23 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (autonomousController === controller) autonomousController = null
     }
 
+    const experience = experienceMemory.record({
+      goal: autonomousGoal,
+      mode: autonomousPlanMode,
+      step,
+      outcome: controller.signal.aborted ? 'interrupted' : (failure ? 'action_failed' : 'action_succeeded'),
+      result,
+      error: failure,
+      before: beforeObservation,
+      after: learningSnapshot()
+    })
+    emit('learning_experience_recorded', {
+      id: experience.id,
+      goal: experience.goal,
+      tool: step.tool,
+      outcome: experience.outcome
+    })
+
     if (pendingAutonomousPlan) {
       installAutonomousPlan(pendingAutonomousPlan)
       return true
@@ -226,9 +284,26 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         failure,
         observation: status()
       })
+    } else if (autonomousPlanMode === 'experiment') {
+      const completedGoal = autonomousGoal
+      const proposedRemainder = autonomousSteps.slice(0, 6)
+      autonomousSteps = []
+      autonomousGoal = ''
+      autonomousPlanMode = 'experiment'
+      setState('idle', { experimentStepCompleted: true, force: true })
+      lastAiDecisionAt = Date.now()
+      emit('ai_decision_request', {
+        reason: 'experiment_step_completed',
+        completedGoal,
+        completedStep: step,
+        actionResult: result,
+        unexecutedProposal: proposedRemainder,
+        observation: status()
+      })
     } else if (autonomousSteps.length === 0) {
       const completedGoal = autonomousGoal
       autonomousGoal = ''
+      autonomousPlanMode = 'experiment'
       setState('idle', { planCompleted: true, force: true })
       emit('autonomous_plan_completed', { goal: completedGoal, steps: autonomousStepIndex })
       lastAiDecisionAt = Date.now()
@@ -277,6 +352,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
     state = 'connecting'
     displayName = String(config.displayName || '').trim()
+    experienceMemory = createExperienceMemory(config.experienceFile)
     bot = mineflayer.createBot({
       host: String(config.host).trim(),
       port: Number(config.port || 25565),
@@ -322,10 +398,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       bot.pathfinder.setMovements(movements)
       // Mindcraft-inspired always-on reflexes run on physics ticks and never wait for the LLM.
       installMindcraftReflexes(bot, { onEvent: event => emit(event.type, event) })
-      if (combatMovementController) combatMovementController.stop()
-      combatMovementController = combatMovement.installCombatMovement(bot, {
-        onEvent: event => emit(event.type, event)
-      })
       bot.pvp.movements = movements
       bot.collectBlock.movements = movements
       explorationOrigin = {
@@ -417,10 +489,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.on('kicked', reason => emit('kicked', { reason: String(reason).slice(0, 300) }))
     bot.on('error', error => emit('error', { message: String(error && error.message || error).slice(0, 300) }))
     bot.on('end', reason => {
-      if (combatMovementController) {
-        combatMovementController.stop()
-        combatMovementController = null
-      }
       stopLoop()
       if (stuckMonitor) {
         stuckMonitor.stop()
@@ -745,63 +813,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       physicsEnabled: current.physicsEnabled !== false
     }
 
-    // A confirmed attacker must not wait for a model round-trip before the bot
-    // defends itself. Keep this local fallback deliberately conservative; the
-    // model still receives the knockback observation and can choose what follows.
-    if (attackerVisible && attacker.isValid !== false && Number.isFinite(attackerDistance) && attackerDistance <= 12) {
-      const criticalHealth = Number.isFinite(current.health) && current.health <= 8
-      const unsafeCreeper = attacker.name === 'creeper' && attackerDistance <= 8
-      if (criticalHealth || unsafeCreeper) {
-        emit('retaliation_deferred_for_safety', {
-          target: attacker.name,
-          distance: attackerDistance,
-          health: current.health,
-          reason: criticalHealth ? 'critical_health' : 'creeper_close_range'
-        })
-        await retreatFrom(attacker)
-      } else {
-        try {
-          await cancelMining()
-          await agentTools.equipBestMeleeWeapon(current)
-          if (bot === current && current.entity && attacker.isValid !== false &&
-              current.entities && current.entities[attacker.id] === attacker) {
-            const attackOperation = current.pvp.attack(attacker)
-            setState('defending', {
-              target: attacker.name,
-              distance: attackerDistance,
-              confirmedRetaliation: true,
-              force: true
-            })
-            emit('retaliation_started', {
-              target: attacker.name,
-              distance: attackerDistance,
-              weapon: current.heldItem ? current.heldItem.name : null,
-              sourceVerified: true
-            })
-            Promise.resolve(attackOperation).catch(error => {
-              emit('retaliation_failed', {
-                target: attacker.name,
-                message: String(error && error.message || error).slice(0, 180)
-              })
-            })
-          } else {
-            emit('retaliation_skipped', { target: attacker.name, reason: 'attacker_no_longer_visible' })
-          }
-        } catch (error) {
-          emit('retaliation_failed', {
-            target: attacker.name,
-            message: String(error && error.message || error).slice(0, 180)
-          })
-        }
-      }
-    } else {
-      emit('retaliation_skipped', {
-        target: attacker.name,
-        distance: attackerDistance,
-        attackerVisible,
-        reason: attackerVisible ? 'attacker_out_of_range' : 'attacker_not_visible'
-      })
-    }
+    // Do not decide attack versus retreat locally. Keep the verified hit and
+    // measured knockback as evidence; the autonomous planner chooses the response.
+    emit('retaliation_observed', {
+      target: assessment.attacker,
+      distance: attackerDistance,
+      attackerVisible,
+      health: current.health,
+      sourceVerified: true
+    })
 
     lastAiDecisionAt = Date.now()
     emit('knockback_assessed', lastKnockback)
@@ -1027,7 +1047,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const before = policy.countWoodItems(bot.inventory.items())
     mining = true; setState('chopping_tree', { base: pendingWoodTree.base, remainingLogs: blocks.length, collected: woodCollectedThisMission, target })
     let failure = null
-    try { const result = await treeSkills.collectNaturalLogsFromGround(bot, blocks.map(block => block.position), { movements: pathfinderMovements }); if (result.skippedUpperLogs > 0) emit('tree_upper_logs_left_ground_safe', { base: pendingWoodTree.base, skippedUpperLogs: result.skippedUpperLogs }); } catch (error) { failure = String(error && error.message || error).slice(0, 180) } finally { mining = false }
+    try { await bot.collectBlock.collect(blocks); } catch (error) { failure = String(error && error.message || error).slice(0, 180) } finally { mining = false }
     const gained = Math.max(0, policy.countWoodItems(bot.inventory.items()) - before)
     woodCollectedThisMission += gained
     const remaining = pendingWoodTree.positions.filter(pos => { const block = bot.blockAt(pos); return block && treeSkills.isNaturalLogName(block.name) })
@@ -1249,56 +1269,47 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (!currentThreat) {
         urgentReplanReasons.delete('nearby_hostile_mob')
         urgentReplanReasons.delete('retreat_from_threat')
-      }
-      const awaitingCombatChoice = Date.now() < combatDecisionPendingUntil || Date.now() < combatPlanUntil
-      if (!awaitingCombatChoice && currentThreat) {
-        if (await defend()) return
+      } else if (Date.now() >= combatPlanUntil && !urgentReplanReasons.has('nearby_hostile_mob')) {
+        requestUrgentReplan('nearby_hostile_mob')
+        return
       }
 
-      // Survival overrides a manual PvP order when health/food becomes critical.
+      // Danger changes priorities, but the model chooses the response instead of
+      // an unconditional local attack, food action or saved-home retreat.
       if (Number.isFinite(bot.health) && bot.health <= 8) {
-        if (home) {
-          if (autonomousStepBusy) {
-            requestUrgentReplan('critical_health')
-            return
-          }
-          if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('critical_health')
-          await cancelMining()
-          await stopCombat()
-          const { GoalNear } = require('mineflayer-pathfinder').goals
-          bot.pathfinder.setGoal(new GoalNear(home.x, home.y, home.z, 2))
-          setState('returning_home_low_health', { home })
-        } else {
-          setState('low_health_no_home')
-          emitThrottled('low_health_no_home', { health: bot.health })
-          requestUrgentReplan('critical_health_no_home')
-          // Without a saved home there is no safe hard-coded destination.
-          // Let the model's survival plan run instead of returning before actions.
-          if (autonomousStepBusy) return
-          if (autonomousSteps.length > 0 && !autonomousPaused) await runAutonomousStep()
-        }
+        setState('low_health_decision_pending', { health: bot.health })
+        if (!urgentReplanReasons.has('critical_health')) requestUrgentReplan('critical_health')
         return
       }
       if (Number.isFinite(bot.food) && bot.food <= 12) {
-        const hasFood = bot.inventory.items().some(item => policy.FOOD_ITEMS.has(item.name))
-        if (hasFood) {
-          if (autonomousStepBusy) {
-            requestUrgentReplan('food_critical')
-            return
-          }
-          if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('food_critical')
-          await eatFood()
-        } else {
-          setState('needs_food')
-          emitThrottled('food_missing', { food: bot.food })
-          requestUrgentReplan('food_critical_no_food_in_inventory')
-          // No food in inventory means the AI must be allowed to hunt, fish,
-          // forage, or choose another real survival action.
-          if (autonomousStepBusy) return
-          if (autonomousSteps.length > 0 && !autonomousPaused) await runAutonomousStep()
-        }
+        setState('needs_food_decision', { food: bot.food })
+        if (!urgentReplanReasons.has('food_critical')) requestUrgentReplan('food_critical')
         return
       }
+      if (Date.now() < combatDecisionPendingUntil) {
+        setState('combat_decision_pending', { target: lastKnockback ? lastKnockback.attacker : null })
+        return
+      }
+
+      // Player PvP remains an explicit SYN-authorized order. The PVP plugin is
+      // only the low-level executor; tactical movement is no longer forced here.
+      if (manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)) {
+        const entry = Object.entries(bot.players).find(([name]) => name.toLowerCase() === manualPvpTarget.toLowerCase())
+        const player = entry && entry[1]
+        if (player && player.entity) {
+          if (bot.pvp.target !== player.entity) {
+            await cancelMining()
+            await bot.pvp.attack(player.entity)
+          }
+          setState('pvp_engaged', { target: entry[0] })
+          return
+        }
+        if (bot.pvp.target && bot.pvp.target.type === 'player') await stopCombat()
+        emitThrottled('pvp_target_not_visible', { player: manualPvpTarget })
+      } else if (bot.pvp.target && bot.pvp.target.type !== 'player') {
+        await stopCombat()
+      }
+
       if (['mine', 'hunt', 'gather_wood'].includes(mission.type) && bot.inventory.emptySlotCount() <= 1) {
         if (home) {
           await storeInventoryAtHome()
@@ -1431,7 +1442,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (!isCurrentRequest()) return discardStaleResponse()
     let plan = validatePlannerResponse(raw)
     if (plan.action === 'plan') {
-      const nextPlan = { goal: plan.goal, steps: plan.steps }
+      const nextPlan = { mode: plan.mode, goal: plan.goal, steps: plan.steps }
       if (autonomousStepBusy) {
         // Keep proximity auto-defence from overriding the model's combat choice
         // while the interrupted action is still unwinding and the new plan waits.
@@ -1538,6 +1549,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       home: home ? { ...home } : null,
       autonomous: {
         goal: autonomousGoal || null,
+        mode: autonomousPlanMode,
         paused: autonomousPaused,
         stepBusy: autonomousStepBusy,
         remainingSteps: autonomousSteps.length,
@@ -1583,8 +1595,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       } : { target: null, attempts: explorationIndex }
     }
     const retrievedCombatKnowledge = combatKnowledge.retrieveCombatKnowledge(snapshot)
-    // Put the compact knowledge block first so Android's bounded planner prompt cannot truncate it.
-    return { combatKnowledge: retrievedCombatKnowledge, ...snapshot }
+    const learning = experienceMemory.context(autonomousGoal, 6)
+    // Knowledge is reference material; observed attempts are supplied separately as experience.
+    return { combatKnowledge: retrievedCombatKnowledge, learning, ...snapshot }
   }
   return { applyPlannerResponse, attackPlayer, beginPlannerRequest, connect, disconnect, sendChat, setDisplayName, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
 }
