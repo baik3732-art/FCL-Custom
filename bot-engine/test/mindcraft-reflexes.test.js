@@ -65,7 +65,7 @@ test('reflex layer releases its controls after leaving a hollow block', () => {
 test('damage reflex equips an available shield and briefly blocks a hostile hit', async () => {
   const bot = makeBot()
   const shield = { name: 'shield', type: 442, count: 1 }
-  bot.inventory = { items: () => [shield], slots: [] }
+  bot.inventory = { items: () => [shield], slots: Array(46).fill(null) }
   bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
   bot.equip = async (item, slot) => { bot.inventory.slots[45] = item; bot.equipped = { item, slot } }
   bot.lookAt = async target => { bot.lookedAt = target }
