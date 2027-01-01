@@ -549,7 +549,16 @@ async function attackMob (bot, step, signal) {
   if (!target) throw new Error('No matching mob is currently visible: ' + targetName)
   if (targetName === 'creeper' && target.distance <= 8) throw new Error('A creeper is too close for a melee approach; retreat first.')
   await equipBestMeleeWeapon(bot)
-  const startOperation = bot.pvp.attack(target.entity)
+  const startOperation = Promise.resolve(bot.pvp.attack(target.entity)).then(value => {
+    // PVP.attack() may be waiting for a previous target to stop. If this
+    // action was cancelled during that wait, do not let its late completion
+    // install a new pursuit after the planner has already moved on.
+    if (signal && signal.aborted) {
+      try { bot.pvp.forceStop() } catch (_) {}
+      throw new Error('Action cancelled.')
+    }
+    return value
+  })
   await bounded(startOperation, 10000, cancelAndWait(startOperation, () => {
     try { bot.pvp.forceStop() } catch (_) {}
     try { bot.pathfinder.setGoal(null) } catch (_) {}
