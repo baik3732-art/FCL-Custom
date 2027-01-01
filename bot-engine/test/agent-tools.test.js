@@ -292,3 +292,30 @@ test('collect skips an unreachable first block and continues to the next target'
   assert.deepEqual(attempts, [4, 6, 4])
   assert.equal(retry.collectedBlocks, 1)
 })
+
+
+test('collect accepts an adjacent log block one block away from the bot', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+  }
+  const target = { name: 'oak_log', diggable: true, position: new Position(1, 64, 0) }
+  const inventory = []
+  const bot = {
+    entity: { position: new Position(0, 64, 0) },
+    registry: { blocksByName: { oak_log: { id: 17 } } },
+    findBlocks: () => [target.position],
+    blockAt: () => target,
+    inventory: { items: () => inventory },
+    collectBlock: {
+      collect: async () => { inventory.push({ name: 'oak_log', count: 1 }) },
+      cancelTask: async () => {}
+    },
+    pathfinder: { setGoal: () => {} }
+  }
+  const result = await executeAgentStep(bot, {
+    tool: 'collect', blocks: ['oak_log'], count: 1, radius: 8
+  })
+  assert.equal(result.collectedBlocks, 1)
+  assert.equal(result.inventoryDelta, 1)
+})
