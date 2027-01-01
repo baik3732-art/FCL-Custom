@@ -56,3 +56,12 @@ No third-party project is copied as a complete application. SYN retains its own 
 - License: MIT.
 - Reuse/adaptation: SYN implements its own timing-solver object against the public `meleeAttackRate.getTicks(bot)` hook and uses the published weapon attack-speed/cooldown concepts to schedule a jump before a full-cooldown attack. SYN does not copy the upstream PVP class or timing-solver source. The separate controller adds bounded left/right strafe bursts and skips critical jumps in unsafe movement states.
 - Validation note: a locally estimated falling window is not proof of a server-registered critical hit. Timing, entity physics, latency, terrain and anti-cheat compatibility require real Java 26.1 server testing.
+
+
+## MineDojo Voyager — learned Minecraft skill references
+
+- Repository: https://github.com/MineDojo/Voyager
+- Source ref: `main`, checkpoint directories `skill_library/trial1` and `skill_library/trial2`.
+- License: MIT; copyright notice retained in `licenses/Voyager-MIT-LICENSE.txt` and in the imported skill-library metadata.
+- Reuse/adaptation: SYN bundles a curated set of 15 skill descriptions and condensed JavaScript-style examples covering wood gathering, crafting progression, mining, cave exploration, food and hostile-mob encounters. The planner retrieves up to three relevant examples locally and adapts them to SYN's validated native actions.
+- Important limits: this is a small curated subset, not the full Voyager checkpoint or raw gameplay replay archive. The examples are reference-only and are not executed; Voyager helper APIs, world-version assumptions and task sequences are not directly compatible with SYN's Android runtime. Live Minecraft observations and verified executor results take precedence.
