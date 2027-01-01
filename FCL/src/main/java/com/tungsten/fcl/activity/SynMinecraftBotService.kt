@@ -385,7 +385,11 @@ class SynMinecraftBotService : Service() {
         urgentCombatDecision: Boolean = false
     ) {
         if (!plannerRequestActive.compareAndSet(false, true)) {
-            plannerRequestPending.set(true)
+            // Coalesce user/urgent events, but do not turn periodic idle reviews
+            // into an endless retry chain while a provider is throttling us.
+            if (urgentCombatDecision || player != "SYN自主决策") {
+                plannerRequestPending.set(true)
+            }
             return
         }
         scope.launch {
