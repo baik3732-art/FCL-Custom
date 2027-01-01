@@ -1289,6 +1289,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         return
       }
 
+      // The current model tool owns movement/combat control until it returns.
+      // A nearby mob alone must not trigger a second planner request or cause
+      // the supervisor's cleanup path to stop the PVP pursuit. Confirmed damage
+      // still preempts the action above through observeConfirmedDamageSource().
+      if (nativeToolRunActive) return
+
       const currentThreat = nearestHostile()
       if (!currentThreat) {
         urgentReplanReasons.delete('nearby_hostile_mob')
@@ -1322,10 +1328,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       } else if (bot.pvp.target && bot.pvp.target.type !== 'player') {
         await stopCombat()
       }
-
-      // Keep the current model/tool round serialized: do not run a second
-      // autonomous mission or periodic review while tool results are in flight.
-      if (nativeToolRunActive) return
 
       if (['mine', 'hunt', 'gather_wood'].includes(mission.type) && bot.inventory.emptySlotCount() <= 1) {
         if (home) {
