@@ -123,6 +123,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         .filter(entity => entity && entity !== current.entity && entity.position)
         .map(entity => ({
           name: String(entity.name || entity.username || entity.type || 'unknown'),
+          type: String(entity.type || 'unknown'),
+          kind: entity.kind == null ? null : String(entity.kind),
           distance: Number(entity.position.distanceTo(position).toFixed(1)),
           position: {
             x: Math.floor(entity.position.x),
