@@ -80,7 +80,7 @@ function createFixture (engine) {
 
   // Put one harvestable log a few blocks from the actual spawn position.
   const log = {
-    x: Math.floor(position.x) + 3,
+    x: Math.floor(position.x) + 2,
     y: Math.floor(position.y),
     z: Math.floor(position.z) + 2
   }
@@ -146,8 +146,8 @@ function repositionResourceFixturesNearBot (engine, fixture) {
     if (previous) rcon('setblock', previous.x, previous.y, previous.z, 'air')
   }
   fixture.log = base
-  fixture.ironOre = { x: base.x + 3, y: base.y, z: base.z }
-  fixture.coalOre = { x: base.x + 4, y: base.y, z: base.z }
+  fixture.ironOre = { x: base.x + 1, y: base.y, z: base.z }
+  fixture.coalOre = { x: base.x + 2, y: base.y, z: base.z }
   rcon('setblock', fixture.log.x, fixture.log.y, fixture.log.z, 'oak_log')
   rcon('setblock', fixture.ironOre.x, fixture.ironOre.y, fixture.ironOre.z, 'iron_ore')
   rcon('setblock', fixture.coalOre.x, fixture.coalOre.y, fixture.coalOre.z, 'coal_ore')
@@ -302,7 +302,9 @@ async function runMockDecisions (engine) {
     }
 
     const result = await runNativeTool(engine, requestId++, call.name, call.args, call.goal)
-    executions.push({ name: call.name, status: result.status, result: result.result || null })
+    const execution = { name: call.name, status: result.status, result: result.result || null, error: result.error || null }
+    executions.push(execution)
+    process.stdout.write(JSON.stringify({ mockDecisionTurn: turn + 1, ...execution }) + '\\n')
   }
 
   return executions
@@ -1276,14 +1278,28 @@ async function main () {
       // Keep the live-model trial focused on tree harvesting followed directly
       // by multi-mob combat, so unrelated API turns cannot mask combat behavior.
       executions = await runMockDecisions(engine)
-      await waitUntil(() => {
-        const status = engine.status()
-        return itemCount(status, 'oak_planks') >= 4 &&
-          itemCount(status, 'oak_log') === 0 &&
-          itemCount(status, 'raw_iron') >= 1 &&
-          itemCount(status, 'coal') >= 1 &&
-          !status.nearbyEntities.some(entity => entity.name === 'zombie')
-      }, 'verified wood collection, ore mining, crafting and zombie defeat', 60000)
+      try {
+        await waitUntil(() => {
+          const status = engine.status()
+          return itemCount(status, 'oak_planks') >= 4 &&
+            itemCount(status, 'oak_log') === 0 &&
+            itemCount(status, 'raw_iron') >= 1 &&
+            itemCount(status, 'coal') >= 1 &&
+            !status.nearbyEntities.some(entity => entity.name === 'zombie')
+        }, 'verified wood collection, ore mining, crafting and zombie defeat', 60000)
+      } catch (error) {
+        process.stdout.write(JSON.stringify({
+          resourceBenchmarkDebug: {
+            executions,
+            inventory: engine.status().inventory,
+            nearbyBlocks: engine.status().nearbyBlocks,
+            nearbyEntities: engine.status().nearbyEntities,
+            position: engine.status().position,
+            fixture
+          }
+        }) + '\\n')
+        throw error
+      }
     }
 
     const finalStatus = engine.status()
