@@ -284,7 +284,8 @@ class SynMinecraftBotService : Service() {
                 requestAiPlanner(
                     "SYN自主决策",
                     "你现在需要作为独立 Minecraft 玩家继续自主发展。触发原因：$reason。$feedback 请基于真实状态决定当前最值得做的目标，返回 action=plan 和一组连贯动作；不要套用固定开局，不要默认一定砍树或挖矿。完成当前目标后还要根据新状态继续规划。最新观察：${observation.toString().take(9000)}。",
-                    config
+                    config,
+                    urgentCombatDecision = reason == "knockback_decision"
                 )
             }
             "nickname_proposed" -> handleNodeNickname(event)
@@ -363,7 +364,8 @@ class SynMinecraftBotService : Service() {
     private fun requestAiPlanner(
         player: String,
         prompt: String,
-        config: SynMinecraftBotPolicy.ConnectionConfig
+        config: SynMinecraftBotPolicy.ConnectionConfig,
+        urgentCombatDecision: Boolean = false
     ) {
         scope.launch {
             val node = nodeClient ?: return@launch
@@ -375,12 +377,22 @@ class SynMinecraftBotService : Service() {
                 return@launch
             }
             if (!acquirePersistentRequestBudget(System.currentTimeMillis())) {
-                if (player != "SYN自主决策") {
-                    nodeRequestChat("$player，AI 暂时需要休息一下，请稍后再叫我。")
+                // A knockback decision is time-sensitive. Retry once after the normal
+                // cooldown; the hourly request cap still remains enforced.
+                if (urgentCombatDecision) {
+                    delay(AI_REQUEST_COOLDOWN_MS)
+                    if (!acquirePersistentRequestBudget(System.currentTimeMillis())) {
+                        updateNotification("AI 战斗决策仍受调用频率保护，机器人暂时保持停止追击。")
+                        return@launch
+                    }
                 } else {
-                    updateNotification("AI 决策请求达到当前频率保护，机器人保持安全状态。")
+                    if (player != "SYN自主决策") {
+                        nodeRequestChat("$player，AI 暂时需要休息一下，请稍后再叫我。")
+                    } else {
+                        updateNotification("AI 决策请求达到当前频率保护，机器人保持安全状态。")
+                    }
+                    return@launch
                 }
-                return@launch
             }
 
             val status = runCatching { node.request("status") }.getOrDefault(JSONObject())
