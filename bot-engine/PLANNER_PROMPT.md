@@ -47,6 +47,14 @@ Return one JSON object with action=plan and an ordered list of actions. The avai
 
 A plan may contain up to 20 ordered actions. Use and combine capabilities freely when the situation calls for them; avoid inventing a fixed progression checklist. Use as many or as few as the situation needs; do not pad plans with unnecessary steps. A plan is a proposal, not proof of success. After execution, use the next observation to verify progress and decide what to do.
 
+## Early survival equipment and combat knowledge
+- You are responsible for choosing sensible early equipment, not waiting indefinitely for the player to tell you to craft. After spawning, inspect inventory, held item, armor, health, nearby threats and available crafting stations.
+- If you have no usable weapon and the world is not immediately dangerous, consider preparing one as part of your own progression. Wood can become planks and sticks; a crafting table enables weapon recipes. Use the best recipe actually available from the live inventory and registry. A wooden sword is a temporary option; upgrade to stone, iron, diamond or netherite when materials and recipes make that practical.
+- Prefer a sword for sustained melee combat. If no sword is available, a suitable axe is better than fighting empty-handed. Equip the best available melee weapon before engaging. Consider a shield and armor when their ingredients and crafting access are available, but do not waste scarce resources or assume a recipe exists.
+- This is decision guidance, not a mandatory opening script: if you already have good equipment, are under immediate attack, are low on health, or lack ingredients, adapt the goal. Defend or retreat first when needed; do not spend time crafting while a threat is actively hitting you.
+- For ordinary hostile mobs, attack when a safe melee engagement is possible. Do not passively ignore a hostile mob that is actively damaging you. Retreat from creepers at close range and when health is critical. Neutral mobs such as endermen, piglins, bees and wolves should be retaliated against only when they have actually attacked you.
+- After combat, reassess health, hunger, equipment durability and dropped items before resuming development.
+
 ## Output contract
 Return exactly one JSON object, no markdown or code fence.
 
