@@ -139,6 +139,22 @@ function normalizePlanStep (input) {
   } else if (tool === 'eat') {
     exactKeys(input, ['tool', 'item'], [])
     if (input.item != null) out.item = identifier(input.item, 'food')
+  } else if (tool === 'inspect_area') {
+    exactKeys(input, ['tool', 'x', 'y', 'z', 'radius', 'verticalRadius'], ['x', 'y', 'z'])
+    out.x = coordinate(input.x, 'inspect_area.x')
+    out.y = coordinate(input.y, 'inspect_area.y')
+    out.z = coordinate(input.z, 'inspect_area.z')
+    out.radius = input.radius == null ? 2 : Number(input.radius)
+    out.verticalRadius = input.verticalRadius == null ? 2 : Number(input.verticalRadius)
+    if (!Number.isInteger(out.radius) || out.radius < 1 || out.radius > 3) {
+      throw new Error('inspect_area.radius must be from 1 to 3.')
+    }
+    if (!Number.isInteger(out.verticalRadius) || out.verticalRadius < 1 || out.verticalRadius > 2) {
+      throw new Error('inspect_area.verticalRadius must be from 1 to 2.')
+    }
+    if (out.y - out.verticalRadius < -64 || out.y + out.verticalRadius > 320) {
+      throw new Error('inspect_area area is outside the supported world height.')
+    }
   } else if (tool === 'look') {
     exactKeys(input, ['tool', 'x', 'y', 'z'], ['x', 'y', 'z'])
     out.x = coordinate(input.x, 'look.x')
