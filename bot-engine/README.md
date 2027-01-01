@@ -97,3 +97,14 @@ SYN now applies the MIT Mindcraft Pathfinder 2.4.5 recovery patch during CI pack
 Long trips no longer fail merely because they exceed one flat 90-second action window. The navigation helper scales the deadline with distance, watches actual distance progress, refreshes the current goal once after a prolonged stall, and fails with a concrete reason only after recovery makes no progress. The collection executor works target-by-target so an unreachable log is skipped rather than blocking the entire collection request. The global Pathfinder profile enables sprint, parkour and door use but keeps terrain digging disabled by default; only an individual model-selected action can opt into digging.
 
 These changes still require play testing on an authorized Java 26.1 server and the target Android device.
+
+## Real Minecraft world validation
+
+The previous Node test suite covers mocked engine and policy behavior. It does not, by itself, prove that a bot can act successfully in a live Minecraft world. The separate world harness uses the production Mineflayer engine against an isolated Minecraft Java 26.1 server:
+
+- `npm run test:world` uses a deterministic decision double but executes the real SYN Mineflayer tools. It seeds a nearby oak log and a stationary zombie, then verifies collection, crafting and combat against the actual world/inventory state.
+- `npm run test:world:api` uses the same world but asks a configured OpenAI-compatible Chat Completions API to select native Minecraft tools. Set `SYN_API_BASE_URL`, `SYN_API_MODEL` and `SYN_API_KEY` in the environment first. The base URL may include `/v1`; the harness appends `/chat/completions` unless that path is already present.
+- GitHub Actions workflow `.github/workflows/syn-minecraft-world-test.yml` provisions a disposable vanilla Java 26.1 server and runs the no-key test on pull requests. The real-API test is an explicit manual workflow option and reads its values only from repository Actions secrets with the same names.
+
+The deterministic test validates the SYN executor and world-state feedback, not model intelligence. The optional API test validates the model/provider's Chat Completions tool-call path; it does not validate the Android service bridge, Responses API, Android background execution, or long-session stability. Keep the PR in Draft until the workflow and then an Android 15 device/server session have been checked.
+
