@@ -307,6 +307,18 @@ async function runLiveApiDecisions (engine) {
 }
 
 
+
+function countServerZombies () {
+  try { rcon('scoreboard', 'objectives', 'add', 'syn_zombie_count', 'dummy') } catch (_) {}
+  rcon('scoreboard', 'players', 'set', '#syn_zombie_total', 'syn_zombie_count', '0')
+  rcon('execute', 'as', '@e[type=minecraft:zombie]', 'run',
+    'scoreboard', 'players', 'add', '#syn_zombie_total', 'syn_zombie_count', '1')
+  const output = rcon('scoreboard', 'players', 'get', '#syn_zombie_total', 'syn_zombie_count')
+  const match = output.match(/has\\s+(-?\\d+)/i)
+  if (!match) throw new Error('Unable to read server-wide zombie count: ' + output)
+  return Number(match[1])
+}
+
 async function runLiveApiCombatDecisions (engine, events = []) {
   const allowedNames = new Set([
     'attack_mob',
@@ -342,6 +354,8 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   rcon('give', USERNAME, 'minecraft:shield', '1')
   rcon('give', USERNAME, 'minecraft:iron_chestplate', '1')
   rcon('give', USERNAME, 'minecraft:iron_leggings', '1')
+  rcon('give', USERNAME, 'minecraft:iron_helmet', '1')
+  rcon('give', USERNAME, 'minecraft:iron_boots', '1')
   rcon('give', USERNAME, 'minecraft:cooked_beef', '8')
 
   const origin = startingStatus.position
@@ -355,7 +369,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
     rcon('summon', 'minecraft:zombie', spawn.x, spawn.y, spawn.z, '{PersistenceRequired:1b}')
   }
   await waitUntil(
-    () => countNearbyZombies(engine) >= spawns.length,
+    () => countServerZombies() >= spawns.length && engine.status().nearbyEntities.some(entity => entity.name === 'zombie'),
     'three active zombies for the model-driven hard-difficulty fight',
     15000
   )
@@ -368,7 +382,8 @@ async function runLiveApiCombatDecisions (engine, events = []) {
         'You are the decision-making agent controlling a Minecraft Java 26.1 survival bot.',
         'Your objective is to survive and defeat all three active zombies on hard difficulty.',
         'You have an iron sword, shield, iron chestplate, iron leggings and cooked beef available in inventory; they are not necessarily equipped.',
-        'You decide the tactics from the current authoritative observation. You may equip armor or the shield, eat when useful, attack a selected mob type, reposition, inspect, or retreat.',
+        'You decide tactics from the current authoritative observation. Equip armor and consider the shield in the off-hand before sustained melee; eat food when health is falling, and use_item can activate the shield for a bounded interval.',
+        'Do not run blindly out of range: the observation includes a server-wide zombie count. A zombie outside the nearby entity list is still alive until the server count reaches zero.',
         'Use only the supplied native Minecraft tools. Never issue server commands, never target players, and never claim an action succeeded without its tool result.',
         'Make exactly one tool call per model response. After every result, inspect the new health, food, inventory, position and nearby-entity observation before choosing again.',
         'Do not follow a fixed sequence. Adapt to incoming damage, enemy count, distance, equipment and the result of the previous action.',
@@ -377,7 +392,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
     },
     {
       role: 'user',
-      content: 'Begin the live combat decision test now. Current authoritative observation: ' + JSON.stringify(before)
+      content: 'Begin the live combat decision test now. Current authoritative observation: ' + JSON.stringify({ ...before, serverZombieCount: countServerZombies() })
     }
   ]
 
@@ -417,7 +432,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   let modelTurns = 0
   try {
     for (let turn = 1; turn <= 8 &&
-      countNearbyZombies(engine) > 0 &&
+      countServerZombies() > 0 &&
       Number(engine.status().health) > 0 &&
       Date.now() - startedAt < 300000; turn++) {
       const requestId = 100 + turn
@@ -486,7 +501,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
           elapsedMs: Date.now() - actionStartedAt,
           healthAfter: statusAfter.health,
           foodAfter: statusAfter.food,
-          zombiesAfter: statusAfter.nearbyEntities.filter(entity => entity.name === 'zombie').length,
+          zombiesAfter: countServerZombies(),
           positionAfter: statusAfter.position
         })
         messages.push({
@@ -500,7 +515,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
       const observation = engine.status()
       messages.push({
         role: 'user',
-        content: 'Updated authoritative observation after that single action: ' + JSON.stringify(observation)
+        content: 'Updated authoritative observation after that single action: ' + JSON.stringify({ ...observation, serverZombieCount: countServerZombies() })
       })
     }
   } finally {
@@ -515,8 +530,9 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   const damagePacketsBefore = Number((before.combatNetwork || {}).damageEventCount || 0)
   const damagePacketsAfter = Number((after.combatNetwork || {}).damageEventCount || 0)
   const incomingEvents = events.filter(event => event.type === 'damage_packet_received' && event.at >= startedAt)
-  const remaining = countNearbyZombies(engine)
-  const alive = Number(after.health) > 0
+  const remaining = countServerZombies()
+  const diedDuringFight = minimumHealth <= 0
+  const alive = Number(after.health) > 0 && !diedDuringFight
   const defeatedAll = remaining === 0
   const techniquesObserved = {
     advance: controlTicks.forward > 0,
@@ -544,6 +560,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
     incomingDamagePackets: Math.max(0, damagePacketsAfter - damagePacketsBefore),
     incomingDamageSources: incomingEvents.map(event => event.sourceName || 'unknown'),
     enemiesRemaining: remaining,
+    diedDuringFight,
     pathLengthBlocks: Number(pathLength.toFixed(2)),
     controlSamples: Object.entries(controlTicks)
       .filter(([, count]) => count > 0)
