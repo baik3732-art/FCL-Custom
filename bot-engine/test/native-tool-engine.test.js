@@ -2,6 +2,8 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
 const { createMinecraftBotEngine } = require('../src/engine')
 
 test('native tool runs are serialized and expose their active request in status', () => {
@@ -34,4 +36,24 @@ test('native tool execution rejects unknown or unauthorized functions before wor
     engine.executeNativeTool('attack_player', { target: 'Player123' }, 9),
     /not found or disabled/i
   )
+})
+
+test('supervisor does not preempt an active model tool for proximity-only threats', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'engine.js'), 'utf8')
+  const start = source.indexOf('async function supervise () {')
+  const end = source.indexOf('\n  async function disconnect', start)
+  assert.ok(start >= 0 && end > start, 'supervisor implementation should be present')
+  const supervisor = source.slice(start, end)
+
+  const damageCheck = supervisor.indexOf('observeConfirmedDamageSource()')
+  const activeToolGuard = supervisor.indexOf('if (nativeToolRunActive) return')
+  const proximityThreatCheck = supervisor.indexOf('const currentThreat = nearestHostile()')
+  const pvpCleanup = supervisor.indexOf('await stopCombat()', supervisor.indexOf('else if (bot.pvp.target'))
+
+  assert.ok(damageCheck >= 0 && damageCheck < activeToolGuard,
+    'confirmed damage must still be handled before yielding to the active tool')
+  assert.ok(activeToolGuard > 0 && activeToolGuard < proximityThreatCheck,
+    'the active tool guard must run before proximity-only replanning')
+  assert.ok(activeToolGuard < pvpCleanup,
+    'the active tool guard must run before supervisor PVP cleanup can stop the chosen target')
 })
