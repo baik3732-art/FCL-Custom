@@ -429,7 +429,7 @@ class SynMinecraftBotService : Service() {
             }
             val context = JSONObject()
                 .put("player", player.take(48))
-                .put("message", prompt.take(500))
+                .put("message", prompt.take(16_000)) // Preserve bounded spatial scan results and action feedback for the next experiment.
                 .put("bot_status", status)
                 .put("recent_chat", compactHistory)
                 .put("display_name", currentDisplayName())
