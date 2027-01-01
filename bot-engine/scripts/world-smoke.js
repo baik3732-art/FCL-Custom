@@ -9,6 +9,9 @@ const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const dns = require('node:dns')
+
+dns.setDefaultResultOrder('ipv4first')
 const { createMinecraftBotEngine } = require('../src/engine')
 
 const SERVER_CONTAINER = process.env.MC_SERVER_CONTAINER || 'syn-minecraft-world'
