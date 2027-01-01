@@ -101,7 +101,8 @@ function installCombatMovement (bot, { onEvent = () => {} } = {}) {
     const target = currentBot.pvp && currentBot.pvp.target
     const distance = distanceToTarget(currentBot, target)
     const attackRange = Number(currentBot.pvp.attackRange) || 3
-    if (!target || target.name === 'creeper' || distance > attackRange || !canJumpCrit(currentBot)) {
+    if (!target || target.name === 'creeper' || distance > attackRange ||
+        cooldown <= CRIT_FALL_WINDOW_TICKS || !canJumpCrit(currentBot)) {
       critPlan = null
       return
     }
