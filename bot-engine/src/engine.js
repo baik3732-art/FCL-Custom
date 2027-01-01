@@ -49,6 +49,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let lastHuntScan = 0
   let lastScaffoldingGatherAt = 0
   let lastAiDecisionAt = 0
+  let latestPlannerRequestId = 0
   let lastWoodScan = 0
   let woodCollectedThisMission = 0
   let pendingWoodTree = null
@@ -245,17 +246,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   function requestUrgentReplan (reason) {
     if (!bot || !bot.entity || autonomousPaused) return false
     const now = Date.now()
-    const shouldRequest = now - lastAiDecisionAt >= 5000
     autonomousSteps = []
     autonomousGoal = ''
     pendingAutonomousPlan = null
     if (autonomousStepBusy) interruptAutonomousAction()
-    if (!shouldRequest) {
-      // Align the next idle review with the API's five-second cooldown rather
-      // than leaving the bot idle for another full watchdog interval.
-      lastAiDecisionAt = now - AI_DECISION_INTERVAL_MS + 5000
-      return false
-    }
     lastAiDecisionAt = now
     emit('ai_decision_request', { reason, observation: status() })
     return true
@@ -1346,11 +1340,40 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     emit('state', { state, mission: 'idle' })
   }
 
+  function beginPlannerRequest (requestId) {
+    const id = Number(requestId)
+    if (!Number.isSafeInteger(id) || id < 1) {
+      throw new Error('Planner request ID must be a positive safe integer.')
+    }
+    if (id > latestPlannerRequestId) latestPlannerRequestId = id
+    const accepted = id === latestPlannerRequestId
+    emit('planner_request_registered', {
+      requestId: id,
+      latestRequestId: latestPlannerRequestId,
+      accepted
+    })
+    return { accepted, latestRequestId: latestPlannerRequestId }
+  }
+
   function validatePlannerResponse (raw) {
     return require('./planner').parsePlannerResponse(raw)
   }
 
-  async function applyPlannerResponse (raw) {
+  async function applyPlannerResponse (raw, requestId = null) {
+    if (requestId !== null && requestId !== undefined) {
+      const id = Number(requestId)
+      if (!Number.isSafeInteger(id) || id < 1) {
+        throw new Error('Planner response ID must be a positive safe integer.')
+      }
+      if (id !== latestPlannerRequestId) {
+        emit('planner_response_discarded', {
+          requestId: id,
+          latestRequestId: latestPlannerRequestId,
+          reason: 'stale_planner_response'
+        })
+        return { action: 'stale', applied: false, latestRequestId: latestPlannerRequestId }
+      }
+    }
     let plan = validatePlannerResponse(raw)
     if (plan.action === 'plan') {
       const nextPlan = { goal: plan.goal, steps: plan.steps }
@@ -1498,7 +1521,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     }
   }
 
-  return { applyPlannerResponse, attackPlayer, connect, disconnect, sendChat, setDisplayName, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
+  return { applyPlannerResponse, attackPlayer, beginPlannerRequest, connect, disconnect, sendChat, setDisplayName, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
 }
 
 module.exports = { createMinecraftBotEngine }
