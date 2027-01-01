@@ -27,6 +27,87 @@ test('attack tool never targets a player entity even when its name matches the p
   )
 })
 
+test('attack tool accepts modern Mineflayer hostile and passive entity types', async () => {
+  for (const [type, name, kind] of [
+    ['hostile', 'zombie', 'Hostile mobs'],
+    ['animal', 'cow', 'Passive mobs'],
+    ['passive', 'villager', 'Passive mobs'],
+    ['water_creature', 'cod', 'Passive mobs'],
+    ['mob', 'skeleton', 'Hostile mobs']
+  ]) {
+    let attacked = null
+    const target = {
+      id: 20,
+      type,
+      kind,
+      name,
+      position: { distanceTo: () => 3 },
+      isValid: true
+    }
+    const bot = {
+      entity: { position: { distanceTo: () => 0 } },
+      entities: { 20: target },
+      inventory: { items: () => [] },
+      pvp: { attack: async entity => { attacked = entity } }
+    }
+    const result = await executeAgentStep(bot, { tool: 'attack', target: name })
+    assert.equal(attacked, target, type + ' should be a supported living mob category')
+    assert.equal(result.target, name)
+  }
+})
+
+test('attack tool never treats projectiles, dropped items, vehicles or armor stands as mobs', async () => {
+  for (const [type, name, kind] of [
+    ['projectile', 'arrow', 'Projectiles'],
+    ['other', 'item', 'UNKNOWN'],
+    ['other', 'item_frame', 'Immobile'],
+    ['living', 'armor_stand', 'Immobile'],
+    ['vehicle', 'minecart', 'Vehicles']
+  ]) {
+    let attackCalled = false
+    const target = {
+      id: 21,
+      type,
+      kind,
+      name,
+      position: { distanceTo: () => 2 },
+      isValid: true
+    }
+    const bot = {
+      entity: { position: { distanceTo: () => 0 } },
+      entities: { 21: target },
+      inventory: { items: () => [] },
+      pvp: { attack: async () => { attackCalled = true } }
+    }
+    await assert.rejects(
+      executeAgentStep(bot, { tool: 'attack', target: name }),
+      /No matching mob is currently visible/
+    )
+    assert.equal(attackCalled, false, type + ' must not be attacked through the mob tool')
+  }
+})
+
+test('attack tool supports a custom entity only when minecraft-data classifies its kind as a mob category', async () => {
+  let attacked = null
+  const customHostile = {
+    id: 22,
+    type: 'custom_mod_entity',
+    kind: 'Hostile mobs',
+    name: 'modded_guardian',
+    position: { distanceTo: () => 4 },
+    isValid: true
+  }
+  const bot = {
+    entity: { position: { distanceTo: () => 0 } },
+    entities: { 22: customHostile },
+    inventory: { items: () => [] },
+    pvp: { attack: async entity => { attacked = entity } }
+  }
+  const result = await executeAgentStep(bot, { tool: 'attack', target: 'modded_guardian' })
+  assert.equal(attacked, customHostile)
+  assert.equal(result.target, 'modded_guardian')
+})
+
 test('attack tool only accepts visible mobs', async () => {
   let attacked = null
   const mob = {
