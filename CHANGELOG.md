@@ -1,3 +1,19 @@
+## [1.3.12.21] - 2027-01-01
+
+### 中文
+- 修复 AI 砍树时被高处树干或树叶吸引、沿树干爬到树上的问题：先识别树干底部，再寻找树旁有实体支撑、头部空间足够的地面站位。
+- 砍树时临时关闭 parkour 与路径挖掘，只采集从地面正常触及范围内的原木；超过地面触及范围的上层原木会被跳过，不再为了采集它们爬树。
+- 将安全地面采集同时接入自主任务和模型生成的 collect 原木步骤；没有安全站位或无法从地面采集时明确失败并触发重新规划。
+- 增加树木站位识别回归测试；升级至 1.3.12.21 / versionCode 13141。CI、Android 实机和真实服务器行为仍需验证。
+
+### English
+- Prevent tree harvesting from attracting the bot onto trunks or canopies. Detect the trunk base and choose a supported ground-level standing cell with clear headroom beside it.
+- Temporarily disable parkour and path digging while harvesting; collect only logs within normal ground-level reach and skip upper logs rather than climbing the tree.
+- Apply the ground-safe collector to both autonomous wood gathering and model-authored collect steps targeting natural logs. Missing safe approaches or unreachable logs produce explicit failures for replanning.
+- Add regression tests for safe tree approach selection. Bump to 1.3.12.21 / versionCode 13141. CI, Android-device and real-server behavior still require validation.
+
+---
+
 ## [1.3.12.20] - 2027-01-01
 
 ### 中文
