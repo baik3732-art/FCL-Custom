@@ -16,6 +16,8 @@
 - Add monotonic planner request IDs so late responses from older requests are discarded instead of replacing newer plans.
 - Remove the app's HTTP 429 exponential-backoff wait. Genuine provider throttling or billing errors are surfaced immediately rather than silently queued; further requests still depend on the provider's actual response.
 - Remove the local five-second urgent-replan cooldown while retaining the ten-second idle world-review watchdog.
+- Deduplicate repeated identical urgent conditions while they remain active, preventing the one-second supervisor loop from repeatedly issuing the same request; triggering is re-enabled when the condition clears, without a global time cooldown.
+- Allow AI-selected survival plans to reach the executor when critical health has no saved home or the inventory contains no food, instead of returning before the plan can run.
 - Bump to 1.3.12.18 / versionCode 13138. CI and Android real-server validation remain pending.
 
 ---
