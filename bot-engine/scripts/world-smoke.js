@@ -612,6 +612,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   )
 
   const before = engine.status()
+  process.stdout.write(JSON.stringify({ liveCombatStart: true, equipment: before.equipment || [], health: before.health, food: before.food, serverZombieCount: countServerZombies() }) + '\\n')
   const messages = [
     {
       role: 'system',

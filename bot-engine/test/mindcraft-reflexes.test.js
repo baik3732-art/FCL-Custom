@@ -101,7 +101,7 @@ test('damage reflex resolves an unlinked hostile packet to the nearest zombie', 
     position: new TestVec3(2.5, 64, 0.5), height: 1.95
   }
   bot.entities[24] = zombie
-  bot.inventory = { items: () => [shield], slots: [] }
+  bot.inventory = { items: () => [shield], slots: Array(46).fill(null) }
   bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
   bot.equip = async (item, slot) => { bot.inventory.slots[45] = item; bot.equipped = { item, slot } }
   bot.lookAt = async target => { bot.lookedAt = target }
@@ -176,7 +176,7 @@ test('damage reflex raises the off-hand shield before its close-range counterstr
 test('damage reflex never activates a shield for player damage', async () => {
   const bot = makeBot()
   const shield = { name: 'shield', type: 442, count: 1 }
-  bot.inventory = { items: () => [shield], slots: [] }
+  bot.inventory = { items: () => [shield], slots: Array(46).fill(null) }
   bot.getEquipmentDestSlot = () => 45
   bot.equip = async () => { throw new Error('must not equip against a player') }
   bot.activateItem = () => { bot.activated = true }
