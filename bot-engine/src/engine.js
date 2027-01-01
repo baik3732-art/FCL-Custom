@@ -10,7 +10,7 @@ const LOOP_MS = 1000
 const ORE_SCAN_MS = 6500
 const EVENT_THROTTLE_MS = 30000
 const RETREAT_MS = 1300
-const AI_DECISION_INTERVAL_MS = 45 * 1000
+const AI_DECISION_INTERVAL_MS = 10 * 1000
 const KNOCKBACK_SAMPLE_TICKS = 8
 const KNOCKBACK_SAMPLE_TIMEOUT_MS = 900
 const COMBAT_DECISION_TIMEOUT_MS = 20000
@@ -252,7 +252,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (autonomousStepBusy) interruptAutonomousAction()
     if (!shouldRequest) {
       // Align the next idle review with the API's five-second cooldown rather
-      // than leaving the bot idle for the full five-minute review interval.
+      // than leaving the bot idle for another full watchdog interval.
       lastAiDecisionAt = now - AI_DECISION_INTERVAL_MS + 5000
       return false
     }
