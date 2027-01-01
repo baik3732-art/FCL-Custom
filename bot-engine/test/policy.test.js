@@ -408,3 +408,32 @@ test('combat equips the strongest available melee weapon before attacking', asyn
   assert.equal(equipped, 'diamond_sword')
   assert.equal(await equipBestMeleeWeapon(bot), 'diamond_sword')
 })
+
+test('knockback assessment reports natural displacement and velocity without fabricating movement', () => {
+  const result = policy.summarizeKnockback(
+    { x: 10, y: 64, z: 10 },
+    { x: 9.2, y: 64.35, z: 10.1 },
+    { x: -0.42, y: 0.28, z: 0.05 },
+    { x: -0.08, y: -0.1, z: 0.01 },
+    8
+  )
+  assert.equal(result.horizontalDisplacement, 0.806)
+  assert.equal(result.verticalDisplacement, 0.35)
+  assert.equal(result.peakHorizontalSpeed, 0.423)
+  assert.equal(result.physicsTicks, 8)
+  assert.equal(result.knockbackObserved, true)
+  assert.deepEqual(result.endPosition, { x: 9.2, y: 64.35, z: 10.1 })
+})
+
+test('knockback assessment safely reports when no physical impulse is observed', () => {
+  const result = policy.summarizeKnockback(
+    { x: 10, y: 64, z: 10 },
+    { x: 10, y: 64, z: 10 },
+    null,
+    { x: 0, y: 0, z: 0 },
+    0
+  )
+  assert.equal(result.knockbackObserved, false)
+  assert.equal(result.horizontalDisplacement, 0)
+  assert.equal(result.physicsTicks, 0)
+})
