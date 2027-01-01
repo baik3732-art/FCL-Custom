@@ -174,19 +174,21 @@ async function collectBlocks (bot, step, context) {
   const radius = step.radius || 48
   const matching = [...new Set(ids)]
   if (names.length > 0 && names.every(treeSkills.isNaturalLogName)) {
-    const positions = bot.findBlocks({ matching, maxDistance: radius, count: 128 }) || []
-    const result = await treeSkills.collectNaturalLogsFromGround(bot, positions, {
-      signal: context.signal,
-      movements: context.movements,
-      maxBlocks: count
-    })
-    if (result.collectedBlocks <= 0) {
-      throw new Error('No tree logs were reachable from a safe ground-level position; the bot will not climb the tree.')
+    const naturalTree = treeSkills.findNearestNaturalTree(bot, radius)
+    if (naturalTree) {
+      const result = await treeSkills.collectNaturalLogsFromGround(bot, naturalTree.positions, {
+        signal: context.signal,
+        movements: context.movements,
+        maxBlocks: count
+      })
+      if (result.collectedBlocks <= 0) {
+        throw new Error('No tree logs were reachable from a safe ground-level position; the bot will not climb the tree.')
+      }
+      return { tool: 'collect', targets: names, requestedBlocks: count,
+        collectedBlocks: result.collectedBlocks, attemptedBlocks: result.collectedBlocks,
+        skippedUnreachable: result.remainingLogs, inventoryDelta: result.collectedBlocks,
+        groundApproachOnly: true, remainingTreeLogs: result.remainingLogs }
     }
-    return { tool: 'collect', targets: names, requestedBlocks: count,
-      collectedBlocks: result.collectedBlocks, attemptedBlocks: result.collectedBlocks,
-      skippedUnreachable: result.remainingLogs, inventoryDelta: result.collectedBlocks,
-      groundApproachOnly: true, remainingTreeLogs: result.remainingLogs }
   }
   const home = context.home
     ? new bot.entity.position.constructor(context.home.x, context.home.y, context.home.z)
