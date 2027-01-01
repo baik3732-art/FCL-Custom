@@ -15,7 +15,7 @@ function ensurePatch ({ target, patchFile, description, verify }) {
 
   const current = fs.readFileSync(targetPath, 'utf8')
   if (verify(current)) {
-    process.stdout.write(description + ' is already applied.\\n')
+    process.stdout.write(description + ' is already applied.\n')
     return
   }
   if (!fs.existsSync(patchPath)) {
@@ -36,7 +36,36 @@ function ensurePatch ({ target, patchFile, description, verify }) {
   if (!verify(updated)) {
     throw new Error(description + ' patch command completed but its expected code was not found.')
   }
-  process.stdout.write('Applied ' + description + '.\\n')
+  process.stdout.write('Applied ' + description + '.\n')
+}
+
+function ensurePvpPhysicsTick () {
+  const targetPath = path.join(root, 'node_modules', 'mineflayer-pvp', 'lib', 'PVP.js')
+  if (!fs.existsSync(targetPath)) {
+    throw new Error('mineflayer-pvp is not installed; run npm install first.')
+  }
+
+  const current = fs.readFileSync(targetPath, 'utf8')
+  const legacyEvent = /\.on\(\s*(['"])physicTick\1\s*,/
+  const modernEvent = /\.on\(\s*(['"])physicsTick\1\s*,/
+  if (modernEvent.test(current) && !legacyEvent.test(current)) {
+    process.stdout.write('Mineflayer PVP physicsTick compatibility patch is already applied.\n')
+    return
+  }
+
+  const matches = current.match(/\.on\(\s*(['"])physicTick\1\s*,/g) || []
+  if (matches.length !== 1) {
+    const found = current.split(/\r?\n/).filter(line => /physicTick|physicsTick/.test(line)).join('\n')
+    throw new Error('Expected exactly one legacy Mineflayer PVP physicTick listener; found ' + matches.length + '. ' + found)
+  }
+
+  const updated = current.replace(legacyEvent, match => match.replace('physicTick', 'physicsTick'))
+  fs.writeFileSync(targetPath, updated, 'utf8')
+  const verified = fs.readFileSync(targetPath, 'utf8')
+  if (legacyEvent.test(verified) || !modernEvent.test(verified)) {
+    throw new Error('Mineflayer PVP event patch did not produce the expected physicsTick listener.')
+  }
+  process.stdout.write('Applied Mineflayer PVP physicsTick compatibility patch.\n')
 }
 
 ensurePatch({
@@ -46,10 +75,4 @@ ensurePatch({
   verify: content => content.includes('walkOutTimeouts') && content.includes("results.status === 'partial'")
 })
 
-ensurePatch({
-  target: path.join('node_modules', 'mineflayer-pvp', 'lib', 'PVP.js'),
-  patchFile: 'mineflayer-pvp+1.3.2.patch',
-  description: 'Mineflayer PVP physicsTick compatibility patch',
-  verify: content => content.includes("this.bot.on('physicsTick', () => this.update())") &&
-    !content.includes("this.bot.on('physicTick', () => this.update())")
-})
+ensurePvpPhysicsTick()
