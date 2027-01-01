@@ -42,12 +42,14 @@
       "topic": "melee",
       "priority": 88,
       "triggers": [
-        "nearby_hostile",
-        "melee_weapon_available"
+        "nearby_hostile"
       ],
       "title": "近战要考虑攻击距离和武器冷却",
       "guidance": "接近目标时同时检查真实距离、视线、目标移动和可达路径。Java 版近战伤害受武器攻击速度与攻击冷却影响，不要把连续调用攻击当作连续满伤害。Mineflayer PVP 使用武器攻击速度估算间隔，并在接近攻击距离时安排攻击；以当前服务端和运行库行为为准。",
-      "source": "PrismarineJS/mineflayer-pvp src/PVP.ts and src/TimingSolver.ts"
+      "source": "PrismarineJS/mineflayer-pvp src/PVP.ts and src/TimingSolver.ts",
+      "requires": [
+        "melee_weapon_available"
+      ]
     },
     {
       "id": "combat_weapon_choice",
@@ -67,12 +69,14 @@
       "topic": "defense",
       "priority": 110,
       "triggers": [
-        "creeper_close",
-        "shield_available"
+        "creeper_close"
       ],
       "title": "苦力怕爆炸时优先防御和拉开距离",
       "guidance": "苦力怕靠近或进入点燃阶段时，不要继续贴身追击。若盾牌已装备且能正面朝向爆炸来源，可用盾牌防御，同时准备撤离路线；不要假设盾牌能覆盖背后或所有方向。优先避免爆炸范围和地形破坏造成的二次危险。",
-      "source": "PrismarineJS/mineflayer-pvp src/PVP.ts shield/explosion handling"
+      "source": "PrismarineJS/mineflayer-pvp src/PVP.ts shield/explosion handling",
+      "requires": [
+        "shield_available"
+      ]
     },
     {
       "id": "combat_creeper_avoid",
