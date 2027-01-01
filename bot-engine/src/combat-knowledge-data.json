@@ -212,6 +212,28 @@
       "title": "战斗结束后检查损耗再继续发展",
       "guidance": "确认附近威胁消失后，检查生命、食物、护甲和武器耐久、弹药、掉落物以及背包空间。根据缺口补给或修整，然后恢复原本的发展目标；不要无限追击已经消失的目标。",
       "source": "Mindcraft combat cycle and SYN autonomous progression contract"
+    },
+    {
+      "id": "combat_critical_hits",
+      "topic": "melee",
+      "priority": 93,
+      "triggers": [
+        "melee_engagement"
+      ],
+      "title": "在合适时机使用跳劈暴击",
+      "guidance": "Java 版暴击不是按下跳跃就会触发：攻击时必须处于空中下落阶段，攻击冷却恢复到足够高的比例，并且不能处于冲刺、水中、梯子或蛛网等不允许暴击的状态。先确认目标仍在攻击距离和视线内，再安排跳跃，让攻击落在下落窗口；若地形狭窄、头顶受阻、脚下危险或跳跃会导致失位，就放弃暴击，优先稳定命中和生存。不要连续无意义地跳跃。",
+      "source": "Minecraft Java attack/critical-hit mechanics; SYN combat movement timing controller"
+    },
+    {
+      "id": "combat_strafing",
+      "topic": "positioning",
+      "priority": 92,
+      "triggers": [
+        "melee_engagement"
+      ],
+      "title": "近战中交替横移，避免直线站桩",
+      "guidance": "在平坦且安全的地面、目标处于近战距离时，交替向左右横移并持续跟踪目标，打乱对方直线瞄准，同时保持可攻击距离。不要持续固定方向横移；不要在悬崖、熔岩、水流、狭窄通道或障碍物旁盲目走位。面对苦力怕不要绕圈贴近，优先拉开距离；如果横移让目标脱离攻击范围或破坏安全路线，应停止横移并重新定位。",
+      "source": "Mineflayer movement controls and SYN combat movement controller; Mindcraft combat positioning concepts"
     }
   ]
 }
