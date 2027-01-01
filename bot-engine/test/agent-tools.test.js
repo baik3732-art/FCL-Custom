@@ -318,55 +318,9 @@ test('collect can harvest its selected target while route digging stays disabled
     inventory: { items: () => inventory },
     collectBlock: {
       collect: async () => {
-        // The upstream plugin awaits before running mineBlock(); mirror its
-        // asynchronous boundary before checking the target-only safety gate.
+        // collectblock 1.6.0 awaits before entering mineBlock(); mirror that
+        // async boundary before evaluating the target-only safety override.
         await Promise.resolve()
-                assert.equal(movements.safeToBreak(target), true)
-        assert.equal(movements.safeToBreak(routeBlock), false)
-        assert.equal(movements.canDig, false)
-        inventory.push({ name: 'oak_log', count: 1 })
-      },
-      cancelTask: async () => {}
-    },
-    pathfinder: { setGoal: () => {} }
-  }
-
-  const result = await executeAgentStep(bot, {
-    tool: 'collect', blocks: ['oak_log'], count: 1, radius: 8
-  }, { movements })
-
-  assert.equal(result.collectedBlocks, 1)
-  assert.equal(result.inventoryDelta, 1)
-  assert.equal(movements.canDig, false)
-  assert.equal(movements.safeToBreak(target), false)
-  assert.equal(movements.safeToBreak(routeBlock), false)
-})
-
-test('collect can harvest its selected target while route digging stays disabled', async () => {
-  class Position {
-    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
-    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
-  }
-  const target = { name: 'oak_log', type: 17, diggable: true, position: new Position(3, 64, 2) }
-  const routeBlock = { name: 'dirt', type: 3, diggable: true, position: new Position(2, 64, 1) }
-  const inventory = []
-  const movements = {
-    canDig: false,
-    safeToBreak (block) {
-      return this.canDig && Boolean(block && block.diggable)
-    }
-  }
-  const bot = {
-    entity: { position: new Position(0, 64, 0) },
-    registry: { blocksByName: { oak_log: { id: 17 } } },
-    findBlocks: () => [target.position],
-    blockAt: position => position.x === target.position.x && position.y === target.position.y && position.z === target.position.z
-      ? target
-      : null,
-    inventory: { items: () => inventory },
-    collectBlock: {
-      collect: async () => {
-        // Mirrors collectblock 1.6.0's mineBlock() safety gate.
         assert.equal(movements.safeToBreak(target), true)
         assert.equal(movements.safeToBreak(routeBlock), false)
         assert.equal(movements.canDig, false)
