@@ -1,3 +1,19 @@
+## [1.3.12.16] - 2027-01-01
+
+### 中文
+- 修复确认受到生物攻击后只等待模型决策、没有本地即时反击的问题：击退采样完成后，若攻击来源仍可见且距离在 12 格内，机器人会先装备可用的最佳近战武器并启动反击，再将击退信息交给模型决定后续战术。
+- 增加保守安全判断：生命值不高于 8 时优先撤退；苦力怕近距离时不主动贴近反击；攻击者消失或超出范围时记录跳过原因。
+- 增加反击开始、失败、因安全原因延后及目标不可见等事件，便于检查真实服务器行为。
+- 升级至 1.3.12.16 / versionCode 13136。真实服务器与 Android 实机战斗验证仍待完成。
+
+### English
+- Fix confirmed mob damage being routed only to model decision-making without a local retaliation fallback. After knockback sampling, the bot equips its best available melee weapon and starts attacking a still-visible confirmed attacker within 12 blocks, while the model continues to decide the follow-up tactic.
+- Add conservative safety checks: retreat at health 8 or below, avoid closing into a nearby creeper, and record when retaliation is skipped because the attacker is gone or out of range.
+- Emit retaliation-started, failed, safety-deferred, and target-unavailable events for real-server diagnosis.
+- Bump to 1.3.12.16 / versionCode 13136. Real-server and Android-device combat validation remain pending.
+
+---
+
 ## [1.3.12.15] - 2027-01-01
 
 ### 中文
