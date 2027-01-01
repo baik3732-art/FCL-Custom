@@ -137,7 +137,7 @@ function repositionResourceFixturesNearBot (engine, fixture) {
   const position = engine.status().position
   assert.ok(position, 'The bot needs a position before the resource fixtures are reset.')
   const base = {
-    x: Math.floor(position.x) + 3,
+    x: Math.floor(position.x) + 2,
     y: Math.floor(position.y),
     z: Math.floor(position.z) + 2
   }
@@ -151,7 +151,12 @@ function repositionResourceFixturesNearBot (engine, fixture) {
   rcon('setblock', fixture.log.x, fixture.log.y, fixture.log.z, 'oak_log')
   rcon('setblock', fixture.ironOre.x, fixture.ironOre.y, fixture.ironOre.z, 'iron_ore')
   rcon('setblock', fixture.coalOre.x, fixture.coalOre.y, fixture.coalOre.z, 'coal_ore')
-  return { log: fixture.log, ironOre: fixture.ironOre, coalOre: fixture.coalOre }
+  // Put the stationary target beside the post-tree work area so the scripted
+  // decision double can reach it in the same short objective window.
+  fixture.zombie = { x: base.x + 5, y: base.y, z: base.z }
+  rcon('tp', '@e[type=minecraft:zombie,limit=1,sort=nearest]',
+    fixture.zombie.x + 0.5, fixture.zombie.y, fixture.zombie.z + 0.5)
+  return { log: fixture.log, ironOre: fixture.ironOre, coalOre: fixture.coalOre, zombie: fixture.zombie }
 }
 
 function countFixtureTreeLogs (tree) {
@@ -262,7 +267,7 @@ async function runMockDecisions (engine) {
 
   // This small scripted model is intentionally only a CI double. It chooses
   // from the live observation, while the real Mineflayer executor does all work.
-  for (let turn = 0; turn < 5; turn++) {
+  for (let turn = 0; turn < 8; turn++) {
     const status = engine.status()
     const hasZombie = status.nearbyEntities.some(entity => entity.name === 'zombie')
     let call
