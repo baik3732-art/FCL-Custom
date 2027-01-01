@@ -132,6 +132,21 @@ function createNaturalTreeFixture (engine) {
   return { base, logs }
 }
 
+
+function repositionResourceLogNearBot (engine, fixture) {
+  const position = engine.status().position
+  assert.ok(position, 'The bot needs a position before the nearby resource fixture is reset.')
+  const next = {
+    x: Math.floor(position.x) + 3,
+    y: Math.floor(position.y),
+    z: Math.floor(position.z) + 2
+  }
+  if (fixture.log) rcon('setblock', fixture.log.x, fixture.log.y, fixture.log.z, 'air')
+  rcon('setblock', next.x, next.y, next.z, 'oak_log')
+  fixture.log = next
+  return next
+}
+
 function countFixtureTreeLogs (tree) {
   const objective = 'syn_treerem'
   try { rcon('scoreboard', 'objectives', 'add', objective, 'dummy') } catch (_) {}
@@ -1225,16 +1240,18 @@ async function main () {
     if (LIVE_API) {
       // Remove the separate one-log fixture so the model must harvest the five-log tree.
       rcon('setblock', fixture.log.x, fixture.log.y, fixture.log.z, 'air')
+      rcon('give', USERNAME, 'minecraft:stone_axe', '1')
       treeMissionBenchmark = await runLiveApiTreeDecision(engine, treeFixture)
       nextModelRequestId = treeMissionBenchmark.nextRequestId
       assert.equal(treeMissionBenchmark.outcome, 'PASS',
         'The model-directed natural-tree harvest failed: ' + JSON.stringify(treeMissionBenchmark))
-      // Restore the one-log resource fixture for the subsequent crafting objective.
-      rcon('clear', USERNAME, 'minecraft:oak_log')
-      rcon('setblock', fixture.log.x, fixture.log.y, fixture.log.z, 'oak_log')
     } else {
       treeMissionBenchmark = await runTreeMissionBenchmark(engine, treeFixture, events)
     }
+    // The bot finishes tree work at the tree, so place the next single-log
+    // resource target near its actual new position rather than at the old spawn.
+    rcon('clear', USERNAME, 'minecraft:oak_log')
+    repositionResourceLogNearBot(engine, fixture)
     process.stdout.write(JSON.stringify({ treeMissionBenchmark }, null, 2) + '\n')
     const executions = LIVE_API
       ? await runLiveApiDecisions(engine, nextModelRequestId)
