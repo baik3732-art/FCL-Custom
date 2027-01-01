@@ -577,6 +577,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     }
     if (bot.pvp.target !== threat.entity) {
       await cancelMining()
+      await agentTools.equipBestMeleeWeapon(bot)
       await bot.pvp.attack(threat.entity)
       setState('defending', { target: threat.entity.name, distance: Number(threat.distance.toFixed(1)) })
     }
@@ -612,6 +613,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     await cancelMining()
     await stopCombat()
     bot.pathfinder.setGoal(null)
+    await agentTools.equipBestMeleeWeapon(bot)
     await bot.pvp.attack(attacker)
     setState('defending', {
       target: attacker.name,
