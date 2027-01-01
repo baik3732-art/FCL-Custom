@@ -99,6 +99,31 @@ test('use tool equips and activates an AI-selected inventory item, then releases
 })
 
 
+test('use_on_block equips the selected item and activates the exact target block', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+  }
+  const item = { name: 'flint_and_steel', type: 259, count: 1 }
+  const block = { name: 'obsidian', boundingBox: 'block' }
+  let equipped = null
+  let activated = null
+  const bot = {
+    entity: { position: new Position(2, 64, 2) },
+    inventory: { items: () => [item] },
+    blockAt: () => block,
+    equip: async (selected, slot) => { equipped = { selected, slot } },
+    activateBlock: async target => { activated = target },
+    currentWindow: null
+  }
+  const result = await executeAgentStep(bot, {
+    tool: 'use_on_block', item: 'flint_and_steel', x: 3, y: 64, z: 2
+  })
+  assert.deepEqual(equipped, { selected: item, slot: 'hand' })
+  assert.equal(activated, block)
+  assert.deepEqual(result.position, { x: 3, y: 64, z: 2 })
+})
+
 test('use action releases the active item when its session is cancelled', async () => {
   const controller = new AbortController()
   let activated = false
