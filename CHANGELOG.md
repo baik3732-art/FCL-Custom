@@ -1,3 +1,17 @@
+## [1.3.12.17] - 2027-01-01
+
+### 中文
+- 修复自主规划失败或模型只返回文字后，机器人在空闲状态等待过久才重新尝试的问题：将空闲世界复查/规划恢复看门狗从 45 秒缩短至 10 秒。
+- 保留模型自主选择目标，不加入强制砍树、挖矿等固定开局任务。
+- 升级至 1.3.12.17 / versionCode 13137。需要通过 CI 并在真实服务器观察规划请求与动作执行，才能确认待机问题是否解决。
+
+### English
+- Shorten the idle world-review and planning recovery watchdog from 45 seconds to 10 seconds so failed planning or reply-only model output is retried sooner.
+- Preserve model-selected goals; do not introduce a forced wood-gathering or mining opening script.
+- Bump to 1.3.12.17 / versionCode 13137. CI and real-server observation of planner dispatch and action execution are still required to confirm the idle issue is resolved.
+
+---
+
 ## [1.3.12.16] - 2027-01-01
 
 ### 中文
