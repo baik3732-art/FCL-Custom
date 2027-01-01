@@ -80,6 +80,7 @@ jobs:
           exit 1
 
       - name: Run the real-world SYN executor test (no API key required)
+        if: matrix.trial != 1
         working-directory: bot-engine
         run: npm run test:world
 

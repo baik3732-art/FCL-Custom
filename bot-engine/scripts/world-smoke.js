@@ -335,6 +335,8 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   rcon('kill', '@e[type=minecraft:zombie]')
   rcon('difficulty', 'hard')
   rcon('time', 'set', 'midnight')
+  // Remove any effect left by another test process before measuring survival.
+  rcon('effect', 'clear', USERNAME)
   rcon('effect', 'give', USERNAME, 'minecraft:instant_health', '1', '4', 'true')
   rcon('give', USERNAME, 'minecraft:iron_sword', '1')
   rcon('give', USERNAME, 'minecraft:shield', '1')
