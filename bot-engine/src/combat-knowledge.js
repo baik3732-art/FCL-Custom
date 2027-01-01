@@ -87,9 +87,10 @@ function retrieveCombatKnowledge (state = {}, options = {}) {
   const selected = catalog.entries
     .map(entry => {
       const matched = entry.triggers.filter(trigger => signalSet.has(trigger))
-      if (!matched.length) return null
-      const score = entry.priority + matched.length * 4
-      return { entry, matched, score }
+      const required = Array.isArray(entry.requires) ? entry.requires : []
+      if (!matched.length || !required.every(signal => signalSet.has(signal))) return null
+      const score = entry.priority + matched.length * 4 + required.length * 2
+      return { entry, matched: [...matched, ...required], score }
     })
     .filter(Boolean)
     .sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id))
