@@ -18,7 +18,6 @@ const STRAFE_SWITCH_TICKS = 8
 const STRAFE_MIN_DISTANCE = 1.65
 const STRAFE_MAX_DISTANCE = 5.5
 const CRIT_FALL_WINDOW_TICKS = 9
-const CRIT_JUMP_LEAD_TICKS = 2
 
 function attackCooldownTicks (itemName) {
   const name = String(itemName || '').replace(/^minecraft:/, '').toLowerCase()
@@ -84,7 +83,7 @@ function installCombatMovement (bot, { onEvent = () => {} } = {}) {
     const target = currentBot.pvp && currentBot.pvp.target
     const distance = distanceToTarget(currentBot, target)
     const attackRange = Number(currentBot.pvp.attackRange) || 3
-    if (!target || distance > attackRange || !canJumpCrit(currentBot)) {
+    if (!target || target.name === 'creeper' || distance > attackRange || !canJumpCrit(currentBot)) {
       critPlan = null
       return
     }
