@@ -49,6 +49,7 @@ test('critical jump starts late enough to reach descent at the scheduled full-co
   const bot = fakeBot()
   const events = []
   const controller = installCombatMovement(bot, { onEvent: event => events.push(event) })
+  bot.emit('physicsTick') // First tick adopts the target before a cooldown cycle is scheduled.
   const ticks = bot.pvp.meleeAttackRate.getTicks(bot)
   assert.equal(ticks, 12)
 
