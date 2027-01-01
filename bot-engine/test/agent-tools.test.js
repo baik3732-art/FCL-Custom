@@ -318,8 +318,10 @@ test('collect can harvest its selected target while route digging stays disabled
     inventory: { items: () => inventory },
     collectBlock: {
       collect: async () => {
-        // Mirrors collectblock 1.6.0's mineBlock() safety gate.
-        assert.equal(movements.safeToBreak(target), true)
+        // The upstream plugin awaits before running mineBlock(); mirror its
+        // asynchronous boundary before checking the target-only safety gate.
+        await Promise.resolve()
+                assert.equal(movements.safeToBreak(target), true)
         assert.equal(movements.safeToBreak(routeBlock), false)
         assert.equal(movements.canDig, false)
         inventory.push({ name: 'oak_log', count: 1 })
