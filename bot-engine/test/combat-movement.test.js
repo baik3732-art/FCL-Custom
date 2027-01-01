@@ -17,12 +17,14 @@ function fakeBot (targetName = 'zombie') {
     position: { x: 0, y: 64, z: 0 },
     velocity: { x: 0, y: 0, z: 0 },
     onGround: true,
+    yaw: 0,
     isInWater: false,
     isInLava: false,
     isInWeb: false,
     isOnLadder: false,
     vehicle: null
   }
+  bot.blockAt = position => position.y < 64 ? { boundingBox: 'block' } : { boundingBox: 'empty' }
   bot.heldItem = { name: 'iron_sword' }
   bot.pvp = {
     attackRange: 3,
@@ -89,7 +91,7 @@ test('critical jumps are skipped in water, lava and while airborne', () => {
 test('strafe alternates sides around ordinary targets but avoids creepers', () => {
   const bot = fakeBot('zombie')
   const controller = installCombatMovement(bot)
-  for (let i = 0; i < 8; i++) bot.emit('physicsTick')
+  for (let i = 0; i < 7; i++) bot.emit('physicsTick')
   assert.equal(bot.controlState.right, true)
   assert.equal(bot.controlState.left, false)
   bot.emit('physicsTick')
@@ -107,6 +109,14 @@ test('strafe alternates sides around ordinary targets but avoids creepers', () =
   assert.equal(creeperBot.controlState.right, false)
   assert.equal(creeperBot.controlState.jump, false)
   creeperController.stop()
+
+  const edgeBot = fakeBot('zombie')
+  edgeBot.blockAt = () => null
+  const edgeController = installCombatMovement(edgeBot)
+  for (let i = 0; i < 10; i++) edgeBot.emit('physicsTick')
+  assert.equal(edgeBot.controlState.left, false)
+  assert.equal(edgeBot.controlState.right, false)
+  edgeController.stop()
 })
 
 test('controller restores the original attack timing solver on stop', () => {
