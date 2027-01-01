@@ -91,12 +91,12 @@ function installCombatMovement (bot, { onEvent = () => {} } = {}) {
 
     // Start the jump late enough that the attack lands during descent, after
     // the weapon cooldown has recovered. Axes therefore jump later than swords.
-    const jumpLead = Math.min(CRIT_FALL_WINDOW_TICKS, Math.max(1, cooldown - CRIT_FALL_WINDOW_TICKS))
-    const startDelay = Math.max(1, cooldown - jumpLead)
+    const startDelay = Math.max(1, cooldown - CRIT_FALL_WINDOW_TICKS)
     critPlan = {
       target,
       startAt: tick + startDelay,
       attackAt: tick + cooldown,
+      cooldownTicks: cooldown,
       jumped: false
     }
   }
@@ -168,7 +168,7 @@ function installCombatMovement (bot, { onEvent = () => {} } = {}) {
         critPlan.jumped = true
         emit('combat_crit_jump_started', {
           target: target.name || target.type || 'entity',
-          cooldownTicks: critPlan.attackAt - (tick - (critPlan.startAt - 1)),
+          cooldownTicks: critPlan.cooldownTicks,
           distance: Number(distance.toFixed(2))
         })
       } else {
