@@ -571,7 +571,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   assert.ok(tools.some(tool => tool.function.name === 'move_to'),
     'The native tool registry does not expose move_to.')
 
-  const startingStatus = engine.status()
+  let startingStatus = engine.status()
   assert.ok(startingStatus.position, 'The bot must have a live position before the model-driven combat test.')
 
   // Keep the encounter reproducible: the iron sword, shield and full iron armor are equipped before the model starts.
@@ -588,6 +588,12 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   rcon('item', 'replace', 'entity', USERNAME, 'armor.legs', 'with', 'minecraft:iron_leggings')
   rcon('item', 'replace', 'entity', USERNAME, 'armor.feet', 'with', 'minecraft:iron_boots')
   rcon('give', USERNAME, 'minecraft:cooked_beef', '8')
+  await waitUntil(() => {
+    const equipment = engine.status().equipment || []
+    return equipment.includes('iron_sword') && equipment.includes('shield') &&
+      equipment.includes('iron_helmet') && equipment.includes('iron_chestplate')
+  }, 'the iron sword, shield and iron armor to be equipped', 5000)
+  startingStatus = engine.status()
 
   const origin = startingStatus.position
   const spawns = [

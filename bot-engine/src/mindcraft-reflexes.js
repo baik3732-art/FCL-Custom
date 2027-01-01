@@ -21,9 +21,12 @@ const HOSTILE_NAMES = new Set([
 ])
 
 function resolveHostileAttacker (bot, damage) {
-  if (damage && damage.sourceEntity) return damage.sourceEntity
+  const direct = damage && damage.sourceEntity
+  if (direct && (direct.username || String(direct.type || '').toLowerCase() === 'player')) return direct
+  if (direct && (HOSTILE_TYPES.has(String(direct.type || '').toLowerCase()) ||
+      String(direct.kind || '') === 'Hostile mobs')) return direct
   const sourceName = String(damage && damage.sourceName || '').toLowerCase().replace(/^minecraft:/, '').trim()
-  const sourceId = damage && damage.sourceEntityId
+  const sourceId = damage && (damage.sourceCauseEntityId == null ? damage.sourceEntityId : damage.sourceCauseEntityId)
   const entities = Object.values(bot.entities || {}).filter(entity =>
     entity && !entity.username &&
     String(entity.type || '').toLowerCase() !== 'player' &&
@@ -186,6 +189,7 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
     lastShieldBlockAt = Date.now()
     shieldBlockActive = true
     let activated = false
+    let blocked = false
     try {
       if (!slots[offhandIndex] || !String(slots[offhandIndex].name || '').includes('shield')) {
         await bot.equip(shield, 'off-hand')
@@ -206,13 +210,12 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
         shieldBlockResolve = resolve
         shieldBlockTimer = setTimeout(resolve, SHIELD_REFLEX_HOLD_MS)
       })
-      return true
+      blocked = true
     } catch (error) {
       emit('reflex_shield_block_failed', {
         attacker: String(attacker.name || attacker.type || 'hostile'),
         message: String(error && error.message || error).slice(0, 140)
       })
-      return false
     } finally {
       if (shieldBlockTimer) clearTimeout(shieldBlockTimer)
       shieldBlockTimer = null
@@ -225,7 +228,8 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
       }
       shieldBlockActive = false
     }
-    attemptRetaliation(attacker)
+    if (blocked) attemptRetaliation(attacker)
+    return blocked
   }
   function blockAt (x, y, z) {
     try {
