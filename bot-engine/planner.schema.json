@@ -15,6 +15,12 @@
         "action": {
           "const": "plan"
         },
+        "mode": {
+          "type": "string",
+          "enum": ["experiment", "batch"],
+          "default": "experiment",
+          "description": "Use experiment for uncertain or unlearned actions; batch only for repeatedly verified skills."
+        },
         "goal": {
           "type": "string",
           "minLength": 1,
@@ -230,6 +236,18 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["tool", "item", "x", "y", "z"],
+          "properties": {
+            "tool": { "const": "use_on_block" },
+            "item": { "$ref": "#/$defs/identifier" },
+            "x": { "$ref": "#/$defs/coordinate" },
+            "y": { "type": "integer", "minimum": -64, "maximum": 320 },
+            "z": { "$ref": "#/$defs/coordinate" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": [
             "tool",
             "x",
@@ -261,6 +279,19 @@
               "type": "boolean",
               "default": false
             }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tool", "x", "y", "z"],
+          "properties": {
+            "tool": { "const": "inspect_area" },
+            "x": { "$ref": "#/$defs/coordinate" },
+            "y": { "type": "integer", "minimum": -64, "maximum": 320 },
+            "z": { "$ref": "#/$defs/coordinate" },
+            "radius": { "type": "integer", "minimum": 1, "maximum": 3, "default": 2 },
+            "verticalRadius": { "type": "integer", "minimum": 1, "maximum": 2, "default": 2 }
           }
         },
         {

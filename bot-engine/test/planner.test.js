@@ -3,10 +3,12 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const planner = require('../src/planner')
+const { createMinecraftBotEngine } = require('../src/engine')
 
 test('planner accepts an AI-authored multi-step survival plan', () => {
   const parsed = planner.parsePlannerResponse(JSON.stringify({
     action: 'plan',
+    mode: 'batch',
     goal: '准备可靠的初期生存装备',
     steps: [
       { tool: 'collect', blocks: ['oak_log', 'birch_log'], count: 5, allowDigging: true },
@@ -20,11 +22,50 @@ test('planner accepts an AI-authored multi-step survival plan', () => {
   }))
 
   assert.equal(parsed.action, 'plan')
+  assert.equal(parsed.mode, 'batch')
   assert.equal(parsed.goal, '准备可靠的初期生存装备')
   assert.equal(parsed.steps.length, 6)
   assert.deepEqual(parsed.steps[0].blocks, ['oak_log', 'birch_log'])
   assert.equal(parsed.steps[0].allowDigging, true)
   assert.equal(parsed.steps[4].item, 'wooden_pickaxe')
+})
+
+test('planner defaults uncertain plans to experiment mode and accepts targeted item use', () => {
+  const parsed = planner.normalizeAutonomousPlan({
+    action: 'plan',
+    goal: '尝试点燃已搭好的传送门',
+    steps: [{ tool: 'use_on_block', item: 'flint_and_steel', x: 12, y: 64, z: -4 }],
+    reply: '我先尝试使用打火石，再检查方块状态。'
+  })
+  assert.equal(parsed.mode, 'experiment')
+  assert.deepEqual(parsed.steps[0], {
+    tool: 'use_on_block', item: 'flint_and_steel', x: 12, y: 64, z: -4
+  })
+})
+
+test('planner accepts bounded area inspection and rejects excessive scan sizes', () => {
+  const parsed = planner.normalizeAutonomousPlan({
+    action: 'plan',
+    goal: '检查传送门候选位置的空间',
+    steps: [{ tool: 'inspect_area', x: 12, y: 64, z: -4 }],
+    reply: ''
+  })
+  assert.deepEqual(parsed.steps[0], {
+    tool: 'inspect_area', x: 12, y: 64, z: -4, radius: 2, verticalRadius: 2
+  })
+  assert.throws(() => planner.normalizeAutonomousPlan({
+    action: 'plan',
+    goal: 'oversized scan',
+    steps: [{ tool: 'inspect_area', x: 0, y: 64, z: 0, radius: 4 }],
+    reply: ''
+  }), /radius must be from 1 to 3/i)
+})
+
+test('planner rejects invalid experiment modes', () => {
+  assert.throws(() => planner.normalizeAutonomousPlan({
+    action: 'plan', mode: 'guess', goal: 'bad mode',
+    steps: [{ tool: 'wait', seconds: 1 }], reply: ''
+  }), /mode must be experiment or batch/i)
 })
 
 test('planner accepts fenced JSON returned by common chat gateways', () => {
@@ -148,4 +189,49 @@ test('planner safely normalizes invalid collect radii instead of rejecting the w
   assert.equal(radius('not-a-number'), 48)
   assert.equal(radius(null), 48)
   assert.equal(radius(undefined), 48)
+})
+
+
+test('older concurrent planner responses are discarded after a newer request starts', async () => {
+  const events = []
+  const engine = createMinecraftBotEngine({ onEvent: event => events.push(event) })
+  const plan = JSON.stringify({
+    action: 'plan',
+    goal: '检查周围环境',
+    steps: [{ tool: 'look', x: 1, y: 64, z: 2 }],
+    reply: '先观察。'
+  })
+  assert.equal(engine.beginPlannerRequest(1).accepted, true)
+  assert.equal(engine.beginPlannerRequest(2).accepted, true)
+  const stale = await engine.applyPlannerResponse(plan, 1)
+  assert.equal(stale.action, 'stale')
+  assert.equal(stale.applied, false)
+  assert.equal(events.some(event => event.type === 'planner_applied'), false)
+  const current = await engine.applyPlannerResponse(plan, 2)
+  assert.equal(current.action, 'plan')
+  assert.equal(events.some(event => event.type === 'planner_applied'), true)
+})
+
+
+test('engine defaults model plans to one-action-at-a-time experiment mode', async () => {
+  const engine = createMinecraftBotEngine({ onEvent: () => {} })
+  const applied = await engine.applyPlannerResponse(JSON.stringify({
+    action: 'plan',
+    goal: '试验一个未知的方块放置方法',
+    steps: [
+      { tool: 'place', item: 'obsidian', x: 4, y: 64, z: 4 },
+      { tool: 'place', item: 'obsidian', x: 4, y: 65, z: 4 }
+    ],
+    reply: ''
+  }))
+  assert.equal(applied.mode, 'experiment')
+  const status = engine.status()
+  assert.equal(status.autonomous.mode, 'experiment')
+  assert.equal(status.autonomous.remainingSteps, 2)
+})
+
+test('out-of-order planner request registration rejects the older arrival', () => {
+  const engine = createMinecraftBotEngine({ onEvent: () => {} })
+  assert.equal(engine.beginPlannerRequest(2).accepted, true)
+  assert.equal(engine.beginPlannerRequest(1).accepted, false)
 })

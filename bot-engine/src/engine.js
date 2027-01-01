@@ -4,16 +4,20 @@ const policy = require('./policy')
 const treeSkills = require('./tree')
 const agentTools = require('./agent-tools')
 const navigation = require('./navigation')
+const { installMindcraftReflexes } = require('./mindcraft-reflexes')
+const combatKnowledge = require('./combat-knowledge')
+const { createExperienceMemory } = require('./experience-memory')
+const nativeTools = require('./native-tools')
+const { attachCombatPacketListeners } = require('./combat-network')
+const { NativeToolStallGuard } = require('./native-tool-stall-guard')
 
 const LOOP_MS = 1000
 const ORE_SCAN_MS = 6500
 const EVENT_THROTTLE_MS = 30000
-const RETREAT_MS = 1300
-const AI_DECISION_INTERVAL_MS = 5 * 60 * 1000
+const AI_DECISION_INTERVAL_MS = 10 * 1000
 const KNOCKBACK_SAMPLE_TICKS = 8
 const KNOCKBACK_SAMPLE_TIMEOUT_MS = 900
 const COMBAT_DECISION_TIMEOUT_MS = 20000
-const COMBAT_PLAN_WINDOW_MS = 90000
 const RECENT_KNOCKBACK_CONTEXT_MS = 120000
 
 function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
@@ -26,12 +30,13 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let lastOreScan = 0
   let lastStorageAttempt = 0
   let storingInventory = false
-  let retreatUntil = 0
   let lastEventAt = new Map()
   let pvpPolicy = { enabled: false, allowedTargets: [] }
   let home = null
   let pathfinderMovements = null
   let stuckMonitor = null
+  let experienceMemory = createExperienceMemory('')
+  let autonomousPlanMode = 'experiment'
   let displayName = ''
   let explorationOrigin = null
   let explorationIndex = 0
@@ -40,14 +45,28 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let followTarget = ''
   let manualPvpTarget = ''
   let resumeMission = null
-  let pendingRetaliation = null
+  let pendingDamageSource = null
   let knockbackAssessment = null
   let lastKnockback = null
+  let detachCombatPacketListeners = null
+  let combatNetworkStats = {
+    damageEventCount: 0,
+    velocityPacketCount: 0,
+    lastDamagePacket: null,
+    lastVelocityPacket: null
+  }
   let combatDecisionPendingUntil = 0
-  let combatPlanUntil = 0
   let lastHuntScan = 0
   let lastScaffoldingGatherAt = 0
   let lastAiDecisionAt = 0
+  let latestPlannerRequestId = 0
+  let nativeToolRunRequestId = 0
+  let nativeToolRunHadAction = false
+  let nativeToolRunActive = false
+  let deferredCombatDecision = false
+  let reflexController = null
+  const nativeToolStallGuard = new NativeToolStallGuard()
+  const urgentReplanReasons = new Set()
   let lastWoodScan = 0
   let woodCollectedThisMission = 0
   let pendingWoodTree = null
@@ -81,6 +100,44 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   function requireBot () {
     if (!bot || !bot.entity) throw new Error('Bot is not connected to the world yet.')
     return bot
+  }
+
+  function learningSnapshot () {
+    const current = bot
+    if (!current || !current.entity) return null
+    const position = current.entity.position
+    return {
+      health: Number.isFinite(current.health) ? current.health : null,
+      food: Number.isFinite(current.food) ? current.food : null,
+      position: position ? {
+        x: Number(position.x.toFixed(1)),
+        y: Number(position.y.toFixed(1)),
+        z: Number(position.z.toFixed(1))
+      } : null,
+      dimension: current.game && current.game.dimension ? String(current.game.dimension) : null,
+      timeOfDay: current.time && Number.isFinite(current.time.timeOfDay) ? current.time.timeOfDay : null,
+      heldItem: current.heldItem ? current.heldItem.name : null,
+      inventory: current.inventory ? current.inventory.items().slice(0, 24).map(item => ({
+        name: item.name,
+        count: item.count
+      })) : [],
+      nearbyEntities: Object.values(current.entities || {})
+        .filter(entity => entity && entity !== current.entity && entity.position)
+        .map(entity => ({
+          name: String(entity.name || entity.username || entity.type || 'unknown'),
+          type: String(entity.type || 'unknown'),
+          kind: entity.kind == null ? null : String(entity.kind),
+          distance: Number(entity.position.distanceTo(position).toFixed(1)),
+          position: {
+            x: Math.floor(entity.position.x),
+            y: Math.floor(entity.position.y),
+            z: Math.floor(entity.position.z)
+          }
+        }))
+        .filter(entity => entity.distance <= 16)
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, 8)
+    }
   }
 
   function defaultAutonomousMission () {
@@ -123,6 +180,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return true
   }
 
+
+  function releaseNativeActionControls () {
+    if (!bot) return
+    try { if (bot.pathfinder) bot.pathfinder.setGoal(null) } catch (_) {}
+    try { bot.stopDigging() } catch (_) {}
+    try { bot.clearControlStates() } catch (_) {}
+    try { if (bot.pvp) bot.pvp.forceStop() } catch (_) {}
+  }
+
   function interruptAutonomousAction () {
     if (autonomousController) {
       try { autonomousController.abort() } catch (_) {}
@@ -137,21 +203,21 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   function installAutonomousPlan (plan) {
     combatDecisionPendingUntil = 0
-    if (lastKnockback && Date.now() - lastKnockback.observedAt < RECENT_KNOCKBACK_CONTEXT_MS) {
-      combatPlanUntil = Date.now() + COMBAT_PLAN_WINDOW_MS
-    }
     autonomousGoal = plan.goal
+    autonomousPlanMode = plan.mode === 'batch' ? 'batch' : 'experiment'
     autonomousSteps = plan.steps.map(step => ({ ...step }))
     autonomousStepIndex = 0
     autonomousPaused = false
     pendingAutonomousPlan = null
     setState('autonomous_planning', {
       goal: autonomousGoal,
+      mode: autonomousPlanMode,
       steps: autonomousSteps.length,
       force: true
     })
     emit('autonomous_plan_started', {
       goal: autonomousGoal,
+      mode: autonomousPlanMode,
       steps: autonomousSteps.length
     })
   }
@@ -159,6 +225,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   async function runAutonomousStep () {
     if (!bot || !bot.entity || autonomousPaused || autonomousStepBusy || autonomousSteps.length === 0) return false
     const step = autonomousSteps.shift()
+    const beforeObservation = learningSnapshot()
     const index = ++autonomousStepIndex
     const controller = new AbortController()
     autonomousController = controller
@@ -202,6 +269,23 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (autonomousController === controller) autonomousController = null
     }
 
+    const experience = experienceMemory.record({
+      goal: autonomousGoal,
+      mode: autonomousPlanMode,
+      step,
+      outcome: controller.signal.aborted ? 'interrupted' : (failure ? 'action_failed' : 'action_succeeded'),
+      result,
+      error: failure,
+      before: beforeObservation,
+      after: learningSnapshot()
+    })
+    emit('learning_experience_recorded', {
+      id: experience.id,
+      goal: experience.goal,
+      tool: step.tool,
+      outcome: experience.outcome
+    })
+
     if (pendingAutonomousPlan) {
       installAutonomousPlan(pendingAutonomousPlan)
       return true
@@ -220,9 +304,26 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         failure,
         observation: status()
       })
+    } else if (autonomousPlanMode === 'experiment') {
+      const completedGoal = autonomousGoal
+      const proposedRemainder = autonomousSteps.slice(0, 6)
+      autonomousSteps = []
+      autonomousGoal = ''
+      autonomousPlanMode = 'experiment'
+      setState('idle', { experimentStepCompleted: true, force: true })
+      lastAiDecisionAt = Date.now()
+      emit('ai_decision_request', {
+        reason: 'experiment_step_completed',
+        completedGoal,
+        completedStep: step,
+        actionResult: result,
+        unexecutedProposal: proposedRemainder,
+        observation: status()
+      })
     } else if (autonomousSteps.length === 0) {
       const completedGoal = autonomousGoal
       autonomousGoal = ''
+      autonomousPlanMode = 'experiment'
       setState('idle', { planCompleted: true, force: true })
       emit('autonomous_plan_completed', { goal: completedGoal, steps: autonomousStepIndex })
       lastAiDecisionAt = Date.now()
@@ -243,20 +344,97 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   function requestUrgentReplan (reason) {
     if (!bot || !bot.entity || autonomousPaused) return false
-    const now = Date.now()
-    const shouldRequest = now - lastAiDecisionAt >= 5000
+    const key = String(reason || 'world_update')
+    if (Date.now() < combatDecisionPendingUntil) {
+      // Do not mark this reason as handled: the supervisor must retry it after
+      // the knockback sample/decision window closes.
+      emitThrottled('urgent_replan_deferred', { reason: key })
+      return false
+    }
+    if (urgentReplanReasons.has(key)) {
+      emitThrottled('urgent_replan_deduplicated', { reason: key })
+      return false
+    }
+    urgentReplanReasons.add(key)
     autonomousSteps = []
     autonomousGoal = ''
     pendingAutonomousPlan = null
     if (autonomousStepBusy) interruptAutonomousAction()
-    if (!shouldRequest) {
-      // Align the next idle review with the API's five-second cooldown rather
-      // than leaving the bot idle for the full five-minute review interval.
-      lastAiDecisionAt = now - AI_DECISION_INTERVAL_MS + 5000
-      return false
-    }
-    lastAiDecisionAt = now
-    emit('ai_decision_request', { reason, observation: status() })
+    lastAiDecisionAt = Date.now()
+    emit('ai_decision_request', { reason: key, observation: status() })
+    return true
+  }
+
+  function attachCombatListeners () {
+    if (!bot || !bot._client) return false
+    if (detachCombatPacketListeners) detachCombatPacketListeners()
+    detachCombatPacketListeners = attachCombatPacketListeners(bot, {
+      onDamage: damage => {
+        combatNetworkStats.damageEventCount++
+        const packetSummary = {
+          receivedAt: damage.receivedAt,
+          victimEntityId: damage.victimEntityId,
+          sourceTypeId: damage.sourceTypeId,
+          sourceCauseEntityId: damage.sourceCauseEntityId,
+          sourceDirectEntityId: damage.sourceDirectEntityId,
+          sourceEntityId: damage.sourceEntityId,
+          sourceName: damage.sourceName,
+          sourceResolved: damage.sourceResolved,
+          sourcePosition: damage.sourcePosition
+        }
+        combatNetworkStats.lastDamagePacket = packetSummary
+        if (reflexController && typeof reflexController.onDamage === 'function') {
+          void reflexController.onDamage(damage).catch(error => emit('combat_reflex_error', {
+            message: String(error && error.message || error).slice(0, 160)
+          }))
+        }
+        // The following supervisor tick must not replace this hit-specific
+        // decision with a duplicate generic nearby-hostile request.
+        urgentReplanReasons.add('nearby_hostile_mob')
+        if (Number.isFinite(bot.health) && bot.health <= 8) urgentReplanReasons.add('critical_health')
+        emit('damage_packet_received', packetSummary)
+        emit('threat_detected', {
+          target: damage.sourceName,
+          targetType: damage.sourceEntity ? (damage.sourceEntity.type || 'entity') : 'unknown',
+          targetId: damage.sourceEntityId,
+          sourceVerified: damage.sourceResolved,
+          damageTypeId: damage.sourceTypeId
+        })
+
+        if (knockbackAssessment) {
+          // A second hit used to overwrite pendingDamageSource and then be
+          // discarded because observeConfirmedDamageSource() returned early.
+          // Merge hits arriving during the current sample and restart the
+          // tick window so the decision reflects the latest server impulse.
+          const assessment = knockbackAssessment
+          assessment.hitCount = (Number(assessment.hitCount) || 1) + 1
+          const attackerName = String(damage.sourceName || 'unknown damage source')
+          if (!assessment.attackers.includes(attackerName) && assessment.attackers.length < 6) {
+            assessment.attackers.push(attackerName)
+          }
+          assessment.latestDamageReceivedAt = damage.receivedAt
+          assessment.latestDamagePacket = packetSummary
+          assessment.physicsTicks = 0
+          emit('damage_burst_aggregated', {
+            hitCount: assessment.hitCount,
+            attackers: assessment.attackers.slice(),
+            latestDamageReceivedAt: assessment.latestDamageReceivedAt
+          })
+          return
+        }
+
+        pendingDamageSource = damage
+        void observeConfirmedDamageSource().catch(error => {
+          emit('knockback_assessment_error', {
+            message: String(error && error.message || error).slice(0, 180)
+          })
+        })
+      },
+      onVelocity: update => {
+        combatNetworkStats.velocityPacketCount++
+        combatNetworkStats.lastVelocityPacket = update
+      }
+    })
     return true
   }
 
@@ -273,6 +451,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
     state = 'connecting'
     displayName = String(config.displayName || '').trim()
+    experienceMemory = createExperienceMemory(config.experienceFile)
     bot = mineflayer.createBot({
       host: String(config.host).trim(),
       port: Number(config.port || 25565),
@@ -289,12 +468,26 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.loadPlugin(toolPlugin)
     bot.loadPlugin(collectBlock)
 
+    // Mineflayer defers its internal plugin injection until "inject_allowed".
+    // Register SYN's correction listener after that event: Mineflayer 4.39.1
+    // otherwise applies its legacy /8000 velocity conversion after SYN restores
+    // the 1.21.9+ lpVec3 value, silently shrinking knockback back to zero.
+    bot.once('inject_allowed', () => {
+      attachCombatListeners()
+    })
+
     bot.once('spawn', () => {
-      pendingRetaliation = null
+      pendingDamageSource = null
       knockbackAssessment = null
       lastKnockback = null
+      urgentReplanReasons.clear()
       combatDecisionPendingUntil = 0
-      combatPlanUntil = 0
+      combatNetworkStats = {
+        damageEventCount: 0,
+        velocityPacketCount: 0,
+        lastDamagePacket: null,
+        lastVelocityPacket: null
+      }
       // Keep Mineflayer's normal physics active so server-authored velocity impulses
       // are simulated instead of being overwritten by the agent's movement controls.
       bot.physicsEnabled = true
@@ -315,6 +508,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       movements.canDig = false
       policy.configureScaffolding(movements, bot.registry)
       bot.pathfinder.setMovements(movements)
+      // Mindcraft-inspired always-on reflexes run on physics ticks and never wait for the LLM.
+      reflexController = installMindcraftReflexes(bot, { onEvent: event => emit(event.type, event) })
       bot.pvp.movements = movements
       bot.collectBlock.movements = movements
       explorationOrigin = {
@@ -373,28 +568,14 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         void restoreSuspendedMission('home_reached', { home: reachedHome })
       }
     })
-    // Mineflayer 4.39.1 emits entityHurt(victim, source) from damage_event.
-    // A neutral mob is only a threat when it is the concrete damage source.
-    bot.on('entityHurt', (hurtEntity, source) => {
-      if (hurtEntity !== bot.entity || !policy.isMobThreat(source)) return
-      pendingRetaliation = source
-      emit('threat_detected', { target: source.name, sourceVerified: true })
-      // Start sampling immediately on the hit event; do not wait for the 1-second
-      // supervisor interval or the initial velocity/displacement may already be gone.
-      void retaliateFromConfirmedAttacker().catch(error => {
-        emit('knockback_assessment_error', {
-          message: String(error && error.message || error).slice(0, 180)
-        })
-      })
-    })
-
     bot.on('respawn', () => {
       if (!bot || !bot.entity) return
-      pendingRetaliation = null
+      pendingDamageSource = null
       knockbackAssessment = null
       lastKnockback = null
+      urgentReplanReasons.clear()
       combatDecisionPendingUntil = 0
-      combatPlanUntil = 0
+      deferredCombatDecision = false
       autonomousSteps = []
       autonomousGoal = ''
       autonomousPaused = false
@@ -405,6 +586,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.on('kicked', reason => emit('kicked', { reason: String(reason).slice(0, 300) }))
     bot.on('error', error => emit('error', { message: String(error && error.message || error).slice(0, 300) }))
     bot.on('end', reason => {
+      if (detachCombatPacketListeners) {
+        detachCombatPacketListeners()
+        detachCombatPacketListeners = null
+      }
       stopLoop()
       if (stuckMonitor) {
         stuckMonitor.stop()
@@ -415,10 +600,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       bot = null
       mining = false
       eating = false
-      pendingRetaliation = null
+      pendingDamageSource = null
       knockbackAssessment = null
       combatDecisionPendingUntil = 0
-      combatPlanUntil = 0
+      deferredCombatDecision = false
+      if (reflexController) { reflexController.stop(); reflexController = null }
     })
     return { state }
   }
@@ -551,55 +737,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return { target: name }
   }
 
-  async function eatFood () {
-    if (!bot || eating) return
-    const food = bot.inventory.items().find(item => policy.FOOD_ITEMS.has(item.name))
-    if (!food) {
-      emitThrottled('food_missing', { food: bot.food })
-      setState('needs_food')
-      return
-    }
-    eating = true
-    try {
-      await cancelMining()
-      await bot.equip(food, 'hand')
-      await bot.consume()
-      emit('ate_food', { item: food.name, food: bot.food })
-    } catch (error) {
-      emit('action_error', { action: 'eat', message: String(error && error.message || error).slice(0, 200) })
-    } finally {
-      eating = false
-    }
-  }
-
-  async function retreatFrom (threat) {
-    if (!bot || retreatUntil > Date.now()) return
-    if (autonomousStepBusy) {
-      requestUrgentReplan('retreat_from_threat')
-      return
-    }
-    if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('retreat_from_threat')
-    retreatUntil = Date.now() + RETREAT_MS
-    manualPvpTarget = ''
-    await cancelMining()
-    await stopCombat()
-    if (threat && threat.position) {
-      try { await bot.lookAt(threat.position.offset(0, threat.height || 1, 0), true) } catch (_) {}
-    }
-    bot.pathfinder.setGoal(null)
-    bot.setControlState('back', true)
-    bot.setControlState('sprint', true)
-    setState('retreating', { threat: threat ? threat.name : 'unknown' })
-    setTimeout(() => {
-      if (bot) {
-        bot.setControlState('back', false)
-        bot.setControlState('sprint', false)
-      }
-      if (state === 'retreating') setState('connected')
-      retreatUntil = 0
-    }, RETREAT_MS + 100)
-  }
-
   function nearestHostile () {
     if (!bot || !bot.entity) return null
     let best = null
@@ -612,61 +749,74 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return best
   }
 
-  async function defend () {
-    if (!bot || mission.autoDefend === false) return false
-    const threat = nearestHostile()
-    if (!threat) return false
-    if (autonomousStepBusy) {
-      requestUrgentReplan('nearby_hostile_mob')
-      return true
-    }
-    if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('nearby_hostile_mob')
-    // Never close distance to a creeper: its fuse/explosion behaviour makes
-    // ordinary melee pathfinding unsafe even when it is outside immediate range.
-    if ((Number.isFinite(bot.health) && bot.health <= 8) || threat.entity.name === 'creeper') {
-      await retreatFrom(threat.entity)
-      return true
-    }
-    if (bot.pvp.target !== threat.entity) {
-      await cancelMining()
-      await agentTools.equipBestMeleeWeapon(bot)
-      await bot.pvp.attack(threat.entity)
-      setState('defending', { target: threat.entity.name, distance: Number(threat.distance.toFixed(1)) })
-    }
-    return true
-  }
-
-  async function retaliateFromConfirmedAttacker () {
+  async function observeConfirmedDamageSource () {
     if (knockbackAssessment) return true
-    const attacker = pendingRetaliation
-    pendingRetaliation = null
-    if (!bot || !attacker || !policy.isMobThreat(attacker)) return false
+    const damage = pendingDamageSource
+    pendingDamageSource = null
+    if (!bot || !damage) return false
 
+    const attacker = damage.sourceEntity || null
     const current = bot
-    // Stop active pathfinding/combat commands so they cannot immediately cancel
-    // or mask the server's knockback. Do not inject any client-side movement.
-    autonomousSteps = []
-    autonomousGoal = ''
-    pendingAutonomousPlan = null
-    autonomousPaused = false
-    interruptAutonomousAction()
-    combatPlanUntil = 0
-    combatDecisionPendingUntil = Date.now() + COMBAT_DECISION_TIMEOUT_MS
+    // Never cancel an active model request or locked PVP pursuit on an ordinary
+    // hit. The short shield reflex handles immediate defence; the model receives
+    // the measured hit after the current tool releases pathfinder control.
+    const preserveCurrentAction = nativeToolRunActive || Boolean(current.pvp && current.pvp.target)
+    if (preserveCurrentAction) {
+      deferredCombatDecision = true
+      emit('combat_action_preserved_after_hit', {
+        attacker: damage.sourceName || 'unknown damage source',
+        activeTarget: current.pvp && current.pvp.target
+          ? String(current.pvp.target.name || current.pvp.target.type || 'unknown')
+          : null,
+        nativeToolRunActive
+      })
+    } else {
+      autonomousSteps = []
+      autonomousGoal = ''
+      pendingAutonomousPlan = null
+      autonomousPaused = false
+      interruptAutonomousAction()
+      combatDecisionPendingUntil = Date.now() + COMBAT_DECISION_TIMEOUT_MS
+    }
 
     const position = current.entity.position
     const velocity = current.entity.velocity
+    const velocityPacketCountAtStart = combatNetworkStats.velocityPacketCount
+    const previousVelocityPacket = combatNetworkStats.lastVelocityPacket
+    // Some servers send the velocity packet immediately before damage_event.
+    // Preserve a packet from the same hit burst instead of missing it because
+    // the sampler starts after the protocol event has already been delivered.
+    const velocityPacketAtHit = previousVelocityPacket &&
+      previousVelocityPacket.receivedAt >= damage.receivedAt - 250 &&
+      previousVelocityPacket.receivedAt <= Date.now()
+      ? previousVelocityPacket
+      : null
+    const initialVelocity = velocityPacketAtHit && velocityPacketAtHit.appliedVelocity
+      ? velocityPacketAtHit.appliedVelocity
+      : { x: 0, y: 0, z: 0 }
     const assessment = {
       startedAt: Date.now(),
-      attacker: String(attacker.name || 'unknown'),
-      attackerId: attacker.id == null ? null : attacker.id,
+      attacker: damage.sourceName || 'unknown damage source',
+      attackerId: damage.sourceEntityId == null ? null : damage.sourceEntityId,
+      sourceTypeId: damage.sourceTypeId,
+      sourceCauseEntityId: damage.sourceCauseEntityId,
+      sourceDirectEntityId: damage.sourceDirectEntityId,
+      sourceResolved: Boolean(damage.sourceResolved),
+      damagePacketReceivedAt: damage.receivedAt,
       startPosition: position ? { x: position.x, y: position.y, z: position.z } : null,
       startVelocity: velocity ? { x: velocity.x, y: velocity.y, z: velocity.z } : null,
+      velocityPacketCountAtStart,
+      velocityPacketAtHit,
       physicsTicks: 0,
-      peakVelocity: { x: 0, y: 0, z: 0 },
-      peakHorizontalSpeed: 0
+      peakVelocity: { x: initialVelocity.x, y: initialVelocity.y, z: initialVelocity.z },
+      peakHorizontalSpeed: Math.hypot(initialVelocity.x, initialVelocity.z),
+      hitCount: 1,
+      attackers: [String(damage.sourceName || 'unknown damage source')],
+      latestDamageReceivedAt: damage.receivedAt,
+      latestDamagePacket: null
     }
     knockbackAssessment = assessment
-    setState('knockback_assessing', { target: assessment.attacker, force: true })
+    if (!preserveCurrentAction) setState('knockback_assessing', { target: assessment.attacker, force: true })
 
     await new Promise(resolve => {
       let finished = false
@@ -710,8 +860,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const finalVelocity = current.entity.velocity
       ? { x: current.entity.velocity.x, y: current.entity.velocity.y, z: current.entity.velocity.z }
       : null
-    const attackerVisible = attacker.id != null && current.entities[attacker.id] === attacker
-    const attackerDistance = attacker.position && current.entity.position
+    const attackerVisible = Boolean(
+      attacker && attacker.id != null && current.entities[attacker.id] === attacker
+    )
+    const attackerDistance = attacker && attacker.position && current.entity.position &&
+      typeof attacker.position.distanceTo === 'function'
       ? Number(attacker.position.distanceTo(current.entity.position).toFixed(2))
       : null
     lastKnockback = {
@@ -723,19 +876,53 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         assessment.physicsTicks
       ),
       attacker: assessment.attacker,
+      attackerId: assessment.attackerId,
+      sourceTypeId: assessment.sourceTypeId,
+      sourceCauseEntityId: assessment.sourceCauseEntityId,
+      sourceDirectEntityId: assessment.sourceDirectEntityId,
+      sourceResolved: assessment.sourceResolved,
       attackerVisible,
       attackerDistance,
+      hitCount: assessment.hitCount,
+      attackers: assessment.attackers.slice(),
+      latestDamageReceivedAt: assessment.latestDamageReceivedAt,
+      latestDamagePacket: assessment.latestDamagePacket,
+      damagePacketReceivedAt: assessment.damagePacketReceivedAt,
+      velocityPacketsDuringSample: Math.max(0, combatNetworkStats.velocityPacketCount - assessment.velocityPacketCountAtStart),
+      velocityPacketAtHit: assessment.velocityPacketAtHit,
+      latestVelocityPacket: combatNetworkStats.lastVelocityPacket,
       observedAt: Date.now(),
       physicsEnabled: current.physicsEnabled !== false
     }
+
+    // Do not decide attack versus retreat locally. Keep the verified hit,
+    // packet path and measured movement as evidence for the model.
+    emit('damage_source_observed', {
+      target: assessment.attacker,
+      distance: attackerDistance,
+      attackerVisible,
+      health: current.health,
+      damagePacketVerified: true,
+      sourceResolved: assessment.sourceResolved
+    })
+
     lastAiDecisionAt = Date.now()
     emit('knockback_assessed', lastKnockback)
-    emit('ai_decision_request', {
-      reason: 'knockback_decision',
-      attacker: assessment.attacker,
-      knockback: lastKnockback,
-      observation: status()
-    })
+    if (preserveCurrentAction) {
+      emit('combat_decision_deferred', {
+        reason: 'knockback_decision',
+        attacker: assessment.attacker,
+        waitingForNativeToolCompletion: nativeToolRunActive,
+        observation: status()
+      })
+    } else {
+      emit('ai_decision_request', {
+        reason: 'knockback_decision',
+        attacker: assessment.attacker,
+        knockback: lastKnockback,
+        observation: status()
+      })
+    }
     return true
   }
 
@@ -931,7 +1118,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   async function gatherWoodStep () {
     if (!bot || mission.type !== 'gather_wood' || mining || eating) return
     const target = mission.count || 8
-    if (woodCollectedThisMission >= target) {
+    if (treeSkills.isWoodMissionComplete(woodCollectedThisMission, target, pendingWoodTree)) {
       const count = woodCollectedThisMission, automatic = mission.autonomous === true
       await restoreSuspendedMission('wood_gather_complete', { collected: count, target })
       if (bot && bot.entity) sendChat('砍树完成，已收集 ' + count + ' 个原木。')
@@ -952,7 +1139,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const before = policy.countWoodItems(bot.inventory.items())
     mining = true; setState('chopping_tree', { base: pendingWoodTree.base, remainingLogs: blocks.length, collected: woodCollectedThisMission, target })
     let failure = null
-    try { await bot.collectBlock.collect(blocks) } catch (error) { failure = String(error && error.message || error).slice(0, 180) } finally { mining = false }
+    try { await agentTools.withTargetBlocksDigging(pathfinderMovements, blocks, () => bot.collectBlock.collect(blocks)) } catch (error) { failure = String(error && error.message || error).slice(0, 180) } finally { mining = false }
     const gained = Math.max(0, policy.countWoodItems(bot.inventory.items()) - before)
     woodCollectedThisMission += gained
     const remaining = pendingWoodTree.positions.filter(pos => { const block = bot.blockAt(pos); return block && treeSkills.isNaturalLogName(block.name) })
@@ -971,7 +1158,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         pendingWoodTree = null; woodRetryCount = 0
       }
     } else { woodRetryCount = 0; emit('tree_chop_progress', { gained, remainingLogs: remaining.length, totalCollected: woodCollectedThisMission, target }) }
-    if (!pendingWoodTree && woodCollectedThisMission >= target) {
+    if (treeSkills.isWoodMissionComplete(woodCollectedThisMission, target, pendingWoodTree)) {
       const count = woodCollectedThisMission, automatic = mission.autonomous === true
       await restoreSuspendedMission('wood_gather_complete', { collected: count, target })
       if (bot && bot.entity) sendChat('砍树完成，已收集 ' + count + ' 个原木。')
@@ -1159,55 +1346,49 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (!bot || !bot.entity || state === 'disconnected' || state === 'stopped') return
     try {
       // Retaliation to a verified mob damage source takes priority over normal work.
-      if (await retaliateFromConfirmedAttacker()) return
-      const awaitingCombatChoice = Date.now() < combatDecisionPendingUntil || Date.now() < combatPlanUntil
-      if (!awaitingCombatChoice) {
-        const threat = nearestHostile()
-        if (threat && await defend()) return
+      if (await observeConfirmedDamageSource()) return
+      const criticalHealth = Number.isFinite(bot.health) && bot.health <= 8
+      const criticalFood = Number.isFinite(bot.food) && bot.food <= 12
+      if (!criticalHealth) urgentReplanReasons.delete('critical_health')
+      if (!criticalFood) urgentReplanReasons.delete('food_critical')
+
+      // A running model request/native action owns the current path. Do not
+      // launch a competing request or cancel combat while it is still active.
+      if (criticalHealth || criticalFood) deferredCombatDecision = true
+      if (nativeToolRunActive) return
+      if (deferredCombatDecision && bot.pvp && bot.pvp.target) return
+      if (deferredCombatDecision && !autonomousStepBusy) {
+        deferredCombatDecision = false
+        urgentReplanReasons.clear()
+        lastAiDecisionAt = Date.now()
+        emit('ai_decision_request', {
+          reason: 'post_action_combat_reassessment',
+          knockback: lastKnockback,
+          observation: status()
+        })
+        return
       }
 
-      // Survival overrides a manual PvP order when health/food becomes critical.
-      if (Number.isFinite(bot.health) && bot.health <= 8) {
-        if (autonomousStepBusy) {
-          requestUrgentReplan('critical_health')
-          return
-        }
-        if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('critical_health')
-        await cancelMining()
-        await stopCombat()
-        if (home) {
-          const { GoalNear } = require('mineflayer-pathfinder').goals
-          bot.pathfinder.setGoal(new GoalNear(home.x, home.y, home.z, 2))
-          setState('returning_home_low_health', { home })
-        } else {
-          setState('low_health_no_home')
-          emitThrottled('low_health_no_home', { health: bot.health })
-          requestUrgentReplan('critical_health_no_home')
-        }
+      // Prioritize survival in the planner context without choosing the action
+      // locally. One request carries both health and food observations.
+      if (criticalHealth && !urgentReplanReasons.has('critical_health')) {
+        setState('low_health_decision_pending', { health: bot.health })
+        requestUrgentReplan('critical_health')
         return
       }
-      if (Number.isFinite(bot.food) && bot.food <= 12) {
-        const hasFood = bot.inventory.items().some(item => policy.FOOD_ITEMS.has(item.name))
-        if (hasFood) {
-          if (autonomousStepBusy) {
-            requestUrgentReplan('food_critical')
-            return
-          }
-          if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('food_critical')
-          await eatFood()
-        } else {
-          setState('needs_food')
-          requestUrgentReplan('food_critical_no_food_in_inventory')
-        }
+      if (!criticalHealth && criticalFood && !urgentReplanReasons.has('food_critical')) {
+        setState('needs_food_decision', { food: bot.food })
+        requestUrgentReplan('food_critical')
         return
       }
-      if (['mine', 'hunt', 'gather_wood'].includes(mission.type) && bot.inventory.emptySlotCount() <= 1) {
-        if (home) {
-          await storeInventoryAtHome()
-        } else {
-          setState('inventory_full_no_home')
-          emitThrottled('inventory_full_no_home', { emptySlots: bot.inventory.emptySlotCount() })
-        }
+
+      const currentThreat = nearestHostile()
+      if (!currentThreat) {
+        urgentReplanReasons.delete('nearby_hostile_mob')
+        urgentReplanReasons.delete('retreat_from_threat')
+      } else if (!criticalHealth && !criticalFood &&
+          !urgentReplanReasons.has('nearby_hostile_mob')) {
+        requestUrgentReplan('nearby_hostile_mob')
         return
       }
 
@@ -1216,7 +1397,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         return
       }
 
-      // A player can only be pursued after an explicit SYN-side approval and command.
+      // Player PvP remains an explicit SYN-authorized order. Mineflayer PVP
+      // executes the approved target; no local jump/strafe policy is installed.
       if (manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)) {
         const entry = Object.entries(bot.players).find(([name]) => name.toLowerCase() === manualPvpTarget.toLowerCase())
         const player = entry && entry[1]
@@ -1232,6 +1414,16 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         emitThrottled('pvp_target_not_visible', { player: manualPvpTarget })
       } else if (bot.pvp.target && bot.pvp.target.type !== 'player') {
         await stopCombat()
+      }
+
+      if (['mine', 'hunt', 'gather_wood'].includes(mission.type) && bot.inventory.emptySlotCount() <= 1) {
+        if (home) {
+          await storeInventoryAtHome()
+        } else {
+          setState('inventory_full_no_home')
+          emitThrottled('inventory_full_no_home', { emptySlots: bot.inventory.emptySlotCount() })
+        }
+        return
       }
 
       if (mission.type === 'follow') return await followStep()
@@ -1261,21 +1453,31 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   async function disconnect (reason = 'SYN user stopped the bot') {
     stopLoop()
+    // Failure history survives ordinary model turns, but never crosses server sessions.
+    nativeToolStallGuard.reset()
     autonomousPaused = true
     autonomousSteps = []
     autonomousGoal = ''
     pendingAutonomousPlan = null
+    nativeToolRunActive = false
+    nativeToolRunRequestId = 0
+    nativeToolRunHadAction = false
+    deferredCombatDecision = false
+    if (reflexController) { reflexController.stop(); reflexController = null }
     interruptAutonomousAction()
     mission = { type: 'idle' }
     resumeMission = null
-    pendingRetaliation = null
+    pendingDamageSource = null
     knockbackAssessment = null
     combatDecisionPendingUntil = 0
-    combatPlanUntil = 0
     manualPvpTarget = ''
     await cancelMining()
     await stopCombat()
     if (bot) {
+      if (detachCombatPacketListeners) {
+        detachCombatPacketListeners()
+        detachCombatPacketListeners = null
+      }
       const current = bot
       bot = null
       try { current.quit(String(reason).slice(0, 120)) } catch (_) {}
@@ -1284,24 +1486,79 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     emit('state', { state, mission: 'idle' })
   }
 
+  function beginPlannerRequest (requestId) {
+    const id = Number(requestId)
+    if (!Number.isSafeInteger(id) || id < 1) {
+      throw new Error('Planner request ID must be a positive safe integer.')
+    }
+    if (id > latestPlannerRequestId) {
+      latestPlannerRequestId = id
+      nativeToolRunActive = true
+      nativeToolRunRequestId = id
+      emit('native_tool_run_started', { requestId: id })
+      nativeToolRunHadAction = false
+      if (pendingAutonomousPlan) {
+        pendingAutonomousPlan = null
+        autonomousPaused = false
+        combatDecisionPendingUntil = 0
+        lastAiDecisionAt = Date.now()
+        emit('autonomous_plan_handoff_cancelled', {
+          requestId: id,
+          reason: 'newer_planner_request'
+        })
+      }
+      // A newer player/urgent decision supersedes an action already in flight.
+      if (autonomousStepBusy) {
+        autonomousSteps = []
+        pendingAutonomousPlan = null
+        autonomousPaused = true
+        interruptAutonomousAction()
+        emit('native_tool_interrupted', { requestId: id, reason: 'newer_planner_request' })
+      }
+    }
+    const accepted = id === latestPlannerRequestId
+    emit('planner_request_registered', {
+      requestId: id,
+      latestRequestId: latestPlannerRequestId,
+      accepted
+    })
+    return { accepted, latestRequestId: latestPlannerRequestId }
+  }
+
   function validatePlannerResponse (raw) {
     return require('./planner').parsePlannerResponse(raw)
   }
 
-  async function applyPlannerResponse (raw) {
+  async function applyPlannerResponse (raw, requestId = null) {
+    const responseId = requestId === null || requestId === undefined ? null : Number(requestId)
+    if (responseId !== null && (!Number.isSafeInteger(responseId) || responseId < 1)) {
+      throw new Error('Planner response ID must be a positive safe integer.')
+    }
+    const isCurrentRequest = () => responseId === null || responseId === latestPlannerRequestId
+    const discardStaleResponse = () => {
+      emit('planner_response_discarded', {
+        requestId: responseId,
+        latestRequestId: latestPlannerRequestId,
+        reason: 'stale_planner_response'
+      })
+      return { action: 'stale', applied: false, latestRequestId: latestPlannerRequestId }
+    }
+    if (!isCurrentRequest()) return discardStaleResponse()
     let plan = validatePlannerResponse(raw)
     if (plan.action === 'plan') {
-      const nextPlan = { goal: plan.goal, steps: plan.steps }
+      const nextPlan = { mode: plan.mode, goal: plan.goal, steps: plan.steps }
       if (autonomousStepBusy) {
-        // Keep proximity auto-defence from overriding the model's combat choice
-        // while the interrupted action is still unwinding and the new plan waits.
-        combatDecisionPendingUntil = Date.now() + COMBAT_PLAN_WINDOW_MS + 10000
+        // Keep a pending planner handoff while the interrupted action is still unwinding.
+        combatDecisionPendingUntil = Date.now() + 60000
         pendingAutonomousPlan = nextPlan
         autonomousPaused = true
         autonomousSteps = []
         interruptAutonomousAction()
       } else {
-        if (mission.type !== 'idle') await setMission({ type: 'idle' })
+        if (mission.type !== 'idle') {
+          await setMission({ type: 'idle' })
+          if (!isCurrentRequest()) return discardStaleResponse()
+        }
         installAutonomousPlan(nextPlan)
       }
     } else if (plan.action === 'mission' && !policy.canAcceptPlayerMission(mission, plan.mission)) {
@@ -1317,9 +1574,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       pendingAutonomousPlan = null
       interruptAutonomousAction()
       await setMission(plan.mission)
+      if (!isCurrentRequest()) return discardStaleResponse()
     } else if (plan.action === 'stop') {
       combatDecisionPendingUntil = 0
-      combatPlanUntil = 0
       autonomousPaused = true
       autonomousSteps = []
       autonomousGoal = ''
@@ -1327,9 +1584,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       interruptAutonomousAction()
       if (bot && bot.entity) {
         await cancelMining()
+        if (!isCurrentRequest()) return discardStaleResponse()
         await stopCombat()
+        if (!isCurrentRequest()) return discardStaleResponse()
         bot.pathfinder.setGoal(null)
         await setMission(defaultAutonomousMission())
+        if (!isCurrentRequest()) return discardStaleResponse()
       } else {
         mission = { type: 'idle' }
         resumeMission = null
@@ -1357,10 +1617,171 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return true
   }
 
-  function status () {
+  function getNativeTools () {
+    return { tools: nativeTools.getNativeToolDefinitions() }
+  }
+
+  async function executeNativeTool (name, args, requestId, goal = '') {
+    const responseId = Number(requestId)
+    if (!Number.isSafeInteger(responseId) || responseId < 1) {
+      throw new Error('Native tool request ID must be a positive safe integer.')
+    }
+    if (responseId !== latestPlannerRequestId) {
+      throw new Error('This native tool call is stale and was not executed.')
+    }
+    const step = nativeTools.normalizeNativeToolCall(name, args)
+    requireBot()
+
+    if (autonomousStepBusy) {
+      interruptAutonomousAction()
+      const deadline = Date.now() + 7000
+      while (autonomousStepBusy && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 40))
+      }
+      if (autonomousStepBusy) throw new Error('The previous Minecraft action has not released control yet.')
+    }
+    if (responseId !== latestPlannerRequestId) {
+      throw new Error('This native tool call was superseded before execution.')
+    }
+    if (mission.type !== 'idle') await setMission({ type: 'idle' })
+    if (responseId !== latestPlannerRequestId) {
+      throw new Error('This native tool call was superseded before execution.')
+    }
+
+    const before = learningSnapshot()
+    const stallCheck = nativeToolStallGuard.check(name, args, before)
+    if (stallCheck.blocked) {
+      emit('native_tool_stall_blocked', {
+        requestId: responseId,
+        name,
+        error: stallCheck.error,
+        previousError: stallCheck.previousError,
+        count: stallCheck.count
+      })
+      return {
+        status: 'blocked',
+        name,
+        action: step.tool,
+        error: stallCheck.error,
+        previousError: stallCheck.previousError,
+        observation: status(goal)
+      }
+    }
+
+    autonomousSteps = []
+    const actionGoal = String(goal || ('Native tool: ' + name)).trim().slice(0, 180)
+    autonomousGoal = actionGoal
+    autonomousPlanMode = 'experiment'
+    autonomousPaused = false
+    nativeToolRunRequestId = responseId
+    nativeToolRunHadAction = true
+    const controller = new AbortController()
+    autonomousController = controller
+    autonomousStepBusy = true
+    if (step.tool === 'collect') mining = true
+    emit('native_tool_started', { requestId: responseId, name, goal: actionGoal, step })
+
+    let result = null
+    let failure = null
+    try {
+      result = await agentTools.executeAgentStep(bot, step, {
+        signal: controller.signal,
+        home: home ? { ...home } : null,
+        movements: pathfinderMovements
+      })
+    } catch (error) {
+      failure = String(error && error.message || error).slice(0, 280)
+    } finally {
+      // Native actions must not leave sprint/forward/pathfinder controls active
+      // while the model is thinking about the next action.
+      releaseNativeActionControls()
+      mining = false
+      autonomousStepBusy = false
+      if (autonomousController === controller) autonomousController = null
+      lastAiDecisionAt = Date.now()
+    }
+
+    const superseded = responseId !== latestPlannerRequestId
+    const interrupted = controller.signal.aborted || superseded
+    const outcome = interrupted ? 'interrupted' : (failure ? 'action_failed' : 'action_succeeded')
+    const after = learningSnapshot()
+    const stall = nativeToolStallGuard.record(
+      name, args, interrupted ? 'cancelled' : (failure ? 'failed' : 'ok'), failure, before, after
+    )
+    if (stall.warning) emit('native_tool_stall_warning', { requestId: responseId, name, count: stall.count, warning: stall.warning })
+    const experience = experienceMemory.record({
+      goal: actionGoal,
+      mode: 'experiment',
+      step,
+      outcome,
+      result,
+      error: failure,
+      before,
+      after
+    })
+    emit('learning_experience_recorded', {
+      id: experience.id,
+      goal: experience.goal,
+      tool: step.tool,
+      outcome
+    })
+
+    const toolStatus = interrupted ? 'cancelled' : (failure ? 'failed' : 'ok')
+    emit('native_tool_finished', {
+      requestId: responseId,
+      name,
+      status: toolStatus,
+      result,
+      error: failure
+    })
+    return {
+      status: toolStatus,
+      name,
+      action: step.tool,
+      result,
+      error: failure,
+      warning: stall.warning,
+      before,
+      after,
+      observation: status(goal)
+    }
+  }
+
+  function finishNativeToolRun (requestId) {
+    const responseId = Number(requestId)
+    if (!Number.isSafeInteger(responseId) || responseId < 1) {
+      throw new Error('Native tool request ID must be a positive safe integer.')
+    }
+    if (responseId !== latestPlannerRequestId) return { finished: false, stale: true }
+    if (nativeToolRunRequestId === responseId) {
+      nativeToolRunActive = false
+      if (nativeToolRunHadAction) {
+        autonomousGoal = ''
+        if (mission.type === 'idle' && !autonomousStepBusy) {
+          setState('idle', { nativeToolRunFinished: true, force: true })
+        }
+      }
+      nativeToolRunRequestId = 0
+      nativeToolRunHadAction = false
+    }
+    if (!autonomousStepBusy && mission.type === 'idle') autonomousPaused = false
+    lastAiDecisionAt = Date.now()
+    if (deferredCombatDecision && !nativeToolRunActive && !autonomousStepBusy) {
+      deferredCombatDecision = false
+      urgentReplanReasons.clear()
+      emit('ai_decision_request', {
+        reason: 'post_action_combat_reassessment',
+        knockback: lastKnockback,
+        observation: status()
+      })
+    }
+    return { finished: true }
+  }
+
+  function status (experienceQuery = '') {
     const current = bot
     const pos = current && current.entity && current.entity.position
-    return {
+    const snapshot = {
       state,
       mission: { ...mission },
       username: current ? current.username : '',
@@ -1374,9 +1795,16 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           : null,
         onGround: Boolean(current.entity && current.entity.onGround),
         inWater: Boolean(current.entity && current.entity.isInWater),
-        inLava: Boolean(current.entity && current.entity.isInLava)
+        inLava: Boolean(current.entity && current.entity.isInLava),
+        onFire: Boolean(current.entity && current.entity.isOnFire)
       } : null,
       lastKnockback,
+      combatNetwork: {
+        damageEventCount: combatNetworkStats.damageEventCount,
+        velocityPacketCount: combatNetworkStats.velocityPacketCount,
+        lastDamagePacket: combatNetworkStats.lastDamagePacket,
+        lastVelocityPacket: combatNetworkStats.lastVelocityPacket
+      },
       world: current ? {
         timeOfDay: current.time && Number.isFinite(current.time.timeOfDay) ? current.time.timeOfDay : null,
         day: current.time && Number.isFinite(current.time.day) ? current.time.day : null,
@@ -1387,9 +1815,30 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       } : null,
       position: pos ? { x: Number(pos.x.toFixed(1)), y: Number(pos.y.toFixed(1)), z: Number(pos.z.toFixed(1)) } : null,
       pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
+      combat: current ? (() => {
+        const target = current.pvp && current.pvp.target ? current.pvp.target : null
+        const controls = {}
+        for (const name of ['forward', 'back', 'left', 'right', 'jump', 'sprint', 'sneak']) {
+          try {
+            controls[name] = typeof current.getControlState === 'function' && current.getControlState(name)
+          } catch (_) {
+            controls[name] = false
+          }
+        }
+        return {
+          targetActive: Boolean(target),
+          targetName: target ? String(target.name || target.username || target.type || 'unknown') : null,
+          targetDistance: target && target.position && pos
+            ? Number(target.position.distanceTo(pos).toFixed(2))
+            : null,
+          controls
+        }
+      })() : null,
       home: home ? { ...home } : null,
+      nativeToolRun: { active: nativeToolRunActive, requestId: nativeToolRunRequestId || null },
       autonomous: {
         goal: autonomousGoal || null,
+        mode: autonomousPlanMode,
         paused: autonomousPaused,
         stepBusy: autonomousStepBusy,
         remainingSteps: autonomousSteps.length,
@@ -1399,11 +1848,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       equipment: current && current.entity && Array.isArray(current.entity.equipment)
         ? current.entity.equipment.map(item => item ? item.name : null)
         : [],
-      inventory: current ? { emptySlots: current.inventory.emptySlotCount(), items: current.inventory.items().map(item => ({ name: item.name, count: item.count })).slice(0, 36), storableItems: current.inventory.items().filter(item => policy.isStorableItem(item.name)).length } : null,
-      nearbyEntities: current ? Object.values(current.entities || {}).filter(entity => entity && entity.position && entity !== current.entity).map(entity => ({ name: String(entity.name || entity.username || entity.type || 'unknown'), type: String(entity.type || 'unknown'), distance: Number(entity.position.distanceTo(current.entity.position).toFixed(1)), position: { x: Math.floor(entity.position.x), y: Math.floor(entity.position.y), z: Math.floor(entity.position.z) } })).filter(entity => entity.distance <= 32).sort((a, b) => a.distance - b.distance).slice(0, 16) : [],
-      wood: current && current.entity ? { logsInInventory: policy.countWoodItems(current.inventory.items()), missionCollected: woodCollectedThisMission, missionTarget: mission.type === 'gather_wood' ? mission.count : null, nearbyNaturalTree: (() => { const found = pendingWoodTree || treeSkills.findNearestNaturalTree(current, 48, failedWoodTrees); return found ? { base: found.base, logs: found.positions.length, species: found.species || null } : null })() } : null,
-      visibleOres: current ? (() => { const ids = policy.DEFAULT_ORES.map(name => current.registry.blocksByName[name] && current.registry.blocksByName[name].id).filter(Number.isInteger); return ids.length ? current.findBlocks({ matching: ids, maxDistance: 32, count: 16 }).map(position => { const block = current.blockAt(position); return block ? { name: block.name, x: position.x, y: position.y, z: position.z, distance: Number(position.distanceTo(current.entity.position).toFixed(1)) } : null }).filter(Boolean) : [] })() : [],
-      nearbyBlocks: current ? (() => {
+      inventory: current && current.inventory ? { emptySlots: current.inventory.emptySlotCount(), items: current.inventory.items().map(item => ({ name: item.name, count: item.count })).slice(0, 36), storableItems: current.inventory.items().filter(item => policy.isStorableItem(item.name)).length } : null,
+      nearbyEntities: current && current.entity && current.entity.position ? Object.values(current.entities || {}).filter(entity => entity && entity.position && entity !== current.entity).map(entity => ({ name: String(entity.name || entity.username || entity.type || 'unknown'), type: String(entity.type || 'unknown'), distance: Number(entity.position.distanceTo(current.entity.position).toFixed(1)), position: { x: Math.floor(entity.position.x), y: Math.floor(entity.position.y), z: Math.floor(entity.position.z) } })).filter(entity => entity.distance <= 32).sort((a, b) => a.distance - b.distance).slice(0, 16) : [],
+      wood: current && current.entity && current.inventory ? { logsInInventory: policy.countWoodItems(current.inventory.items()), missionCollected: woodCollectedThisMission, missionTarget: mission.type === 'gather_wood' ? mission.count : null, nearbyNaturalTree: (() => { const found = pendingWoodTree || treeSkills.findNearestNaturalTree(current, 48, failedWoodTrees); return found ? { base: found.base, logs: found.positions.length, species: found.species || null } : null })() } : null,
+      visibleOres: current && current.entity && current.registry && current.registry.blocksByName && typeof current.findBlocks === 'function' ? (() => { const ids = policy.DEFAULT_ORES.map(name => current.registry.blocksByName[name] && current.registry.blocksByName[name].id).filter(Number.isInteger); return ids.length ? current.findBlocks({ matching: ids, maxDistance: 32, count: 16 }).map(position => { const block = current.blockAt(position); return block ? { name: block.name, x: position.x, y: position.y, z: position.z, distance: Number(position.distanceTo(current.entity.position).toFixed(1)) } : null }).filter(Boolean) : [] })() : [],
+      nearbyBlocks: current && current.entity && current.registry && current.registry.blocksByName && typeof current.findBlocks === 'function' ? (() => {
         const excluded = new Set(['air', 'cave_air', 'void_air', 'structure_void'])
         const ids = Object.entries(current.registry.blocksByName || {})
           .filter(([name, block]) => !excluded.has(name) && Number.isInteger(block.id))
@@ -1424,7 +1873,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         }
         return [...grouped.values()].sort((a, b) => a.distance - b.distance).slice(0, 24)
       })() : [],
-      scaffolding: current ? { available: policy.countScaffoldingItems(current.inventory.items()), reserve: policy.SCAFFOLDING_RESERVE_COUNT } : null,
+      scaffolding: current && current.inventory ? { available: policy.countScaffoldingItems(current.inventory.items()), reserve: policy.SCAFFOLDING_RESERVE_COUNT } : null,
       exploration: explorationGoal ? {
         target: {
           x: explorationGoal.position.x,
@@ -1434,9 +1883,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         attempts: explorationIndex
       } : { target: null, attempts: explorationIndex }
     }
+    const retrievedCombatKnowledge = combatKnowledge.retrieveCombatKnowledge(snapshot)
+    const learning = experienceMemory.context(String(experienceQuery || autonomousGoal), 6)
+    // Knowledge is reference material; observed attempts are supplied separately as experience.
+    return { combatKnowledge: retrievedCombatKnowledge, learning, ...snapshot }
   }
-
-  return { applyPlannerResponse, attackPlayer, connect, disconnect, sendChat, setDisplayName, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
+  return { applyPlannerResponse, attackPlayer, beginPlannerRequest, connect, disconnect, executeNativeTool, finishNativeToolRun, getNativeTools, sendChat, setDisplayName, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
 }
 
 module.exports = { createMinecraftBotEngine }

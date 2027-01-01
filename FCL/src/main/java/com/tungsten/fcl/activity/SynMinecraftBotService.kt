@@ -48,6 +48,7 @@ import java.time.Instant
 import java.util.BitSet
 import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.min
 
 /**
@@ -58,18 +59,19 @@ import kotlin.math.min
  * A Microsoft-authenticated server requires a separate account flow and is intentionally rejected.
  */
 class SynMinecraftBotService : Service() {
-    private enum class AiRequestLane(
-        val preferenceKey: String,
-        val maximumPerHour: Int,
-        val cooldownMillis: Long
-    ) {
-        PLANNER("ai_planner_request_timestamps", 120, 2_000L),
-        CHAT("ai_chat_request_timestamps", 24, 5_000L)
-    }
+    private class AiHttpException(
+        statusCode: Int,
+        detail: String
+    ) : IllegalStateException("AI HTTP $statusCode: $detail")
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val plainText = PlainTextComponentSerializer.plainText()
     private val connecting = AtomicBoolean(false)
-    private val requestBudgetLock = Any()
+    // Dispatch planner requests immediately; sequence IDs protect against stale results.
+    private val plannerRequestSequence = AtomicLong(0L)
+    // Only duplicate idle watchdog ticks are coalesced. Urgent combat and player
+    // events bypass this flag and can interrupt the current decision immediately.
+    private val periodicPlannerRequestActive = AtomicBoolean(false)
     private val playerContexts = LinkedHashMap<String, MutableList<JSONObject>>()
     @Volatile private var clientSession: ClientSession? = null
     @Volatile private var nodeClient: SynMinecraftBotNodeClient? = null
@@ -192,6 +194,7 @@ class SynMinecraftBotService : Service() {
             .put("displayName", currentDisplayName())
             .put("version", "26.1")
             .put("serverOfflineModeConfirmed", config.serverOfflineModeConfirmed)
+            .put("experienceFile", File(filesDir, "syn-minecraft-experiences.json").absolutePath)
 
     private fun startNodeConnection(config: SynMinecraftBotPolicy.ConnectionConfig) {
         if (nodeClient != null && preferences().getString(KEY_NODE_STATE, "") == "connected") return
@@ -274,26 +277,37 @@ class SynMinecraftBotService : Service() {
                 val failedGoal = event.optString("failedGoal", "")
                 val failure = event.optString("failure", "")
                 val completedGoal = event.optString("completedGoal", "")
+                val completedStep = event.optJSONObject("completedStep")
+                val actionResult = event.optJSONObject("actionResult")
+                val unexecutedProposal = event.optJSONArray("unexecutedProposal")
                 val observation = event.optJSONObject("observation") ?: JSONObject()
                 val knockback = event.optJSONObject("knockback")
                 val attacker = event.optString("attacker", knockback?.optString("attacker", "未知生物") ?: "未知生物")
                 val feedback = buildString {
                     if (failedGoal.isNotBlank()) append("上一个目标：$failedGoal。")
-                    if (failure.isNotBlank()) append("上一个动作失败信息：$failure。请根据这个具体错误更换策略，不要盲目重复同一动作。")
-                    if (completedGoal.isNotBlank()) append("刚刚完成的目标：$completedGoal。请评估新状态并选择新的发展目标。")
+                    if (failure.isNotBlank()) append("上一个动作失败信息：$failure。请根据这个具体错误更换方法或目标，不要原样重复。")
+                    if (completedGoal.isNotBlank()) append("当前目标仍需验证是否真正达成：$completedGoal。请检查最新世界状态，不要把单个动作成功等同于目标完成。")
+                    if (reason == "experiment_step_completed") {
+                        append("刚刚只执行了一个试验动作，执行器已返回真实结果。请先分析动作前后状态变化，再决定下一次尝试；不要继续盲跑旧步骤。")
+                        if (completedStep != null) append("刚完成的动作：").append(completedStep.toString()).append("。")
+                        if (actionResult != null) append("执行结果：").append(actionResult.toString()).append("。")
+                        if (unexecutedProposal != null && unexecutedProposal.length() > 0) {
+                            append("旧计划中尚未执行的提案仅供参考，必须根据新观察重新判断：").append(unexecutedProposal.toString()).append("。")
+                        }
+                    }
                     if (reason == "knockback_decision") {
                         append("你刚刚被 ${attacker} 击中。系统已短暂停止主动寻路，让服务器驱动的自然击退和物理模拟先完成；没有伪造位移。")
                         if (knockback != null) {
-                            append("击退观察：是否检测到击退=${knockback.optBoolean("knockbackObserved", false)}，水平位移=${knockback.optDouble("horizontalDisplacement", 0.0)} 格，垂直位移=${knockback.optDouble("verticalDisplacement", 0.0)} 格，峰值水平速度=${knockback.optDouble("peakHorizontalSpeed", 0.0)}，物理采样 tick=${knockback.optInt("physicsTicks", 0)}，攻击者当前可见=${knockback.optBoolean("attackerVisible", false)}，攻击者距离=${knockback.optDouble("attackerDistance", -1.0)}。")
+                            append("击退观察：受击次数=${knockback.optInt("hitCount", 1)}，攻击者列表=${knockback.optJSONArray("attackers")?.toString() ?: "[$attacker]"}，是否检测到击退=${knockback.optBoolean("knockbackObserved", false)}，水平位移=${knockback.optDouble("horizontalDisplacement", 0.0)} 格，垂直位移=${knockback.optDouble("verticalDisplacement", 0.0)} 格，峰值水平速度=${knockback.optDouble("peakHorizontalSpeed", 0.0)}，物理采样 tick=${knockback.optInt("physicsTicks", 0)}，攻击者当前可见=${knockback.optBoolean("attackerVisible", false)}，攻击者距离=${knockback.optDouble("attackerDistance", -1.0)}。")
                         }
-                        append("现在必须根据血量、饥饿、武器与护甲、敌人数目、地形和击退后的真实位置，主动判断反击还是撤退/重新站位。不要因为刚被打就无条件冲回去，也不要无条件逃跑；给出可执行的 action=plan。")
+                        append("现在必须根据血量、饥饿、武器与护甲、敌人数目、地形和击退后的真实位置，主动判断反击还是撤退/重新站位。不要因为刚被打就无条件冲回去，也不要无条件逃跑；必须通过已注册的 Minecraft 原生 function tools 调用一个实际动作，不要输出旧版 action=plan JSON。")
                     }
                 }
                 requestAiPlanner(
                     "SYN自主决策",
-                    "你现在需要作为独立 Minecraft 玩家继续自主发展。触发原因：$reason。$feedback 请基于真实状态决定当前最值得做的目标，返回 action=plan 和一组连贯动作；不要套用固定开局，不要默认一定砍树或挖矿。完成当前目标后还要根据新状态继续规划。最新观察：${observation.toString().take(9000)}。",
+                    "你现在需要作为独立 Minecraft 玩家继续自主发展。触发原因：$reason。$feedback 请基于真实状态决定当前最值得做的目标。未验证的方法使用 mode=experiment，每次只安排一个动作，拿到结果并观察新状态后再决定下一步；只有相关经验显示相同方法在相似条件下重复成功时才使用 mode=batch。不要把教程当成保证成功的动作脚本，不要套用固定开局，不要默认一定砍树或挖矿。完成当前目标后还要根据新状态继续规划。最新观察：${observation.toString().take(9000)}。",
                     config,
-                    urgentCombatDecision = reason == "knockback_decision"
+                    periodicReview = reason == "periodic_world_review"
                 )
             }
             "nickname_proposed" -> handleNodeNickname(event)
@@ -316,7 +330,7 @@ class SynMinecraftBotService : Service() {
             "home_saved" -> updateState("connected", "基地坐标已保存：${event.optJSONObject("home")}")
             "home_reached" -> updateState("at_home", "AI 玩家已抵达基地。")
             "ore_collected" -> appendChat("SYN", "已采集 ${event.optString("block")}。")
-            "threat_detected" -> appendChat("SYN", "受到 " + event.optString("target") + " 攻击，正在自卫。")
+            "threat_detected" -> appendChat("SYN", "受到 " + event.optString("target") + " 攻击，正在观察局势并决定应对方式。")
             "hunt_complete" -> appendChat(
                 "SYN",
                 "已收集 " + event.optInt("count") + " 个 " + event.optString("resource") +
@@ -373,44 +387,31 @@ class SynMinecraftBotService : Service() {
         player: String,
         prompt: String,
         config: SynMinecraftBotPolicy.ConnectionConfig,
-        urgentCombatDecision: Boolean = false
+        periodicReview: Boolean = false
     ) {
+        if (periodicReview && !periodicPlannerRequestActive.compareAndSet(false, true)) return
+        val requestId = plannerRequestSequence.incrementAndGet()
         scope.launch {
-            val node = nodeClient ?: return@launch
-            val model = ApiKeyStore.getDefaultModel(this@SynMinecraftBotService)?.trim().orEmpty()
+            try {
+                val node = nodeClient ?: return@launch
+                val registration = node.request(
+                    "planner_request_started",
+                    JSONObject().put("requestId", requestId),
+                    5_000L
+                )
+                if (!registration.optBoolean("accepted", false) ||
+                    requestId != plannerRequestSequence.get()
+                ) return@launch
+                val model = ApiKeyStore.getDefaultModel(this@SynMinecraftBotService)?.trim().orEmpty()
             val apiKey = runCatching { ApiKeyStore.getApiKey(this@SynMinecraftBotService) }
                 .getOrNull().orEmpty()
             if (apiKey.isBlank() || model.isBlank()) {
                 updateNotification("尚未配置可用的 AI 模型：自主规划暂不可用。")
                 return@launch
             }
-            var budgetAcquired = false
-            var waitingForBudgetNotified = false
-            while (!stopRequested && !budgetAcquired) {
-                val budget = acquirePersistentRequestBudget(
-                    System.currentTimeMillis(),
-                    AiRequestLane.PLANNER
-                )
-                if (budget.allowed) {
-                    budgetAcquired = true
-                } else {
-                    if (!waitingForBudgetNotified) {
-                        val message = when {
-                            urgentCombatDecision -> "战术决策正在等待 AI 请求窗口恢复；机器人暂时保持防御距离。"
-                            player == "SYN自主决策" -> "自主决策已排队等待 AI 请求窗口恢复；不会因限流直接丢弃计划。"
-                            else -> "$player 的请求已排队，等待 AI 请求窗口恢复。"
-                        }
-                        updateNotification(message)
-                        waitingForBudgetNotified = true
-                    }
-                    // Do not discard autonomous decisions at a transient cooldown or
-                    // rolling-window boundary. Wake periodically so Stop is responsive.
-                    delay(budget.retryAfterMillis.coerceIn(250L, 10_000L))
-                }
-            }
-            if (!budgetAcquired || stopRequested) return@launch
-
-            val status = runCatching { node.request("status") }.getOrDefault(JSONObject())
+                if (stopRequested) return@launch
+            val status = runCatching { node.request("status", JSONObject().put("query", prompt)) }
+                .getOrElse { throw IllegalStateException("无法读取 Minecraft 实时世界状态，本轮决策已取消：" + (it.message ?: "未知错误"), it) }
             val recent = recentChat(this@SynMinecraftBotService, 6).optJSONArray("messages") ?: JSONArray()
             val compactHistory = JSONArray()
             for (index in 0 until recent.length()) {
@@ -425,11 +426,19 @@ class SynMinecraftBotService : Service() {
                 File(filesDir, "syn-minecraft-bot-engine/PLANNER_PROMPT.md")
                     .takeIf { it.isFile }?.readText(StandardCharsets.UTF_8)
             }.getOrNull().orEmpty().ifBlank {
-                "你正在玩 Minecraft: Java Edition 26.1，是 SYN 2IR 中真实进入服务器世界的独立玩家，不是只回答 Minecraft 问题的聊天助手。请按 Java 版游戏语义理解方块、物品、生物、合成、探索、生存和战斗；普通玩家说“砍树”等游戏术语时，应按 Minecraft 游戏行为理解。实际存在的内容以当前服务器注册表和世界观察为准，模组可能增加内容或改变机制。自主生存与发展是你的核心工作：加入世界后立即根据真实状态制定目标，不要等玩家逐项下令，不要遵循固定砍树/挖矿开局。你负责决定做什么、为什么做以及动作先后；遇到不确定的 Minecraft 机制、版本差异或模组资料时，可自行使用内置联网搜索核实，但不要为每个动作搜索，且实时世界观察优先于网页资料；本地执行器提供采集、制作、指定燃料熔炼、装备、使用任意背包物品、移动、放置、交互、生物战斗、箱子存取、拾取掉落物、钓鱼和指定食物进食等通用能力。对 move/collect 动作，你可以根据目标决定 allowDigging 是否为 true；需要穿过地形接近矿物时可开启，经过建筑或不应破坏的区域时关闭。根据世界、背包、装备、血量、饥饿、附近方块和实体调整计划；动作失败要改变策略。只输出 JSON，优先使用 action=plan、goal、steps、reply 格式；也可 reply 或 clarify。只有玩家明确要求停止时才使用 stop。不要编造方块、物品、配方、实体、位置或结果，不要输出服务器命令、原始数据包、JavaScript、Shell 或凭据。attack 只能攻击生物，玩家 PvP 仍由 SYN 单独授权。"
+                """
+                你是 SYN 2IR 中真实进入 Minecraft Java 26.1 服务器的独立玩家。加入世界后必须根据真实状态自主决定目标，不要等玩家逐项下令，也不要使用固定砍树/挖矿开局。
+                你决定目标和行动顺序；SYN 通过原生 function tools 提供采集、制作、熔炼、装备、使用物品、移动、放置、观察、攻击生物、交互、存取物品、拾取、钓鱼、进食和等待等动作。
+                需要执行游戏动作时必须调用对应函数工具，不要输出旧版 action=plan JSON、伪造工具调用或声称自己已经执行。每次最多调用一个游戏动作，等待真实结果和刷新后的世界观察后再决定下一步。
+                不确定 Minecraft 版本机制、配方或模组资料时，可以调用 minecraft_knowledge_search，每轮最多两次；普通移动或采集不需要联网搜索，实时服务器状态优先。
+                动作失败后读取错误和新状态，改变目标、参数、位置或方法；不要在相同状态下原样重复失败动作。只有工具结果和新观察支持时，才报告任务完成。
+                可以攻击可见怪物；玩家 PvP 必须经过 SYN 独立授权。禁止任意 JavaScript、Shell、服务器命令、OP、原始数据包、凭据和任意文件操作。
+                不要编造实体、物品、方块、配方、坐标、路径或操作结果。没有有用动作时，使用自然语言回复玩家。
+                """.trimIndent()
             }
             val context = JSONObject()
                 .put("player", player.take(48))
-                .put("message", prompt.take(500))
+                .put("message", prompt.take(16_000)) // Preserve bounded spatial scan results and action feedback for the next experiment.
                 .put("bot_status", status)
                 .put("recent_chat", compactHistory)
                 .put("display_name", currentDisplayName())
@@ -438,75 +447,288 @@ class SynMinecraftBotService : Service() {
                 .put("server_version", "Java 26.1")
                 .put("runtime_version", status.optString("version", "unknown"))
                 .put("agent_role", "Independent in-world player; autonomous survival and development")
+            val nativeToolProtocol = """
+                原生工具调用协议（优先级高于本提示中的旧 JSON 计划格式）：
+                你可以调用 SYN 提供的 Minecraft function tools。需要观察或执行游戏动作时，必须使用真实工具调用，不要只输出 action=plan JSON，也不要声称自己已经执行。
+                每条模型回复最多调用一个 Minecraft 动作工具。工具执行后，SYN 会返回真实执行结果和刷新后的世界状态；读取它们后再决定下一步。动作失败时分析错误并改变目标、位置、装备或方法，禁止原样重复失败动作。
+                由你决定目标、策略、动作顺序和是否继续发展。不要把砍树、挖矿、制作或战斗写成固定开局脚本。面对未知情况先观察；不确定时每次只试一个有意义的动作。
+                可以采集、移动、制作、熔炼、装备、使用物品、放置、交互、扫描区域、攻击可见怪物、存取箱子、拾取掉落物、钓鱼、进食、转向和等待。只能攻击怪物；没有针对玩家的攻击工具，PvP 仍由 SYN 单独授权。
+                不存在任意 JavaScript、Shell、服务器命令、OP、数据包或任意文件操作工具。不要要求或声称绕过这些边界。
+                工具返回成功只表示该动作执行成功，不代表更大的任务已经完成。只有观察到足够证据时才报告目标完成。可使用 minecraft_knowledge_search 查找 Minecraft 版本机制或模组资料，但每轮最多两次；不要为普通动作搜索，实时世界观察优先。
+                若当前不需要动作，直接用自然语言回复玩家。
+            """.trimIndent()
+            val tools = runCatching { node.request("native_tools", JSONObject(), 5_000L).optJSONArray("tools") }
+                .getOrElse { throw IllegalStateException("无法读取本地 Minecraft 工具注册表：" + (it.message ?: "未知错误"), it) }
+                ?: throw IllegalStateException("本地 Minecraft 工具注册表为空。")
+            if (tools.length() == 0) throw IllegalStateException("本地没有可供模型调用的 Minecraft 工具。")
+            tools.put(JSONObject("{\"type\":\"function\",\"function\":{\"name\":\"minecraft_knowledge_search\",\"description\":\"搜索 Minecraft Java 版或当前模组版本的游戏机制、配方、物品用途和实体行为。只有实时世界状态或已知知识不足时才调用，不要为普通移动、采集或每个动作搜索。\",\"parameters\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"minLength\":3,\"maxLength\":500}},\"required\":[\"query\"],\"additionalProperties\":false}}}"))
             val messages = JSONArray()
                 .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                .put(JSONObject().put("role", "system").put("content", nativeToolProtocol))
                 .put(JSONObject().put("role", "user").put("content", context.toString()))
 
-            var raw = runCatching { requestAiContent(apiKey, model, messages) }
-                .getOrElse {
-                    val detail = it.message ?: "请求失败"
-                    nodeRequestChat("AI 通道暂时无法提供可执行的计划：${detail.take(100)}")
-                    updateNotification("AI 通道响应异常：$detail".take(140))
-                    return@launch
+                val nativeReply = requestAiNativeToolLoop(apiKey, model, messages, tools, node, requestId, prompt)
+                if (requestId == plannerRequestSequence.get() && nativeReply.isNotBlank()) {
+                    nodeRequestChat(nativeReply)
                 }
-
-            // Validate without applying first. If a gateway/model returns prose,
-            // fenced JSON or a malformed plan, give it one explicit correction pass.
-            var validationError = runCatching {
-                node.request("validate_planner_response", JSONObject().put("raw", raw), 10_000L)
-            }.exceptionOrNull()
-            if (validationError != null) {
-                updateNotification("AI 已回复，正在修正计划格式…")
-                val repairMessages = JSONArray(messages.toString())
-                    .put(JSONObject().put("role", "assistant").put("content", raw.take(8_000)))
-                    .put(
-                        JSONObject()
-                            .put("role", "user")
-                            .put(
-                                "content",
-                                "你上一条回复未通过本地计划校验。具体错误：${validationError.message ?: "格式无效"}。" +
-                                    "请根据这个错误修正一次。只返回完整 JSON 对象，不要 Markdown 围栏、解释文字或工具调用。" +
-                                    "只能使用 Minecraft 计划协议允许的 action 和 tool；不要输出命令、代码或任意文件操作。"
-                            )
-                    )
-                raw = runCatching { requestAiContent(apiKey, model, repairMessages) }
-                    .getOrElse {
-                        val detail = it.message ?: "修正请求失败"
-                        nodeRequestChat("我收到你的请求了，但 AI 通道没有返回可执行计划：${detail.take(90)}")
-                        updateNotification("AI 计划修正请求失败：$detail".take(140))
-                        return@launch
-                    }
-                validationError = runCatching {
-                    node.request("validate_planner_response", JSONObject().put("raw", raw), 10_000L)
-                }.exceptionOrNull()
-            }
-            if (validationError != null) {
-                val detail = validationError.message ?: "未知格式错误"
-                nodeRequestChat("我收到请求了，但计划连续两次未通过本地安全校验：${detail.take(90)}")
-                updateNotification("AI 计划校验失败（已尝试自动修正一次）：$detail".take(150))
+                if (requestId == plannerRequestSequence.get()) {
+                    updateNotification("Minecraft AI 工具回合结束。")
+                }
                 return@launch
-            }
 
-            updateNotification("AI 计划已通过校验，正在交给 Minecraft 执行器…")
-            val applied = runCatching {
-                node.request("planner_response", JSONObject().put("raw", raw), 20_000L)
-            }
-            if (applied.isSuccess) {
-                val result = applied.getOrNull() ?: JSONObject()
-                val action = result.optString("action", "accepted")
-                val steps = result.optInt("steps", 0)
-                val goal = result.optString("goal", "").take(60)
-                val description = if (goal.isNotBlank()) "：$goal" else ""
-                updateNotification(
-                    if (action == "plan") "AI 计划已提交本地执行器（$steps 步）$description"
-                    else "AI 已处理请求（$action）$description"
-                )
-            } else {
-                val detail = applied.exceptionOrNull()?.message ?: "本地执行器拒绝了计划"
-                nodeRequestChat("计划格式有效，但本地执行器暂时无法接收：${detail.take(90)}")
-                updateNotification("AI 计划已通过格式校验，但提交执行失败：$detail".take(150))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                if (requestId == plannerRequestSequence.get() && !stopRequested) {
+                    val detail = (error.message ?: "未知错误").take(180)
+                    nodeRequestChat("本轮 Minecraft AI 工具调用未完成：" + detail)
+                    updateNotification("自主工具回合异常：" + detail)
+                }
+            } finally {
+                val activeNode = nodeClient
+                if (activeNode != null) {
+                    runCatching {
+                        activeNode.request(
+                            "native_tool_run_finished",
+                            JSONObject().put("requestId", requestId),
+                            3_000L
+                        )
+                    }
+                }
+                if (periodicReview) periodicPlannerRequestActive.set(false)
             }
         }
+    }
+
+    private suspend fun requestAiNativeToolLoop(
+        apiKey: String,
+        model: String,
+        messages: JSONArray,
+        tools: JSONArray,
+        node: SynMinecraftBotNodeClient,
+        requestId: Long,
+        goal: String
+    ): String {
+        val maxToolCalls = 12
+        val maxTurns = 16
+        var executedToolCalls = 0
+        var knowledgeSearchCalls = 0
+        var legacyPlanCorrections = 0
+
+        repeat(maxTurns) {
+            if (requestId != plannerRequestSequence.get() || stopRequested) return ""
+            val connection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/chat/completions")
+                .openConnection() as HttpURLConnection
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 12_000
+            connection.readTimeout = 60_000
+            connection.doOutput = true
+            connection.useCaches = false
+            connection.setRequestProperty("Authorization", "Bearer $apiKey")
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.setRequestProperty("Accept", "application/json")
+            val body = JSONObject()
+                .put("model", model)
+                .put("messages", messages)
+                .put("tools", tools)
+                .put("tool_choice", "auto")
+                .put("parallel_tool_calls", false)
+                .put("max_tokens", 1024)
+            val responseText: String
+            try {
+                connection.outputStream.use { output ->
+                    output.write(body.toString().toByteArray(StandardCharsets.UTF_8))
+                    output.flush()
+                }
+                val status = connection.responseCode
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                responseText = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+                if (responseText.length > 64 * 1024) throw IllegalStateException("AI tool response too large")
+                if (status !in 200..299) {
+                    val detail = responseText.replace(Regex("[\\r\\n]+"), " ").take(300)
+                    val lowerDetail = detail.lowercase()
+                    val toolCapabilityError = status in setOf(400, 404, 405, 422) &&
+                        (lowerDetail.contains("tool") || lowerDetail.contains("function") ||
+                            lowerDetail.contains("unsupported"))
+                    if (toolCapabilityError) {
+                        throw AiHttpException(
+                            status,
+                            "当前模型或熙数 API 分组可能不支持 Chat Completions 原生函数调用（tools）。请在熙数模型/分组中选择明确支持 Function Calling 的模型。上游信息：$detail"
+                        )
+                    }
+                    throw AiHttpException(status, detail.ifBlank { "provider rejected native tools" })
+                }
+            } finally {
+                connection.disconnect()
+            }
+
+            val choice = JSONObject(responseText).optJSONArray("choices")?.optJSONObject(0)
+                ?: throw IllegalStateException("AI native tool request returned no choice.")
+            val message = choice.optJSONObject("message")
+                ?: throw IllegalStateException("AI native tool request returned no message.")
+            val contentValue = message.opt("content")
+            val assistantText = when (contentValue) {
+                is String -> contentValue
+                is JSONArray -> {
+                    val parts = StringBuilder()
+                    for (index in 0 until contentValue.length()) {
+                        val part = contentValue.optJSONObject(index) ?: continue
+                        if (part.optString("type") == "text" || part.optString("type") == "output_text") {
+                            val value = part.optString("text", "")
+                            if (value.isNotBlank()) {
+                                if (parts.isNotEmpty()) parts.append("\n")
+                                parts.append(value)
+                            }
+                        }
+                    }
+                    parts.toString()
+                }
+                else -> ""
+            }.trim()
+            val calls = message.optJSONArray("tool_calls")
+            if (calls == null || calls.length() == 0) {
+                if (choice.optString("finish_reason") == "length") {
+                    throw IllegalStateException("模型最终回复被截断，未能完整结束工具回合。")
+                }
+                if (assistantText.isBlank()) {
+                    val refusal = message.optString("refusal", "")
+                    throw IllegalStateException(refusal.ifBlank { "模型返回空内容，也没有调用 Minecraft 工具。" })
+                }
+                val legacy = if (assistantText.startsWith("{")) {
+                    runCatching { JSONObject(assistantText) }.getOrNull()
+                } else null
+                when (legacy?.optString("action")) {
+                    "plan" -> {
+                        if (legacyPlanCorrections >= 1) {
+                            throw IllegalStateException(
+                                "模型连续输出旧版 JSON 计划而没有调用原生 Minecraft function tools。当前模型或 API 分组可能没有正确执行工具调用。请更换支持 Function Calling 的模型。"
+                            )
+                        }
+                        legacyPlanCorrections++
+                        messages.put(JSONObject().put("role", "assistant").put("content", assistantText))
+                        messages.put(
+                            JSONObject()
+                                .put("role", "user")
+                                .put("content", "你刚才输出的是旧版 JSON 计划，SYN 不会把它当成已执行的动作。本轮必须通过已提供的 Minecraft function tools 选择并调用一个实际动作；如果没有有用动作，再用自然语言回复。")
+                        )
+                        return@repeat
+                    }
+                    "reply", "clarify" -> {
+                        val reply = legacy?.optString("reply", "").orEmpty().trim()
+                        if (reply.isNotBlank()) return reply.take(220)
+                    }
+                    "stop" -> return "已停止当前工作。"
+                }
+                return assistantText.replace(Regex("[\\r\\n]+"), " ").trim().take(220)
+            }
+
+            if (requestId != plannerRequestSequence.get() || stopRequested) return ""
+            val assistantTurn = JSONObject()
+                .put("role", "assistant")
+                .put("content", assistantText)
+                .put("tool_calls", calls)
+            if (message.has("reasoning_content")) {
+                assistantTurn.put("reasoning_content", message.opt("reasoning_content"))
+            }
+            if (message.has("refusal")) assistantTurn.put("refusal", message.opt("refusal"))
+            messages.put(assistantTurn)
+
+            for (index in 0 until calls.length()) {
+                val call = calls.optJSONObject(index)
+                    ?: throw IllegalStateException("模型返回了无效的 tool_call 项。")
+                val callId = call.optString("id", "").trim()
+                val function = call.optJSONObject("function")
+                    ?: throw IllegalStateException("模型工具调用缺少 function 对象。")
+                val toolName = function.optString("name", "").trim()
+                if (callId.isBlank() || toolName.isBlank()) {
+                    throw IllegalStateException("模型工具调用缺少 call_id 或函数名称。")
+                }
+
+                val toolResult = when {
+                    index > 0 -> JSONObject()
+                        .put("status", "blocked")
+                        .put("error", "本轮每次模型回复只执行一个 Minecraft 动作。请先读取第一个工具的结果和新世界状态，再决定是否需要调用其他工具。")
+                    executedToolCalls >= maxToolCalls -> JSONObject()
+                        .put("status", "blocked")
+                        .put("error", "本轮已达到 " + maxToolCalls + " 次动作上限。请根据已有观察总结结果，不要继续调用工具。")
+                    else -> {
+                        executedToolCalls++
+                        var argumentError: String? = null
+                        val parsed = try {
+                            val rawArguments = function.opt("arguments")
+                            when (rawArguments) {
+                                is JSONObject -> JSONObject(rawArguments.toString())
+                                is String -> JSONObject(rawArguments)
+                                else -> throw IllegalArgumentException("工具参数必须是 JSON 对象。")
+                            }
+                        } catch (error: Throwable) {
+                            argumentError = error.message ?: "参数解析失败"
+                            JSONObject()
+                        }
+                        if (argumentError != null) {
+                            JSONObject()
+                                .put("status", "failed")
+                                .put("error", "工具参数 JSON 无效：" + argumentError)
+                        } else if (toolName == "minecraft_knowledge_search") {
+                            if (knowledgeSearchCalls >= 2) {
+                                JSONObject().put("status", "blocked").put("error", "本轮联网检索已达到 2 次上限。请使用已获得的信息和实时世界观察继续决策。")
+                            } else {
+                                knowledgeSearchCalls++
+                                val query = parsed.optString("query", "").trim().take(500)
+                                if (query.length < 3) {
+                                    JSONObject().put("status", "failed").put("error", "搜索内容至少需要 3 个字符。")
+                                } else {
+                                    val searchMessages = JSONArray()
+                                        .put(JSONObject().put("role", "system").put("content",
+                                            "你是 Minecraft Java 版机制资料检索助手。只根据联网搜索结果回答具体机制、配方、物品用途、实体行为和版本差异；优先官方文档、Minecraft Wiki 或模组作者资料。区分不同版本与模组。没有可靠结果就明确说未找到，不要猜测。")
+                                        )
+                                        .put(JSONObject().put("role", "user").put("content", query))
+                                    runCatching {
+                                        requestAiWithOptionalWebSearch(
+                                            apiKey, model, searchMessages, 768, 64 * 1024, 5_000, null, false
+                                        )
+                                    }.fold(
+                                        onSuccess = { result ->
+                                            JSONObject().put("status", "ok").put("query", query).put("result", result)
+                                        },
+                                        onFailure = { error ->
+                                            JSONObject().put("status", "failed").put("query", query)
+                                                .put("error", error.message ?: "联网搜索失败")
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            runCatching {
+                                node.request(
+                                    "execute_native_tool",
+                                    JSONObject()
+                                        .put("requestId", requestId)
+                                        .put("name", toolName)
+                                        .put("arguments", parsed)
+                                        .put("goal", goal.take(180)),
+                                    630_000L
+                                )
+                            }.getOrElse { error ->
+                                JSONObject()
+                                    .put("status", "failed")
+                                    .put("name", toolName)
+                                    .put("error", error.message ?: "本地工具执行失败")
+                            }
+                        }
+                    }
+                }
+                messages.put(
+                    JSONObject()
+                        .put("role", "tool")
+                        .put("tool_call_id", callId)
+                        .put("name", toolName)
+                        .put("content", toolResult.toString().take(36_000))
+                )
+                if (requestId != plannerRequestSequence.get() || stopRequested) return ""
+            }
+        }
+        return "本轮已达到模型工具调用次数上限。已执行的动作结果已记录，请继续给出当前进展，不要声称未验证的任务已经完成。"
     }
 
     private suspend fun nodeRequestChat(message: String) {
@@ -532,7 +754,8 @@ class SynMinecraftBotService : Service() {
         maxTokens: Int,
         maxResponseBytes: Int,
         maxContentChars: Int,
-        temperature: Double? = null
+        temperature: Double? = null,
+        allowFallback: Boolean = true
     ): String {
         val responseConnection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/responses")
             .openConnection() as HttpURLConnection
@@ -563,6 +786,10 @@ class SynMinecraftBotService : Service() {
             }
             if (status !in 200..299) {
                 if (status == 400 || status == 404 || status == 405 || status == 422) {
+                    if (!allowFallback) {
+                        val detail = responseText.replace(Regex("[\\r\\n]+"), " ").take(240)
+                        throw AiHttpException(status, detail.ifBlank { "provider does not support Responses web_search" })
+                    }
                     if (!webSearchFallbackNotified) {
                         webSearchFallbackNotified = true
                         updateNotification("当前模型/通道不支持内置联网搜索，已回退普通 API。")
@@ -571,7 +798,8 @@ class SynMinecraftBotService : Service() {
                         apiKey, model, messages, maxTokens, maxResponseBytes, maxContentChars, temperature
                     )
                 }
-                throw IllegalStateException("AI Responses API HTTP $status")
+                val detail = responseText.replace(Regex("[\\r\\n]+"), " ").take(240)
+                throw AiHttpException(status, detail.ifBlank { "provider rejected request" })
             }
             val content = extractResponsesText(JSONObject(responseText))
             if (content.isBlank()) throw IllegalStateException("AI Responses API returned empty output")
@@ -661,7 +889,11 @@ class SynMinecraftBotService : Service() {
                 output.flush()
             }
             val status = connection.responseCode
-            if (status !in 200..299) throw IllegalStateException("AI Chat Completions API HTTP $status")
+            if (status !in 200..299) {
+                val errorText = connection.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val detail = errorText.replace(Regex("[\\r\\n]+"), " ").take(240)
+                throw AiHttpException(status, detail.ifBlank { "provider rejected request" })
+            }
             val response = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
             if (response.length > maxResponseBytes) throw IllegalStateException("AI response too large")
             val message = JSONObject(response).optJSONArray("choices")
@@ -857,14 +1089,6 @@ class SynMinecraftBotService : Service() {
 
     private fun answerPlayer(player: String, prompt: String) {
 
-        val chatBudget = acquirePersistentRequestBudget(
-            System.currentTimeMillis(),
-            AiRequestLane.CHAT
-        )
-        if (!chatBudget.allowed) {
-            sendChatInternal("$player，聊天请求达到独立频率上限，请稍后再试。")
-            return
-        }
         val model = ApiKeyStore.getDefaultModel(this)?.trim().orEmpty()
         val apiKey = runCatching { ApiKeyStore.getApiKey(this) }.getOrNull().orEmpty()
         if (apiKey.isBlank() || model.isBlank()) {
@@ -892,44 +1116,6 @@ class SynMinecraftBotService : Service() {
                 while ((playerContexts[player]?.size ?: 0) > 8) playerContexts[player]?.removeAt(0)
             }
             sendChatInternal("$player：$reply")
-        }
-    }
-
-    /**
-     * Persist the rolling request timestamps so restarting the service cannot reset the
-     * hourly model-call limit. Only timestamps are retained; ordinary chat text is not used
-     * by the budget.
-     */
-    private fun acquirePersistentRequestBudget(
-        nowMillis: Long,
-        lane: AiRequestLane
-    ): SynMinecraftBotPolicy.RequestBudgetDecision = synchronized(requestBudgetLock) {
-        val prefs = preferences()
-        val stored = runCatching { JSONArray(prefs.getString(lane.preferenceKey, "[]")) }
-            .getOrDefault(JSONArray())
-        val recent = ArrayList<Long>()
-        for (index in 0 until stored.length()) {
-            val timestamp = stored.optLong(index, -1L)
-            if (timestamp > 0L && nowMillis >= timestamp &&
-                nowMillis - timestamp < 60L * 60L * 1000L
-            ) recent += timestamp
-        }
-        recent.sort()
-        val decision = SynMinecraftBotPolicy.evaluateRequestBudget(
-            nowMillis = nowMillis,
-            requestTimestamps = recent,
-            cooldownMillis = lane.cooldownMillis,
-            maximumRequests = lane.maximumPerHour
-        )
-        if (!decision.allowed) return@synchronized decision
-
-        recent += nowMillis
-        val updated = JSONArray()
-        recent.forEach { timestamp -> updated.put(timestamp) }
-        if (prefs.edit().putString(lane.preferenceKey, updated.toString()).commit()) {
-            SynMinecraftBotPolicy.RequestBudgetDecision(allowed = true)
-        } else {
-            SynMinecraftBotPolicy.RequestBudgetDecision(allowed = false, retryAfterMillis = 1_000L)
         }
     }
 

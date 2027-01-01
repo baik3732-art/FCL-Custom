@@ -1,0 +1,74 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { createMinecraftBotEngine } = require('../src/engine')
+
+test('native tool runs are serialized and expose their active request in status', () => {
+  const engine = createMinecraftBotEngine({ onEvent: () => {} })
+  assert.equal(engine.status().nativeToolRun.active, false)
+
+  assert.equal(engine.beginPlannerRequest(41).accepted, true)
+  assert.deepEqual(engine.status().nativeToolRun, { active: true, requestId: 41 })
+
+  assert.equal(engine.finishNativeToolRun(40).stale, true)
+  assert.equal(engine.status().nativeToolRun.active, true)
+
+  assert.equal(engine.finishNativeToolRun(41).finished, true)
+  assert.deepEqual(engine.status().nativeToolRun, { active: false, requestId: null })
+})
+
+test('native tool execution rejects stale request IDs before touching the world', async () => {
+  const engine = createMinecraftBotEngine({ onEvent: () => {} })
+  engine.beginPlannerRequest(8)
+  await assert.rejects(
+    engine.executeNativeTool('collect_blocks', { blocks: ['oak_log'], count: 1 }, 7),
+    /stale/i
+  )
+})
+
+test('native tool execution rejects unknown or unauthorized functions before world access', async () => {
+  const engine = createMinecraftBotEngine({ onEvent: () => {} })
+  engine.beginPlannerRequest(9)
+  await assert.rejects(
+    engine.executeNativeTool('attack_player', { target: 'Player123' }, 9),
+    /not found or disabled/i
+  )
+})
+
+
+test('native action cleanup releases pathfinding, digging and held movement controls', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'engine.js'), 'utf8')
+  const start = source.indexOf('function releaseNativeActionControls () {')
+  const end = source.indexOf('\n  }', start)
+  assert.ok(start >= 0 && end > start, 'native action cleanup helper should be present')
+  const cleanup = source.slice(start, end)
+  assert.ok(cleanup.includes('bot.pathfinder.setGoal(null)'))
+  assert.ok(cleanup.includes('bot.stopDigging()'))
+  assert.ok(cleanup.includes('bot.clearControlStates()'))
+  assert.ok(cleanup.includes('bot.pvp.forceStop()'))
+  assert.ok(source.includes('releaseNativeActionControls()\n      mining = false'),
+    'native action finally block must always release controls')
+})
+
+test('supervisor does not preempt an active model tool for proximity-only threats', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'engine.js'), 'utf8')
+  const start = source.indexOf('async function supervise () {')
+  const end = source.indexOf('\n  async function disconnect', start)
+  assert.ok(start >= 0 && end > start, 'supervisor implementation should be present')
+  const supervisor = source.slice(start, end)
+
+  const damageCheck = supervisor.indexOf('observeConfirmedDamageSource()')
+  const activeToolGuard = supervisor.indexOf('if (nativeToolRunActive) return')
+  const proximityThreatCheck = supervisor.indexOf('const currentThreat = nearestHostile()')
+  const pvpCleanup = supervisor.indexOf('await stopCombat()', supervisor.indexOf('else if (bot.pvp.target'))
+
+  assert.ok(damageCheck >= 0 && damageCheck < activeToolGuard,
+    'confirmed damage must still be handled before yielding to the active tool')
+  assert.ok(activeToolGuard > 0 && activeToolGuard < proximityThreatCheck,
+    'the active tool guard must run before proximity-only replanning')
+  assert.ok(activeToolGuard < pvpCleanup,
+    'the active tool guard must run before supervisor PVP cleanup can stop the chosen target')
+})

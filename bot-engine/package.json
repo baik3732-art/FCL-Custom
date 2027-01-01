@@ -9,7 +9,9 @@
   },
   "scripts": {
     "test": "node --test",
-    "apply:upstream-patches": "node scripts/apply-upstream-patches.js"
+    "apply:upstream-patches": "node scripts/apply-upstream-patches.js",
+    "test:world": "node scripts/world-smoke.js",
+    "test:world:api": "node scripts/world-smoke.js --live-api"
   },
   "dependencies": {
     "mineflayer": "4.39.1",

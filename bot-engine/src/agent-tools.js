@@ -8,9 +8,24 @@ const DANGEROUS_BLOCKS = new Set([
   'command_block', 'chain_command_block', 'repeating_command_block'
 ])
 const FUEL_PRIORITY = ['coal', 'charcoal', 'blaze_rod', 'dried_kelp_block', 'bamboo', 'oak_planks']
-const failedCollectTargets = new WeakMap()
 const COLLECT_ONE_TIMEOUT_MS = 30000
-const FAILED_TARGET_TTL_MS = 180000
+
+// Mineflayer uses minecraft-data's entity taxonomy, not a single "mob" type.
+// In current registries zombies are "hostile", animals "animal", villagers
+// "passive", etc. Keep this an allowlist: projectiles, dropped items, objects,
+// armor stands, players and unknown entities must never become mob targets.
+const ATTACKABLE_ENTITY_TYPES = new Set([
+  'mob', 'hostile', 'animal', 'passive', 'water_creature', 'water_ambient', 'ambient'
+])
+const ATTACKABLE_ENTITY_KINDS = new Set(['Hostile mobs', 'Passive mobs'])
+const NON_ATTACKABLE_ENTITY_TYPES = new Set([
+  'player', 'projectile', 'other', 'object', 'orb', 'global', 'vehicle', 'living'
+])
+
+function registryName (value) {
+  const name = String(value || '').trim().toLowerCase()
+  return name.startsWith('minecraft:') ? name.slice('minecraft:'.length) : name
+}
 
 const FACE_OFFSETS = [
   [0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]
@@ -102,6 +117,50 @@ async function withPathDigging (movements, allowDigging, operation) {
   }
 }
 
+/**
+ * collectblock 1.6.0 uses safeToBreak for both path digging and harvesting.
+ * With SYN's default canDig=false, the plugin silently skips even the selected
+ * target. Allow only this target through safeToBreak; other route blocks remain
+ * protected from path mining.
+ */
+async function withTargetBlocksDigging (movements, targets, operation) {
+  const blocks = (Array.isArray(targets) ? targets : [targets]).filter(target => target && target.position)
+  if (!movements || typeof movements.safeToBreak !== 'function' || blocks.length === 0) {
+    return operation()
+  }
+
+  const targetKeys = new Set(blocks.map(block => {
+    const position = block.position
+    return position.x + ',' + position.y + ',' + position.z
+  }))
+  const originalSafeToBreak = movements.safeToBreak
+  const targetAwareSafeToBreak = function (block) {
+    const position = block && block.position
+    const key = position ? position.x + ',' + position.y + ',' + position.z : ''
+    if (!targetKeys.has(key) || this.canDig) return originalSafeToBreak.call(this, block)
+    const previousCanDig = this.canDig
+    this.canDig = true
+    try {
+      return originalSafeToBreak.call(this, block)
+    } finally {
+      this.canDig = previousCanDig
+    }
+  }
+  movements.safeToBreak = targetAwareSafeToBreak
+
+  try {
+    return await operation()
+  } finally {
+    if (movements.safeToBreak === targetAwareSafeToBreak) {
+      movements.safeToBreak = originalSafeToBreak
+    }
+  }
+}
+
+async function withTargetBlockDigging (movements, target, operation) {
+  return withTargetBlocksDigging(movements, [target], operation)
+}
+
 function integerCoordinate (value) {
   const n = Number(value)
   if (!Number.isFinite(n) || !Number.isInteger(n) || Math.abs(n) > 30000000) {
@@ -113,7 +172,8 @@ function integerCoordinate (value) {
 function itemInfo (bot, name) {
   const key = String(name || '').trim().toLowerCase()
   if (!/^(?:[a-z0-9_.-]+:)?[a-z0-9_.-]{1,64}$/.test(key)) throw new Error('Invalid item or block identifier.')
-  const found = bot.registry.itemsByName && bot.registry.itemsByName[key]
+  const lookupName = registryName(key)
+  const found = bot.registry.itemsByName && bot.registry.itemsByName[lookupName]
   if (!found || !Number.isInteger(found.id)) throw new Error('Unknown item: ' + key)
   return found
 }
@@ -135,6 +195,8 @@ function executeAgentStep (bot, step, options = {}) {
       return equipItem(bot, step, signal)
     case 'use':
       return useItem(bot, step, signal)
+    case 'use_on_block':
+      return useItemOnBlock(bot, step, signal)
     case 'move':
       return moveTo(bot, step, signal, options.movements)
     case 'place':
@@ -153,6 +215,8 @@ function executeAgentStep (bot, step, options = {}) {
       return fishForFood(bot, step, signal)
     case 'eat':
       return eatFood(bot, step, signal)
+    case 'inspect_area':
+      return inspectArea(bot, step, signal)
     case 'look':
       return lookAt(bot, step, signal)
     case 'wait':
@@ -165,7 +229,7 @@ function executeAgentStep (bot, step, options = {}) {
 async function collectBlocks (bot, step, context) {
   const names = step.blocks
   const ids = names.map(name => {
-    const block = bot.registry.blocksByName && bot.registry.blocksByName[name]
+    const block = bot.registry.blocksByName && bot.registry.blocksByName[registryName(name)]
     if (!block || !Number.isInteger(block.id)) throw new Error('Unknown block: ' + name)
     return block.id
   })
@@ -175,10 +239,8 @@ async function collectBlocks (bot, step, context) {
   const home = context.home
     ? new bot.entity.position.constructor(context.home.x, context.home.y, context.home.z)
     : null
-  let failed = failedCollectTargets.get(bot)
-  if (!failed) { failed = new Map(); failedCollectTargets.set(bot, failed) }
-  const now = Date.now()
-  for (const [key, at] of failed) if (now - at > FAILED_TARGET_TTL_MS) failed.delete(key)
+  // Avoid repeating one target inside this tool invocation, but do not
+  // blacklist it across planner turns: the model may change position or method.
   const attempted = new Set()
   const candidateBlocks = () => {
     const positions = bot.findBlocks({ matching, maxDistance: radius, count: 128 }) || []
@@ -186,8 +248,10 @@ async function collectBlocks (bot, step, context) {
     return positions.map(position => bot.blockAt(position)).filter(block => {
       if (!block || !block.position || !block.diggable || DANGEROUS_BLOCKS.has(block.name)) return false
       const key = block.position.x + ',' + block.position.y + ',' + block.position.z
-      if (attempted.has(key) || failed.has(key)) return false
-      if (block.position.distanceTo(current) < 1.5) return false
+      if (attempted.has(key)) return false
+      // Adjacent target blocks are valid mining targets (distance is commonly 1.0).
+      // Only reject a block whose center is effectively inside the bot's own cell.
+      if (block.position.distanceTo(current) < 0.5) return false
       if (home && block.position.distanceTo(home) < 2) return false
       return true
     }).sort((left, right) => left.position.distanceTo(current) - right.position.distanceTo(current))
@@ -202,6 +266,13 @@ async function collectBlocks (bot, step, context) {
     })
   }
   const inventoryTotal = () => bot.inventory.items().reduce((total, item) => total + item.count, 0)
+  const waitForInventoryIncrease = async itemCountBefore => {
+    const deadline = Date.now() + 1500
+    while (inventoryTotal() <= itemCountBefore && Date.now() < deadline) {
+      await delay(50, context.signal)
+    }
+    return inventoryTotal() > itemCountBefore
+  }
   const before = inventoryTotal()
   let collectedBlocks = 0
   let attempts = 0
@@ -228,28 +299,41 @@ async function collectBlocks (bot, step, context) {
     const itemCountBefore = inventoryTotal()
     const operation = bot.collectBlock.collect([block])
     try {
-      await withPathDigging(context.movements, step.allowDigging, () => bounded(
-        operation, COLLECT_ONE_TIMEOUT_MS,
-        cancelAndWait(operation, () => {
-          try { bot.pathfinder.setGoal(null) } catch (_) {}
-          try { return bot.collectBlock.cancelTask() } catch (_) { return undefined }
-        }),
-        context.signal
-      ))
-      if (inventoryTotal() > itemCountBefore) {
+      await withTargetBlockDigging(context.movements, block, () =>
+        withPathDigging(context.movements, step.allowDigging, () => bounded(
+          operation, COLLECT_ONE_TIMEOUT_MS,
+          cancelAndWait(operation, () => {
+            try { bot.pathfinder.setGoal(null) } catch (_) {}
+            try { return bot.collectBlock.cancelTask() } catch (_) { return undefined }
+          }),
+          context.signal
+        ))
+      )
+      const inventoryIncreased = await waitForInventoryIncrease(itemCountBefore)
+      const remainingBlock = bot.blockAt(block.position)
+      const targetRemoved = !remainingBlock || remainingBlock.type !== block.type
+      if (inventoryIncreased) {
+        // The inventory packet is authoritative. Mineflayer can briefly retain
+        // a stale block object after the server has already accepted the dig.
         collectedBlocks++
-        failed.delete(key)
       } else {
-        failed.set(key, Date.now())
-        failures.push(block.name + ' at ' + key + ': inventory did not increase')
+        failures.push(block.name + ' at ' + key + ': ' +
+          (targetRemoved
+            ? 'target block was removed but its drop did not enter inventory'
+            : 'collection plugin completed without breaking target block (check canDig/safeToBreak or reachability)'))
       }
     } catch (error) {
       if (context.signal && context.signal.aborted) throw error
-      failed.set(key, Date.now())
-      failures.push(block.name + ' at ' + key + ': ' + String(error && error.message || error).slice(0, 120))
+      let inventoryIncreased = false
+      try { inventoryIncreased = await waitForInventoryIncrease(itemCountBefore) } catch (waitError) {
+        if (context.signal && context.signal.aborted) throw waitError
+      }
+      const remainingBlock = bot.blockAt(block.position)
+      const targetRemoved = !remainingBlock || remainingBlock.type !== block.type
+      if (inventoryIncreased) collectedBlocks++
+      else failures.push(block.name + ' at ' + key + ': ' + String(error && error.message || error).slice(0, 120))
     }
   }
-  while (failed.size > 512) failed.delete(failed.keys().next().value)
   const inventoryDelta = Math.max(0, inventoryTotal() - before)
   if (collectedBlocks <= 0) {
     const detail = failures.slice(0, 3).join('; ')
@@ -287,13 +371,13 @@ async function craftItem (bot, step, signal) {
 async function smeltItem (bot, step, signal) {
   const input = itemInfo(bot, step.item)
   const furnaceNames = ['furnace', 'blast_furnace', 'smoker']
-  const furnaceIds = furnaceNames.map(name => bot.registry.blocksByName && bot.registry.blocksByName[name])
+  const furnaceIds = furnaceNames.map(name => bot.registry.blocksByName && bot.registry.blocksByName[registryName(name)])
     .filter(Boolean).map(block => block.id)
   if (!furnaceIds.length) throw new Error('Furnace blocks are unavailable in this Minecraft registry.')
   const furnaceBlock = bot.findBlock({ matching: furnaceIds, maxDistance: 6, count: 1 })
   if (!furnaceBlock) throw new Error('No furnace or blast furnace is nearby; craft and place one first.')
   const fuel = step.fuel
-    ? bot.inventory.items().find(item => item.name === step.fuel)
+    ? bot.inventory.items().find(item => item.name === registryName(step.fuel))
     : FUEL_PRIORITY.map(name => bot.inventory.items().find(item => item.name === name)).find(Boolean)
   if (!fuel) throw new Error(step.fuel ? 'Selected furnace fuel is not in inventory: ' + step.fuel : 'No usable furnace fuel is in the inventory.')
   const opening = bot.openFurnace(furnaceBlock)
@@ -335,7 +419,7 @@ async function smeltItem (bot, step, signal) {
 }
 
 async function equipItem (bot, step, signal) {
-  const item = bot.inventory.items().find(entry => entry.name === step.item)
+  const item = bot.inventory.items().find(entry => entry.name === registryName(step.item))
   if (!item) throw new Error('Item is not in inventory: ' + step.item)
   const operation = bot.equip(item, step.slot || 'hand')
   await bounded(operation, 12000, cancelAndWait(operation), signal)
@@ -343,17 +427,47 @@ async function equipItem (bot, step, signal) {
 }
 
 async function useItem (bot, step, signal) {
-  const item = bot.inventory.items().find(entry => entry.name === step.item)
-  if (!item) throw new Error('Item is not in inventory: ' + step.item)
-  const equip = bot.equip(item, 'hand')
-  await bounded(equip, 10000, cancelAndWait(equip), signal)
+  const wanted = registryName(step.item)
+  let item = null
+  let offhand = false
+  if (String(wanted).includes('shield')) {
+    const entityOffhand = bot.entity && Array.isArray(bot.entity.equipment) ? bot.entity.equipment[1] : null
+    if (entityOffhand && entityOffhand.name === wanted) {
+      item = entityOffhand
+      offhand = true
+    } else {
+      let offhandIndex = -1
+      try { offhandIndex = bot.getEquipmentDestSlot('off-hand') } catch (_) {}
+      const equipped = Number.isInteger(offhandIndex) && bot.inventory && bot.inventory.slots
+        ? bot.inventory.slots[offhandIndex]
+        : null
+      if (equipped && equipped.name === wanted) {
+        item = equipped
+        offhand = true
+      } else {
+        item = bot.inventory.items().find(entry => entry.name === wanted)
+        if (item) {
+          const equip = bot.equip(item, 'off-hand')
+          await bounded(equip, 10000, cancelAndWait(equip), signal)
+          offhand = true
+        }
+      }
+    }
+  } else {
+    item = bot.inventory.items().find(entry => entry.name === wanted)
+  }
+  if (!item) throw new Error('Item is not in inventory or an available equipment slot: ' + step.item)
+  if (!offhand) {
+    const equip = bot.equip(item, 'hand')
+    await bounded(equip, 10000, cancelAndWait(equip), signal)
+  }
   try {
-    bot.activateItem()
+    bot.activateItem(offhand)
     await delay(step.durationMs, signal)
   } finally {
     try { bot.deactivateItem() } catch (_) {}
   }
-  return { tool: 'use', item: item.name, durationMs: step.durationMs }
+  return { tool: 'use', item: item.name, slot: offhand ? 'off-hand' : 'hand', durationMs: step.durationMs }
 }
 
 async function moveTo (bot, step, signal, movements) {
@@ -379,7 +493,7 @@ async function placeBlock (bot, step, signal) {
   if (!targetBlock || (targetBlock.name !== 'air' && targetBlock.boundingBox !== 'empty')) {
     throw new Error('The target position is not empty.')
   }
-  const item = bot.inventory.items().find(entry => entry.name === step.item)
+  const item = bot.inventory.items().find(entry => entry.name === registryName(step.item))
   if (!item) throw new Error('Building item is not in inventory: ' + step.item)
   let reference = null
   let face = null
@@ -426,27 +540,283 @@ async function equipBestMeleeWeapon (bot) {
   return best.name
 }
 
+function isAttackableMobEntity (entity, bot) {
+  if (!entity || entity === (bot && bot.entity)) return false
+  if (entity.type === 'player' || entity.username) return false
+  if (NON_ATTACKABLE_ENTITY_TYPES.has(String(entity.type || '').toLowerCase())) return false
+  const type = String(entity.type || '').toLowerCase()
+  const kind = String(entity.kind || '')
+  return ATTACKABLE_ENTITY_TYPES.has(type) || ATTACKABLE_ENTITY_KINDS.has(kind)
+}
+
+function hasEquippedOffhandShield (bot) {
+  try {
+    if (!bot) return false
+    const entityOffhand = bot.entity && Array.isArray(bot.entity.equipment) ? bot.entity.equipment[1] : null
+    if (entityOffhand && String(entityOffhand.name || '').toLowerCase().includes('shield')) return true
+    if (!bot.inventory || typeof bot.getEquipmentDestSlot !== 'function') return false
+    const slot = bot.getEquipmentDestSlot('off-hand')
+    const item = bot.inventory.slots && bot.inventory.slots[slot]
+    return Boolean(item && String(item.name || '').toLowerCase().includes('shield'))
+  } catch (_) {
+    return false
+  }
+}
+
+function waitForPvpTargetEnd (bot, target) {
+  let settled = false
+  let targetGone = false
+  let targetDead = false
+  let finish = () => {}
+  let detach = () => {}
+  const promise = new Promise(resolve => {
+    finish = outcome => {
+      if (settled) return
+      settled = true
+      detach()
+      resolve(outcome)
+    }
+    const isTarget = entity => entity === target || Boolean(entity && target && entity.id != null && entity.id === target.id)
+    const onDead = entity => {
+      if (isTarget(entity)) targetDead = true
+    }
+    const onGone = entity => {
+      if (isTarget(entity)) targetGone = true
+      // Entity disappearance alone is not proof of a kill: it can also mean
+      // despawn, chunk unload or loss of tracking.
+    }
+    const onStopped = () => finish(targetDead ? 'target_killed' : targetGone ? 'target_lost' : 'pursuit_stopped')
+    detach = () => {
+      bot.removeListener('entityDead', onDead)
+      bot.removeListener('entityGone', onGone)
+      bot.removeListener('stoppedAttacking', onStopped)
+    }
+    bot.on('entityDead', onDead)
+    bot.on('entityGone', onGone)
+    bot.on('stoppedAttacking', onStopped)
+
+    // The target can change between attack() resolving and these listeners
+    // being attached. Absence without an entityDead event remains unconfirmed.
+    if (!bot.pvp || bot.pvp.target !== target) {
+      const absentFromWorld = target.isValid === false ||
+        (target.id != null && bot.entities && bot.entities[target.id] !== target)
+      queueMicrotask(() => finish(absentFromWorld ? 'target_lost' : 'pursuit_stopped'))
+    }
+  })
+  return {
+    promise,
+    cancel: () => {
+      if (settled) return
+      try { bot.pvp.forceStop() } catch (_) {}
+      if (!bot.pvp || bot.pvp.target !== target) finish('pursuit_stopped')
+    }
+  }
+}
+
+
+function safeCombatStand (bot, position) {
+  if (!bot || typeof bot.blockAt !== 'function' || !position) return false
+  const below = bot.blockAt(position.offset(0, -1, 0))
+  const feet = bot.blockAt(position)
+  const head = bot.blockAt(position.offset(0, 1, 0))
+  if (!below || !feet || !head || below.boundingBox !== 'block') return false
+  if (/magma|campfire|cactus/.test(String(below.name || ''))) return false
+  for (const block of [feet, head]) {
+    if (block.boundingBox === 'block') return false
+    if (/lava|water|fire|cactus|sweet_berry|wither_rose|powder_snow|cobweb/.test(String(block.name || ''))) return false
+  }
+  return true
+}
+
+function releaseCombatControls (bot) {
+  if (!bot || typeof bot.setControlState !== 'function') return
+  for (const key of ['forward', 'back', 'left', 'right', 'jump', 'sprint']) {
+    try { bot.setControlState(key, false) } catch (_) {}
+  }
+}
+
+// The model chooses whether to attack. While that action is active, the PVP
+// plugin owns target tracking and attack cooldown; this layer adds safe
+// spacing and lateral movement instead of walking straight into the target.
+async function runMeleeSpacing (bot, target, shouldStop, signal) {
+  if (!target || !target.position ||
+      ![target.position.x, target.position.y, target.position.z].every(Number.isFinite) ||
+      !bot.entity || !bot.entity.position || typeof bot.setControlState !== 'function' ||
+      typeof bot.lookAt !== 'function' || !bot.pathfinder ||
+      typeof bot.pathfinder.setGoal !== 'function') return
+  const { goals } = require('mineflayer-pathfinder')
+  let directMode = false
+  let side = 1
+  let nextSideSwitch = Date.now() + 700
+  let lastPosition = bot.entity.position.clone ? bot.entity.position.clone() : null
+  let stuckSince = 0
+  try {
+    while (!shouldStop() && !(signal && signal.aborted) &&
+      bot.entities && bot.entities[target.id] === target && target.isValid !== false) {
+      const now = Date.now()
+      const me = bot.entity.position
+      const distance = Math.hypot(target.position.x - me.x, target.position.z - me.z)
+      const vertical = Math.abs(target.position.y - me.y)
+      if (!Number.isFinite(distance)) break
+
+      // A* handles obstacles and elevation changes while the target is distant.
+      if (distance > 4.0 || vertical > 1.25) {
+        releaseCombatControls(bot)
+        if (directMode) bot.pathfinder.setGoal(new goals.GoalFollow(target, 2.6), true)
+        directMode = false
+        await delay(80, signal)
+        continue
+      }
+
+      // In melee range, take movement away from GoalFollow. The PVP plugin
+      // remains active and continues to issue its cooldown-aware attack packets.
+      if (!directMode) {
+        bot.pathfinder.setGoal(null)
+        directMode = true
+      }
+      await bot.lookAt(target.position.offset(0, (Number(target.height) || 1.8) * 0.8, 0), true)
+      const yaw = Number(bot.entity.yaw) || 0
+      const ahead = { x: -Math.sin(yaw), z: -Math.cos(yaw) }
+      const right = { x: -ahead.z, z: ahead.x }
+      const makePosition = (x, z) => new me.constructor(x, me.y, z)
+      const canStep = (direction, amount) => safeCombatStand(bot,
+        makePosition(me.x + direction.x * amount, me.z + direction.z * amount))
+      let forward = false, back = false, left = false, strafeRight = false, sprint = false, jump = false
+
+      if (distance > 3.05) {
+        forward = canStep(ahead, 0.8)
+        sprint = distance > 3.65 && forward
+      } else if (distance < 2.35) {
+        const reverse = { x: -ahead.x, z: -ahead.z }
+        if (canStep(reverse, 0.7) && canStep(reverse, 1.35)) back = true
+        else if (canStep(right, 0.7)) strafeRight = true
+        else if (canStep({ x: -right.x, z: -right.z }, 0.7)) left = true
+      } else {
+        if (now >= nextSideSwitch) {
+          side *= -1
+          nextSideSwitch = now + 650
+        }
+        if (side > 0 && canStep(right, 0.75)) strafeRight = true
+        else if (side < 0 && canStep({ x: -right.x, z: -right.z }, 0.75)) left = true
+        else if (canStep({ x: -ahead.x, z: -ahead.z }, 0.7)) back = true
+      }
+
+      const moved = lastPosition &&
+        Math.hypot(me.x - lastPosition.x, me.z - lastPosition.z) > 0.06
+      if (forward && !moved) {
+        if (!stuckSince) stuckSince = now
+        jump = Boolean(bot.entity.onGround && now - stuckSince > 300)
+      } else stuckSince = 0
+
+      bot.setControlState('forward', forward)
+      bot.setControlState('back', back)
+      bot.setControlState('left', left)
+      bot.setControlState('right', strafeRight)
+      bot.setControlState('sprint', sprint)
+      bot.setControlState('jump', jump)
+      if (me.clone) lastPosition = me.clone()
+      await delay(50, signal)
+    }
+  } catch (error) {
+    if (!(signal && signal.aborted) && !shouldStop()) throw error
+  } finally {
+    releaseCombatControls(bot)
+  }
+}
+
 async function attackMob (bot, step, signal) {
-  const targetName = String(step.target || '').toLowerCase()
+  const targetName = registryName(step.target)
   const target = Object.values(bot.entities || {})
-    .filter(entity => entity && entity.type === 'mob' && entity.name === targetName && entity.position && entity.isValid !== false)
+    .filter(entity => isAttackableMobEntity(entity, bot) &&
+      registryName(entity.name) === registryName(targetName) &&
+      entity.position && entity.isValid !== false)
     .map(entity => ({ entity, distance: entity.position.distanceTo(bot.entity.position) }))
     .filter(value => Number.isFinite(value.distance) && value.distance <= 48)
     .sort((a, b) => a.distance - b.distance)[0]
   if (!target) throw new Error('No matching mob is currently visible: ' + targetName)
-  if (targetName === 'creeper' && target.distance <= 8) throw new Error('A creeper is too close for a melee approach; retreat first.')
+  if (targetName === 'creeper' && !hasEquippedOffhandShield(bot)) {
+    throw new Error('Melee pursuit of a creeper is disabled unless a shield is equipped in the off-hand; choose a ranged action or retreat.')
+  }
   await equipBestMeleeWeapon(bot)
-  const operation = bot.pvp.attack(target.entity)
-  await bounded(operation, 60000, cancelAndWait(operation, () => {
-    try { bot.pvp.stop() } catch (_) {}
+  const startOperation = Promise.resolve(bot.pvp.attack(target.entity)).then(value => {
+    // PVP.attack() may be waiting for a previous target to stop. If this
+    // action was cancelled during that wait, do not let its late completion
+    // install a new pursuit after the planner has already moved on.
+    if (signal && signal.aborted) {
+      try { bot.pvp.forceStop() } catch (_) {}
+      throw new Error('Action cancelled.')
+    }
+    return value
+  })
+  await bounded(startOperation, 10000, cancelAndWait(startOperation, () => {
     try { bot.pvp.forceStop() } catch (_) {}
     try { bot.pathfinder.setGoal(null) } catch (_) {}
   }), signal)
-  return { tool: 'attack', target: targetName, distance: Number(target.distance.toFixed(1)) }
+
+  if (bot.pvp.target !== target.entity) {
+    throw new Error('PVP plugin did not retain the selected target after starting the attack.')
+  }
+
+  // mineflayer-pvp 1.3.2 attack() only installs a GoalFollow and returns;
+  // its actual hits happen on physics ticks. Keep this native action active
+  // until the target disappears, PVP stops pursuing, cancellation occurs or
+  // the bounded combat window expires. Otherwise the next model action can
+  // overwrite the PVP path before a single hit is registered.
+  const completion = waitForPvpTargetEnd(bot, target.entity)
+  let fightFinished = false
+  const spacing = runMeleeSpacing(bot, target.entity, () => fightFinished, signal)
+  let outcome
+  try {
+    outcome = await bounded(completion.promise, 60000, cancelAndWait(
+      completion.promise,
+      () => {
+        fightFinished = true
+        releaseCombatControls(bot)
+        completion.cancel()
+        try { bot.pvp.forceStop() } catch (_) {}
+        try { bot.pathfinder.setGoal(null) } catch (_) {}
+      }
+    ), signal)
+  } finally {
+    fightFinished = true
+    releaseCombatControls(bot)
+    await spacing.catch(() => {})
+  }
+  if (outcome !== 'target_killed') {
+    throw new Error('Attack pursuit ended without a confirmed target death (' + outcome + '). The target may have moved out of view; reassess and choose another tactic.')
+  }
+
+  return {
+    tool: 'attack',
+    target: targetName,
+    distance: Number(target.distance.toFixed(1)),
+    outcome
+  }
+}
+
+async function useItemOnBlock (bot, step, signal) {
+  const item = bot.inventory.items().find(entry => entry.name === registryName(step.item))
+  if (!item) throw new Error('Required item is not in inventory: ' + step.item)
+  const x = integerCoordinate(step.x)
+  const y = integerCoordinate(step.y)
+  const z = integerCoordinate(step.z)
+  const position = new bot.entity.position.constructor(x, y, z)
+  if (position.distanceTo(bot.entity.position) > 5.5) throw new Error('Move closer before using this item on a block.')
+  const block = bot.blockAt(position)
+  if (!block || block.name === 'air' || block.boundingBox !== 'block') {
+    throw new Error('The target block is not a solid interactable block.')
+  }
+  const equip = bot.equip(item, 'hand')
+  await bounded(equip, 10000, cancelAndWait(equip), signal)
+  const operation = bot.activateBlock(block)
+  await bounded(operation, 12000, cancelAndWait(operation, () => {
+    try { if (bot.currentWindow) bot.closeWindow(bot.currentWindow) } catch (_) {}
+  }), signal)
+  return { tool: 'use_on_block', item: step.item, block: block.name, position: { x, y, z } }
 }
 
 async function interactBlock (bot, step, signal) {
-  const blockInfo = bot.registry.blocksByName && bot.registry.blocksByName[step.block]
+  const blockInfo = bot.registry.blocksByName && bot.registry.blocksByName[registryName(step.block)]
   if (!blockInfo || !Number.isInteger(blockInfo.id)) throw new Error('Unknown block to interact with: ' + step.block)
   const block = bot.findBlock({ matching: blockInfo.id, maxDistance: 6, count: 1 })
   if (!block) throw new Error('The requested block is not nearby: ' + step.block)
@@ -459,7 +829,7 @@ async function interactBlock (bot, step, signal) {
 
 async function depositItems (bot, step, signal) {
   const chestNames = ['chest', 'trapped_chest', 'barrel']
-  const chestIds = chestNames.map(name => bot.registry.blocksByName && bot.registry.blocksByName[name])
+  const chestIds = chestNames.map(name => bot.registry.blocksByName && bot.registry.blocksByName[registryName(name)])
     .filter(Boolean).map(block => block.id)
   const chest = chestIds.length ? bot.findBlock({ matching: chestIds, maxDistance: 6, count: 1 }) : null
   if (!chest) throw new Error('No nearby chest or barrel is available.')
@@ -467,7 +837,7 @@ async function depositItems (bot, step, signal) {
   const container = await bounded(opening, 12000, cancelAndWait(opening, () => {
     try { if (bot.currentWindow) bot.closeWindow(bot.currentWindow) } catch (_) {}
   }), signal)
-  const selected = new Set(step.items)
+  const selected = new Set(step.items.map(registryName))
   let deposited = 0
   try {
     for (const item of bot.inventory.items()) {
@@ -509,7 +879,7 @@ async function pickupDrops (bot, step, signal) {
 
 async function withdrawItem (bot, step, signal) {
   const chestNames = ['chest', 'trapped_chest', 'barrel']
-  const chestIds = chestNames.map(name => bot.registry.blocksByName && bot.registry.blocksByName[name])
+  const chestIds = chestNames.map(name => bot.registry.blocksByName && bot.registry.blocksByName[registryName(name)])
     .filter(Boolean).map(block => block.id)
   const chest = chestIds.length ? bot.findBlock({ matching: chestIds, maxDistance: 6, count: 1 }) : null
   if (!chest) throw new Error('No nearby chest or barrel is available.')
@@ -547,8 +917,11 @@ async function fishForFood (bot, step, signal) {
 }
 
 async function eatFood (bot, step, signal) {
+  if (Number.isFinite(bot.food) && bot.food >= 18) {
+    return { tool: 'eat', skipped: 'hunger_satisfied', food: bot.food, consumed: false }
+  }
   const food = step.item
-    ? bot.inventory.items().find(item => item.name === step.item)
+    ? bot.inventory.items().find(item => item.name === registryName(step.item))
     : bot.inventory.items().find(item => policy.FOOD_ITEMS.has(item.name))
   if (!food) throw new Error(step.item ? 'Selected food is not in inventory: ' + step.item : 'No known food item is available in inventory.')
   const equip = bot.equip(food, 'hand')
@@ -558,6 +931,76 @@ async function eatFood (bot, step, signal) {
     try { bot.deactivateItem() } catch (_) {}
   }), signal)
   return { tool: 'eat', item: food.name, food: bot.food }
+}
+
+function inspectArea (bot, step, signal) {
+  const x = integerCoordinate(step.x)
+  const y = integerCoordinate(step.y)
+  const z = integerCoordinate(step.z)
+  const radius = step.radius == null ? 2 : Number(step.radius)
+  const verticalRadius = step.verticalRadius == null ? 2 : Number(step.verticalRadius)
+  if (!Number.isInteger(radius) || radius < 1 || radius > 3) {
+    throw new Error('inspect_area.radius must be from 1 to 3.')
+  }
+  if (!Number.isInteger(verticalRadius) || verticalRadius < 1 || verticalRadius > 2) {
+    throw new Error('inspect_area.verticalRadius must be from 1 to 2.')
+  }
+  if (y - verticalRadius < -64 || y + verticalRadius > 320) {
+    throw new Error('The requested inspection area is outside the supported world height.')
+  }
+  const center = new bot.entity.position.constructor(x, y, z)
+  if (center.distanceTo(bot.entity.position) > 16) {
+    throw new Error('Move closer before inspecting this area.')
+  }
+
+  const airNames = new Set(['air', 'cave_air', 'void_air', 'structure_void'])
+  const liquidNames = new Set(['water', 'flowing_water', 'lava', 'flowing_lava'])
+  const hazardNames = new Set([
+    'fire', 'soul_fire', 'magma_block', 'cactus', 'sweet_berry_bush',
+    'powder_snow', 'pointed_dripstone'
+  ])
+  const counts = { air: 0, solid: 0, passable: 0, liquid: 0, hazard: 0, unknown: 0, other: 0 }
+  const cells = []
+  for (let cy = y - verticalRadius; cy <= y + verticalRadius; cy++) {
+    for (let cz = z - radius; cz <= z + radius; cz++) {
+      for (let cx = x - radius; cx <= x + radius; cx++) {
+        if (signal && signal.aborted) throw new Error('Action cancelled.')
+        const block = bot.blockAt(new center.constructor(cx, cy, cz), false)
+        let state = 'unknown'
+        if (block) {
+          if (airNames.has(block.name)) state = 'air'
+          else if (liquidNames.has(block.name)) state = 'liquid'
+          else if (hazardNames.has(block.name)) state = 'hazard'
+          else if (block.boundingBox === 'block') state = 'solid'
+          else if (block.boundingBox === 'empty') state = 'passable'
+          else state = 'other'
+        }
+        counts[state]++
+        cells.push({
+          x: cx,
+          y: cy,
+          z: cz,
+          name: block ? block.name : null,
+          state,
+          boundingBox: block ? block.boundingBox || null : null
+        })
+      }
+    }
+  }
+
+  return {
+    tool: 'inspect_area',
+    center: { x, y, z },
+    radius,
+    verticalRadius,
+    bounds: {
+      min: { x: x - radius, y: y - verticalRadius, z: z - radius },
+      max: { x: x + radius, y: y + verticalRadius, z: z + radius }
+    },
+    cellCount: cells.length,
+    counts,
+    cells
+  }
 }
 
 async function lookAt (bot, step, signal) {
@@ -576,4 +1019,4 @@ async function waitFor (step, signal) {
   return { tool: 'wait', seconds: step.seconds }
 }
 
-module.exports = { executeAgentStep, equipBestMeleeWeapon }
+module.exports = { executeAgentStep, equipBestMeleeWeapon, withTargetBlocksDigging }

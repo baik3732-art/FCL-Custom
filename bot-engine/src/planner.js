@@ -85,6 +85,13 @@ function normalizePlanStep (input) {
     if (!Number.isInteger(out.durationMs) || out.durationMs < 100 || out.durationMs > 5000) {
       throw new Error('use.durationMs must be from 100 to 5000.')
     }
+  } else if (tool === 'use_on_block') {
+    exactKeys(input, ['tool', 'item', 'x', 'y', 'z'], ['item', 'x', 'y', 'z'])
+    out.item = identifier(input.item, 'item')
+    out.x = coordinate(input.x, 'use_on_block.x')
+    out.y = coordinate(input.y, 'use_on_block.y')
+    out.z = coordinate(input.z, 'use_on_block.z')
+    if (out.y < -64 || out.y > 320) throw new Error('use_on_block.y is outside the supported world height.')
   } else if (tool === 'move') {
     exactKeys(input, ['tool', 'x', 'y', 'z', 'radius', 'allowDigging'], ['x', 'y', 'z'])
     if (input.allowDigging != null && typeof input.allowDigging !== 'boolean') throw new Error('move.allowDigging must be a boolean.')
@@ -132,6 +139,22 @@ function normalizePlanStep (input) {
   } else if (tool === 'eat') {
     exactKeys(input, ['tool', 'item'], [])
     if (input.item != null) out.item = identifier(input.item, 'food')
+  } else if (tool === 'inspect_area') {
+    exactKeys(input, ['tool', 'x', 'y', 'z', 'radius', 'verticalRadius'], ['x', 'y', 'z'])
+    out.x = coordinate(input.x, 'inspect_area.x')
+    out.y = coordinate(input.y, 'inspect_area.y')
+    out.z = coordinate(input.z, 'inspect_area.z')
+    out.radius = input.radius == null ? 2 : Number(input.radius)
+    out.verticalRadius = input.verticalRadius == null ? 2 : Number(input.verticalRadius)
+    if (!Number.isInteger(out.radius) || out.radius < 1 || out.radius > 3) {
+      throw new Error('inspect_area.radius must be from 1 to 3.')
+    }
+    if (!Number.isInteger(out.verticalRadius) || out.verticalRadius < 1 || out.verticalRadius > 2) {
+      throw new Error('inspect_area.verticalRadius must be from 1 to 2.')
+    }
+    if (out.y - out.verticalRadius < -64 || out.y + out.verticalRadius > 320) {
+      throw new Error('inspect_area area is outside the supported world height.')
+    }
   } else if (tool === 'look') {
     exactKeys(input, ['tool', 'x', 'y', 'z'], ['x', 'y', 'z'])
     out.x = coordinate(input.x, 'look.x')
@@ -153,15 +176,20 @@ function normalizePlanStep (input) {
  */
 function normalizeAutonomousPlan (input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Autonomous plan must be an object.')
-  const allowed = ['action', 'goal', 'steps', 'reply']
+  const allowed = ['action', 'mode', 'goal', 'steps', 'reply']
   if (Object.keys(input).some(key => !allowed.includes(key))) throw new Error('Autonomous plan contains unsupported fields.')
   const goal = String(input.goal || '').trim().slice(0, 300)
   if (!goal) throw new Error('Autonomous plan requires a goal.')
   if (!Array.isArray(input.steps) || input.steps.length < 1 || input.steps.length > MAX_PLAN_STEPS) {
     throw new Error('Autonomous plan must contain between 1 and ' + MAX_PLAN_STEPS + ' steps.')
   }
+  const mode = input.mode == null ? 'experiment' : String(input.mode).trim().toLowerCase()
+  if (!['experiment', 'batch'].includes(mode)) {
+    throw new Error('Plan mode must be experiment or batch.')
+  }
   return {
     action: 'plan',
+    mode,
     goal,
     steps: input.steps.map(normalizePlanStep),
     reply: cleanReply(input.reply == null ? '' : input.reply)

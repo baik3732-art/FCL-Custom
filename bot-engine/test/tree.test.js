@@ -41,3 +41,14 @@ test('does not recognize stripped decorative logs as trees',()=>{
  const blocks=[{name:'dirt',position:new Position(0,63,0),diggable:true},{name:'stripped_oak_log',position:new Position(0,64,0),diggable:true},{name:'oak_leaves',position:new Position(0,66,0),diggable:true}]
  assert.equal(tree.findNearestNaturalTree(makeWorld(blocks),48),null)
 })
+
+
+test('wood mission cannot finish at target count while the selected tree still has trunk logs',()=>{
+ const pending={base:{x:1,y:64,z:1},positions:[{x:1,y:68,z:1}]}
+ assert.equal(tree.isWoodMissionComplete(4,4,pending),false)
+ assert.equal(tree.isWoodMissionComplete(5,5,pending),false)
+})
+test('wood mission finishes when the target count is reached and no tree remains pending',()=>{
+ assert.equal(tree.isWoodMissionComplete(5,5,null),true)
+ assert.equal(tree.isWoodMissionComplete(4,5,null),false)
+})

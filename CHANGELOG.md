@@ -1,3 +1,152 @@
+## [1.3.12.22] - 2027-01-01
+
+### 中文
+- 撤销 1.3.12.21 的固定地面砍树策略：删除专用 ground-safe tree collector 及其对模型 collect 动作的强制接管，恢复通用 Mineflayer collectblock，由 AI 自己选择目标、路线和采集方法。
+- 删除本地固定战斗移动控制器，不再强制按冷却跳劈或交替左右横移；移除监督器自动反击、自动撤退和自动吃食物/低血量强制回家的战术决策。Mineflayer PVP 仍作为底层执行能力，玩家 PVP 的 SYN 精确白名单仍保留。
+- 保留真实受击与击退采样，不再用原版怪物白名单过滤伤害来源，未知/模组实体和投射物也可作为证据交给模型；附近威胁、低血量和饥饿触发重新决策，不再直接替模型决定战斗或生存策略。
+- 新增 experiment/batch 两种规划模式：默认 experiment 每次仅执行一个动作，随后记录结果、刷新状态并让模型重新判断；只有相关经验支持时才应使用 batch 执行一组已验证动作。
+- 新增 app-private 持久经验日志，记录目标、动作、成功/失败、工具结果及动作前后状态；按当前玩家请求/目标检索相关经验并提供给规划模型。记录的是动作层经验，不等同于整项任务成功或模型权重训练。
+- 新增通用 use_on_block 工具，可由模型选择物品与具体方块坐标执行定点交互，例如尝试使用打火石；是否点燃传送门仍需检查世界状态，不包含硬编码传送门流程。
+- 新增通用 inspect_area 空间观察工具，模型可扫描目标附近有限体积内的空气、实体方块、液体、危险和未加载未知坐标；为建造和试错提供真实空间反馈，不预设传送门/建筑结构。
+- 新增经验存储、规划模式和定点物品交互测试；移除跨 planner turn 的失败采集目标黑名单，允许 AI 改变条件后重试同一目标，同时保留单次动作内防止无限重试的保护；升级至 1.3.12.22 / versionCode 13142。自动化 CI 与 Android/真实服务器验证以本次工作流结果为准。
+
+### English
+- Revert the fixed ground-only tree-harvesting strategy from 1.3.12.21. Remove its dedicated collector and forced interception of model-authored collect steps; restore general Mineflayer collectblock so the AI chooses targets, routes and harvesting methods.
+- Remove the deterministic combat-movement controller. SYN no longer forces cooldown-timed critical jumps or alternating strafes, and the supervisor no longer makes automatic melee-retaliation, retreat, eat-food or low-health return-home tactical decisions. Mineflayer PVP remains a low-level executor; SYN's exact player-PvP allowlist remains enforced.
+- Preserve measured knockback observations for server-reported damage sources without filtering them through the vanilla hostile-mob list, so unknown/modded entities and projectiles can also reach the model as evidence. Nearby threats, critical health and hunger trigger replanning rather than dictating the tactical outcome.
+- Add experiment/batch planner modes. Experiment is the default: execute one action, record its outcome, refresh the world observation and ask the model to decide what to try next. Batch should be used only when relevant experience supports a previously verified method.
+- Add a persistent app-private experience journal recording goals, actions, action-level success/failure, tool results and before/after state. Relevant records are retrieved for the current player request/goal and supplied to the planner. These are episodic action observations, not proof of whole-goal completion or model-weight training.
+- Add a generic use_on_block tool so the model can select an item and exact block coordinates for targeted interaction (for example, testing flint and steel). World-state verification is still required; no hard-coded Nether-portal routine is added.
+- Add a generic inspect_area observation tool that scans a bounded local volume and reports air, solid, liquid, hazard and unloaded/unknown cells with exact coordinates. This provides spatial feedback for construction and experiments without hard-coding a portal/building layout.
+- Add tests for persistent experience, planner modes and targeted item interaction. Bump to 1.3.12.22 / versionCode 13142. Automation CI and Android/real-server validation must be evaluated from this revision's workflow results.
+
+---
+
+## [1.3.12.21] - 2027-01-01
+
+### 中文
+- 修复 AI 砍树时被高处树干或树叶吸引、沿树干爬到树上的问题：先识别树干底部，再寻找树旁有实体支撑、头部空间足够的地面站位。
+- 砍树时临时关闭 parkour 与路径挖掘，只采集从地面正常触及范围内的原木；超过地面触及范围的上层原木会被跳过，不再为了采集它们爬树。
+- 将安全地面采集同时接入自主任务和模型生成的 collect 原木步骤；没有安全站位或无法从地面采集时明确失败并触发重新规划。
+- 增加树木站位识别回归测试；升级至 1.3.12.21 / versionCode 13141。CI、Android 实机和真实服务器行为仍需验证。
+
+### English
+- Prevent tree harvesting from attracting the bot onto trunks or canopies. Detect the trunk base and choose a supported ground-level standing cell with clear headroom beside it.
+- Temporarily disable parkour and path digging while harvesting; collect only logs within normal ground-level reach and skip upper logs rather than climbing the tree.
+- Apply the ground-safe collector to both autonomous wood gathering and model-authored collect steps targeting natural logs. Missing safe approaches or unreachable logs produce explicit failures for replanning.
+- Add regression tests for safe tree approach selection. Bump to 1.3.12.21 / versionCode 13141. CI, Android-device and real-server behavior still require validation.
+
+---
+
+## [1.3.12.20] - 2027-01-01
+
+### 中文
+- 新增独立本地战斗移动控制器：近战攻击按武器攻击速度安排冷却，在下一次满冷却攻击前启动跳跃，目标是在下落阶段命中以争取 Java 暴击。
+- 暴击窗口内暂时关闭冲刺；处于水/熔岩/蛛网/梯子、非地面状态、目标超出攻击距离或环境不适合时跳过暴击，不强行跳跃。
+- 近战安全距离内交替左右横移，避免持续直线站桩；苦力怕和不安全移动状态不启用横移。
+- 将暴击时机与横移知识加入本地快捷知识库，仍最多检索 6 条；不增加模型/API 请求或第三方依赖。
+- 增加战斗移动控制器回归测试，覆盖武器冷却、跳跃时序、危险状态跳过、左右横移和原攻击计时器恢复。
+- 升级至 1.3.12.20 / versionCode 13140。CI 与真实服务器暴击注册、走位效果及 Android 实机验证仍待完成。
+
+### English
+- Add a separate local combat-movement controller. It uses weapon attack-speed cooldown timing to start a jump before the next fully cooled melee hit, aiming to land the attack during descent for a Java critical hit.
+- Temporarily suppress sprint during the estimated critical window. Skip jumps when in water/lava/webs/on ladders, airborne already, outside attack range or otherwise unsafe.
+- Alternate short left/right strafe bursts at safe melee range; disable strafing against creepers and in unsafe movement states.
+- Add critical-hit and strafing guidance to the local quick-reference catalog, still capped at six retrieved entries. No extra model/API requests or third-party dependencies.
+- Add regression tests for weapon cooldown, jump timing, unsafe-state skips, strafing and restoring the original attack timing solver.
+- Bump to 1.3.12.20 / versionCode 13140. CI and real-server critical-hit registration, movement quality and Android device validation remain pending.
+
+---
+
+## [1.3.12.19] - 2027-01-01
+
+### 中文
+- 新增本地 Minecraft 战斗快捷知识库，借鉴 Mindcraft 的保命/自卫/主动进攻职责分离，以及按相关度检索少量技能知识的设计。
+- 借鉴 Mineflayer PVP 对攻击距离、武器攻击冷却、目标处理和盾牌防御的实现思路，整理近战、武器选择、苦力怕、远程敌人、群体威胁、击退判断、末影人、幻翼、危险脱离和玩家 PVP 授权等战斗知识。
+- 引擎根据真实世界观察本地检索最多 6 条相关知识，并随既有 planner observation 提供给模型；无战斗上下文时不注入条目，不增加联网请求或模型调用。
+- 增加知识检索回归测试，覆盖威胁分类、击退有效期、苦力怕/低血量、远程/群体威胁、中立生物和玩家 PVP 白名单。
+- 升级至 1.3.12.19 / versionCode 13139。CI 与 Android 真机服务器战斗验证仍待完成。
+
+### English
+- Add a local Minecraft combat quick-reference catalog, adapting Mindcraft's separation of self-preservation, self-defense and optional aggression, plus its relevance-based skill retrieval approach.
+- Curate guidance for melee timing, weapon choice, creepers, ranged attackers, groups, knockback decisions, endermen, phantoms, hazards and explicit player-PvP authorization, informed by Mineflayer PVP range, weapon-cooldown, target-handling and shield-defense implementation.
+- Retrieve at most six entries locally from live world observations and attach them to the existing planner observation. No combat context means no entries; retrieval adds no network request or model call.
+- Add regression tests for threat classification, knockback expiry, creeper/critical-health handling, ranged/group threats, conditional-neutral mobs and PvP allowlisting.
+- Bump to 1.3.12.19 / versionCode 13139. CI and Android real-server combat validation remain pending.
+
+---
+
+## [1.3.12.18] - 2027-01-01
+
+### 中文
+- 移除应用层人为设置的 AI 规划/聊天每小时额度与最短请求间隔；有效事件不再因本地额度进入等待队列。
+- 移除规划请求全局单飞锁和待处理请求队列；多个新事件可立即触发独立请求。
+- 加入单调递增的规划请求编号：较旧请求即使晚返回，也会被执行器丢弃，不能覆盖较新的计划。
+- 移除应用内 HTTP 429 指数退避等待；服务商真实限流/余额错误会立即显示，不再让机器人静默排队。是否能继续请求仍取决于服务商实际响应。
+- 移除紧急重规划的 5 秒本地冷却；保留空闲状态的 10 秒世界复查看门狗。
+- 去重仍处于持续状态的同类紧急事件，避免 1 秒监督循环反复发出同一个请求；状态解除后重新开放触发，不使用全局时间冷却。
+- 修正无基地低血量、背包无食物时的早退路径：AI 已选出的求生计划现在可以真正进入本地执行器，不会只发请求却永远不执行计划。
+- 升级至 1.3.12.18 / versionCode 13138。CI 和 Android 真机服务器验证仍待完成。
+
+### English
+- Remove app-imposed hourly budgets and minimum request intervals for planner and chat calls, so valid events are no longer queued behind a local quota.
+- Remove the global planner single-flight lock and pending-request queue; new events can dispatch independent requests immediately.
+- Add monotonic planner request IDs so late responses from older requests are discarded instead of replacing newer plans.
+- Remove the app's HTTP 429 exponential-backoff wait. Genuine provider throttling or billing errors are surfaced immediately rather than silently queued; further requests still depend on the provider's actual response.
+- Remove the local five-second urgent-replan cooldown while retaining the ten-second idle world-review watchdog.
+- Deduplicate repeated identical urgent conditions while they remain active, preventing the one-second supervisor loop from repeatedly issuing the same request; triggering is re-enabled when the condition clears, without a global time cooldown.
+- Allow AI-selected survival plans to reach the executor when critical health has no saved home or the inventory contains no food, instead of returning before the plan can run.
+- Bump to 1.3.12.18 / versionCode 13138. CI and Android real-server validation remain pending.
+
+---
+## [1.3.12.17] - 2027-01-01
+
+### 中文
+- 修复自主规划失败或模型只返回文字后，机器人在空闲状态等待过久才重新尝试的问题：将空闲世界复查/规划恢复看门狗从 45 秒缩短至 10 秒。
+- 保留模型自主选择目标，不加入强制砍树、挖矿等固定开局任务。
+- 升级至 1.3.12.17 / versionCode 13137。需要通过 CI 并在真实服务器观察规划请求与动作执行，才能确认待机问题是否解决。
+
+### English
+- Shorten the idle world-review and planning recovery watchdog from 45 seconds to 10 seconds so failed planning or reply-only model output is retried sooner.
+- Preserve model-selected goals; do not introduce a forced wood-gathering or mining opening script.
+- Bump to 1.3.12.17 / versionCode 13137. CI and real-server observation of planner dispatch and action execution are still required to confirm the idle issue is resolved.
+
+---
+
+## [1.3.12.16] - 2027-01-01
+
+### 中文
+- 修复确认受到生物攻击后只等待模型决策、没有本地即时反击的问题：击退采样完成后，若攻击来源仍可见且距离在 12 格内，机器人会先装备可用的最佳近战武器并启动反击，再将击退信息交给模型决定后续战术。
+- 增加保守安全判断：生命值不高于 8 时优先撤退；苦力怕近距离时不主动贴近反击；攻击者消失或超出范围时记录跳过原因。
+- 增加反击开始、失败、因安全原因延后及目标不可见等事件，便于检查真实服务器行为。
+- 升级至 1.3.12.16 / versionCode 13136。真实服务器与 Android 实机战斗验证仍待完成。
+
+### English
+- Fix confirmed mob damage being routed only to model decision-making without a local retaliation fallback. After knockback sampling, the bot equips its best available melee weapon and starts attacking a still-visible confirmed attacker within 12 blocks, while the model continues to decide the follow-up tactic.
+- Add conservative safety checks: retreat at health 8 or below, avoid closing into a nearby creeper, and record when retaliation is skipped because the attacker is gone or out of range.
+- Emit retaliation-started, failed, safety-deferred, and target-unavailable events for real-server diagnosis.
+- Bump to 1.3.12.16 / versionCode 13136. Real-server and Android-device combat validation remain pending.
+
+---
+
+## [1.3.12.15] - 2027-01-01
+
+### 中文
+- 引入 Mindcraft 风格的常驻反射层：物理 tick 上即时处理幻翼近身攻击、堆肥桶/炼药锅/漏斗等空心方块脱困，以及熔岩/火焰紧急脱离，不等待 AI 请求。
+- 将空闲自主世界复查间隔从 5 分钟缩短至 45 秒，避免模型只回复一句话后机器人长时间停摆；计划完成和动作失败仍优先触发重规划。
+- 为 Responses API 与 Chat Completions 的 HTTP 429 增加服务商级退避重试，尊重 Retry-After / Retry-After-Ms，最多重试 4 次；错误正文纳入诊断，不再把所有 429 混成无信息异常。
+- 强化自主开局规划提示：区分紧急饥饿与普通饥饿，避免持续寻找食物而忽略木材、工具等发展资源；保留模型按实时世界状态自主选择的权利。
+- 新增反射层回归测试；升级至 1.3.12.15 / versionCode 13135。真实服务器战斗与 Android 实机验证仍待完成。
+
+### English
+- Add a Mindcraft-inspired always-on reflex layer for close phantom strikes, escaping hollow blocks, and emergency lava/fire escape without waiting for an LLM request.
+- Shorten idle autonomous world reviews from five minutes to 45 seconds so a reply-only decision cannot leave the bot inactive for an extended period. Plan completion and action failures still trigger immediate replanning.
+- Add provider-level HTTP 429 backoff for Responses and Chat Completions, honoring Retry-After / Retry-After-Ms and retrying at most four times; include bounded response-body diagnostics.
+- Improve autonomous progression guidance to distinguish critical hunger from ordinary hunger and avoid repeatedly seeking food while ignoring useful early resources such as wood and tools. The model still chooses based on live world state.
+- Add reflex-layer regression tests; bump to 1.3.12.15 / versionCode 13135. Real-server combat and Android-device validation remain pending.
+
+---
+
 ## [1.3.12.14] - 2027-01-01
 
 ### 中文

@@ -67,11 +67,19 @@ async function handleRequest (request) {
     case 'chat':
       return engine.sendChat(payload.message)
     case 'status':
-      return engine.status()
+      return engine.status(payload.query || '')
+    case 'planner_request_started':
+      return engine.beginPlannerRequest(payload.requestId)
     case 'validate_planner_response':
       return engine.validatePlannerResponse(payload.raw)
     case 'planner_response':
-      return engine.applyPlannerResponse(payload.raw)
+      return engine.applyPlannerResponse(payload.raw, payload.requestId)
+    case 'native_tools':
+      return engine.getNativeTools()
+    case 'execute_native_tool':
+      return engine.executeNativeTool(payload.name, payload.arguments, payload.requestId, payload.goal)
+    case 'native_tool_run_finished':
+      return engine.finishNativeToolRun(payload.requestId)
     case 'disconnect':
       await engine.disconnect('SYN Android service stopped the bot')
       serverClosing = true

@@ -38,4 +38,11 @@ function findNearestNaturalTree(bot,maxDistance=48,blacklist=new Map()){
  }
  return null
 }
-module.exports={collectConnectedTreeLogs,findNearestNaturalTree,isNaturalLogName}
+
+
+function isWoodMissionComplete(collected, target, pendingTree) {
+ const have=Number(collected), need=Number(target)
+ return Number.isFinite(have)&&Number.isFinite(need)&&have>=need&&!pendingTree
+}
+
+module.exports={collectConnectedTreeLogs,findNearestNaturalTree,isNaturalLogName,isWoodMissionComplete}

@@ -21,6 +21,14 @@ const CONDITIONAL_HOSTILE_MOBS = new Set([
   'enderman', 'piglin', 'zombified_piglin', 'bee', 'wolf', 'iron_golem'
 ])
 
+const MOB_ENTITY_TYPES = new Set([
+  'mob', 'hostile', 'animal', 'passive', 'water_creature', 'water_ambient', 'ambient'
+])
+const NON_MOB_ENTITY_TYPES = new Set([
+  'player', 'projectile', 'other', 'object', 'orb', 'global', 'vehicle', 'living'
+])
+const MOB_ENTITY_KINDS = new Set(['Hostile mobs', 'Passive mobs'])
+
 const RESOURCE_HUNT_TARGETS = Object.freeze({
   ender_pearl: Object.freeze({ entities: Object.freeze(['enderman']) }),
   blaze_rod: Object.freeze({ entities: Object.freeze(['blaze']) }),
@@ -274,15 +282,34 @@ function parseLocalWoodMission (prompt) {
   return Number.isInteger(count) && count >= 1 && count <= 64 ? { type: 'gather_wood', count } : null
 }
 
-function isHostileMob (entity) {
-  return Boolean(entity && entity.type === 'mob' && HOSTILE_MOBS.has(String(entity.name || '').toLowerCase()))
+function isMobEntity (entity) {
+  if (!entity || entity.username) return false
+  const type = String(entity.type || '').toLowerCase()
+  if (NON_MOB_ENTITY_TYPES.has(type)) return false
+  return MOB_ENTITY_TYPES.has(type) || MOB_ENTITY_KINDS.has(String(entity.kind || ''))
 }
 
-// Called only with a concrete damage source from Mineflayer's entityHurt event.
-function isMobThreat (entity) {
-  if (!entity || entity.type !== 'mob') return false
+function isHostileMob (entity) {
+  if (!isMobEntity(entity)) return false
   const name = String(entity.name || '').toLowerCase()
-  return HOSTILE_MOBS.has(name) || CONDITIONAL_HOSTILE_MOBS.has(name)
+  if (CONDITIONAL_HOSTILE_MOBS.has(name)) return false
+  // Prefer minecraft-data's current entity classification so new vanilla or
+  // modded hostile mobs are not silently ignored by an old name whitelist.
+  return HOSTILE_MOBS.has(name) ||
+    String(entity.type || '').toLowerCase() === 'hostile' ||
+    String(entity.kind || '') === 'Hostile mobs'
+}
+
+// Used to identify known threats from Mineflayer entity observations.
+// The raw damage_event path separately preserves unknown/custom sources so
+// they still reach the model even when no static category can classify them.
+function isMobThreat (entity) {
+  if (!isMobEntity(entity)) return false
+  const name = String(entity.name || '').toLowerCase()
+  return HOSTILE_MOBS.has(name) ||
+    CONDITIONAL_HOSTILE_MOBS.has(name) ||
+    String(entity.type || '').toLowerCase() === 'hostile' ||
+    String(entity.kind || '') === 'Hostile mobs'
 }
 
 function isResourceHuntTarget (resource, entityName) {
@@ -381,6 +408,6 @@ module.exports = {
   DEFAULT_ORES, FOOD_ITEMS, STORABLE_ITEMS, TARGET_VERSION, RESOURCE_HUNT_TARGETS,
   SCAFFOLDING_ITEMS, SCAFFOLDING_RESERVE_COUNT, SCAFFOLDING_SOURCE_BLOCKS,
   canAcceptPlayerMission, configureScaffolding, countScaffoldingItems, countWoodItems, extractAddressedPrompt,
-  getStorageDepositPlan, isExplicitPlayerTarget, isHostileMob, isMobThreat, isResourceHuntTarget,
+  getStorageDepositPlan, isExplicitPlayerTarget, isMobEntity, isHostileMob, isMobThreat, isResourceHuntTarget,
   isScaffoldingItem, isStorableItem, isWoodItemName, normalizeMission, parseLocalWoodMission, prospectingTarget, summarizeKnockback, survivalPriority, validateConnection
 }
