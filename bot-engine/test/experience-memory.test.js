@@ -54,6 +54,35 @@ test('experience memory retrieves Chinese goals when the next prompt paraphrases
   assert.equal(context.recent[0].goal, '搭建下界传送门')
 })
 
+test('experience memory keeps a bounded sample of large spatial scans', () => {
+  const memory = createExperienceMemory('')
+  const cells = Array.from({ length: 245 }, (_, index) => ({
+    x: index % 7,
+    y: 64 + Math.floor(index / 49),
+    z: Math.floor(index / 7) % 7,
+    name: index % 5 === 0 ? 'obsidian' : 'air',
+    state: index % 5 === 0 ? 'solid' : 'air'
+  }))
+  memory.record({
+    goal: '检查建造空间',
+    step: { tool: 'inspect_area', x: 0, y: 64, z: 0 },
+    outcome: 'action_succeeded',
+    result: {
+      tool: 'inspect_area',
+      center: { x: 0, y: 64, z: 0 },
+      bounds: { min: { x: -3, y: 62, z: -3 }, max: { x: 3, y: 66, z: 3 } },
+      cellCount: cells.length,
+      counts: { air: 196, solid: 49 },
+      cells
+    }
+  })
+  const record = memory.context('检查建造空间').recent[0]
+  assert.equal(record.result.tool, 'inspect_area')
+  assert.equal(record.result.cellCount, 245)
+  assert.equal(record.result.truncated, true)
+  assert.ok(record.result.sampledCells.length <= 8)
+})
+
 test('experience memory stays bounded and does not claim a completed goal', () => {
   const memory = createExperienceMemory('')
   for (let index = 0; index < MAX_RECORDS + 8; index++) {
