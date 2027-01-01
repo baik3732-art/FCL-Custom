@@ -1240,21 +1240,20 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         urgentReplanReasons.delete('retreat_from_threat')
       }
       const awaitingCombatChoice = Date.now() < combatDecisionPendingUntil || Date.now() < combatPlanUntil
-      if (!awaitingCombatChoice) {
-        const threat = nearestHostile()
-        if (threat && await defend()) return
+      if (!awaitingCombatChoice && currentThreat) {
+        if (await defend()) return
       }
 
       // Survival overrides a manual PvP order when health/food becomes critical.
       if (Number.isFinite(bot.health) && bot.health <= 8) {
-        if (autonomousStepBusy) {
-          requestUrgentReplan('critical_health')
-          return
-        }
-        if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('critical_health')
-        await cancelMining()
-        await stopCombat()
         if (home) {
+          if (autonomousStepBusy) {
+            requestUrgentReplan('critical_health')
+            return
+          }
+          if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('critical_health')
+          await cancelMining()
+          await stopCombat()
           const { GoalNear } = require('mineflayer-pathfinder').goals
           bot.pathfinder.setGoal(new GoalNear(home.x, home.y, home.z, 2))
           setState('returning_home_low_health', { home })
@@ -1262,6 +1261,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           setState('low_health_no_home')
           emitThrottled('low_health_no_home', { health: bot.health })
           requestUrgentReplan('critical_health_no_home')
+          // Without a saved home there is no safe hard-coded destination.
+          // Let the model's survival plan run instead of returning before actions.
+          if (autonomousStepBusy) return
+          if (autonomousSteps.length > 0 && !autonomousPaused) await runAutonomousStep()
         }
         return
       }
@@ -1276,7 +1279,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           await eatFood()
         } else {
           setState('needs_food')
+          emitThrottled('food_missing', { food: bot.food })
           requestUrgentReplan('food_critical_no_food_in_inventory')
+          // No food in inventory means the AI must be allowed to hunt, fish,
+          // forage, or choose another real survival action.
+          if (autonomousStepBusy) return
+          if (autonomousSteps.length > 0 && !autonomousPaused) await runAutonomousStep()
         }
         return
       }
@@ -1412,7 +1420,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (!isCurrentRequest()) return discardStaleResponse()
     let plan = validatePlannerResponse(raw)
     if (plan.action === 'plan') {
-      urgentReplanReasons.clear()
       const nextPlan = { goal: plan.goal, steps: plan.steps }
       if (autonomousStepBusy) {
         // Keep proximity auto-defence from overriding the model's combat choice
