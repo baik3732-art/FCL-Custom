@@ -193,21 +193,40 @@ async function requestModel (messages, tools) {
   const model = String(process.env.SYN_API_MODEL || '').trim()
   if (!apiKey || !model) throw new Error('SYN_API_KEY and SYN_API_MODEL are required for --live-api.')
 
-  const response = await fetch(apiEndpoint(process.env.SYN_API_BASE_URL), {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + apiKey,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      model,
-      messages,
-      tools,
-      tool_choice: 'auto',
-      parallel_tool_calls: false
-    }),
-    signal: AbortSignal.timeout(90000)
-  })
+  let response = null
+  let lastNetworkError = null
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      response = await fetch(apiEndpoint(process.env.SYN_API_BASE_URL), {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + apiKey,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          model,
+          messages,
+          tools,
+          tool_choice: 'auto',
+          parallel_tool_calls: false
+        }),
+        signal: AbortSignal.timeout(90000)
+      })
+      break
+    } catch (error) {
+      lastNetworkError = error
+      if (attempt < 3) await sleep(attempt * 1000)
+    }
+  }
+  if (!response) {
+    const cause = lastNetworkError && lastNetworkError.cause
+    const detail = [
+      lastNetworkError && lastNetworkError.message,
+      cause && cause.code,
+      cause && cause.message
+    ].filter(Boolean).join(' | ')
+    throw new Error('Model API network request failed after 3 attempts: ' + detail.slice(0, 300))
+  }
 
   const body = await response.text()
   if (!response.ok) {
@@ -314,7 +333,7 @@ function countServerZombies () {
   rcon('execute', 'as', '@e[type=minecraft:zombie]', 'run',
     'scoreboard', 'players', 'add', '#syn_zombie_total', 'syn_zombie_count', '1')
   const output = rcon('scoreboard', 'players', 'get', '#syn_zombie_total', 'syn_zombie_count')
-  const match = output.match(/has\\s+(-?\\d+)/i)
+  const match = output.match(/has\s+(-?\d+)/i)
   if (!match) throw new Error('Unable to read server-wide zombie count: ' + output)
   return Number(match[1])
 }
