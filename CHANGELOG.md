@@ -1,3 +1,23 @@
+## [1.3.12.20] - 2027-01-01
+
+### 中文
+- 新增独立本地战斗移动控制器：近战攻击按武器攻击速度安排冷却，在下一次满冷却攻击前启动跳跃，目标是在下落阶段命中以争取 Java 暴击。
+- 暴击窗口内暂时关闭冲刺；处于水/熔岩/蛛网/梯子、非地面状态、目标超出攻击距离或环境不适合时跳过暴击，不强行跳跃。
+- 近战安全距离内交替左右横移，避免持续直线站桩；苦力怕和不安全移动状态不启用横移。
+- 将暴击时机与横移知识加入本地快捷知识库，仍最多检索 6 条；不增加模型/API 请求或第三方依赖。
+- 增加战斗移动控制器回归测试，覆盖武器冷却、跳跃时序、危险状态跳过、左右横移和原攻击计时器恢复。
+- 升级至 1.3.12.20 / versionCode 13140。CI 与真实服务器暴击注册、走位效果及 Android 实机验证仍待完成。
+
+### English
+- Add a separate local combat-movement controller. It uses weapon attack-speed cooldown timing to start a jump before the next fully cooled melee hit, aiming to land the attack during descent for a Java critical hit.
+- Temporarily suppress sprint during the estimated critical window. Skip jumps when in water/lava/webs/on ladders, airborne already, outside attack range or otherwise unsafe.
+- Alternate short left/right strafe bursts at safe melee range; disable strafing against creepers and in unsafe movement states.
+- Add critical-hit and strafing guidance to the local quick-reference catalog, still capped at six retrieved entries. No extra model/API requests or third-party dependencies.
+- Add regression tests for weapon cooldown, jump timing, unsafe-state skips, strafing and restoring the original attack timing solver.
+- Bump to 1.3.12.20 / versionCode 13140. CI and real-server critical-hit registration, movement quality and Android device validation remain pending.
+
+---
+
 ## [1.3.12.19] - 2027-01-01
 
 ### 中文
