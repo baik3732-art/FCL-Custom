@@ -60,3 +60,51 @@ test('reflex layer releases its controls after leaving a hollow block', () => {
   assert.equal(bot.controls.jump, false)
   assert.equal(bot.controls.forward, false)
 })
+
+
+test('damage reflex equips an available shield and briefly blocks a hostile hit', async () => {
+  const bot = makeBot()
+  const shield = { name: 'shield', type: 442, count: 1 }
+  bot.inventory = { items: () => [shield], slots: [] }
+  bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
+  bot.equip = async (item, slot) => { bot.inventory.slots[45] = item; bot.equipped = { item, slot } }
+  bot.lookAt = async target => { bot.lookedAt = target }
+  bot.activateItem = offHand => { bot.activatedOffhand = offHand }
+  bot.deactivateItem = () => { bot.deactivated = true }
+  const events = []
+  const reflex = installMindcraftReflexes(bot, { onEvent: event => events.push(event) })
+  const zombie = {
+    id: 19,
+    name: 'zombie',
+    type: 'hostile',
+    kind: 'Hostile mobs',
+    height: 1.95,
+    position: new TestVec3(2.5, 64, 0.5)
+  }
+
+  const blocked = await reflex.onDamage({ sourceEntity: zombie })
+  assert.equal(blocked, true)
+  assert.deepEqual(bot.equipped, { item: shield, slot: 'off-hand' })
+  assert.equal(bot.activatedOffhand, true)
+  assert.equal(bot.deactivated, true)
+  assert.equal(events.some(event => event.type === 'reflex_shield_block_started'), true)
+  assert.equal(events.some(event => event.type === 'reflex_shield_block_released'), true)
+  reflex.stop()
+})
+
+test('damage reflex never activates a shield for player damage', async () => {
+  const bot = makeBot()
+  const shield = { name: 'shield', type: 442, count: 1 }
+  bot.inventory = { items: () => [shield], slots: [] }
+  bot.getEquipmentDestSlot = () => 45
+  bot.equip = async () => { throw new Error('must not equip against a player') }
+  bot.activateItem = () => { bot.activated = true }
+  bot.deactivateItem = () => {}
+  const reflex = installMindcraftReflexes(bot)
+  const result = await reflex.onDamage({
+    sourceEntity: { id: 2, name: 'Alex', type: 'player', username: 'Alex', position: new TestVec3(1, 64, 1) }
+  })
+  assert.equal(result, false)
+  assert.equal(bot.activated, undefined)
+  reflex.stop()
+})

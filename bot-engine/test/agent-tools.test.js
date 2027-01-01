@@ -3,7 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
-const { executeAgentStep } = require('../src/agent-tools')
+const { executeAgentStep, withTargetBlocksDigging } = require('../src/agent-tools')
 
 function createAttackBot (target, onAttack) {
   const bot = new EventEmitter()
@@ -639,4 +639,48 @@ test('vanilla minecraft namespace aliases resolve against unnamespaced Mineflaye
     tool: 'equip', item: 'minecraft:diamond_sword'
   })
   assert.equal(equipped, 'diamond_sword')
+})
+
+
+test('multi-target tree harvest temporarily permits only the selected logs', async () => {
+  const movements = {
+    canDig: false,
+    safeToBreak (block) { return this.canDig && Boolean(block && block.diggable) }
+  }
+  const original = movements.safeToBreak
+  const logs = [
+    { diggable: true, position: { x: 1, y: 64, z: 1 } },
+    { diggable: true, position: { x: 1, y: 65, z: 1 } },
+    { diggable: true, position: { x: 1, y: 66, z: 1 } }
+  ]
+  const routeBlock = { diggable: true, position: { x: 2, y: 64, z: 1 } }
+
+  await withTargetBlocksDigging(movements, logs, async () => {
+    assert.equal(movements.canDig, false)
+    for (const log of logs) assert.equal(movements.safeToBreak(log), true)
+    assert.equal(movements.safeToBreak(routeBlock), false)
+    assert.equal(movements.canDig, false)
+  })
+
+  assert.equal(movements.canDig, false)
+  assert.equal(movements.safeToBreak, original)
+  assert.equal(movements.safeToBreak(routeBlock), false)
+})
+
+test('multi-target tree harvest restores safeToBreak when collection throws', async () => {
+  const movements = {
+    canDig: false,
+    safeToBreak (block) { return this.canDig && Boolean(block && block.diggable) }
+  }
+  const original = movements.safeToBreak
+  const log = { diggable: true, position: { x: 4, y: 64, z: 4 } }
+  await assert.rejects(
+    withTargetBlocksDigging(movements, [log], async () => {
+      assert.equal(movements.safeToBreak(log), true)
+      throw new Error('simulated collect failure')
+    }),
+    /simulated collect failure/
+  )
+  assert.equal(movements.safeToBreak, original)
+  assert.equal(movements.canDig, false)
 })

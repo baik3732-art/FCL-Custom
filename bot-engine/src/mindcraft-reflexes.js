@@ -6,6 +6,9 @@
 const HOLLOW_BLOCKS = new Set(['composter', 'cauldron', 'water_cauldron', 'lava_cauldron', 'powder_snow_cauldron', 'hopper'])
 const BAD_BLOCKS = new Set(['lava', 'fire', 'soul_fire', 'magma_block'])
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+const HOSTILE_TYPES = new Set(['mob', 'hostile'])
+const SHIELD_REFLEX_COOLDOWN_MS = 450
+const SHIELD_REFLEX_HOLD_MS = 220
 
 function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
   if (!bot || typeof bot.on !== 'function') throw new Error('A Mineflayer bot is required.')
@@ -13,10 +16,81 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
   let wayOut = null
   let lastPhantomHit = 0
   let lastHazardEscape = 0
+  let lastShieldBlockAt = 0
+  let shieldBlockActive = false
+  let shieldBlockTimer = null
+  let shieldBlockResolve = null
   let ended = false
 
   function emit (type, detail = {}) {
     try { onEvent({ type, at: Date.now(), ...detail }) } catch (_) {}
+  }
+
+  async function onDamage (damage) {
+    const attacker = damage && damage.sourceEntity
+    if (!attacker || attacker.username || String(attacker.type || '').toLowerCase() === 'player') return false
+    if (!HOSTILE_TYPES.has(String(attacker.type || '').toLowerCase()) &&
+        String(attacker.kind || '') !== 'Hostile mobs') return false
+    if (!bot.inventory || typeof bot.inventory.items !== 'function' ||
+        typeof bot.getEquipmentDestSlot !== 'function' ||
+        typeof bot.equip !== 'function' ||
+        typeof bot.activateItem !== 'function' ||
+        typeof bot.deactivateItem !== 'function') return false
+    if (typeof bot.supportFeature === 'function' && bot.supportFeature('doesntHaveOffHandSlot')) return false
+    const now = Date.now()
+    if (ended || shieldBlockActive || now - lastShieldBlockAt < SHIELD_REFLEX_COOLDOWN_MS) return false
+
+    let offhandIndex
+    try { offhandIndex = bot.getEquipmentDestSlot('off-hand') } catch (_) { return false }
+    const slots = bot.inventory.slots || []
+    let shield = slots[offhandIndex]
+    if (!shield || !String(shield.name || '').includes('shield')) {
+      shield = bot.inventory.items().find(item => String(item.name || '').includes('shield'))
+    }
+    if (!shield) return false
+
+    lastShieldBlockAt = now
+    shieldBlockActive = true
+    let activated = false
+    try {
+      if (!slots[offhandIndex] || !String(slots[offhandIndex].name || '').includes('shield')) {
+        await bot.equip(shield, 'off-hand')
+      }
+      if (attacker.position && typeof bot.lookAt === 'function') {
+        const height = Number.isFinite(attacker.height) ? attacker.height * 0.7 : 1.2
+        await bot.lookAt(attacker.position.offset(0, height, 0), true)
+      }
+      if (ended) return false
+      bot.activateItem(true)
+      activated = true
+      emit('reflex_shield_block_started', {
+        attacker: String(attacker.name || attacker.type || 'hostile'),
+        attackerId: attacker.id == null ? null : attacker.id,
+        durationMs: SHIELD_REFLEX_HOLD_MS
+      })
+      await new Promise(resolve => {
+        shieldBlockResolve = resolve
+        shieldBlockTimer = setTimeout(resolve, SHIELD_REFLEX_HOLD_MS)
+      })
+      return true
+    } catch (error) {
+      emit('reflex_shield_block_failed', {
+        attacker: String(attacker.name || attacker.type || 'hostile'),
+        message: String(error && error.message || error).slice(0, 140)
+      })
+      return false
+    } finally {
+      if (shieldBlockTimer) clearTimeout(shieldBlockTimer)
+      shieldBlockTimer = null
+      shieldBlockResolve = null
+      if (activated) {
+        try { bot.deactivateItem() } catch (_) {}
+        emit('reflex_shield_block_released', {
+          attacker: String(attacker.name || attacker.type || 'hostile')
+        })
+      }
+      shieldBlockActive = false
+    }
   }
   function blockAt (x, y, z) {
     try {
@@ -116,11 +190,16 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
   const onEnd = () => {
     ended = true
     clearEscapeControls()
+    if (shieldBlockTimer) clearTimeout(shieldBlockTimer)
+    shieldBlockTimer = null
+    if (shieldBlockResolve) shieldBlockResolve()
+    shieldBlockResolve = null
+    try { bot.deactivateItem() } catch (_) {}
     bot.removeListener('physicsTick', onPhysicsTick)
   }
   bot.on('physicsTick', onPhysicsTick)
   bot.once('end', onEnd)
-  return { stop: onEnd }
+  return { stop: onEnd, onDamage }
 }
 
 module.exports = { HOLLOW_BLOCKS, installMindcraftReflexes }

@@ -104,6 +104,87 @@ function createFixture (engine) {
   return { log, ironOre, coalOre, zombie }
 }
 
+
+function createNaturalTreeFixture (engine) {
+  const position = engine.status().position
+  assert.ok(position, 'The bot needs a position before the natural tree fixture is created.')
+  const base = {
+    x: Math.floor(position.x) - 12,
+    y: Math.floor(position.y),
+    z: Math.floor(position.z) + 10
+  }
+  rcon('setblock', base.x, base.y - 1, base.z, 'dirt')
+  const logs = []
+  for (let dy = 0; dy < 5; dy++) {
+    const block = { x: base.x, y: base.y + dy, z: base.z }
+    rcon('setblock', block.x, block.y, block.z, 'oak_log')
+    logs.push(block)
+  }
+  for (let dx = -2; dx <= 2; dx++) {
+    for (let dz = -2; dz <= 2; dz++) {
+      if (dx === 0 && dz === 0) continue
+      if (Math.abs(dx) + Math.abs(dz) > 3) continue
+      for (const dy of [3, 4]) {
+        rcon('setblock', base.x + dx, base.y + dy, base.z + dz, 'oak_leaves[persistent=true]')
+      }
+    }
+  }
+  return { base, logs }
+}
+
+function countFixtureTreeLogs (tree) {
+  const objective = 'syn_treerem'
+  try { rcon('scoreboard', 'objectives', 'add', objective, 'dummy') } catch (_) {}
+  rcon('scoreboard', 'players', 'set', '#syn_tree_remaining', objective, '0')
+  for (const log of tree.logs) {
+    rcon('execute', 'if', 'block', log.x, log.y, log.z, 'minecraft:oak_log', 'run',
+      'scoreboard', 'players', 'add', '#syn_tree_remaining', objective, '1')
+  }
+  const output = rcon('scoreboard', 'players', 'get', '#syn_tree_remaining', objective)
+  const match = output.match(/has\\s+(-?\\d+)/i)
+  if (!match) throw new Error('Unable to read remaining tree logs from Minecraft: ' + output)
+  return Number(match[1])
+}
+
+async function runTreeMissionBenchmark (engine, tree, events = []) {
+  const before = itemCount(engine.status(), 'oak_log')
+  const startedAt = Date.now()
+  rcon('give', USERNAME, 'stone_axe', '1')
+  await engine.setMission({ type: 'gather_wood', count: 4 })
+  await waitUntil(() => {
+    const chopped = events.some(event =>
+      event.type === 'tree_chopped' &&
+      event.base && event.base.x === tree.base.x &&
+      event.base.y === tree.base.y &&
+      event.base.z === tree.base.z
+    )
+    return chopped && itemCount(engine.status(), 'oak_log') >= before + 4
+  }, 'the real gather_wood mission to chop the natural oak tree and collect at least four logs', 65000)
+
+  const collected = itemCount(engine.status(), 'oak_log') - before
+  const remainingLogs = countFixtureTreeLogs(tree)
+  assert.ok(collected >= 4, 'The wood mission did not collect four logs: ' + collected)
+  assert.equal(remainingLogs, 0, 'The wood mission left trunk logs behind: ' + remainingLogs)
+
+  await engine.setMission({ type: 'idle' })
+  rcon('clear', USERNAME, 'minecraft:oak_log')
+  return {
+    outcome: 'PASS',
+    mission: 'gather_wood',
+    treeBase: tree.base,
+    requestedLogs: 4,
+    collectedLogs: collected,
+    treeLogsRemaining: remainingLogs,
+    elapsedMs: Date.now() - startedAt,
+    treeChoppedEvent: events.filter(event =>
+      event.type === 'tree_chopped' &&
+      event.base && event.base.x === tree.base.x &&
+      event.base.y === tree.base.y &&
+      event.base.z === tree.base.z
+    ).slice(-1)[0] || null
+  }
+}
+
 async function runNativeTool (engine, requestId, name, args, goal) {
   const registration = engine.beginPlannerRequest(requestId)
   assert.equal(registration.accepted, true, 'Planner request ' + requestId + ' was rejected.')
@@ -277,7 +358,13 @@ async function runLiveApiDecisions (engine) {
     const registration = engine.beginPlannerRequest(round)
     assert.equal(registration.accepted, true, 'Planner request ' + round + ' was rejected.')
 
-    const message = await requestModel(messages, tools)
+    let message
+    try {
+      message = await requestModel(messages, tools)
+    } catch (error) {
+      engine.finishNativeToolRun(round)
+      throw error
+    }
     messages.push(message)
 
     const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
@@ -1015,6 +1102,7 @@ async function main () {
     }, 'the SYN bot to join Minecraft Java ' + VERSION, 60000)
 
     const fixture = createFixture(engine)
+    const treeFixture = createNaturalTreeFixture(engine)
     await waitUntil(
       () => engine.status().nearbyEntities.some(entity => entity.name === 'zombie'),
       'the seeded zombie to appear in the bot observation',
@@ -1031,6 +1119,8 @@ async function main () {
     assert.equal(unrelatedHostiles.length, 0,
       'Unrelated hostile mobs contaminated the test world: ' + JSON.stringify(unrelatedHostiles))
 
+    const treeMissionBenchmark = await runTreeMissionBenchmark(engine, treeFixture, events)
+    process.stdout.write(JSON.stringify({ treeMissionBenchmark }, null, 2) + '\n')
     const executions = LIVE_API
       ? await runLiveApiDecisions(engine)
       : await runMockDecisions(engine)
@@ -1070,6 +1160,7 @@ async function main () {
       minecraftVersion: VERSION,
       username: USERNAME,
       fixture,
+      treeMissionBenchmark,
       executions,
       finalInventory: finalStatus.inventory.items,
       miningDrops: {
@@ -1082,6 +1173,8 @@ async function main () {
       knockbackProbe,
       liveApiCombatBenchmark
     }, null, 2) + '\n')
+    assert.equal(treeMissionBenchmark.outcome, 'PASS',
+      'The natural-tree gather_wood mission failed: ' + JSON.stringify(treeMissionBenchmark))
     if (LIVE_API) {
       assert.equal(liveApiCombatBenchmark.outcome, 'WIN',
         'The model-driven hard combat benchmark was not completed successfully: ' + JSON.stringify(liveApiCombatBenchmark))

@@ -123,23 +123,21 @@ async function withPathDigging (movements, allowDigging, operation) {
  * target. Allow only this target through safeToBreak; other route blocks remain
  * protected from path mining.
  */
-async function withTargetBlockDigging (movements, target, operation) {
-  if (!movements || typeof movements.safeToBreak !== 'function' || !target || !target.position) {
+async function withTargetBlocksDigging (movements, targets, operation) {
+  const blocks = (Array.isArray(targets) ? targets : [targets]).filter(target => target && target.position)
+  if (!movements || typeof movements.safeToBreak !== 'function' || blocks.length === 0) {
     return operation()
   }
 
-  const targetPosition = target.position
+  const targetKeys = new Set(blocks.map(block => {
+    const position = block.position
+    return position.x + ',' + position.y + ',' + position.z
+  }))
   const originalSafeToBreak = movements.safeToBreak
-  const isTarget = block => {
-    const position = block && block.position
-    return Boolean(position &&
-      position.x === targetPosition.x &&
-      position.y === targetPosition.y &&
-      position.z === targetPosition.z)
-  }
-
   const targetAwareSafeToBreak = function (block) {
-    if (!isTarget(block) || this.canDig) return originalSafeToBreak.call(this, block)
+    const position = block && block.position
+    const key = position ? position.x + ',' + position.y + ',' + position.z : ''
+    if (!targetKeys.has(key) || this.canDig) return originalSafeToBreak.call(this, block)
     const previousCanDig = this.canDig
     this.canDig = true
     try {
@@ -157,6 +155,10 @@ async function withTargetBlockDigging (movements, target, operation) {
       movements.safeToBreak = originalSafeToBreak
     }
   }
+}
+
+async function withTargetBlockDigging (movements, target, operation) {
+  return withTargetBlocksDigging(movements, [target], operation)
 }
 
 function integerCoordinate (value) {
@@ -837,4 +839,4 @@ async function waitFor (step, signal) {
   return { tool: 'wait', seconds: step.seconds }
 }
 
-module.exports = { executeAgentStep, equipBestMeleeWeapon }
+module.exports = { executeAgentStep, equipBestMeleeWeapon, withTargetBlocksDigging }

@@ -63,6 +63,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let nativeToolRunRequestId = 0
   let nativeToolRunHadAction = false
   let nativeToolRunActive = false
+  let deferredCombatDecision = false
+  let reflexController = null
   const nativeToolStallGuard = new NativeToolStallGuard()
   const urgentReplanReasons = new Set()
   let lastWoodScan = 0
@@ -372,6 +374,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           sourcePosition: damage.sourcePosition
         }
         combatNetworkStats.lastDamagePacket = packetSummary
+        if (reflexController && typeof reflexController.onDamage === 'function') {
+          void reflexController.onDamage(damage).catch(error => emit('combat_reflex_error', {
+            message: String(error && error.message || error).slice(0, 160)
+          }))
+        }
         // The following supervisor tick must not replace this hit-specific
         // decision with a duplicate generic nearby-hostile request.
         urgentReplanReasons.add('nearby_hostile_mob')
@@ -493,7 +500,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       policy.configureScaffolding(movements, bot.registry)
       bot.pathfinder.setMovements(movements)
       // Mindcraft-inspired always-on reflexes run on physics ticks and never wait for the LLM.
-      installMindcraftReflexes(bot, { onEvent: event => emit(event.type, event) })
+      reflexController = installMindcraftReflexes(bot, { onEvent: event => emit(event.type, event) })
       bot.pvp.movements = movements
       bot.collectBlock.movements = movements
       explorationOrigin = {
@@ -559,6 +566,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       lastKnockback = null
       urgentReplanReasons.clear()
       combatDecisionPendingUntil = 0
+      deferredCombatDecision = false
       autonomousSteps = []
       autonomousGoal = ''
       autonomousPaused = false
@@ -586,6 +594,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       pendingDamageSource = null
       knockbackAssessment = null
       combatDecisionPendingUntil = 0
+      deferredCombatDecision = false
+      if (reflexController) { reflexController.stop(); reflexController = null }
     })
     return { state }
   }
@@ -738,14 +748,27 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
     const attacker = damage.sourceEntity || null
     const current = bot
-    // Stop active pathfinding/combat commands so they cannot immediately cancel
-    // or mask the server's knockback. Do not inject any client-side movement.
-    autonomousSteps = []
-    autonomousGoal = ''
-    pendingAutonomousPlan = null
-    autonomousPaused = false
-    interruptAutonomousAction()
-    combatDecisionPendingUntil = Date.now() + COMBAT_DECISION_TIMEOUT_MS
+    // Never cancel an active model request or locked PVP pursuit on an ordinary
+    // hit. The short shield reflex handles immediate defence; the model receives
+    // the measured hit after the current tool releases pathfinder control.
+    const preserveCurrentAction = nativeToolRunActive || Boolean(current.pvp && current.pvp.target)
+    if (preserveCurrentAction) {
+      deferredCombatDecision = true
+      emit('combat_action_preserved_after_hit', {
+        attacker: damage.sourceName || 'unknown damage source',
+        activeTarget: current.pvp && current.pvp.target
+          ? String(current.pvp.target.name || current.pvp.target.type || 'unknown')
+          : null,
+        nativeToolRunActive
+      })
+    } else {
+      autonomousSteps = []
+      autonomousGoal = ''
+      pendingAutonomousPlan = null
+      autonomousPaused = false
+      interruptAutonomousAction()
+      combatDecisionPendingUntil = Date.now() + COMBAT_DECISION_TIMEOUT_MS
+    }
 
     const position = current.entity.position
     const velocity = current.entity.velocity
@@ -784,7 +807,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       latestDamagePacket: null
     }
     knockbackAssessment = assessment
-    setState('knockback_assessing', { target: assessment.attacker, force: true })
+    if (!preserveCurrentAction) setState('knockback_assessing', { target: assessment.attacker, force: true })
 
     await new Promise(resolve => {
       let finished = false
@@ -876,12 +899,21 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
     lastAiDecisionAt = Date.now()
     emit('knockback_assessed', lastKnockback)
-    emit('ai_decision_request', {
-      reason: 'knockback_decision',
-      attacker: assessment.attacker,
-      knockback: lastKnockback,
-      observation: status()
-    })
+    if (preserveCurrentAction) {
+      emit('combat_decision_deferred', {
+        reason: 'knockback_decision',
+        attacker: assessment.attacker,
+        waitingForNativeToolCompletion: nativeToolRunActive,
+        observation: status()
+      })
+    } else {
+      emit('ai_decision_request', {
+        reason: 'knockback_decision',
+        attacker: assessment.attacker,
+        knockback: lastKnockback,
+        observation: status()
+      })
+    }
     return true
   }
 
@@ -1098,7 +1130,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const before = policy.countWoodItems(bot.inventory.items())
     mining = true; setState('chopping_tree', { base: pendingWoodTree.base, remainingLogs: blocks.length, collected: woodCollectedThisMission, target })
     let failure = null
-    try { await bot.collectBlock.collect(blocks); } catch (error) { failure = String(error && error.message || error).slice(0, 180) } finally { mining = false }
+    try { await agentTools.withTargetBlocksDigging(pathfinderMovements, blocks, () => bot.collectBlock.collect(blocks)) } catch (error) { failure = String(error && error.message || error).slice(0, 180) } finally { mining = false }
     const gained = Math.max(0, policy.countWoodItems(bot.inventory.items()) - before)
     woodCollectedThisMission += gained
     const remaining = pendingWoodTree.positions.filter(pos => { const block = bot.blockAt(pos); return block && treeSkills.isNaturalLogName(block.name) })
@@ -1311,6 +1343,25 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (!criticalHealth) urgentReplanReasons.delete('critical_health')
       if (!criticalFood) urgentReplanReasons.delete('food_critical')
 
+      // A running model request/native action owns the current path. Do not
+      // launch a competing request or cancel combat while it is still active.
+      if (nativeToolRunActive) {
+        if (criticalHealth || criticalFood) deferredCombatDecision = true
+        return
+      }
+      if (deferredCombatDecision && bot.pvp && bot.pvp.target) return
+      if (deferredCombatDecision && !autonomousStepBusy) {
+        deferredCombatDecision = false
+        urgentReplanReasons.clear()
+        lastAiDecisionAt = Date.now()
+        emit('ai_decision_request', {
+          reason: 'post_action_combat_reassessment',
+          knockback: lastKnockback,
+          observation: status()
+        })
+        return
+      }
+
       // Prioritize survival in the planner context without choosing the action
       // locally. One request carries both health and food observations.
       if (criticalHealth && !urgentReplanReasons.has('critical_health')) {
@@ -1323,12 +1374,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         requestUrgentReplan('food_critical')
         return
       }
-
-      // The current model tool owns movement/combat control until it returns.
-      // A nearby mob alone must not trigger a second planner request or cause
-      // the supervisor's cleanup path to stop the PVP pursuit. Confirmed damage
-      // still preempts the action above through observeConfirmedDamageSource().
-      if (nativeToolRunActive) return
 
       const currentThreat = nearestHostile()
       if (!currentThreat) {
@@ -1410,6 +1455,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     nativeToolRunActive = false
     nativeToolRunRequestId = 0
     nativeToolRunHadAction = false
+    deferredCombatDecision = false
+    if (reflexController) { reflexController.stop(); reflexController = null }
     interruptAutonomousAction()
     mission = { type: 'idle' }
     resumeMission = null
@@ -1709,6 +1756,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     }
     if (!autonomousStepBusy && mission.type === 'idle') autonomousPaused = false
     lastAiDecisionAt = Date.now()
+    if (deferredCombatDecision && !nativeToolRunActive && !autonomousStepBusy) {
+      deferredCombatDecision = false
+      urgentReplanReasons.clear()
+      emit('ai_decision_request', {
+        reason: 'post_action_combat_reassessment',
+        knockback: lastKnockback,
+        observation: status()
+      })
+    }
     return { finished: true }
   }
 
