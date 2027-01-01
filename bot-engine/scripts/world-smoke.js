@@ -469,7 +469,7 @@ async function runLiveApiDecisions (engine, firstRequestId = 1) {
 
     const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
     if (toolCalls.length === 0) {
-      engine.finishNativeToolRun(round)
+      engine.finishNativeToolRun(requestId)
       break
     }
 
@@ -484,7 +484,7 @@ async function runLiveApiDecisions (engine, firstRequestId = 1) {
         executions.push({ name: String(name || ''), status: 'failed' })
         messages.push({
           role: 'tool',
-          tool_call_id: call.id || ('syn-' + round + '-' + executions.length),
+          tool_call_id: call.id || ('syn-' + requestId + '-' + executions.length),
           content: JSON.stringify(failure)
         })
         continue
