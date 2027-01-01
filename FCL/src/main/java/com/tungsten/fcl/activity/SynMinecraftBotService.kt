@@ -410,7 +410,7 @@ class SynMinecraftBotService : Service() {
                 return@launch
             }
                 if (stopRequested) return@launch
-            val status = runCatching { node.request("status") }.getOrDefault(JSONObject())
+            val status = runCatching { node.request("status", JSONObject().put("query", prompt)) }.getOrDefault(JSONObject())
             val recent = recentChat(this@SynMinecraftBotService, 6).optJSONArray("messages") ?: JSONArray()
             val compactHistory = JSONArray()
             for (index in 0 until recent.length()) {
