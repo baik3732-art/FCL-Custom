@@ -1,3 +1,25 @@
+## [1.3.12.22] - 2027-01-01
+
+### 中文
+- 撤销 1.3.12.21 的固定地面砍树策略：删除专用 ground-safe tree collector 及其对模型 collect 动作的强制接管，恢复通用 Mineflayer collectblock，由 AI 自己选择目标、路线和采集方法。
+- 删除本地固定战斗移动控制器，不再强制按冷却跳劈或交替左右横移；移除监督器自动反击、自动撤退和自动吃食物/低血量强制回家的战术决策。Mineflayer PVP 仍作为底层执行能力，玩家 PVP 的 SYN 精确白名单仍保留。
+- 保留被攻击后的真实击退采样，将攻击者可见性、距离、位移和速度作为观察交给模型；附近威胁、低血量和饥饿触发重新决策，不再直接替模型决定战斗或生存策略。
+- 新增 experiment/batch 两种规划模式：默认 experiment 每次仅执行一个动作，随后记录结果、刷新状态并让模型重新判断；只有相关经验支持时才应使用 batch 执行一组已验证动作。
+- 新增 app-private 持久经验日志，记录目标、动作、成功/失败、工具结果及动作前后状态；按当前玩家请求/目标检索相关经验并提供给规划模型。记录的是动作层经验，不等同于整项任务成功或模型权重训练。
+- 新增通用 use_on_block 工具，可由模型选择物品与具体方块坐标执行定点交互，例如尝试使用打火石；是否点燃传送门仍需检查世界状态，不包含硬编码传送门流程。
+- 新增经验存储、规划模式和定点物品交互测试；升级至 1.3.12.22 / versionCode 13142。自动化 CI 与 Android/真实服务器验证以本次工作流结果为准。
+
+### English
+- Revert the fixed ground-only tree-harvesting strategy from 1.3.12.21. Remove its dedicated collector and forced interception of model-authored collect steps; restore general Mineflayer collectblock so the AI chooses targets, routes and harvesting methods.
+- Remove the deterministic combat-movement controller. SYN no longer forces cooldown-timed critical jumps or alternating strafes, and the supervisor no longer makes automatic melee-retaliation, retreat, eat-food or low-health return-home tactical decisions. Mineflayer PVP remains a low-level executor; SYN's exact player-PvP allowlist remains enforced.
+- Preserve measured knockback observations after confirmed damage and send attacker visibility, distance, displacement and velocity to the model. Nearby threats, critical health and hunger trigger replanning rather than dictating the tactical outcome.
+- Add experiment/batch planner modes. Experiment is the default: execute one action, record its outcome, refresh the world observation and ask the model to decide what to try next. Batch should be used only when relevant experience supports a previously verified method.
+- Add a persistent app-private experience journal recording goals, actions, action-level success/failure, tool results and before/after state. Relevant records are retrieved for the current player request/goal and supplied to the planner. These are episodic action observations, not proof of whole-goal completion or model-weight training.
+- Add a generic use_on_block tool so the model can select an item and exact block coordinates for targeted interaction (for example, testing flint and steel). World-state verification is still required; no hard-coded Nether-portal routine is added.
+- Add tests for persistent experience, planner modes and targeted item interaction. Bump to 1.3.12.22 / versionCode 13142. Automation CI and Android/real-server validation must be evaluated from this revision's workflow results.
+
+---
+
 ## [1.3.12.21] - 2027-01-01
 
 ### 中文
