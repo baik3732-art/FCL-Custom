@@ -95,6 +95,7 @@ class ChatGPTActivity : FCLActivity() {
     private var modeSwipeStartedOnTabs = false
     private lateinit var workPermissionsButton: Button
     private var workModeHintView: TextView? = null
+    private var minecraftBotMenuItem: View? = null
     private var selectedAttachmentUri: Uri? = null
     private var selectedAttachmentName: String? = null
     private var streamingBubble: TextView? = null
@@ -225,7 +226,8 @@ class ChatGPTActivity : FCLActivity() {
                 "用户只是想查看项目时调用 open_resource_in_syn。用户明确要求下载时，先调用 list_mod_versions；版本不明确时普通模式先询问用户；在工作模式或连续执行模式中不要中途停下来询问，跳过该下载项并在最后说明；绝不能擅自挑选版本。" +
                 "同一轮可以连续调用 download_resource_file 提交多个已验证文件；普通模式会汇总成一个批量确认框，工作模式或连续执行模式则按任务开始时冻结的下载授权自动提交或跳过。不得声称已下载或安装，除非启动器实际报告成功。" +
                 "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。AI 可用 propose_mod_toggle 启用/停用已扫描 JAR（.jar.disabled 可逆），用 propose_mod_quarantine 隔离、propose_mod_delete 可恢复删除（仅在对应权限开启后）、propose_mod_permanent_delete 永久删除（只有用户明确要求“永久删除”或“不可恢复删除”，并且独立永久删除权限已开启时才能使用；普通的“删除”一律仍表示移入 SYN_AI_Quarantine 的可恢复删除；普通模式永久删除还必须经过批次确认和二次确认；工作模式必须有独立预授权，普通模式连续执行永远不授权永久删除）、propose_restore_mod 恢复。安装/更新必须先搜索真实项目、核对 Minecraft 版本与加载器、查询真实文件版本，再用 download_resource_file 交给 SYN 原生下载队列；替换旧模组时先向用户说明并把旧 JAR 纳入可恢复隔离批次。普通模式默认先暂存并由用户确认整批执行；若普通模式“连续执行”已开启，或处于工作模式，则仅在任务开始时冻结的授权快照允许范围内自动执行，其他动作跳过并记录。普通模式连续执行永远不授权永久删除、启动设置修改或 Minecraft 启动验证；永久删除始终受独立权限约束。Minecraft 运行时禁止改动模组。模组归档编辑只允许修改已扫描 JAR 内 assets/、data/、config/、defaultconfigs/ 中受支持的 JSON、语言、properties、TOML、CFG、INI、YAML 和文本资源；禁止修改 class、脚本、加载器描述文件、签名文件、任意二进制或路径外文件。修改前自动备份整个 JAR，校验原始 SHA-256，写入临时归档并验证后替换；失败回滚，并保留独立恢复备份。启动设置只允许通过白名单工具调整：自动内存/最大内存、已安装 Java、已注册渲染器、图形后端；禁止写入任意 JVM 参数。每次变更只影响当前选中版本并先保存备份；普通模式要求原生确认，工作模式只有在任务开始前授权启动设置时才自动执行，普通模式连续执行不会授权。缺少 Minecraft 版本或加载器时可以先问；自动执行任务中不要中途等待，跳过依赖缺失信息的步骤并在最终报告中说明。用中文回答，简洁准确。" +
-                "特别注意：SYN 启动器本身可以在发送本轮请求前执行受限的本地模组清单扫描；这不是模型直接访问文件，也不需要 Tool Calling。若当前请求附带了标记为【SYN_LOCAL_MOD_SCAN】的系统上下文，其中 JSON 就是启动器刚刚实际扫描得到的结果。你必须读取 scan_status、profiles_found、mods_directories_found、jar_files_found、jar_files_included、unreadable_or_unrecognized、profile_diagnostics 和 mods 字段，并基于它们回答。绝不能声称 SYN 没有本地模组扫描能力，也不能让用户手动复制清单。若目录数或文件数为 0，应明确说这是扫描结果/路径发现问题，不能推断手机没有安装模组。若 scan_error 存在，说明扫描失败及其错误，不得伪造扫描结果。"
+                "特别注意：SYN 启动器本身可以在发送本轮请求前执行受限的本地模组清单扫描；这不是模型直接访问文件，也不需要 Tool Calling。若当前请求附带了标记为【SYN_LOCAL_MOD_SCAN】的系统上下文，其中 JSON 就是启动器刚刚实际扫描得到的结果。你必须读取 scan_status、profiles_found、mods_directories_found、jar_files_found、jar_files_included、unreadable_or_unrecognized、profile_diagnostics 和 mods 字段，并基于它们回答。绝不能声称 SYN 没有本地模组扫描能力，也不能让用户手动复制清单。若目录数或文件数为 0，应明确说这是扫描结果/路径发现问题，不能推断手机没有安装模组。若 scan_error 存在，说明扫描失败及其错误，不得伪造扫描结果。" +
+                (if (workModeEnabled) "工作模式可使用 minecraft_bot_status、minecraft_bot_recent_chat、minecraft_bot_set_mission、minecraft_bot_set_home、minecraft_bot_attack_player、minecraft_bot_send_chat 和 minecraft_bot_disconnect 管理独立 Minecraft 玩家机器人。不得声称机器人已连接，除非状态工具返回 connected。可将收集末影珍珠、烈焰棒、骨头、线或腐肉的请求转换为 minecraft_bot_set_mission 的 hunt 任务，并给出目标数量；只允许狩猎对应生物，达到数量后机器人恢复先前任务。中立生物仅在确认其实际攻击机器人时自卫；玩家攻击不会自动触发 PvP，玩家目标必须经过 SYN 独立白名单授权。机器人玩家只在明确点名或 !syn ask 时向模型提问，普通服务器聊天不会消耗 API。不得向它发送以 / 开头的服务器命令；不得绕过 online-mode、白名单或服务器规则。当前仅支持 Java 26.1 与管理员明确允许的 offline-mode 私服。" else "")
         )
 
     private fun restoreConversation() {
@@ -491,6 +493,7 @@ class ChatGPTActivity : FCLActivity() {
         addMenuAction("深入思考", "✧") { toggleDeepThinking() }
         addMenuAction("故障分析", "⚕") { startFailureAnalysis() }
         addMenuAction("Agent 权限", "⚙") { showAgentPermissions() }
+        minecraftBotMenuItem = addMenuAction("服务器机器人", "◉") { showMinecraftBotDialog() }
         thinkingIndicator = TextView(this).apply {
             textSize = 11f
             setTextColor(Color.rgb(190, 160, 235))
@@ -631,6 +634,7 @@ class ChatGPTActivity : FCLActivity() {
         normalModeTab.setTextColor(Color.WHITE)
         workModeTab.setTextColor(Color.WHITE)
         workPermissionsButton.visibility = if (workModeEnabled) View.VISIBLE else View.GONE
+        minecraftBotMenuItem?.visibility = if (workModeEnabled) View.VISIBLE else View.GONE
         continuousExecutionSwitch.visibility = if (workModeEnabled) View.GONE else View.VISIBLE
         workModeHintView?.visibility = if (workModeEnabled) View.VISIBLE else View.GONE
         workModeHintView?.text = if (workModeEnabled) {
@@ -639,7 +643,7 @@ class ChatGPTActivity : FCLActivity() {
         composer.hint = if (workModeEnabled) "描述目标，让 SYN AI 按预授权范围持续执行……" else "输入消息……"
     }
 
-    private fun addMenuAction(title: String, symbol: String, action: () -> Unit) {
+    private fun addMenuAction(title: String, symbol: String, action: () -> Unit): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -670,6 +674,7 @@ class ChatGPTActivity : FCLActivity() {
             row,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42))
         )
+        return row
     }
 
     private fun setPlusMenuExpanded(expanded: Boolean) {
@@ -948,6 +953,206 @@ preferences.edit()
             .show()
     }
 
+
+
+    /**
+     * Opens the Minecraft server bot controls. The bot exists only inside Work Mode;
+     * connection is a user action and cannot be initiated autonomously by the model.
+     */
+    private fun showMinecraftBotDialog() {
+        if (!workModeEnabled) {
+            statusView.text = "服务器机器人属于工作模式功能，请先切换到工作模式。"
+            return
+        }
+
+        val current = SynMinecraftBotService.status(this)
+        val active = current.optBoolean("active", false)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(6), dp(14), dp(4))
+        }
+        fun field(hintText: String, value: String = ""): EditText {
+            return EditText(this).apply {
+                hint = hintText
+                setSingleLine(true)
+                textSize = 14f
+                setText(value)
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+                background = rounded(Color.rgb(39, 46, 57), dp(8))
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.LTGRAY)
+            }.also { view ->
+                content.addView(view, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
+                ).apply { bottomMargin = dp(7) })
+            }
+        }
+
+        val host = field("服务器地址（域名 / IP）", current.optString("server"))
+        val port = field("端口", current.optInt("port", 25565).toString())
+        val username = field("机器人离线账户名（英文 3–16 位）", current.optString("account_name").ifBlank { "SYN_Bot" })
+        val nickname = field("显示昵称（可由玩家第一次命名）", current.optString("display_name"))
+        val offlineConfirmed = CheckBox(this).apply {
+            text = "我确认该服务器由管理员明确设置为 online-mode=false"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            isChecked = current.optBoolean("offline_mode_confirmed", false)
+        }
+        content.addView(offlineConfirmed)
+
+        val autonomousMode = CheckBox(this).apply {
+            text = "自主 AI 玩家模式（本地挖矿、自动防御、低频 AI 规划）"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            isChecked = current.optBoolean("autonomous", true)
+            isEnabled = !active
+        }
+        content.addView(autonomousMode)
+
+        val pvpEnabled = CheckBox(this).apply {
+            text = "允许 PvP：机器人可攻击下方名单中的指定玩家（默认关闭）"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            isChecked = current.optBoolean("pvp_enabled", false)
+            isEnabled = !active
+        }
+        content.addView(pvpEnabled)
+        val pvpTargets = field(
+            "PvP 允许名单：Minecraft 用户名，逗号分隔（最多 8 个）",
+            current.optString("pvp_targets").let { raw ->
+                runCatching {
+                    val array = org.json.JSONArray(raw)
+                    (0 until array.length()).joinToString(",") { array.optString(it) }
+                }.getOrDefault("")
+            }
+        ).apply { isEnabled = !active }
+
+        val warning = TextView(this).apply {
+            text = "当前仅支持 Minecraft Java 26.1 与管理员明确允许的 online-mode=false 私服。自主模式需要 APK 内置的 arm64 Node 运行时；正版 online-mode 服务器尚未接入独立 Microsoft 账号认证。PvP 默认关闭，仅攻击你在下方名单中明确授权的用户名。"
+            textSize = 11f
+            setTextColor(Color.rgb(235, 190, 125))
+            setPadding(0, dp(5), 0, dp(7))
+        }
+        content.addView(warning)
+
+        val statusText = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.rgb(170, 210, 240))
+            setPadding(0, dp(4), 0, dp(5))
+        }
+        content.addView(statusText)
+        val chatLog = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = rounded(Color.rgb(28, 34, 44), dp(8))
+        }
+        content.addView(chatLog, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(112)
+        ))
+
+        val chatInput = field("机器人在线时发送服务器聊天消息")
+        val sendChatButton = Button(this).apply { text = "发送消息" }
+        content.addView(sendChatButton)
+
+        fun refreshBotPanel() {
+            val snapshot = SynMinecraftBotService.status(this)
+            statusText.text = "状态：${snapshot.optString("state")} · ${snapshot.optString("label")}"
+            val messages = SynMinecraftBotService.recentChat(this, 12).optJSONArray("messages")
+            val lines = ArrayList<String>()
+            if (messages != null) {
+                for (i in 0 until messages.length()) {
+                    val item = messages.optJSONObject(i) ?: continue
+                    lines += "${item.optString("sender")}: ${item.optString("message")}"
+                }
+            }
+            chatLog.text = lines.joinToString("\n").ifBlank { "暂无服务器聊天记录" }
+        }
+        refreshBotPanel()
+
+        sendChatButton.setOnClickListener {
+            val message = chatInput.text?.toString()?.trim().orEmpty()
+            if (message.isBlank()) return@setOnClickListener
+            if (SynMinecraftBotService.sendChat(this, message)) {
+                chatInput.setText("")
+                statusText.text = "聊天消息已提交到机器人会话。"
+                chatLog.postDelayed({ refreshBotPanel() }, 350)
+            } else {
+                statusText.text = "机器人尚未连接，暂时不能发送消息。"
+            }
+        }
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            addView(content)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("SYN AI · Minecraft 生存玩家")
+            .setView(scroll)
+            .setNegativeButton("关闭", null)
+            .setNeutralButton(if (active) "断开连接" else "刷新", null)
+            .setPositiveButton(if (active) "刷新状态" else "连接服务器", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (active) {
+                    refreshBotPanel()
+                    statusView.text = "机器人状态已刷新。"
+                } else {
+                    val parsedPort = port.text?.toString()?.trim()?.toIntOrNull() ?: -1
+                    val config = SynMinecraftBotPolicy.ConnectionConfig(
+                        host = host.text?.toString().orEmpty(),
+                        port = parsedPort,
+                        username = username.text?.toString()?.trim().orEmpty(),
+                        displayName = nickname.text?.toString()?.trim().orEmpty(),
+                        serverOfflineModeConfirmed = offlineConfirmed.isChecked
+                    )
+                    val parsedTargets = JSONArray()
+                    pvpTargets.text?.toString().orEmpty()
+                        .split(',', '，', ';', '；', ' ', '\n', '\t')
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .take(8)
+                        .forEach { parsedTargets.put(it) }
+                    if (pvpEnabled.isChecked && parsedTargets.length() == 0) {
+                        statusText.text = "已启用 PvP，但允许名单为空。请填写至少一个准确的 Minecraft 用户名。"
+                        return@setOnClickListener
+                    }
+                    val invalidTarget = (0 until parsedTargets.length()).firstOrNull {
+                        !parsedTargets.optString(it).matches(Regex("[A-Za-z0-9_]{3,16}"))
+                    }
+                    if (invalidTarget != null) {
+                        statusText.text = "PvP 名单只接受 3–16 位英文、数字或下划线用户名。"
+                        return@setOnClickListener
+                    }
+                    val error = SynMinecraftBotService.connect(
+                        this,
+                        config,
+                        autonomous = autonomousMode.isChecked,
+                        pvpEnabled = pvpEnabled.isChecked,
+                        pvpTargets = parsedTargets
+                    )
+                    if (error != null) {
+                        statusText.text = error
+                        return@setOnClickListener
+                    }
+                    statusText.text = "连接请求已提交。可关闭此窗口，机器人会在后台继续连接。"
+                    statusView.text = "SYN Minecraft 机器人正在后台连接服务器。"
+                }
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                if (active) {
+                    SynMinecraftBotService.disconnect(this)
+                    statusView.text = "已向后台机器人发送断开请求。"
+                    statusText.text = "正在断开连接……"
+                } else {
+                    refreshBotPanel()
+                }
+            }
+        }
+        dialog.show()
+    }
 
     private fun startFailureAnalysis() {
         if (busy) {
@@ -3818,6 +4023,57 @@ preferences.edit()
             JSONObject(),
             JSONArray()
         ))
+
+        if (workModeEnabled) {
+            tools.put(function(
+                "minecraft_bot_status",
+                "读取 SYN 后台 Minecraft 机器人的连接状态、服务器、账户昵称和运行状态；仅工作模式可用。",
+                JSONObject(),
+                JSONArray()
+            ))
+            tools.put(function(
+                "minecraft_bot_recent_chat",
+                "读取 SYN 本地保存的最近服务器聊天记录。不会额外调用模型或上传全部公共聊天。",
+                JSONObject().put("limit", integerProperty("最多返回 1–30 条，默认 20")),
+                JSONArray()
+            ))
+            tools.put(function(
+                "minecraft_bot_set_mission",
+                "安排自主 AI 玩家执行本地任务。支持 mine、hunt、follow、return_home、survive、idle。hunt 仅支持末影珍珠、烈焰棒、骨头、线和腐肉；机器人会寻找对应生物，按目标数量停止狩猎并恢复原任务。工作模式专用。",
+                JSONObject()
+                    .put("type", JSONObject().put("type", "string").put("enum", JSONArray().put("mine").put("hunt").put("follow").put("return_home").put("survive").put("idle")))
+                    .put("ores", stringArrayProperty("目标矿石方块名数组，可选；mine 默认寻找常见矿石，最多 24 项"))
+                    .put("player", stringProperty("follow 任务时要跟随的精确 Minecraft 用户名"))
+                    .put("resource", JSONObject().put("type", "string").put("enum", JSONArray().put("ender_pearl").put("blaze_rod").put("bone").put("string").put("rotten_flesh")).put("description", "hunt 任务要收集的资源物品名"))
+                    .put("count", integerProperty("hunt 任务目标数量，可选，默认 1，范围 1–64").put("minimum", 1).put("maximum", 64))
+                    .put("auto_defend", JSONObject().put("type", "boolean").put("description", "是否在任务期间自动防御固定敌对生物，默认 true")),
+                JSONArray().put("type")
+            ))
+            tools.put(function(
+                "minecraft_bot_set_home",
+                "将机器人当前位置记录为基地位置，以供后续返回基地任务使用。",
+                JSONObject(),
+                JSONArray()
+            ))
+            tools.put(function(
+                "minecraft_bot_attack_player",
+                "命令机器人攻击一个精确用户名的玩家。只有用户已在机器人连接面板中开启 PvP 并把该玩家加入允许名单时才会执行；不会攻击其他玩家。",
+                JSONObject().put("username", stringProperty("需要攻击的精确 Minecraft 用户名，必须已在用户允许名单中")),
+                JSONArray().put("username")
+            ))
+            tools.put(function(
+                "minecraft_bot_send_chat",
+                "让已连接的 SYN 机器人向 Minecraft 服务器发送一条聊天消息。只能发送文字，不可执行命令、管理服务器或操作其他玩家。",
+                JSONObject().put("message", stringProperty("要发送的普通聊天文字，不能以斜杠开头")),
+                JSONArray().put("message")
+            ))
+            tools.put(function(
+                "minecraft_bot_disconnect",
+                "断开并停止 SYN Minecraft 机器人后台会话。",
+                JSONObject(),
+                JSONArray()
+            ))
+        }
         return tools
     }
 
@@ -4021,6 +4277,84 @@ preferences.edit()
 
     private suspend fun executeTool(name: String, args: JSONObject): JSONObject {
         return when (name) {
+
+            "minecraft_bot_status" -> {
+                if (!workModeEnabled) JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
+                else SynMinecraftBotService.status(this).put("ok", true)
+            }
+            "minecraft_bot_recent_chat" -> {
+                if (!workModeEnabled) JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
+                else SynMinecraftBotService.recentChat(this, args.optInt("limit", 20).coerceIn(1, 30))
+            }
+            "minecraft_bot_set_mission" -> {
+                if (!workModeEnabled) {
+                    JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
+                } else {
+                    val type = args.optString("type").trim()
+                    val mission = JSONObject().put("type", type)
+                    when (type) {
+                        "mine" -> {
+                            if (args.has("ores")) mission.put("ores", args.optJSONArray("ores") ?: JSONArray())
+                            if (args.has("auto_defend")) mission.put("autoDefend", args.optBoolean("auto_defend"))
+                        }
+                        "hunt" -> {
+                            mission.put("resource", args.optString("resource"))
+                            if (args.has("count")) mission.put("count", args.opt("count"))
+                        }
+                        "follow" -> mission.put("player", args.optString("player"))
+                        "survive" -> {
+                            if (args.has("auto_defend")) mission.put("autoDefend", args.optBoolean("auto_defend"))
+                        }
+                        "return_home", "idle" -> Unit
+                    }
+                    val submitted = SynMinecraftBotService.setMission(this, mission)
+                    JSONObject().put("ok", submitted)
+                        .put("mission", mission)
+                        .put("status", if (submitted) "submitted" else "bot_not_ready")
+                        .put("note", "本地机器人执行任务；AI 不会逐个动作消耗模型额度。")
+                }
+            }
+            "minecraft_bot_set_home" -> {
+                if (!workModeEnabled) JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
+                else {
+                    val submitted = SynMinecraftBotService.setHome(this)
+                    JSONObject().put("ok", submitted)
+                        .put("status", if (submitted) "submitted" else "bot_not_ready")
+                }
+            }
+            "minecraft_bot_attack_player" -> {
+                if (!workModeEnabled) {
+                    JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
+                } else {
+                    val target = args.optString("username").trim()
+                    val submitted = SynMinecraftBotService.attackPlayer(this, target)
+                    JSONObject().put("ok", submitted)
+                        .put("target", target)
+                        .put("status", if (submitted) "submitted" else "not_authorized_or_not_ready")
+                        .put("note", "执行端还会再次核对 PvP 开关与精确用户名白名单。")
+                }
+            }
+            "minecraft_bot_send_chat" -> {
+                if (!workModeEnabled) {
+                    JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
+                } else {
+                    val message = args.optString("message").trim()
+                    if (message.isBlank() || message.startsWith("/")) {
+                        JSONObject().put("ok", false).put("error", "只允许发送非空普通聊天文字，禁止斜杠服务器命令。")
+                    } else {
+                        val sent = SynMinecraftBotService.sendChat(this, message)
+                        JSONObject().put("ok", sent)
+                            .put("message", if (sent) "已提交发送" else "机器人尚未连接")
+                    }
+                }
+            }
+            "minecraft_bot_disconnect" -> {
+                if (!workModeEnabled) JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
+                else {
+                    SynMinecraftBotService.disconnect(this)
+                    JSONObject().put("ok", true).put("status", "disconnect_requested")
+                }
+            }
             "inspect_fcl_logs" -> {
                 val tree = activeDiagnosticTreeUri
                     ?: return JSONObject().put("ok", false).put("error", "尚未授权 FCL 文件夹。")

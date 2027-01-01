@@ -1,0 +1,1442 @@
+'use strict'
+
+const policy = require('./policy')
+const treeSkills = require('./tree')
+const agentTools = require('./agent-tools')
+const navigation = require('./navigation')
+
+const LOOP_MS = 1000
+const ORE_SCAN_MS = 6500
+const EVENT_THROTTLE_MS = 30000
+const RETREAT_MS = 1300
+const AI_DECISION_INTERVAL_MS = 5 * 60 * 1000
+const KNOCKBACK_SAMPLE_TICKS = 8
+const KNOCKBACK_SAMPLE_TIMEOUT_MS = 900
+const COMBAT_DECISION_TIMEOUT_MS = 20000
+const COMBAT_PLAN_WINDOW_MS = 90000
+const RECENT_KNOCKBACK_CONTEXT_MS = 120000
+
+function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
+  let bot = null
+  let state = 'stopped'
+  let mission = { type: 'idle' }
+  let loopTimer = null
+  let mining = false
+  let eating = false
+  let lastOreScan = 0
+  let lastStorageAttempt = 0
+  let storingInventory = false
+  let retreatUntil = 0
+  let lastEventAt = new Map()
+  let pvpPolicy = { enabled: false, allowedTargets: [] }
+  let home = null
+  let pathfinderMovements = null
+  let stuckMonitor = null
+  let displayName = ''
+  let explorationOrigin = null
+  let explorationIndex = 0
+  let explorationGoal = null
+  let explorationStartedAt = 0
+  let followTarget = ''
+  let manualPvpTarget = ''
+  let resumeMission = null
+  let pendingRetaliation = null
+  let knockbackAssessment = null
+  let lastKnockback = null
+  let combatDecisionPendingUntil = 0
+  let combatPlanUntil = 0
+  let lastHuntScan = 0
+  let lastScaffoldingGatherAt = 0
+  let lastAiDecisionAt = 0
+  let lastWoodScan = 0
+  let woodCollectedThisMission = 0
+  let pendingWoodTree = null
+  let woodRetryCount = 0
+  const failedWoodTrees = new Map()
+  let autonomousSteps = []
+  let autonomousGoal = ''
+  let autonomousStepBusy = false
+  let autonomousPaused = false
+  let autonomousController = null
+  let pendingAutonomousPlan = null
+  let autonomousStepIndex = 0
+
+  function emit (type, detail = {}) {
+    try { onEvent({ type, at: Date.now(), ...detail }) } catch (_) {}
+  }
+
+  function emitThrottled (type, detail = {}) {
+    const now = Date.now()
+    if (now - (lastEventAt.get(type) || 0) < EVENT_THROTTLE_MS) return
+    lastEventAt.set(type, now)
+    emit(type, detail)
+  }
+
+  function setState (next, detail = {}) {
+    if (state === next && !detail.force) return
+    state = next
+    emit('state', { state, mission: mission.type, ...detail })
+  }
+
+  function requireBot () {
+    if (!bot || !bot.entity) throw new Error('Bot is not connected to the world yet.')
+    return bot
+  }
+
+  function defaultAutonomousMission () {
+    // No gameplay task starts without a model decision or explicit player request.
+    return policy.normalizeMission({ type: 'idle' })
+  }
+
+  async function restoreSuspendedMission (eventType, detail = {}) {
+    const restored = resumeMission || defaultAutonomousMission()
+    resumeMission = null
+    await setMission(restored, { preserveWoodProgress: true })
+    emit(eventType, { ...detail, resumedMission: restored.type })
+    return restored
+  }
+
+  function stopLoop () {
+    if (loopTimer) clearInterval(loopTimer)
+    loopTimer = null
+  }
+
+  async function cancelMining () {
+    if (!bot || !mining) return
+    try { await bot.collectBlock.cancelTask() } catch (_) {}
+    mining = false
+  }
+
+  async function stopCombat () {
+    if (bot && bot.pvp && bot.pvp.target) {
+      try { await bot.pvp.stop() } catch (_) { bot.pvp.forceStop() }
+    }
+  }
+
+  async function handleLocalWoodRequest (player, task) {
+    if (!bot || !bot.entity) return false
+    const requestedCount = Number.isInteger(task && task.count) ? task.count : 8
+    emit('ai_request', {
+      player,
+      prompt: '玩家明确请求收集约 ' + requestedCount + ' 个原木。请把这个请求作为当前目标之一，结合真实树木位置、工具、背包、危险和其他生存需求自主制定计划；不要直接套用固定 gather_wood 任务。'
+    })
+    return true
+  }
+
+  function interruptAutonomousAction () {
+    if (autonomousController) {
+      try { autonomousController.abort() } catch (_) {}
+    }
+    if (!bot) return
+    try { bot.pathfinder.setGoal(null) } catch (_) {}
+    try { bot.stopDigging() } catch (_) {}
+    try { bot.clearControlStates() } catch (_) {}
+    try { if (bot.collectBlock) bot.collectBlock.cancelTask() } catch (_) {}
+    try { if (bot.pvp) bot.pvp.forceStop() } catch (_) {}
+  }
+
+  function installAutonomousPlan (plan) {
+    combatDecisionPendingUntil = 0
+    if (lastKnockback && Date.now() - lastKnockback.observedAt < RECENT_KNOCKBACK_CONTEXT_MS) {
+      combatPlanUntil = Date.now() + COMBAT_PLAN_WINDOW_MS
+    }
+    autonomousGoal = plan.goal
+    autonomousSteps = plan.steps.map(step => ({ ...step }))
+    autonomousStepIndex = 0
+    autonomousPaused = false
+    pendingAutonomousPlan = null
+    setState('autonomous_planning', {
+      goal: autonomousGoal,
+      steps: autonomousSteps.length,
+      force: true
+    })
+    emit('autonomous_plan_started', {
+      goal: autonomousGoal,
+      steps: autonomousSteps.length
+    })
+  }
+
+  async function runAutonomousStep () {
+    if (!bot || !bot.entity || autonomousPaused || autonomousStepBusy || autonomousSteps.length === 0) return false
+    const step = autonomousSteps.shift()
+    const index = ++autonomousStepIndex
+    const controller = new AbortController()
+    autonomousController = controller
+    autonomousStepBusy = true
+    if (step.tool === 'collect') mining = true
+    emit('autonomous_step_started', {
+      goal: autonomousGoal,
+      index,
+      remaining: autonomousSteps.length,
+      step
+    })
+    let failure = null
+    let result = null
+    try {
+      result = await agentTools.executeAgentStep(bot, step, {
+        signal: controller.signal,
+        home: home ? { ...home } : null,
+        movements: pathfinderMovements
+      })
+      if (!controller.signal.aborted) {
+        emit('autonomous_step_completed', {
+          goal: autonomousGoal,
+          index,
+          step,
+          result
+        })
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        failure = String(error && error.message || error).slice(0, 240)
+        emit('autonomous_step_failed', {
+          goal: autonomousGoal,
+          index,
+          step,
+          message: failure
+        })
+      }
+    } finally {
+      mining = false
+      autonomousStepBusy = false
+      if (autonomousController === controller) autonomousController = null
+    }
+
+    if (pendingAutonomousPlan) {
+      installAutonomousPlan(pendingAutonomousPlan)
+      return true
+    }
+    if (controller.signal.aborted || autonomousPaused) return true
+
+    if (failure) {
+      const failedGoal = autonomousGoal
+      autonomousSteps = []
+      autonomousGoal = ''
+      setState('idle', { lastActionFailed: true, force: true })
+      lastAiDecisionAt = Date.now()
+      emit('ai_decision_request', {
+        reason: 'action_failed',
+        failedGoal,
+        failure,
+        observation: status()
+      })
+    } else if (autonomousSteps.length === 0) {
+      const completedGoal = autonomousGoal
+      autonomousGoal = ''
+      setState('idle', { planCompleted: true, force: true })
+      emit('autonomous_plan_completed', { goal: completedGoal, steps: autonomousStepIndex })
+      lastAiDecisionAt = Date.now()
+      emit('ai_decision_request', {
+        reason: 'plan_completed',
+        completedGoal,
+        observation: status()
+      })
+    } else {
+      setState('autonomous_executing', {
+        goal: autonomousGoal,
+        nextTool: autonomousSteps[0].tool,
+        remaining: autonomousSteps.length
+      })
+    }
+    return true
+  }
+
+  function requestUrgentReplan (reason) {
+    if (!bot || !bot.entity || autonomousPaused) return false
+    const now = Date.now()
+    const shouldRequest = now - lastAiDecisionAt >= 5000
+    autonomousSteps = []
+    autonomousGoal = ''
+    pendingAutonomousPlan = null
+    if (autonomousStepBusy) interruptAutonomousAction()
+    if (!shouldRequest) {
+      // Align the next idle review with the API's five-second cooldown rather
+      // than leaving the bot idle for the full five-minute review interval.
+      lastAiDecisionAt = now - AI_DECISION_INTERVAL_MS + 5000
+      return false
+    }
+    lastAiDecisionAt = now
+    emit('ai_decision_request', { reason, observation: status() })
+    return true
+  }
+
+  function connect (config) {
+    const error = policy.validateConnection(config)
+    if (error) throw new Error(error)
+    if (bot) throw new Error('A bot session already exists.')
+
+    const mineflayer = require('mineflayer')
+    const pathfinderPlugin = require('mineflayer-pathfinder')
+    const pvp = require('mineflayer-pvp').plugin
+    const collectBlock = require('mineflayer-collectblock').plugin
+    const toolPlugin = require('mineflayer-tool').plugin
+
+    state = 'connecting'
+    displayName = String(config.displayName || '').trim()
+    bot = mineflayer.createBot({
+      host: String(config.host).trim(),
+      port: Number(config.port || 25565),
+      username: String(config.username),
+      version: policy.TARGET_VERSION,
+      auth: 'offline',
+      hideErrors: true,
+      logErrors: true,
+      keepAlive: true,
+      checkTimeoutInterval: 30000
+    })
+    bot.loadPlugin(pathfinderPlugin.pathfinder)
+    bot.loadPlugin(pvp)
+    bot.loadPlugin(toolPlugin)
+    bot.loadPlugin(collectBlock)
+
+    bot.once('spawn', () => {
+      pendingRetaliation = null
+      knockbackAssessment = null
+      lastKnockback = null
+      combatDecisionPendingUntil = 0
+      combatPlanUntil = 0
+      // Keep Mineflayer's normal physics active so server-authored velocity impulses
+      // are simulated instead of being overwritten by the agent's movement controls.
+      bot.physicsEnabled = true
+      const movements = new pathfinderPlugin.Movements(bot)
+      pathfinderMovements = movements
+      // Continue along useful partial A* paths after a search time slice expires.
+      bot.pathfinder.walkOutTimeouts = true
+      // Improve traversal without enabling destructive digging globally.
+      movements.allowSprinting = true
+      movements.allowParkour = true
+      movements.canOpenDoors = true
+      stuckMonitor = navigation.createStuckMonitor(bot, {
+        onRecovery: detail => emit('navigation_stuck_recovered', detail)
+      })
+      stuckMonitor.start()
+      // The AI can opt into digging for a specific route or collection action.
+      // This avoids destructive pathfinding by default without making mining impossible.
+      movements.canDig = false
+      policy.configureScaffolding(movements, bot.registry)
+      bot.pathfinder.setMovements(movements)
+      bot.pvp.movements = movements
+      bot.collectBlock.movements = movements
+      explorationOrigin = {
+        x: Math.floor(bot.entity.position.x),
+        y: Math.floor(bot.entity.position.y),
+        z: Math.floor(bot.entity.position.z)
+      }
+      explorationIndex = 0
+      explorationGoal = null
+      lastScaffoldingGatherAt = 0
+      // Autonomous mode starts with a model decision, not a hard-coded starter task.
+      mission = { type: 'idle' }
+      resumeMission = null
+      autonomousSteps = []
+      autonomousGoal = ''
+      autonomousPaused = false
+      pendingAutonomousPlan = null
+      autonomousStepBusy = false
+      autonomousStepIndex = 0
+      lastAiDecisionAt = Date.now()
+      setState('connected', { username: bot.username, version: bot.version, autonomous: true, force: true })
+      emit('ai_decision_request', { reason: 'spawn', observation: status() })
+      loopTimer = setInterval(() => { void supervise() }, LOOP_MS)
+      if (typeof loopTimer.unref === 'function') loopTimer.unref()
+    })
+
+    bot.on('chat', (username, message) => {
+      if (!username || username === bot.username || typeof message !== 'string') return
+      const text = message.trim()
+      if (!text) return
+      emit('player_chat', { player: username, message: text.slice(0, 240) })
+      if (text.toLowerCase() === '!syn status') {
+        bot.chat('我在线。自主任务由 SYN 工作模式控制。')
+        return
+      }
+      if (text.toLowerCase() === '!syn help') {
+        bot.chat('可以在 SYN 工作模式中给我安排任务。普通公屏不会触发 AI 请求。')
+        return
+      }
+      if (/^!syn\s+name\s+/i.test(text)) {
+        emit('nickname_proposed', { player: username, nickname: text.replace(/^!syn\s+name\s+/i, '').trim() })
+        return
+      }
+      const prompt = policy.extractAddressedPrompt(bot.username, displayName, text)
+      if (prompt) {
+        const localWoodTask = policy.parseLocalWoodMission(prompt)
+        if (localWoodTask) { void handleLocalWoodRequest(username, localWoodTask); return }
+        emit('ai_request', { player: username, prompt: prompt.slice(0, 500) })
+      }
+      // Public chat that does not address the bot is never sent to the model.
+    })
+
+    bot.on('goal_reached', () => {
+      if (mission.type === 'return_home') {
+        const reachedHome = home ? { ...home } : null
+        void restoreSuspendedMission('home_reached', { home: reachedHome })
+      }
+    })
+    // Mineflayer 4.39.1 emits entityHurt(victim, source) from damage_event.
+    // A neutral mob is only a threat when it is the concrete damage source.
+    bot.on('entityHurt', (hurtEntity, source) => {
+      if (hurtEntity !== bot.entity || !policy.isMobThreat(source)) return
+      pendingRetaliation = source
+      emit('threat_detected', { target: source.name, sourceVerified: true })
+      // Start sampling immediately on the hit event; do not wait for the 1-second
+      // supervisor interval or the initial velocity/displacement may already be gone.
+      void retaliateFromConfirmedAttacker().catch(error => {
+        emit('knockback_assessment_error', {
+          message: String(error && error.message || error).slice(0, 180)
+        })
+      })
+    })
+
+    bot.on('respawn', () => {
+      if (!bot || !bot.entity) return
+      pendingRetaliation = null
+      knockbackAssessment = null
+      lastKnockback = null
+      combatDecisionPendingUntil = 0
+      combatPlanUntil = 0
+      autonomousSteps = []
+      autonomousGoal = ''
+      autonomousPaused = false
+      pendingAutonomousPlan = null
+      lastAiDecisionAt = Date.now()
+      emit('ai_decision_request', { reason: 'respawn', observation: status() })
+    })
+    bot.on('kicked', reason => emit('kicked', { reason: String(reason).slice(0, 300) }))
+    bot.on('error', error => emit('error', { message: String(error && error.message || error).slice(0, 300) }))
+    bot.on('end', reason => {
+      stopLoop()
+      if (stuckMonitor) {
+        stuckMonitor.stop()
+        stuckMonitor = null
+      }
+      state = 'disconnected'
+      emit('disconnected', { reason: String(reason || '').slice(0, 200) })
+      bot = null
+      mining = false
+      eating = false
+      pendingRetaliation = null
+      knockbackAssessment = null
+      combatDecisionPendingUntil = 0
+      combatPlanUntil = 0
+    })
+    return { state }
+  }
+
+  async function setMission (input, options = {}) {
+    const next = policy.normalizeMission(input)
+    if (autonomousSteps.length || autonomousStepBusy || pendingAutonomousPlan) {
+      autonomousSteps = []
+      autonomousGoal = ''
+      autonomousPaused = true
+      pendingAutonomousPlan = null
+      interruptAutonomousAction()
+    }
+    if (next.type !== 'idle') autonomousPaused = false
+    const current = next.type === 'idle' ? bot : requireBot()
+    if (next.type === 'return_home' && !home) {
+      throw new Error('No home position is saved. Use setHome at the base first.')
+    }
+
+    // Bounded player tasks temporarily suspend independent work.
+    const temporaryMission = ['gather_wood', 'hunt', 'follow', 'return_home'].includes(next.type)
+    if (temporaryMission) {
+      if (!resumeMission && mission.type !== next.type) {
+        resumeMission = mission.type === 'idle' ? defaultAutonomousMission() : { ...mission }
+      }
+    } else {
+      resumeMission = null
+    }
+
+    // Stop the previous activity before installing a new navigation goal. Otherwise,
+    // collectBlock.cancelTask() can finish later and cancel the new mission's path.
+    if (next.type === 'gather_wood' && options.preserveWoodProgress !== true) {
+      woodCollectedThisMission = 0; pendingWoodTree = null; woodRetryCount = 0; lastWoodScan = 0; failedWoodTrees.clear()
+    }
+    if (next.type === 'idle' && options.preserveWoodProgress !== true) pendingWoodTree = null
+    mission = next
+    followTarget = ''
+    manualPvpTarget = ''
+    storingInventory = false
+    if (next.type === 'mine') {
+      explorationOrigin = home ? { ...home } : (bot && bot.entity ? {
+        x: Math.floor(bot.entity.position.x),
+        y: Math.floor(bot.entity.position.y),
+        z: Math.floor(bot.entity.position.z)
+      } : explorationOrigin)
+      explorationIndex = 0
+      explorationGoal = null
+    }
+    await cancelMining()
+    await stopCombat()
+
+    if (next.type === 'idle') {
+      if (current && current.pathfinder) current.pathfinder.setGoal(null)
+      setState('idle', { force: true })
+      return mission
+    }
+
+    if (next.type === 'return_home') {
+      const { GoalNear } = require('mineflayer-pathfinder').goals
+      current.pathfinder.setGoal(new GoalNear(home.x, home.y, home.z, 2))
+      setState('returning_home', { home, force: true })
+    } else {
+      current.pathfinder.setGoal(null)
+      if (next.type === 'follow') {
+        setState('following', { player: next.player, force: true })
+      } else if (next.type === 'hunt') {
+        lastHuntScan = 0
+        setState('hunting_resource', { resource: next.resource, count: next.count, force: true })
+      } else if (next.type === 'gather_wood') {
+        lastWoodScan = 0
+        setState('collecting_wood', { count: next.count, autonomous: next.autonomous === true, force: true })
+      } else {
+        setState(next.type === 'mine' ? 'mining' : 'survival', { force: true })
+      }
+    }
+    return mission
+  }
+
+  function setDisplayName (value) {
+    const next = String(value || '').trim()
+    if (!next || next.length > 24 || /[\\u0000-\\u001f\\u007f]/.test(next)) {
+      throw new Error('Display name must contain 1–24 printable characters.')
+    }
+    displayName = next
+    emit('display_name_changed', { displayName })
+    return { displayName }
+  }
+
+  function setHome () {
+    const current = requireBot()
+    home = {
+      x: Math.floor(current.entity.position.x),
+      y: Math.floor(current.entity.position.y),
+      z: Math.floor(current.entity.position.z)
+    }
+    explorationOrigin = { ...home }
+    explorationIndex = 0
+    explorationGoal = null
+    emit('home_saved', { home })
+    return home
+  }
+
+  function setPvpPolicy (enabled, allowedTargets = []) {
+    const targets = [...new Set((Array.isArray(allowedTargets) ? allowedTargets : [])
+      .map(value => String(value).trim())
+      .filter(value => /^[A-Za-z0-9_]{3,16}$/.test(value)))].slice(0, 8)
+    pvpPolicy = { enabled: enabled === true, allowedTargets: targets }
+    if (!pvpPolicy.enabled) {
+      manualPvpTarget = ''
+      void stopCombat()
+    }
+    emit('pvp_policy', { ...pvpPolicy })
+    return { ...pvpPolicy }
+  }
+
+  async function attackPlayer (username) {
+    const name = String(username || '').trim()
+    if (!policy.isExplicitPlayerTarget(name, pvpPolicy)) {
+      throw new Error('PvP is disabled or this player was not explicitly approved in SYN.')
+    }
+    const current = requireBot()
+    const entry = Object.entries(current.players).find(([playerName]) => playerName.toLowerCase() === name.toLowerCase())
+    const player = entry && entry[1]
+    if (!player || !player.entity) throw new Error('The approved player is not visible to the bot.')
+    if (player.entity === current.entity) throw new Error('The bot cannot target itself.')
+    manualPvpTarget = entry[0]
+    await cancelMining()
+    await current.pvp.attack(player.entity)
+    setState('pvp_engaged', { target: name, force: true })
+    return { target: name }
+  }
+
+  async function eatFood () {
+    if (!bot || eating) return
+    const food = bot.inventory.items().find(item => policy.FOOD_ITEMS.has(item.name))
+    if (!food) {
+      emitThrottled('food_missing', { food: bot.food })
+      setState('needs_food')
+      return
+    }
+    eating = true
+    try {
+      await cancelMining()
+      await bot.equip(food, 'hand')
+      await bot.consume()
+      emit('ate_food', { item: food.name, food: bot.food })
+    } catch (error) {
+      emit('action_error', { action: 'eat', message: String(error && error.message || error).slice(0, 200) })
+    } finally {
+      eating = false
+    }
+  }
+
+  async function retreatFrom (threat) {
+    if (!bot || retreatUntil > Date.now()) return
+    if (autonomousStepBusy) {
+      requestUrgentReplan('retreat_from_threat')
+      return
+    }
+    if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('retreat_from_threat')
+    retreatUntil = Date.now() + RETREAT_MS
+    manualPvpTarget = ''
+    await cancelMining()
+    await stopCombat()
+    if (threat && threat.position) {
+      try { await bot.lookAt(threat.position.offset(0, threat.height || 1, 0), true) } catch (_) {}
+    }
+    bot.pathfinder.setGoal(null)
+    bot.setControlState('back', true)
+    bot.setControlState('sprint', true)
+    setState('retreating', { threat: threat ? threat.name : 'unknown' })
+    setTimeout(() => {
+      if (bot) {
+        bot.setControlState('back', false)
+        bot.setControlState('sprint', false)
+      }
+      if (state === 'retreating') setState('connected')
+      retreatUntil = 0
+    }, RETREAT_MS + 100)
+  }
+
+  function nearestHostile () {
+    if (!bot || !bot.entity) return null
+    let best = null
+    for (const entity of Object.values(bot.entities || {})) {
+      if (!policy.isHostileMob(entity) || !entity.position) continue
+      const distance = entity.position.distanceTo(bot.entity.position)
+      if (distance > 10) continue
+      if (!best || distance < best.distance) best = { entity, distance }
+    }
+    return best
+  }
+
+  async function defend () {
+    if (!bot || mission.autoDefend === false) return false
+    const threat = nearestHostile()
+    if (!threat) return false
+    if (autonomousStepBusy) {
+      requestUrgentReplan('nearby_hostile_mob')
+      return true
+    }
+    if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('nearby_hostile_mob')
+    // Never close distance to a creeper: its fuse/explosion behaviour makes
+    // ordinary melee pathfinding unsafe even when it is outside immediate range.
+    if ((Number.isFinite(bot.health) && bot.health <= 8) || threat.entity.name === 'creeper') {
+      await retreatFrom(threat.entity)
+      return true
+    }
+    if (bot.pvp.target !== threat.entity) {
+      await cancelMining()
+      await agentTools.equipBestMeleeWeapon(bot)
+      await bot.pvp.attack(threat.entity)
+      setState('defending', { target: threat.entity.name, distance: Number(threat.distance.toFixed(1)) })
+    }
+    return true
+  }
+
+  async function retaliateFromConfirmedAttacker () {
+    if (knockbackAssessment) return true
+    const attacker = pendingRetaliation
+    pendingRetaliation = null
+    if (!bot || !attacker || !policy.isMobThreat(attacker)) return false
+
+    const current = bot
+    // Stop active pathfinding/combat commands so they cannot immediately cancel
+    // or mask the server's knockback. Do not inject any client-side movement.
+    autonomousSteps = []
+    autonomousGoal = ''
+    pendingAutonomousPlan = null
+    autonomousPaused = false
+    interruptAutonomousAction()
+    combatPlanUntil = 0
+    combatDecisionPendingUntil = Date.now() + COMBAT_DECISION_TIMEOUT_MS
+
+    const position = current.entity.position
+    const velocity = current.entity.velocity
+    const assessment = {
+      startedAt: Date.now(),
+      attacker: String(attacker.name || 'unknown'),
+      attackerId: attacker.id == null ? null : attacker.id,
+      startPosition: position ? { x: position.x, y: position.y, z: position.z } : null,
+      startVelocity: velocity ? { x: velocity.x, y: velocity.y, z: velocity.z } : null,
+      physicsTicks: 0,
+      peakVelocity: { x: 0, y: 0, z: 0 },
+      peakHorizontalSpeed: 0
+    }
+    knockbackAssessment = assessment
+    setState('knockback_assessing', { target: assessment.attacker, force: true })
+
+    await new Promise(resolve => {
+      let finished = false
+      let timer = null
+      const finish = () => {
+        if (finished) return
+        finished = true
+        if (timer) clearTimeout(timer)
+        current.removeListener('physicsTick', onPhysicsTick)
+        resolve()
+      }
+      const onPhysicsTick = () => {
+        if (bot !== current || !current.entity) return finish()
+        assessment.physicsTicks++
+        const v = current.entity.velocity
+        if (v && [v.x, v.y, v.z].every(Number.isFinite)) {
+          const horizontal = Math.hypot(v.x, v.z)
+          if (horizontal >= assessment.peakHorizontalSpeed) {
+            assessment.peakHorizontalSpeed = horizontal
+            assessment.peakVelocity = { x: v.x, y: v.y, z: v.z }
+          }
+        }
+        if (assessment.physicsTicks >= KNOCKBACK_SAMPLE_TICKS) finish()
+      }
+      timer = setTimeout(finish, KNOCKBACK_SAMPLE_TIMEOUT_MS)
+      current.on('physicsTick', onPhysicsTick)
+    })
+
+    // Respawn/disconnect invalidates an in-flight sample; never make a stale
+    // fight-or-retreat decision from the previous life/session.
+    if (knockbackAssessment !== assessment) return true
+    knockbackAssessment = null
+    if (bot !== current || !current.entity || current.isAlive === false) {
+      combatDecisionPendingUntil = 0
+      return true
+    }
+
+    const endPosition = current.entity.position
+      ? { x: current.entity.position.x, y: current.entity.position.y, z: current.entity.position.z }
+      : null
+    const finalVelocity = current.entity.velocity
+      ? { x: current.entity.velocity.x, y: current.entity.velocity.y, z: current.entity.velocity.z }
+      : null
+    const attackerVisible = attacker.id != null && current.entities[attacker.id] === attacker
+    const attackerDistance = attacker.position && current.entity.position
+      ? Number(attacker.position.distanceTo(current.entity.position).toFixed(2))
+      : null
+    lastKnockback = {
+      ...policy.summarizeKnockback(
+        assessment.startPosition,
+        endPosition,
+        assessment.peakVelocity,
+        finalVelocity,
+        assessment.physicsTicks
+      ),
+      attacker: assessment.attacker,
+      attackerVisible,
+      attackerDistance,
+      observedAt: Date.now(),
+      physicsEnabled: current.physicsEnabled !== false
+    }
+    lastAiDecisionAt = Date.now()
+    emit('knockback_assessed', lastKnockback)
+    emit('ai_decision_request', {
+      reason: 'knockback_decision',
+      attacker: assessment.attacker,
+      knockback: lastKnockback,
+      observation: status()
+    })
+    return true
+  }
+
+  async function followStep () {
+    if (!bot || mission.type !== 'follow') return
+    const player = bot.players[mission.player]
+    if (!player || !player.entity) {
+      emitThrottled('follow_target_not_visible', { player: mission.player })
+      return
+    }
+    if (followTarget !== mission.player) {
+      const { GoalFollow } = require('mineflayer-pathfinder').goals
+      bot.pathfinder.setGoal(new GoalFollow(player.entity, 2), true)
+      followTarget = mission.player
+    }
+  }
+
+
+  function prospectForNextOre () {
+    if (!bot || !bot.entity || !bot.pathfinder) return false
+    const now = Date.now()
+    if (explorationGoal) {
+      const distance = bot.entity.position.distanceTo(explorationGoal.position)
+      if (distance <= 5) {
+        bot.pathfinder.setGoal(null)
+        explorationGoal = null
+        emitThrottled('prospecting_reached', {
+          x: Math.floor(bot.entity.position.x),
+          y: Math.floor(bot.entity.position.y),
+          z: Math.floor(bot.entity.position.z)
+        })
+        return true
+      }
+      if (now - explorationStartedAt < 45000) {
+        setState('prospecting', {
+          x: explorationGoal.position.x,
+          z: explorationGoal.position.z,
+          distance: Number(distance.toFixed(1))
+        })
+        return true
+      }
+      // A blocked landmark is abandoned; no terrain is dug to force a route.
+      bot.pathfinder.setGoal(null)
+      explorationGoal = null
+    }
+
+    if (!explorationOrigin) {
+      explorationOrigin = {
+        x: Math.floor(bot.entity.position.x),
+        y: Math.floor(bot.entity.position.y),
+        z: Math.floor(bot.entity.position.z)
+      }
+    }
+
+    const target = policy.prospectingTarget(explorationOrigin, explorationIndex)
+    explorationIndex = target.nextIndex
+    const position = bot.entity.position
+    const destination = {
+      x: target.x,
+      y: Math.floor(position.y),
+      z: target.z
+    }
+    try {
+      const { GoalNear } = require('mineflayer-pathfinder').goals
+      bot.pathfinder.setGoal(new GoalNear(destination.x, destination.y, destination.z, 3))
+      explorationGoal = {
+        position: bot.entity.position.constructor
+          ? new bot.entity.position.constructor(destination.x, destination.y, destination.z)
+          : destination
+      }
+      explorationStartedAt = now
+      setState('prospecting', {
+        x: destination.x,
+        y: destination.y,
+        z: destination.z,
+        radius: target.radius
+      })
+      emitThrottled('prospecting_started', {
+        x: destination.x,
+        y: destination.y,
+        z: destination.z,
+        radius: target.radius
+      })
+      return true
+    } catch (error) {
+      emit('action_error', {
+        action: 'prospecting',
+        message: String(error && error.message || error).slice(0, 200)
+      })
+      return false
+    }
+  }
+
+  async function storeInventoryAtHome () {
+    if (!bot || !bot.entity || !home || storingInventory) return false
+    const now = Date.now()
+    if (now - lastStorageAttempt < 12000) return true
+    lastStorageAttempt = now
+
+    const { GoalNear } = require('mineflayer-pathfinder').goals
+    const homeDistance = bot.entity.position.distanceTo(
+      new bot.entity.position.constructor(home.x, home.y, home.z)
+    )
+    if (homeDistance > 4) {
+      if (state !== 'returning_home_inventory') {
+        await cancelMining()
+        await stopCombat()
+        bot.pathfinder.setGoal(new GoalNear(home.x, home.y, home.z, 2))
+        setState('returning_home_inventory', { home })
+      }
+      return true
+    }
+
+    const chestNames = ['chest', 'trapped_chest', 'barrel']
+    const chestIds = chestNames
+      .map(name => bot.registry.blocksByName[name] && bot.registry.blocksByName[name].id)
+      .filter(Number.isInteger)
+    const chest = chestIds.length
+      ? bot.findBlock({ matching: chestIds, maxDistance: 8, count: 1 })
+      : null
+
+    if (!chest) {
+      setState('waiting_for_storage')
+      emitThrottled('storage_chest_missing', { radius: 8 })
+      return true
+    }
+
+    storingInventory = true
+    let deposited = 0
+    try {
+      await cancelMining()
+      await stopCombat()
+      const container = await bot.openContainer(chest)
+      try {
+        const candidates = policy.getStorageDepositPlan(
+          bot.inventory.items(),
+          mission.type === 'hunt' ? [mission.resource] : []
+        )
+        for (const item of candidates) {
+          try {
+            await container.deposit(item.type, null, item.count)
+            deposited += item.count
+          } catch (error) {
+            emit('storage_item_blocked', {
+              item: item.name,
+              message: String(error && error.message || error).slice(0, 160)
+            })
+            break
+          }
+        }
+      } finally {
+        try { container.close() } catch (_) {}
+      }
+
+      if (deposited === 0) {
+        setState('waiting_for_storage')
+        emitThrottled('storage_full_or_no_items', {
+          emptySlots: bot.inventory.emptySlotCount()
+        })
+        return true
+      }
+
+      emit('items_stored', { count: deposited, position: chest.position })
+      if (bot.inventory.emptySlotCount() > 2) {
+        explorationOrigin = { ...home }
+        explorationIndex = 0
+        explorationGoal = null
+        lastOreScan = 0
+        lastHuntScan = 0
+        if (mission.type === 'hunt') {
+          setState('hunting_resource', { resource: mission.resource, count: mission.count, stored: deposited })
+        } else if (mission.type === 'gather_wood') {
+          setState('collecting_wood', { collected: woodCollectedThisMission, target: mission.count, stored: deposited })
+        } else {
+          setState('mining', { stored: deposited })
+        }
+      } else {
+        setState('waiting_for_storage')
+      }
+      return true
+    } catch (error) {
+      setState('waiting_for_storage')
+      emit('action_error', {
+        action: 'storage',
+        message: String(error && error.message || error).slice(0, 200)
+      })
+      return true
+    } finally {
+      storingInventory = false
+    }
+  }
+
+  async function gatherWoodStep () {
+    if (!bot || mission.type !== 'gather_wood' || mining || eating) return
+    const target = mission.count || 8
+    if (woodCollectedThisMission >= target) {
+      const count = woodCollectedThisMission, automatic = mission.autonomous === true
+      await restoreSuspendedMission('wood_gather_complete', { collected: count, target })
+      if (bot && bot.entity) sendChat('砍树完成，已收集 ' + count + ' 个原木。')
+      if (automatic && mission.type === 'idle' && bot && bot.entity) { lastAiDecisionAt = Date.now(); emit('ai_decision_request', { reason: 'starter_wood_collected', observation: status() }) }
+      return
+    }
+    if (Date.now() - lastWoodScan < ORE_SCAN_MS) return
+    lastWoodScan = Date.now()
+    if (bot.inventory.emptySlotCount() <= 1) { if (home) await storeInventoryAtHome(); else { setState('inventory_full_no_home'); emitThrottled('wood_inventory_full_no_home', { collected: woodCollectedThisMission, target }) }; return }
+    if (!pendingWoodTree) {
+      const found = treeSkills.findNearestNaturalTree(bot, 48, failedWoodTrees)
+      if (!found) { setState('waiting_for_tree'); emitThrottled('natural_tree_missing', { radius: 48, collected: woodCollectedThisMission, target }); return }
+      pendingWoodTree = { base: found.base, positions: found.positions }; woodRetryCount = 0
+      emit('natural_tree_found', { base: found.base, species: found.species, logs: found.positions.length, distance: found.distance })
+    }
+    const blocks = pendingWoodTree.positions.map(pos => bot.blockAt(pos)).filter(block => block && block.diggable && treeSkills.isNaturalLogName(block.name))
+    if (!blocks.length) { pendingWoodTree = null; woodRetryCount = 0; return }
+    const before = policy.countWoodItems(bot.inventory.items())
+    mining = true; setState('chopping_tree', { base: pendingWoodTree.base, remainingLogs: blocks.length, collected: woodCollectedThisMission, target })
+    let failure = null
+    try { await bot.collectBlock.collect(blocks) } catch (error) { failure = String(error && error.message || error).slice(0, 180) } finally { mining = false }
+    const gained = Math.max(0, policy.countWoodItems(bot.inventory.items()) - before)
+    woodCollectedThisMission += gained
+    const remaining = pendingWoodTree.positions.filter(pos => { const block = bot.blockAt(pos); return block && treeSkills.isNaturalLogName(block.name) })
+    pendingWoodTree.positions = remaining
+    if (failure) emit('action_error', { action: 'gather_wood', base: pendingWoodTree.base, message: failure, gained, remainingLogs: remaining.length })
+    if (!remaining.length) {
+      emit('tree_chopped', { base: pendingWoodTree.base, gained, totalCollected: woodCollectedThisMission, target })
+      pendingWoodTree = null; woodRetryCount = 0
+    } else if (gained === 0) {
+      woodRetryCount++
+      if (woodRetryCount >= 2) {
+        const key = pendingWoodTree.base.x + ',' + pendingWoodTree.base.y + ',' + pendingWoodTree.base.z
+        failedWoodTrees.set(key, Date.now() + 60000)
+        if (failedWoodTrees.size > 64) failedWoodTrees.delete(failedWoodTrees.keys().next().value)
+        emitThrottled('tree_unreachable', { base: pendingWoodTree.base, remainingLogs: remaining.length })
+        pendingWoodTree = null; woodRetryCount = 0
+      }
+    } else { woodRetryCount = 0; emit('tree_chop_progress', { gained, remainingLogs: remaining.length, totalCollected: woodCollectedThisMission, target }) }
+    if (!pendingWoodTree && woodCollectedThisMission >= target) {
+      const count = woodCollectedThisMission, automatic = mission.autonomous === true
+      await restoreSuspendedMission('wood_gather_complete', { collected: count, target })
+      if (bot && bot.entity) sendChat('砍树完成，已收集 ' + count + ' 个原木。')
+      if (automatic && mission.type === 'idle' && bot && bot.entity) { lastAiDecisionAt = Date.now(); emit('ai_decision_request', { reason: 'starter_wood_collected', observation: status() }) }
+    }
+  }
+
+  async function miningStep () {
+    if (!bot || mission.type !== 'mine' || mining || eating) return
+    if (Date.now() - lastOreScan < ORE_SCAN_MS) return
+    lastOreScan = Date.now()
+
+    const names = mission.ores || policy.DEFAULT_ORES
+    const ids = names.map(name => bot.registry.blocksByName[name] && bot.registry.blocksByName[name].id)
+      .filter(Number.isInteger)
+    if (ids.length === 0) {
+      emit('unsupported_ore_targets', { ores: names })
+      setState('waiting_for_targets')
+      return
+    }
+    const emptySlots = bot.inventory.emptySlotCount()
+    if (emptySlots <= 1) {
+      await cancelMining()
+      setState('inventory_full')
+      emitThrottled('inventory_full', { emptySlots })
+      return
+    }
+    const block = bot.findBlock({ matching: ids, maxDistance: 48, count: 1 })
+    if (!block) {
+      setState('searching_ore')
+      emitThrottled('no_ore_nearby', { radius: 48 })
+      prospectForNextOre()
+      return
+    }
+    mining = true
+    setState('collecting_ore', { block: block.name, position: block.position })
+    try {
+      await bot.collectBlock.collect(block)
+      emit('ore_collected', { block: block.name, position: block.position })
+    } catch (error) {
+      emit('action_error', { action: 'mine', block: block.name, message: String(error && error.message || error).slice(0, 200) })
+    } finally {
+      mining = false
+    }
+  }
+
+  function inventoryCount (itemName) {
+    if (!bot) return 0
+    return bot.inventory.items()
+      .filter(item => item.name === itemName)
+      .reduce((total, item) => total + item.count, 0)
+  }
+
+  async function ensureScaffolding () {
+    if (!bot || !bot.entity || !['mine', 'hunt'].includes(mission.type) || mining || eating) return false
+    const initialCount = policy.countScaffoldingItems(bot.inventory.items())
+    if (initialCount >= policy.SCAFFOLDING_RESERVE_COUNT || bot.inventory.emptySlotCount() <= 1) return false
+
+    const now = Date.now()
+    if (now - lastScaffoldingGatherAt < 3500) return false
+    lastScaffoldingGatherAt = now
+
+    const sourceIds = policy.SCAFFOLDING_SOURCE_BLOCKS
+      .map(name => bot.registry.blocksByName[name] && bot.registry.blocksByName[name].id)
+      .filter(Number.isInteger)
+    if (sourceIds.length === 0) return false
+
+    const origin = bot.entity.position
+    const ownX = Math.floor(origin.x)
+    const ownY = Math.floor(origin.y)
+    const ownZ = Math.floor(origin.z)
+    const homePosition = home
+      ? new bot.entity.position.constructor(home.x, home.y, home.z)
+      : null
+    const positions = bot.findBlocks({ matching: sourceIds, maxDistance: 12, count: 64 })
+      .sort((a, b) => a.distanceTo(origin) - b.distanceTo(origin))
+
+    mining = true
+    let collected = 0
+    try {
+      for (const position of positions) {
+        if (policy.countScaffoldingItems(bot.inventory.items()) >= policy.SCAFFOLDING_RESERVE_COUNT ||
+            collected >= 2) break
+        const block = bot.blockAt(position)
+        if (!block || !policy.SCAFFOLDING_SOURCE_BLOCKS.includes(block.name) ||
+            !block.diggable || block.boundingBox !== 'block') continue
+        // Never mine the block directly supporting the bot or a nearby base.
+        if (block.position.x === ownX && block.position.y === ownY - 1 && block.position.z === ownZ) continue
+        if (homePosition && block.position.distanceTo(homePosition) < 6) continue
+        const above = bot.blockAt(block.position.offset(0, 1, 0))
+        if (above && ['sand', 'gravel'].includes(above.name)) continue
+
+        try {
+          await bot.collectBlock.collect(block)
+          collected += 1
+          emit('scaffolding_collected', {
+            block: block.name,
+            count: policy.countScaffoldingItems(bot.inventory.items())
+          })
+        } catch (error) {
+          emitThrottled('scaffolding_collection_failed', {
+            block: block.name,
+            message: String(error && error.message || error).slice(0, 180)
+          })
+        }
+      }
+    } finally {
+      mining = false
+    }
+    if (collected === 0) {
+      emitThrottled('scaffolding_source_missing', {
+        count: initialCount,
+        required: policy.SCAFFOLDING_RESERVE_COUNT
+      })
+    }
+    return collected > 0
+  }
+
+  async function huntStep () {
+    if (!bot || mission.type !== 'hunt' || mining || eating) return
+    const task = mission
+    const have = inventoryCount(task.resource)
+    if (have >= task.count) {
+      await stopCombat()
+      bot.pathfinder.setGoal(null)
+      await restoreSuspendedMission('hunt_complete', {
+        resource: task.resource,
+        count: have
+      })
+      return
+    }
+
+    const emptySlots = bot.inventory.emptySlotCount()
+    if (emptySlots <= 1) {
+      if (home) await storeInventoryAtHome()
+      else {
+        setState('inventory_full_no_home')
+        emitThrottled('inventory_full_no_home', { emptySlots, task: 'hunt', resource: task.resource })
+      }
+      return
+    }
+
+    if (bot.pvp.target && policy.isResourceHuntTarget(task.resource, bot.pvp.target.name)) return
+    if (Date.now() - lastHuntScan < ORE_SCAN_MS) return
+    lastHuntScan = Date.now()
+
+    const targetNames = policy.RESOURCE_HUNT_TARGETS[task.resource]?.entities || []
+    const target = Object.values(bot.entities || {})
+      .filter(entity =>
+        entity.type === 'mob' &&
+        targetNames.includes(String(entity.name || '').toLowerCase()) &&
+        entity.position &&
+        entity.isValid !== false
+      )
+      .map(entity => ({ entity, distance: entity.position.distanceTo(bot.entity.position) }))
+      .filter(candidate => Number.isFinite(candidate.distance) && candidate.distance <= 48)
+      .sort((a, b) => a.distance - b.distance)[0]
+
+    if (!target) {
+      setState('waiting_for_hunt_target', { resource: task.resource, have, needed: task.count })
+      emitThrottled('hunt_target_missing', { resource: task.resource, have, needed: task.count })
+      // Reuse the bounded reachable-landmark route so a hunt can search beyond
+      // the first loaded area. Pathfinder still has digging disabled.
+      prospectForNextOre()
+      return
+    }
+
+    // A mob was found while prospecting. Drop the previous landmark so it
+    // cannot be mistaken for an active path after the combat target disappears.
+    explorationGoal = null
+    await cancelMining()
+    await stopCombat()
+    bot.pathfinder.setGoal(null)
+    await bot.pvp.attack(target.entity)
+    setState('hunting_resource', {
+      resource: task.resource,
+      target: target.entity.name,
+      have,
+      needed: task.count,
+      distance: Number(target.distance.toFixed(1))
+    })
+  }
+
+  async function supervise () {
+    if (!bot || !bot.entity || state === 'disconnected' || state === 'stopped') return
+    try {
+      // Retaliation to a verified mob damage source takes priority over normal work.
+      if (await retaliateFromConfirmedAttacker()) return
+      const awaitingCombatChoice = Date.now() < combatDecisionPendingUntil || Date.now() < combatPlanUntil
+      if (!awaitingCombatChoice) {
+        const threat = nearestHostile()
+        if (threat && await defend()) return
+      }
+
+      // Survival overrides a manual PvP order when health/food becomes critical.
+      if (Number.isFinite(bot.health) && bot.health <= 8) {
+        if (autonomousStepBusy) {
+          requestUrgentReplan('critical_health')
+          return
+        }
+        if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('critical_health')
+        await cancelMining()
+        await stopCombat()
+        if (home) {
+          const { GoalNear } = require('mineflayer-pathfinder').goals
+          bot.pathfinder.setGoal(new GoalNear(home.x, home.y, home.z, 2))
+          setState('returning_home_low_health', { home })
+        } else {
+          setState('low_health_no_home')
+          emitThrottled('low_health_no_home', { health: bot.health })
+          requestUrgentReplan('critical_health_no_home')
+        }
+        return
+      }
+      if (Number.isFinite(bot.food) && bot.food <= 12) {
+        const hasFood = bot.inventory.items().some(item => policy.FOOD_ITEMS.has(item.name))
+        if (hasFood) {
+          if (autonomousStepBusy) {
+            requestUrgentReplan('food_critical')
+            return
+          }
+          if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('food_critical')
+          await eatFood()
+        } else {
+          setState('needs_food')
+          requestUrgentReplan('food_critical_no_food_in_inventory')
+        }
+        return
+      }
+      if (['mine', 'hunt', 'gather_wood'].includes(mission.type) && bot.inventory.emptySlotCount() <= 1) {
+        if (home) {
+          await storeInventoryAtHome()
+        } else {
+          setState('inventory_full_no_home')
+          emitThrottled('inventory_full_no_home', { emptySlots: bot.inventory.emptySlotCount() })
+        }
+        return
+      }
+
+      if (Date.now() < combatDecisionPendingUntil) {
+        setState('combat_decision_pending', { target: lastKnockback ? lastKnockback.attacker : null })
+        return
+      }
+
+      // A player can only be pursued after an explicit SYN-side approval and command.
+      if (manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)) {
+        const entry = Object.entries(bot.players).find(([name]) => name.toLowerCase() === manualPvpTarget.toLowerCase())
+        const player = entry && entry[1]
+        if (player && player.entity) {
+          if (bot.pvp.target !== player.entity) {
+            await cancelMining()
+            await bot.pvp.attack(player.entity)
+          }
+          setState('pvp_engaged', { target: entry[0] })
+          return
+        }
+        if (bot.pvp.target && bot.pvp.target.type === 'player') await stopCombat()
+        emitThrottled('pvp_target_not_visible', { player: manualPvpTarget })
+      } else if (bot.pvp.target && bot.pvp.target.type !== 'player') {
+        await stopCombat()
+      }
+
+      if (mission.type === 'follow') return await followStep()
+      if (mission.type === 'return_home') return
+      if (autonomousStepBusy) return
+      if (autonomousSteps.length > 0 && !autonomousPaused) {
+        await runAutonomousStep()
+        return
+      }
+      if (mission.type === 'idle') {
+        const now = Date.now()
+        if (!autonomousPaused && now - lastAiDecisionAt >= AI_DECISION_INTERVAL_MS) {
+          lastAiDecisionAt = now
+          emit('ai_decision_request', { reason: 'periodic_world_review', observation: status() })
+        }
+        return
+      }
+      if (['mine', 'hunt'].includes(mission.type) && await ensureScaffolding()) return
+      if (mission.type === 'mine') return await miningStep()
+      if (mission.type === 'hunt') return await huntStep()
+      if (mission.type === 'gather_wood') return await gatherWoodStep()
+      if (mission.type === 'survive') setState('survival')
+    } catch (error) {
+      emit('supervisor_error', { message: String(error && error.message || error).slice(0, 240) })
+    }
+  }
+
+  async function disconnect (reason = 'SYN user stopped the bot') {
+    stopLoop()
+    autonomousPaused = true
+    autonomousSteps = []
+    autonomousGoal = ''
+    pendingAutonomousPlan = null
+    interruptAutonomousAction()
+    mission = { type: 'idle' }
+    resumeMission = null
+    pendingRetaliation = null
+    knockbackAssessment = null
+    combatDecisionPendingUntil = 0
+    combatPlanUntil = 0
+    manualPvpTarget = ''
+    await cancelMining()
+    await stopCombat()
+    if (bot) {
+      const current = bot
+      bot = null
+      try { current.quit(String(reason).slice(0, 120)) } catch (_) {}
+    }
+    state = 'stopped'
+    emit('state', { state, mission: 'idle' })
+  }
+
+  function validatePlannerResponse (raw) {
+    return require('./planner').parsePlannerResponse(raw)
+  }
+
+  async function applyPlannerResponse (raw) {
+    let plan = validatePlannerResponse(raw)
+    if (plan.action === 'plan') {
+      const nextPlan = { goal: plan.goal, steps: plan.steps }
+      if (autonomousStepBusy) {
+        // Keep proximity auto-defence from overriding the model's combat choice
+        // while the interrupted action is still unwinding and the new plan waits.
+        combatDecisionPendingUntil = Date.now() + COMBAT_PLAN_WINDOW_MS + 10000
+        pendingAutonomousPlan = nextPlan
+        autonomousPaused = true
+        autonomousSteps = []
+        interruptAutonomousAction()
+      } else {
+        if (mission.type !== 'idle') await setMission({ type: 'idle' })
+        installAutonomousPlan(nextPlan)
+      }
+    } else if (plan.action === 'mission' && !policy.canAcceptPlayerMission(mission, plan.mission)) {
+      emit('mission_declined', {
+        currentMission: mission.type,
+        requestedMission: plan.mission.type
+      })
+      plan = { action: 'reply', reply: '我正忙着，等完成再说。' }
+    } else if (plan.action === 'mission') {
+      autonomousSteps = []
+      autonomousGoal = ''
+      autonomousPaused = true
+      pendingAutonomousPlan = null
+      interruptAutonomousAction()
+      await setMission(plan.mission)
+    } else if (plan.action === 'stop') {
+      combatDecisionPendingUntil = 0
+      combatPlanUntil = 0
+      autonomousPaused = true
+      autonomousSteps = []
+      autonomousGoal = ''
+      pendingAutonomousPlan = null
+      interruptAutonomousAction()
+      if (bot && bot.entity) {
+        await cancelMining()
+        await stopCombat()
+        bot.pathfinder.setGoal(null)
+        await setMission(defaultAutonomousMission())
+      } else {
+        mission = { type: 'idle' }
+        resumeMission = null
+      }
+      setState('idle', { autonomousPaused: true, force: true })
+    } else if (plan.action === 'reply' || plan.action === 'clarify') {
+      lastAiDecisionAt = Date.now()
+    }
+    const replyDelivered = Boolean(plan.reply && bot && bot.entity && sendChat(plan.reply))
+    emit('planner_applied', {
+      action: plan.action,
+      mission: plan.mission || null,
+      goal: plan.goal || null,
+      steps: plan.steps ? plan.steps.length : 0,
+      replyDelivered
+    })
+    return { ...plan, replyDelivered }
+  }
+
+  function sendChat (message) {
+    const current = requireBot()
+    const text = String(message || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 240)
+    if (!text || text.startsWith('/')) throw new Error('Empty messages and server commands are not allowed.')
+    current.chat(text)
+    return true
+  }
+
+  function status () {
+    const current = bot
+    const pos = current && current.entity && current.entity.position
+    return {
+      state,
+      mission: { ...mission },
+      username: current ? current.username : '',
+      version: current ? current.version : policy.TARGET_VERSION,
+      health: current && Number.isFinite(current.health) ? current.health : null,
+      food: current && Number.isFinite(current.food) ? current.food : null,
+      physics: current ? {
+        enabled: current.physicsEnabled !== false,
+        velocity: current.entity && current.entity.velocity
+          ? { x: Number(current.entity.velocity.x.toFixed(3)), y: Number(current.entity.velocity.y.toFixed(3)), z: Number(current.entity.velocity.z.toFixed(3)) }
+          : null,
+        onGround: Boolean(current.entity && current.entity.onGround),
+        inWater: Boolean(current.entity && current.entity.isInWater),
+        inLava: Boolean(current.entity && current.entity.isInLava)
+      } : null,
+      lastKnockback,
+      world: current ? {
+        timeOfDay: current.time && Number.isFinite(current.time.timeOfDay) ? current.time.timeOfDay : null,
+        day: current.time && Number.isFinite(current.time.day) ? current.time.day : null,
+        isDay: current.time && typeof current.time.isDay === 'boolean' ? current.time.isDay : null,
+        rain: Number(current.rainState || 0) > 0,
+        thunder: Number(current.thunderState || 0) > 0,
+        groundBlock: pos ? ((current.blockAt(pos.offset(0, -1, 0)) || {}).name || null) : null
+      } : null,
+      position: pos ? { x: Number(pos.x.toFixed(1)), y: Number(pos.y.toFixed(1)), z: Number(pos.z.toFixed(1)) } : null,
+      pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
+      home: home ? { ...home } : null,
+      autonomous: {
+        goal: autonomousGoal || null,
+        paused: autonomousPaused,
+        stepBusy: autonomousStepBusy,
+        remainingSteps: autonomousSteps.length,
+        nextTool: autonomousSteps.length ? autonomousSteps[0].tool : null
+      },
+      heldItem: current && current.heldItem ? current.heldItem.name : null,
+      equipment: current && current.entity && Array.isArray(current.entity.equipment)
+        ? current.entity.equipment.map(item => item ? item.name : null)
+        : [],
+      inventory: current ? { emptySlots: current.inventory.emptySlotCount(), items: current.inventory.items().map(item => ({ name: item.name, count: item.count })).slice(0, 36), storableItems: current.inventory.items().filter(item => policy.isStorableItem(item.name)).length } : null,
+      nearbyEntities: current ? Object.values(current.entities || {}).filter(entity => entity && entity.position && entity !== current.entity).map(entity => ({ name: String(entity.name || entity.username || entity.type || 'unknown'), type: String(entity.type || 'unknown'), distance: Number(entity.position.distanceTo(current.entity.position).toFixed(1)), position: { x: Math.floor(entity.position.x), y: Math.floor(entity.position.y), z: Math.floor(entity.position.z) } })).filter(entity => entity.distance <= 32).sort((a, b) => a.distance - b.distance).slice(0, 16) : [],
+      wood: current && current.entity ? { logsInInventory: policy.countWoodItems(current.inventory.items()), missionCollected: woodCollectedThisMission, missionTarget: mission.type === 'gather_wood' ? mission.count : null, nearbyNaturalTree: (() => { const found = pendingWoodTree || treeSkills.findNearestNaturalTree(current, 48, failedWoodTrees); return found ? { base: found.base, logs: found.positions.length, species: found.species || null } : null })() } : null,
+      visibleOres: current ? (() => { const ids = policy.DEFAULT_ORES.map(name => current.registry.blocksByName[name] && current.registry.blocksByName[name].id).filter(Number.isInteger); return ids.length ? current.findBlocks({ matching: ids, maxDistance: 32, count: 16 }).map(position => { const block = current.blockAt(position); return block ? { name: block.name, x: position.x, y: position.y, z: position.z, distance: Number(position.distanceTo(current.entity.position).toFixed(1)) } : null }).filter(Boolean) : [] })() : [],
+      nearbyBlocks: current ? (() => {
+        const excluded = new Set(['air', 'cave_air', 'void_air', 'structure_void'])
+        const ids = Object.entries(current.registry.blocksByName || {})
+          .filter(([name, block]) => !excluded.has(name) && Number.isInteger(block.id))
+          .map(([, block]) => block.id)
+        const positions = current.findBlocks({ matching: ids, maxDistance: 16, count: 48 }) || []
+        const grouped = new Map()
+        for (const position of positions) {
+          const block = current.blockAt(position)
+          if (!block || excluded.has(block.name)) continue
+          const entry = grouped.get(block.name) || {
+            name: block.name,
+            count: 0,
+            nearest: { x: Math.floor(position.x), y: Math.floor(position.y), z: Math.floor(position.z) },
+            distance: Number(position.distanceTo(current.entity.position).toFixed(1))
+          }
+          entry.count++
+          grouped.set(block.name, entry)
+        }
+        return [...grouped.values()].sort((a, b) => a.distance - b.distance).slice(0, 24)
+      })() : [],
+      scaffolding: current ? { available: policy.countScaffoldingItems(current.inventory.items()), reserve: policy.SCAFFOLDING_RESERVE_COUNT } : null,
+      exploration: explorationGoal ? {
+        target: {
+          x: explorationGoal.position.x,
+          y: explorationGoal.position.y,
+          z: explorationGoal.position.z
+        },
+        attempts: explorationIndex
+      } : { target: null, attempts: explorationIndex }
+    }
+  }
+
+  return { applyPlannerResponse, attackPlayer, connect, disconnect, sendChat, setDisplayName, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
+}
+
+module.exports = { createMinecraftBotEngine }

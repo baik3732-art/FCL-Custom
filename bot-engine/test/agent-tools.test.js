@@ -1,0 +1,210 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { executeAgentStep } = require('../src/agent-tools')
+
+test('attack tool never targets a player entity even when its name matches the plan', async () => {
+  const bot = {
+    entity: { position: { distanceTo: () => 2 } },
+    entities: {
+      1: {
+        id: 1,
+        type: 'player',
+        name: 'Alex_01',
+        position: { distanceTo: () => 2 },
+        isValid: true
+      }
+    },
+    pvp: {
+      attack: async () => { throw new Error('must never attack a player') }
+    }
+  }
+
+  await assert.rejects(
+    executeAgentStep(bot, { tool: 'attack', target: 'alex_01' }),
+    /No matching mob is currently visible/
+  )
+})
+
+test('attack tool only accepts visible mobs', async () => {
+  let attacked = null
+  const mob = {
+    id: 2,
+    type: 'mob',
+    name: 'skeleton',
+    position: { distanceTo: () => 3 },
+    isValid: true
+  }
+  const bot = {
+    entity: { position: { distanceTo: () => 0 } },
+    entities: { 2: mob },
+    pvp: { attack: async entity => { attacked = entity } }
+  }
+
+  const result = await executeAgentStep(bot, { tool: 'attack', target: 'skeleton' })
+  assert.equal(attacked, mob)
+  assert.equal(result.target, 'skeleton')
+})
+
+
+test('eat tool accepts a model-selected modded food without a vanilla food whitelist', async () => {
+  const selected = { name: 'farmersdelight:vegetable_soup', type: 701, count: 1 }
+  let equipped = null
+  let consumed = false
+  const bot = {
+    entity: { position: { distanceTo: () => 0 } },
+    inventory: { items: () => [selected] },
+    equip: async item => { equipped = item },
+    consume: async () => { consumed = true; bot.food = 20 },
+    deactivateItem: () => {},
+    food: 8
+  }
+
+  const result = await executeAgentStep(bot, {
+    tool: 'eat',
+    item: 'farmersdelight:vegetable_soup'
+  })
+
+  assert.equal(equipped, selected)
+  assert.equal(consumed, true)
+  assert.equal(result.item, 'farmersdelight:vegetable_soup')
+  assert.equal(result.food, 20)
+})
+
+
+test('use tool equips and activates an AI-selected inventory item, then releases it', async () => {
+  const selected = { name: 'minecraft:ender_pearl', type: 368, count: 2 }
+  let equipped = null
+  let activated = false
+  let deactivated = false
+  const bot = {
+    entity: { position: { distanceTo: () => 0 } },
+    inventory: { items: () => [selected] },
+    equip: async item => { equipped = item },
+    activateItem: () => { activated = true },
+    deactivateItem: () => { deactivated = true }
+  }
+
+  const result = await executeAgentStep(bot, {
+    tool: 'use',
+    item: 'minecraft:ender_pearl',
+    durationMs: 100
+  })
+
+  assert.equal(equipped, selected)
+  assert.equal(activated, true)
+  assert.equal(deactivated, true)
+  assert.equal(result.item, 'minecraft:ender_pearl')
+})
+
+
+test('use action releases the active item when its session is cancelled', async () => {
+  const controller = new AbortController()
+  let activated = false
+  let deactivated = false
+  const item = { name: 'minecraft:bow', type: 261, count: 1 }
+  const bot = {
+    entity: { position: { distanceTo: () => 0 } },
+    inventory: { items: () => [item] },
+    equip: async () => {},
+    activateItem: () => { activated = true },
+    deactivateItem: () => { deactivated = true }
+  }
+
+  const action = executeAgentStep(bot, {
+    tool: 'use',
+    item: 'minecraft:bow',
+    durationMs: 5000
+  }, { signal: controller.signal })
+  setTimeout(() => controller.abort(), 25)
+
+  await assert.rejects(action, /Action cancelled/)
+  assert.equal(activated, true)
+  assert.equal(deactivated, true)
+})
+
+test('move action clears the active pathfinder goal when cancelled', async () => {
+  const controller = new AbortController()
+  let goalCleared = false
+  let controlsCleared = false
+  let canDigWhenGoalIssued = null
+  let activeGoal = null
+  const movements = { canDig: false }
+  const bot = {
+    entity: { position: { x: 0, y: 64, z: 0 } },
+    pathfinder: {
+      goal: null,
+      setGoal: goal => {
+        if (goal == null) {
+          goalCleared = true
+          activeGoal = null
+          bot.pathfinder.goal = null
+        } else {
+          canDigWhenGoalIssued = movements.canDig
+          activeGoal = goal
+          bot.pathfinder.goal = goal
+        }
+      },
+      isMoving: () => Boolean(activeGoal)
+    },
+    clearControlStates: () => { controlsCleared = true }
+  }
+  const action = executeAgentStep(bot, {
+    tool: 'move', x: 240, y: 64, z: -80, allowDigging: true
+  }, { signal: controller.signal, movements })
+  setTimeout(() => controller.abort(), 25)
+  await assert.rejects(action, /Action cancelled/)
+  assert.equal(goalCleared, true)
+  assert.equal(controlsCleared, true)
+  assert.equal(canDigWhenGoalIssued, true)
+  assert.equal(movements.canDig, false)
+})
+
+
+test('the collectblock auto-tool dependency is installed and exposes a Mineflayer plugin', () => {
+  const packageInfo = require('../package.json')
+  assert.equal(packageInfo.dependencies['mineflayer-tool'], '1.2.0')
+  const toolPlugin = require('mineflayer-tool').plugin
+  assert.equal(typeof toolPlugin, 'function')
+})
+
+
+
+test('collect skips an unreachable first block and continues to the next target', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+    equals (other) { return this.x === other.x && this.y === other.y && this.z === other.z }
+  }
+  const first = { name: 'oak_log', diggable: true, position: new Position(4, 64, 0) }
+  const second = { name: 'oak_log', diggable: true, position: new Position(6, 64, 0) }
+  const inventory = []
+  const attempts = []
+  const blocks = new Map([['4,64,0', first], ['6,64,0', second]])
+  const bot = {
+    entity: { position: new Position(0, 64, 0) },
+    registry: { blocksByName: { oak_log: { id: 17 } } },
+    findBlocks: () => [first.position, second.position],
+    blockAt: position => blocks.get(position.x + ',' + position.y + ',' + position.z) || null,
+    inventory: { items: () => inventory },
+    collectBlock: {
+      collect: async targets => {
+        const target = targets[0]
+        attempts.push(target.position.x)
+        if (target.position.x === 4) throw new Error('No path to the first log')
+        inventory.push({ name: 'oak_log', count: 1 })
+        blocks.delete('6,64,0')
+      },
+      cancelTask: async () => {}
+    },
+    pathfinder: { setGoal: () => {} }
+  }
+  const result = await executeAgentStep(bot, {
+    tool: 'collect', blocks: ['oak_log'], count: 1, radius: 16, allowDigging: false
+  }, { movements: { canDig: false } })
+  assert.deepEqual(attempts, [4, 6])
+  assert.equal(result.collectedBlocks, 1)
+  assert.equal(result.skippedUnreachable, 1)
+  assert.equal(result.inventoryDelta, 1)
+})

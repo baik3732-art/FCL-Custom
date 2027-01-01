@@ -2,6 +2,10 @@ name: Check Codes
 
 on:
   push:
+    # Feature branches are checked by pull_request; only direct main pushes
+    # need a separate push-triggered run.
+    branches:
+      - main
     paths:
       - '**.java'
       - '**.kt'
@@ -27,7 +31,7 @@ jobs:
         with:
           cache-cleanup: never
       - name: Check Codes
-        run: ./gradlew checkstyle --no-daemon --no-parallel -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=768m" --stacktrace
+        run: ./gradlew checkstyle --no-daemon --no-parallel -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=768m" --stacktrace
       # Keep the complete suite visible, but do not let the two documented legacy
       # ControlConverter golden-fixture failures mask the focused regression gate.
       - name: Run full FCL JVM suite (known baseline failures are non-blocking)
@@ -58,6 +62,7 @@ jobs:
             --tests com.tungsten.fcl.activity.SynModArchiveManagerTest \
             --tests com.tungsten.fcl.activity.SynAgentLoopGuardTest \
             --tests com.tungsten.fcl.activity.SynModTogglePolicyTest \
+            --tests com.tungsten.fcl.activity.SynMinecraftBotPolicyTest \
             --no-daemon --stacktrace
       - if: failure() && github.event_name == 'pull_request'
         name: Setup reviewdog

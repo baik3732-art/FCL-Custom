@@ -1,3 +1,326 @@
+## [1.3.12.14] - 2027-01-01
+
+### 中文
+- 修复 AI 频率保护导致自主机器人长期无计划的问题：自主规划请求达到冷却或滚动额度时会进入等待队列，窗口恢复后自动重试，不再直接丢弃决策。
+- 将自主规划与普通 AI 聊天拆分额度：自主规划每小时最多 120 次、最短间隔 2 秒；普通 AI 聊天每小时最多 24 次、最短间隔 5 秒，聊天请求不再消耗机器人的自主决策额度。
+- 为滚动时间窗口增加精确重试等待时间计算，并补充冷却、额度恢复回归测试。
+- 升级至 1.3.12.14 / versionCode 13134。
+
+### English
+- Fix autonomous bot stalls caused by the AI request guard: planner requests are queued and retried when the cooldown or rolling-window budget becomes available instead of being discarded.
+- Separate autonomous planning from ordinary AI chat: planning allows up to 120 requests per hour with a 2-second minimum interval; chat remains limited to 24 per hour with a 5-second interval, and chat no longer consumes the bot's planning allowance.
+- Add exact retry-delay calculation for rolling request windows and regression tests for cooldown and quota recovery.
+- Bump to 1.3.12.14 / versionCode 13134.
+
+---
+
+## [1.3.12.13] - 2027-01-01
+
+### 中文
+- 移植成熟 Mineflayer 导航恢复机制：长途移动按距离扩展总期限，以持续无进展作为卡住判据；检测到停滞后先重新寻路，仍无进展才报告失败。
+- 增加本地停滞监视器：不与 Pathfinder 抢夺前进控制；短暂尝试跳跃恢复，随后重新下发当前路径目标，并保留动态目标属性。
+- 采集改为逐个方块执行，每个目标单独设定 30 秒期限；不可达方块会被跳过并短期记忆，不再拖死整批砍树/采集任务。
+- 当前区域没有目标时，按有限的外围路线移动并重新检查已加载区块；模型仍决定采集目标，未加入强制开局路线。
+- 引入 Mindcraft 的 MIT Pathfinder 2.4.5 恢复补丁，并在 CI/打包阶段自动校验和应用；保留上游 MIT 许可文件。
+- 增加导航与采集回归测试；升级至 1.3.12.13 / versionCode 13133。真实 Android 设备和 Java 26.1 服务器验证仍待完成。
+
+### English
+- Adapt distance-scaled navigation deadlines and no-progress recovery from mature Mineflayer agent code.
+- Add a local stuck monitor that never fights Pathfinder for forward controls: it tries a short jump pulse, then reissues the current goal while preserving dynamic-goal behavior.
+- Collect blocks one at a time with a 30-second per-target deadline. Unreachable blocks are skipped and remembered temporarily so one bad tree log cannot stall the whole gathering batch.
+- When the selected resource is absent from loaded chunks, perform a bounded outward search and refresh the world query; this does not add a mandatory opening route.
+- Apply Mindcraft's MIT Pathfinder 2.4.5 recovery patch during CI packaging and preserve upstream license notices.
+- Add navigation and collection regression tests; bump to 1.3.12.13 / versionCode 13133. Real Android-device and Java 26.1 server validation remains pending.
+
+---
+
+## [1.3.12.12] - 2027-01-01
+
+### 中文
+- 修复 AI 机器人“能聊天但不能执行”的计划链路：区分模型文本、Responses function_call 与 Chat Completions tool_calls，无法执行的远程工具调用会明确报错，不再被误当成空回复。
+- 兼容中转 API 常见返回形式：Responses output_text/message content，以及 Chat Completions 的字符串或文本块数组。
+- 增强计划解析，兼容 Markdown JSON 围栏和少量前后说明文字；仍必须通过本地严格 schema 校验，未知工具、命令和不安全字段不会执行。
+- 新增独立计划预校验；格式错误时将具体错误反馈给模型并自动纠正一次，随后才提交本地 Mineflayer 执行器。
+- 增加通道不兼容、计划校验失败和提交执行失败的明确提示；升级至 1.3.12.12 / versionCode 13132。
+
+### English
+- Fix the model-to-executor path for cases where chat works but gameplay actions do not: distinguish text output from Responses function_call and Chat Completions tool_calls, and report unsupported remote calls explicitly instead of treating them as empty replies.
+- Support common gateway response shapes, including Responses output_text/message content and Chat Completions string or text-block-array content.
+- Make plan parsing tolerant of fenced JSON and limited surrounding prose while retaining strict local schema validation; unknown tools, commands and unsafe fields remain non-executable.
+- Add a separate plan-validation IPC step. When a plan is malformed, send the concrete validation error back to the model for one correction attempt before submitting it to the local Mineflayer executor.
+- Add clear diagnostics for channel incompatibility, validation failure and executor submission failure; bump to 1.3.12.12 / versionCode 13132.
+
+### 中文
+- 修复 AI 采集计划的半径参数容错：将异常半径限制到 4–96，缺失或无效值回退为 48，避免单个参数使整份计划失效。
+- 增强初期武器与战斗决策知识；自动防御和模型攻击前会优先装备背包中等级最高的近战武器。
+- 将普通蜘蛛纳入敌对生物识别。
+- 修复受击后立即重新寻路可能掩盖击退的问题：受击事件当下暂停主动追击，保留 Mineflayer 正常物理模拟，采样真实速度与位移后交给 AI 判断反击、撤退或重新站位。
+- 增加击退观测数据、决策窗口、冷却后的一次紧急 AI 请求重试，以及死亡/重生/断线状态清理。
+- 新增击退位移和速度摘要回归测试；升级至 1.3.12.11 / versionCode 13131。
+
+### English
+- Normalize invalid AI collection radii to the safe 4–96 range, defaulting missing or invalid values to 48 so one bad parameter cannot invalidate an entire plan.
+- Improve early weapon progression and combat guidance; automatic defense and model-authored attacks equip the strongest available melee weapon first.
+- Recognize ordinary spiders as hostile mobs.
+- Prevent immediate pathfinding after a confirmed hit from masking knockback: stop active pursuit at the damage event, preserve Mineflayer's normal physics, measure actual velocity/displacement, then ask the model to choose counterattack, retreat or repositioning.
+- Add knockback telemetry, a tactical decision window, one urgent AI retry after cooldown, and lifecycle cleanup on death/respawn/disconnect.
+- Add regression tests for knockback displacement and velocity summaries; bump to 1.3.12.11 / versionCode 13131.
+
+---
+
+## [1.3.12.10] - 2026-12-31
+
+### 中文
+- 将 Mineflayer 机器人改为 AI 自主规划优先：加入/重生后立即根据真实世界状态向模型请求自主目标，不再由固定代码自动砍树或规定先挖矿。
+- 新增模型编排的多步行动计划；AI 决定当前目标、动作选择与执行顺序，动作完成或失败后将实际结果反馈给 AI 继续规划。
+- 新增通用游戏动作执行接口，支持方块采集、配方制作、模型选择燃料熔炼、装备、任意物品使用、移动、放置、交互、生物战斗、箱子存取、掉落物拾取、钓鱼和模型选择食物进食。
+- 接入 mineflayer-tool 自动选择方块所需工具，修复 collectblock 的必需依赖缺失；AI 可按具体 move/collect 动作决定是否挖开路径；熔炼动作覆盖熔炉、高炉和烟熏炉。
+- 扩展世界观察数据，向模型提供背包、装备、附近方块、生物、矿物、位置、生命和饥饿等状态。
+- 增加动作取消、单步超时、动作失败重规划和进度通知；这些保护用于避免卡死，不规定 AI 的生存发展路线。
+- 扩展自主计划解析与回归测试；升级至 1.3.12.10 / versionCode 13130。
+
+### English
+- Make model-led autonomy the default for the Mineflayer bot. Request an AI-authored goal on spawn/respawn instead of hard-coded starter harvesting or mining.
+- Add multi-step autonomous plans. The model chooses objectives, actions and their order; actual action results and failures are fed back for continued planning.
+- Add general game action tools for block and dropped-item collection, crafting, model-selected smelting fuel and food, equipment, generic item use, navigation, placement, interaction, mob combat, storage deposit/retrieval, fishing, looking and waiting.
+- Expand live world observations with inventory, equipment, nearby blocks/entities, ores, position, health and hunger.
+- Add action cancellation, per-action timeouts, failure-driven replanning and progress notifications. These protections prevent stuck operations; they do not prescribe a fixed progression route.
+- Expand autonomous plan validation and regression tests; bump to 1.3.12.10 / versionCode 13130.
+
+---
+
+## [1.3.12.9] - 2026-12-31
+
+### 中文
+- 修复自然语言砍树指令识别不完整：支持“我叫你去砍树”“我让你现在砍树”“你应该去砍树”“把附近的树砍掉”等常见表达。
+- 明确区分祈使任务与“你会砍树吗 / 我不会砍树”等疑问或否定语句，避免把普通聊天误判为动作。
+- 对明确砍树/收集原木指令优先走本地 gather_wood 执行器，不再依赖模型自行猜测动作类型。
+- 补充自然语言回归测试，并升级至 1.3.12.9 / versionCode 13129。
+
+### English
+- Expand local natural-language parsing for tree-chopping requests, including indirect imperatives and common Chinese phrasing.
+- Keep questions and negative statements from being misclassified as executable tasks.
+- Route clear wood-gathering commands directly to the local gather_wood executor instead of relying on the model to infer the action.
+- Add regression tests and bump to 1.3.12.9 / versionCode 13129.
+
+---
+
+## [1.3.12.8] - 2026-12-31
+
+### 中文
+- 为 Mineflayer 引擎补齐天然树识别与原木采集任务：检查树叶树冠、树干与土壤支撑，排除去皮装饰木和疑似大型木墙。
+- 复用 mineflayer-collectblock 完成寻路、工具选择、破坏树干方块与掉落物拾取；通过背包原木实际增量验证结果，无法抵达的树会临时加入避让列表。
+- 在游戏聊天中识别“砍树 / 去砍树 / 收集原木”等明确指令，本地直接启动任务，不额外消耗一次模型请求。
+- 新加入世界时，如果背包原木少于 8 个且附近存在确认的天然树，自动开始有限的木材收集阶段；完成后再请求 AI 决定下一阶段。
+- 扩展 AI 规划 schema、提示词、Android 任务校验及单元测试。
+- 升级至 1.3.12.8 / versionCode 13128。
+
+### English
+- Add natural-tree detection and bounded log collection to the Mineflayer engine, checking canopy, trunk and soil support while excluding stripped decorative logs and suspicious large log clusters.
+- Reuse mineflayer-collectblock for navigation, tool selection, digging and drop pickup; verify the actual inventory increase and temporarily avoid repeatedly unreachable trees.
+- Route explicit in-game commands such as “砍树” and “collect wood” to a local task without an LLM request.
+- On a fresh spawn, collect a bounded amount of starter wood when fewer than eight logs are held and a nearby natural tree is confirmed; request the AI's next-stage decision after the wood task completes.
+- Extend the planner schema, prompt, Android task validation and unit tests.
+- Bump to 1.3.12.8 / versionCode 13128.
+
+---
+
+## [1.3.12.7] - 2026-12-31
+
+### 中文
+- 修复 Android 端 Mineflayer 自主引擎解压失败：实测运行时压缩包展开约 648 MiB，原 256 MiB 上限过低。
+- 将解压安全上限调整为 768 MiB，并在解压前检查 ZIP 声明的展开体积及设备可用空间，额外预留 64 MiB。
+- 保留 SHA-256 校验、ZIP 路径越界防护及解压过程中的实时体积上限检查。
+- 版本升级至 1.3.12.7 / versionCode 13127。
+
+### English
+- Fix Android Mineflayer runtime extraction: the pinned runtime expands to about 648 MiB, exceeding the previous 256 MiB limit.
+- Raise the extraction safety cap to 768 MiB and preflight the ZIP expanded size and available device storage, reserving an additional 64 MiB.
+- Preserve SHA-256 verification, ZIP path traversal protection and the streaming extraction size guard.
+- Bump to 1.3.12.7 / versionCode 13127.
+
+---
+
+## [1.3.12.6] - 2026-12-31
+
+### 中文
+- 恢复 Mineflayer Pathfinder 的安全垫脚方块放置能力，允许在寻路需要时搭建一格高的临时支柱、台阶及受支持的跨越路径；继续禁止寻路挖掘地形。
+- 将可用于垫脚的材料限制为泥土、圆石、深板岩圆石、石头及常见石材、下界岩等普通方块；AI 不能把珍贵方块加入垫脚白名单。
+- 机器人在采矿/狩猎任务中会有限地补充常见垫脚材料，回基地存储时在所有垫脚材料类型之间合计保留 8 个方块。
+- 增加垫脚材料配置、库存统计及保留策略测试。
+- 明确本版本只补齐移动所需的基础放置能力，不代表已具备蓝图施工、树场或红石建筑功能。
+- 版本升级至 1.3.12.6 / versionCode 13126。
+
+### English
+- Re-enable safe Mineflayer Pathfinder scaffold placement for one-block towers, steps and supported gap-crossing routes while keeping route digging disabled.
+- Restrict scaffold materials to common expendable blocks; valuable construction blocks are not eligible.
+- Replenish a bounded amount of common scaffold material during mining/hunting and preserve a combined total of eight blocks across scaffold material types during base storage.
+- Add tests for scaffold configuration, inventory counting and reserve policy.
+- Clarify that this is movement scaffolding, not a general blueprint, tree-farm or redstone builder.
+- Bump to 1.3.12.6 / versionCode 13126.
+
+---
+
+## [1.3.12.4] - 2026-12-31
+
+### 中文
+- 修复 Netty QUIC 多平台依赖携带同名 Webbit 许可证文件导致的 APK 资源合并冲突；保留一份许可证副本。
+- 保留 1.3.12.3 的 Cloudburst Math 依赖修复和 1.3.12.2 的机器人功能。
+- 版本升级至 1.3.12.4 / versionCode 13124。
+
+### English
+- Fix the APK resource merge conflict caused by identical Webbit license paths in Netty QUIC platform artifacts; keep one license copy.
+- Retain the Cloudburst Math dependency fix from 1.3.12.3 and the bot features from 1.3.12.2.
+- Bump to 1.3.12.4 / versionCode 13124.
+
+---
+
+## [1.3.12.3] - 2026-12-31
+
+### 中文
+- 修复 APK 打包时 MCProtocolLib 同时引入 Cloudburst Math api 与 immutable 导致的重复类冲突；保留默认 immutable 实现，仅排除重复 api 变体。
+- 继续包含 1.3.12.2 的机器人改进：中立生物受击自卫、受限资源狩猎、任务恢复及后台服务恢复。
+- 版本升级至 1.3.12.3 / versionCode 13123。
+
+### English
+- Fix the duplicate-class APK packaging conflict caused by MCProtocolLib bringing both Cloudburst Math api and immutable artifacts; keep the default immutable implementation and exclude the duplicate api variant.
+- Retain the bot improvements from 1.3.12.2: verified retaliation against conditional-neutral mobs, bounded resource hunting, mission restoration and background service recovery.
+- Bump to 1.3.12.3 / versionCode 13123.
+
+---
+
+## [1.3.12.2] - 2026-12-31
+
+### 中文
+- 接入 Mineflayer 4.39.1 的 entityHurt 伤害来源事件；末影人、猪灵、僵尸猪灵、蜜蜂、狼和铁傀儡只有在被识别为实际伤害来源时才触发自卫反击，不会仅因靠近机器人而被攻击。
+- 自卫时排除玩家目标，不会因玩家攻击机器人而自动开启 PvP；低血量和苦力怕仍优先撤退。
+- 新增受限资源狩猎任务：末影珍珠、烈焰棒、骨头、线和腐肉；仅攻击对应生物，达到库存数量后停止并恢复先前任务。
+- 将资源狩猎接入 Android 任务校验、AI 规划 schema、状态通知和单元测试。
+- 版本升级至 1.3.12.2 / versionCode 13122。
+
+### English
+- Use Mineflayer 4.39.1 damage-source events for retaliation. Endermen, piglins, zombified piglins, bees, wolves and iron golems are retaliated against only when identified as the actual damage source, never merely because they are nearby.
+- Never auto-retaliate against players. Low health and creepers remain retreat cases.
+- Add bounded resource hunts for ender pearls, blaze rods, bones, string and rotten flesh. Only mapped mobs are targeted; the hunt stops at the requested inventory quota and restores the suspended mission.
+- Wire hunting into Android mission validation, planner schema, status notifications and tests.
+- Bump to 1.3.12.2 / versionCode 13122.
+
+---
+
+## Unreleased — direct bot name addressing
+- Players can start a conversation by directly calling the bot's displayed name or account name, including after chat punctuation; the @ prefix is no longer required.
+- A name-only call receives a short natural-response prompt; unaddressed public chat still does not trigger model requests.
+- Retained !syn ask and backward compatibility for existing @name messages.
+
+## Unreleased — autonomous mining storage cycle
+- Added automatic return-to-base and conservative storage in nearby chests/barrels when a mine mission fills the inventory.
+- Only whitelisted mining materials are deposited; food, gear, weapons, tools and unknown items are preserved.
+- Missing or full storage pauses safely instead of dropping items; ore scouting resumes after successful storage.
+- Added item-whitelist unit tests.
+
+## Unreleased — autonomous ore prospecting
+- Added a bounded local prospecting route for mine missions when no ore is loaded within the nearby scan radius.
+- Navigation uses reachable paths only; terrain digging remains disabled and blocked destinations time out without forcing a tunnel.
+- Added route boundary and uniqueness tests.
+
+## Unreleased — Work Mode bot task tools
+- Added Work Mode tools for starting typed autonomous missions, saving the bot's base position and attacking only explicitly pre-approved player usernames.
+- Kept PvP allowlist management in the native user dialog; the model cannot add attack targets to its own allowlist.
+
+## Unreleased — autonomous bot nickname integration
+- Added a local engine operation to update the player-facing nickname after a server player proposes a valid name.
+- Routed the display-name update through the authenticated local IPC bridge.
+
+## Unreleased — AI planner and Minecraft runtime bridge
+- Routed Mineflayer state and player-chat events through the Android foreground service.
+- Added compact low-frequency AI planning requests using the locally stored API key and selected model; validated plans are returned to the local engine.
+- Added state mapping, nickname handling and automatic reconnect requests for the autonomous runtime.
+
+## Unreleased — autonomous bot service integration
+- Added autonomous-mode persistence and lifecycle dispatch in the Android foreground service.
+- Added typed mission, home-position, PvP policy and exact-player attack service actions.
+- Preserved the MCProtocolLib chat-only path as the non-autonomous fallback.
+
+## Unreleased — Kotlin bot runtime IPC client
+- Added a Kotlin client that verifies and safely extracts the packaged Node runtime bundle, launches the embedded Node engine on a worker thread, and communicates over a token-authenticated filesystem socket.
+- Added bounded IPC messages, pending-request correlation, and graceful runtime shutdown requests.
+
+## Unreleased — planner disconnected-session handling
+- Prevented validated chat replies from throwing when the bot is not connected; mission and stop handling remain independent of chat delivery.
+
+## Unreleased — Android Node runtime foundation
+- Added a pinned Node.js 24.22.1 arm64 runtime packaging job with SHA-256 verification and preserved license notices.
+- Added an optional JNI bridge target for the embedded Node runtime; when the Node library is absent, the existing bot remains buildable as a fallback.
+
+## Unreleased — Android Node engine bridge prototype
+- Added a single-client, token-authenticated filesystem socket entrypoint for the local Minecraft engine.
+- Forwarded player chat as local events and made validated planner replies return through the bot session.
+- Added policy/source tests for IPC authentication and message-size boundaries.
+
+## Unreleased — planner contract consistency
+- Aligned planner parsing with its JSON schema: all actions require a string reply, and mining/survival safety flags require booleans.
+- Added engine-level tests confirming chat replies leave the active mission unchanged and stop requests map to local idle.
+
+## Unreleased — low-token planner boundary
+- Added a strict, compact planner JSON contract so model output can only become a validated local mission, chat reply, clarification or stop request.
+- Rejected unknown mission fields, raw server-command payloads and model-selected PvP targets before execution.
+- Added tests for planner parsing and task separation.
+
+## Unreleased — autonomous engine input validation
+- Bound the raw ore-target array before deduplication so repeated entries cannot bypass the mission-size limit.
+
+## Unreleased — autonomous engine CI correction
+- Corrected the Mineflayer collect-block dependency to the published npm release 1.6.0 (the GitHub master 1.7.0 tag was not installable from npm).
+- Made mission switches await cancellation of the previous mining/combat task before installing a new path goal, avoiding a cancellation race.
+- Kept creepers in retreat handling and made critical health/food checks override a manual PvP chase.
+
+## Unreleased — experimental Minecraft gameplay engine
+- Added a separate Mineflayer-based Java 26.1 autonomous gameplay prototype under `bot-engine/`.
+- Added local task policy tests and a dedicated Node.js 24 CI workflow.
+- This prototype is not integrated into the Android app or included in APKs; no app version increment is claimed.
+
+## [1.3.12.1] - 2026-12-31
+
+### 中文
+- 将 SYN 服务器机器人协议依赖切换为 MCProtocolLib `26.1-1`，目标版本改为 Minecraft Java 26.1，以匹配用户实际游玩的版本。
+- 当前仍需完成 CI 构建及 Android 15 真机、26.1 私服连接验证；不宣称已验证可连接。
+
+### English
+- Switch the SYN server bot protocol dependency to MCProtocolLib `26.1-1` and target Minecraft Java 26.1.
+- CI build and Android 15 / Java 26.1 private-server validation are still required.
+
+---
+
+## [1.3.12.0] - 2026-12-30
+
+### 中文
+- 工作模式新增 SYN Minecraft 服务器机器人原型：独立玩家会话、前台后台服务、连接状态、聊天记录、手动发送消息及停止入口。
+- 首期使用 MCProtocolLib 的 Java 26.1 协议实现；离线登录仅允许在用户明确确认服务器由管理员配置为 `online-mode=false` 时启用。不会绕过正版验证、白名单或封禁。
+- 服务器内支持 `!syn help`、`!syn status`、首次 `!syn name 昵称`、`!syn ask 问题` 和 `@机器人昵称 问题`。普通公共聊天不提交模型；每个机器人会话实施冷却和每小时调用上限。
+- 机器人复用 SYN 本地加密保存的 API Key 与默认模型；玩家对话上下文和最近聊天记录仅保存在本机。机器人 AI 仅回答被点名的问题，不具备服务器命令或 OP 工具。
+- 新增连接参数验证、离线模式确认、昵称校验、点名触发和额度节流单元测试。
+
+### 当前边界
+- 本版本只验证独立登录与聊天通路，不包含自动寻路、跟随、挖矿、收集、建造或自动管理背包。
+- 当前只支持 Java 26.1 和管理员明确允许的 offline-mode 私服；online-mode Microsoft 独立账号认证、其他 Minecraft 版本协议及跨版本代理仍未实现。
+- Android 前台服务可在离开聊天页面后保持运行，但系统强制停止、进程回收、厂商省电策略和网络中断仍可导致断线；自动重连不构成永久在线保证。
+- 必须完成 CI 依赖兼容性验证，并在 HONOR Android 15 真机检查连接、断线重连、后台保活、服务器聊天与 API 额度后，才可视为可用版本。PR 保持 Draft，不合并、不发布。
+
+### English
+- Add an early SYN Minecraft server bot prototype to Work Mode: an independent player session, foreground background service, connection status, local chat history, manual chat sending and stop control.
+- Initial protocol implementation targets Java 26.1 using MCProtocolLib. Offline login is enabled only after the user confirms the server administrator configured `online-mode=false`; it does not bypass premium authentication, whitelists or bans.
+- Add local commands for help/status/first-time nickname, plus addressed questions through `!syn ask` or `@bot-name`. Ordinary public chat is not sent to the model; requests are rate-limited.
+- Reuse SYN's locally encrypted API key and default model. Player context and recent chat history stay on-device. The bot has no server-command or OP tools.
+- Add focused tests for connection validation, explicit offline-mode confirmation, nickname validation, addressed-only prompts and request budgets.
+
+### Not included / validation boundary
+- This iteration does not yet implement pathfinding, following, mining, collection, building or automated inventory management.
+- Online-mode Microsoft authentication, other protocol versions and cross-version proxying are not implemented.
+- Android foreground service improves continuity after leaving the chat screen but cannot guarantee survival through force-stop, process eviction, OEM battery restrictions or network loss.
+- CI dependency compatibility and HONOR Android 15 device testing remain required. Keep the PR Draft; do not merge or publish.
+
+---
+
 ## [1.3.11.4] - 2026-12-30
 
 ### 中文

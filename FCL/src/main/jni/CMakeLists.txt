@@ -333,3 +333,22 @@ add_library(
         SHARED
         flite/flite_cmu_us_kal16.c
 )
+
+
+# Embedded Node.js 24 runtime for the experimental SYN Minecraft AI player.
+# Only arm64 is packaged initially. Other ABIs keep the MCProtocolLib fallback.
+if (ANDROID_ABI STREQUAL "arm64-v8a")
+    set(SYN_NODE_LIBRARY "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/arm64-v8a/libnode.so")
+    if (EXISTS "${SYN_NODE_LIBRARY}")
+        add_library(syn_node_runtime SHARED IMPORTED GLOBAL)
+        set_target_properties(syn_node_runtime PROPERTIES
+            IMPORTED_LOCATION "${SYN_NODE_LIBRARY}"
+            IMPORTED_NO_SONAME TRUE
+        )
+        add_library(syn_node_bridge SHARED syn_node_bridge.cpp)
+        target_compile_features(syn_node_bridge PRIVATE cxx_std_17)
+        target_link_libraries(syn_node_bridge PRIVATE syn_node_runtime log android)
+    else()
+        message(STATUS "SYN Node runtime not staged: autonomous Mineflayer engine will remain unavailable.")
+    endif()
+endif()

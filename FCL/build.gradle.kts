@@ -24,6 +24,8 @@ checkstyle {
 // AGP 不提供 Java 插件的 SourceSetContainer，checkstyle 插件不会自动创建任务，
 // 因此手动注册 checkstyle 任务，检查范围为主源码目录的 Java 文件
 tasks.register<Checkstyle>("checkstyle") {
+    // Checkstyle runs in a separate worker JVM; org.gradle.jvmargs does not size this process.
+    maxHeapSize = "3g"
     description = "Run checkstyle on the FCL Java sources."
     group = "verification"
     source(layout.projectDirectory.dir("src/main/java"))
@@ -78,8 +80,8 @@ android {
         applicationId = "com.tungsten.fcl"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 13114
-        versionName = "1.3.11.4"
+        versionCode = 13134
+        versionName = "1.3.12.14"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake {
@@ -126,6 +128,25 @@ android {
         jniLibs {
             useLegacyPackaging = true
             pickFirsts += listOf("**/libbytehook.so")
+        }
+        resources {
+            // JAR index files are only meaningful for standalone JAR classpaths.
+            // They are invalid/redundant after Android merges dependency JAR contents into the APK.
+            excludes += listOf(
+                // JAR index and GraalVM native-image metadata are not consumed by Android APKs.
+                "META-INF/INDEX.LIST",
+                "META-INF/native-image/**"
+            )
+
+            // Keep one copy of identical license notices supplied by transitive platform JARs.
+            // This preserves the license notice while resolving duplicate Netty QUIC variants.
+            pickFirsts += listOf(
+                // Platform-specific JAR variants repeat license notices at identical paths.
+                // Retain one notice per path instead of fixing each newly exposed filename.
+                "META-INF/license/**",
+                // Netty modules may each package this shared runtime version metadata path.
+                "META-INF/io.netty.versions.properties"
+            )
         }
     }
 
@@ -299,6 +320,12 @@ dependencies {
     implementation(project(":Terracotta"))
     // Experimental FCL Renderer X native GLES backend
     implementation(project(":FCLRendererX"))
+    implementation("org.geysermc.mcprotocollib:protocol:26.1-1") {
+        // Cloudburst Math publishes api and immutable as alternative distributions.
+        // Keep the default immutable implementation; the api artifact duplicates its classes.
+        exclude(group = "org.cloudburstmc.math", module = "api")
+    }
+    implementation("net.kyori:adventure-text-serializer-plain:5.2.0")
     implementation(libs.commons.io)
     implementation(libs.jelf)
     implementation(libs.nanohttpd)

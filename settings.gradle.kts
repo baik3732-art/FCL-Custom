@@ -24,6 +24,7 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven("https://jitpack.io")
+        maven("https://repo.opencollab.dev/main/")
     }
 }
 rootProject.name = "SYN 2IR"
