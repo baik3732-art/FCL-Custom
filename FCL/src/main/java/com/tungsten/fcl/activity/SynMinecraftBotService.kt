@@ -471,7 +471,9 @@ class SynMinecraftBotService : Service() {
                 throw cancelled
             } catch (error: Throwable) {
                 if (requestId == plannerRequestSequence.get() && !stopRequested) {
-                    updateNotification("自主规划异常：" + (error.message ?: "未知错误"))
+                    val detail = (error.message ?: "未知错误").take(180)
+                    nodeRequestChat("本轮 Minecraft AI 工具调用未完成：" + detail)
+                    updateNotification("自主工具回合异常：" + detail)
                 }
             } finally {
                 val activeNode = nodeClient
@@ -519,6 +521,7 @@ class SynMinecraftBotService : Service() {
                 .put("messages", messages)
                 .put("tools", tools)
                 .put("tool_choice", "auto")
+                .put("parallel_tool_calls", false)
                 .put("max_tokens", 1024)
             val responseText: String
             try {

@@ -53,6 +53,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let latestPlannerRequestId = 0
   let nativeToolRunRequestId = 0
   let nativeToolRunHadAction = false
+  let nativeToolRunActive = false
   const urgentReplanReasons = new Set()
   let lastWoodScan = 0
   let woodCollectedThisMission = 0
@@ -1232,6 +1233,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         await stopCombat()
       }
 
+      // Keep the current model/tool round serialized: do not run a second
+      // autonomous mission or periodic review while tool results are in flight.
+      if (nativeToolRunActive) return
+
       if (['mine', 'hunt', 'gather_wood'].includes(mission.type) && bot.inventory.emptySlotCount() <= 1) {
         if (home) {
           await storeInventoryAtHome()
@@ -1273,6 +1278,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     autonomousSteps = []
     autonomousGoal = ''
     pendingAutonomousPlan = null
+    nativeToolRunActive = false
+    nativeToolRunRequestId = 0
+    nativeToolRunHadAction = false
     interruptAutonomousAction()
     mission = { type: 'idle' }
     resumeMission = null
@@ -1298,7 +1306,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     }
     if (id > latestPlannerRequestId) {
       latestPlannerRequestId = id
+      nativeToolRunActive = true
       nativeToolRunRequestId = id
+      emit('native_tool_run_started', { requestId: id })
       nativeToolRunHadAction = false
       if (pendingAutonomousPlan) {
         pendingAutonomousPlan = null
@@ -1530,6 +1540,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     }
     if (responseId !== latestPlannerRequestId) return { finished: false, stale: true }
     if (nativeToolRunRequestId === responseId) {
+      nativeToolRunActive = false
       if (nativeToolRunHadAction) {
         autonomousGoal = ''
         if (mission.type === 'idle' && !autonomousStepBusy) {
@@ -1576,6 +1587,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       position: pos ? { x: Number(pos.x.toFixed(1)), y: Number(pos.y.toFixed(1)), z: Number(pos.z.toFixed(1)) } : null,
       pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
       home: home ? { ...home } : null,
+      nativeToolRun: { active: nativeToolRunActive, requestId: nativeToolRunRequestId || null },
       autonomous: {
         goal: autonomousGoal || null,
         mode: autonomousPlanMode,
