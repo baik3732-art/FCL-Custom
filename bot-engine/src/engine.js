@@ -1345,7 +1345,18 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (!Number.isSafeInteger(id) || id < 1) {
       throw new Error('Planner request ID must be a positive safe integer.')
     }
-    if (id > latestPlannerRequestId) latestPlannerRequestId = id
+    if (id > latestPlannerRequestId) {
+      latestPlannerRequestId = id
+      if (pendingAutonomousPlan) {
+        pendingAutonomousPlan = null
+        autonomousPaused = false
+        lastAiDecisionAt = Date.now()
+        emit('autonomous_plan_handoff_cancelled', {
+          requestId: id,
+          reason: 'newer_planner_request'
+        })
+      }
+    }
     const accepted = id === latestPlannerRequestId
     emit('planner_request_registered', {
       requestId: id,
@@ -1360,20 +1371,20 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   }
 
   async function applyPlannerResponse (raw, requestId = null) {
-    if (requestId !== null && requestId !== undefined) {
-      const id = Number(requestId)
-      if (!Number.isSafeInteger(id) || id < 1) {
-        throw new Error('Planner response ID must be a positive safe integer.')
-      }
-      if (id !== latestPlannerRequestId) {
-        emit('planner_response_discarded', {
-          requestId: id,
-          latestRequestId: latestPlannerRequestId,
-          reason: 'stale_planner_response'
-        })
-        return { action: 'stale', applied: false, latestRequestId: latestPlannerRequestId }
-      }
+    const responseId = requestId === null || requestId === undefined ? null : Number(requestId)
+    if (responseId !== null && (!Number.isSafeInteger(responseId) || responseId < 1)) {
+      throw new Error('Planner response ID must be a positive safe integer.')
     }
+    const isCurrentRequest = () => responseId === null || responseId === latestPlannerRequestId
+    const discardStaleResponse = () => {
+      emit('planner_response_discarded', {
+        requestId: responseId,
+        latestRequestId: latestPlannerRequestId,
+        reason: 'stale_planner_response'
+      })
+      return { action: 'stale', applied: false, latestRequestId: latestPlannerRequestId }
+    }
+    if (!isCurrentRequest()) return discardStaleResponse()
     let plan = validatePlannerResponse(raw)
     if (plan.action === 'plan') {
       const nextPlan = { goal: plan.goal, steps: plan.steps }
@@ -1386,7 +1397,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         autonomousSteps = []
         interruptAutonomousAction()
       } else {
-        if (mission.type !== 'idle') await setMission({ type: 'idle' })
+        if (mission.type !== 'idle') {
+          await setMission({ type: 'idle' })
+          if (!isCurrentRequest()) return discardStaleResponse()
+        }
         installAutonomousPlan(nextPlan)
       }
     } else if (plan.action === 'mission' && !policy.canAcceptPlayerMission(mission, plan.mission)) {
@@ -1402,6 +1416,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       pendingAutonomousPlan = null
       interruptAutonomousAction()
       await setMission(plan.mission)
+      if (!isCurrentRequest()) return discardStaleResponse()
     } else if (plan.action === 'stop') {
       combatDecisionPendingUntil = 0
       combatPlanUntil = 0
@@ -1412,9 +1427,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       interruptAutonomousAction()
       if (bot && bot.entity) {
         await cancelMining()
+        if (!isCurrentRequest()) return discardStaleResponse()
         await stopCombat()
+        if (!isCurrentRequest()) return discardStaleResponse()
         bot.pathfinder.setGoal(null)
         await setMission(defaultAutonomousMission())
+        if (!isCurrentRequest()) return discardStaleResponse()
       } else {
         mission = { type: 'idle' }
         resumeMission = null
