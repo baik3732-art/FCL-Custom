@@ -83,24 +83,22 @@ function createFixture (engine) {
   }
   rcon('setblock', log.x, log.y, log.z, 'oak_log')
 
-  // A stationary hostile mob makes the combat executor deterministic without
-  // letting the test turn into a health-survival or mob-spawning benchmark.
-  const zombie = {
-    x: log.x + 3,
-    y: log.y,
-    z: log.z
-  }
+  // Two real ore blocks verify mining and the corresponding inventory drops.
+  const ironOre = { x: log.x + 5, y: log.y, z: log.z }
+  const coalOre = { x: log.x + 6, y: log.y, z: log.z }
+  rcon('setblock', ironOre.x, ironOre.y, ironOre.z, 'iron_ore')
+  rcon('setblock', coalOre.x, coalOre.y, coalOre.z, 'coal_ore')
+
+  // The first combat objective checks tool wiring. A second active-zombie
+  // encounter below measures actual survival and movement behaviour.
+  const zombie = { x: log.x + 3, y: log.y, z: log.z }
   rcon('give', USERNAME, 'stone_sword', '1')
-  // Normal difficulty may create mobs in already-loaded chunks while the
-  // fixture is being placed. Clear once more immediately before seeding the
-  // single intended target, after the no-spawn gamerule has been verified.
+  rcon('give', USERNAME, 'stone_pickaxe', '1')
   rcon('kill', '@e[type=!player]')
-  // The later knockback probe uses a live zombie; freeze time at night so
-  // daylight does not kill the mob before it can deliver a real hit.
   rcon('time', 'set', 'midnight')
   rcon('summon', 'zombie', zombie.x + 0.5, zombie.y, zombie.z + 0.5, '{NoAI:1b,PersistenceRequired:1b}')
 
-  return { log, zombie }
+  return { log, ironOre, coalOre, zombie }
 }
 
 async function runNativeTool (engine, requestId, name, args, goal) {
@@ -155,11 +153,23 @@ async function runMockDecisions (engine) {
         args: { item: 'oak_planks', count: 4 },
         goal: 'Craft four oak planks from the collected log'
       }
+    } else if (itemCount(status, 'raw_iron') < 1) {
+      call = {
+        name: 'collect_blocks',
+        args: { blocks: ['iron_ore'], count: 1, radius: 12 },
+        goal: 'Mine one iron ore with the stone pickaxe and verify raw iron drops'
+      }
+    } else if (itemCount(status, 'coal') < 1) {
+      call = {
+        name: 'collect_blocks',
+        args: { blocks: ['coal_ore'], count: 1, radius: 12 },
+        goal: 'Mine one coal ore with the stone pickaxe and verify coal drops'
+      }
     } else if (hasZombie) {
       call = {
         name: 'attack_mob',
         args: { target: 'zombie' },
-        goal: 'Defeat the visible test zombie with the available sword'
+        goal: 'Defeat the visible stationary test zombie with the available sword'
       }
     } else {
       break
@@ -226,6 +236,7 @@ async function runLiveApiDecisions (engine) {
       content: [
         'You control a Minecraft Java 26.1 bot through the supplied native tools.',
         'The objective for this isolated test is to collect the nearby oak_log, craft at least four oak_planks,',
+        'mine one nearby iron_ore and one coal_ore using the stone_pickaxe,',
         'then defeat the visible zombie using the stone_sword already in inventory.',
         'Use the tools to perform actions. Never claim that an action happened unless its tool result confirms it.',
         'Use one tool call at a time. After every tool result, inspect the updated observation and decide the next action.',
@@ -292,6 +303,164 @@ async function runLiveApiDecisions (engine) {
   }
 
   return executions
+}
+
+function readZombieHealth () {
+  try {
+    const output = rcon('data', 'get', 'entity', '@e[type=minecraft:zombie,limit=1,sort=nearest]', 'Health')
+    const match = output.match(/(-?\d+(?:\.\d+)?)\s*f?\s*$/i)
+    return match ? Number(match[1]) : null
+  } catch (_) {
+    return null
+  }
+}
+
+async function runCombatBenchmark (engine, events = []) {
+  const clean = engine.status()
+  assert.ok(clean.position, 'The bot must have a live position before the active combat benchmark.')
+  rcon('kill', '@e[type=minecraft:zombie]')
+  rcon('difficulty', 'normal')
+  rcon('time', 'set', 'midnight')
+
+  const position = clean.position
+  const zombiePosition = {
+    x: Math.floor(position.x) + 4.5,
+    y: Math.floor(position.y),
+    z: Math.floor(position.z) + 0.5
+  }
+  const startedAt = Date.now()
+  rcon('summon', 'minecraft:zombie', zombiePosition.x, zombiePosition.y, zombiePosition.z, '{PersistenceRequired:1b}')
+  await waitUntil(
+    () => engine.status().nearbyEntities.some(entity => entity.name === 'zombie'),
+    'an active hostile zombie for the survival combat benchmark',
+    15000
+  )
+
+  const before = engine.status()
+  const healthAtStart = Number(before.health)
+  const damagePacketsBefore = Number((before.combatNetwork || {}).damageEventCount || 0)
+  const samples = []
+  const controlTicks = { forward: 0, back: 0, left: 0, right: 0, jump: 0, sprint: 0, sneak: 0 }
+  let pathLength = 0
+  let lastPosition = before.position
+  let lastHealthReadAt = 0
+
+  const takeSample = () => {
+    const status = engine.status()
+    const p = status.position
+    if (p && lastPosition) {
+      pathLength += Math.hypot(p.x - lastPosition.x, p.y - lastPosition.y, p.z - lastPosition.z)
+    }
+    if (p) lastPosition = p
+    const controls = status.combat && status.combat.controls ? status.combat.controls : {}
+    for (const key of Object.keys(controlTicks)) {
+      if (controls[key]) controlTicks[key]++
+    }
+    const sample = {
+      at: Date.now(),
+      health: Number(status.health),
+      position: p,
+      attacking: Boolean(status.combat && status.combat.targetActive),
+      target: status.combat && status.combat.targetName ? status.combat.targetName : null
+    }
+    if (sample.at - lastHealthReadAt >= 750) {
+      sample.targetHealth = readZombieHealth()
+      lastHealthReadAt = sample.at
+    }
+    samples.push(sample)
+  }
+
+  takeSample()
+  const timer = setInterval(takeSample, 250)
+  let attackResult = null
+  let attackError = null
+  try {
+    attackResult = await runNativeTool(
+      engine,
+      99,
+      'attack_mob',
+      { target: 'zombie' },
+      'Fight the active zombie; survive, pursue, attack and verify the kill.'
+    )
+  } catch (error) {
+    attackError = String(error && error.message || error).slice(0, 500)
+  } finally {
+    clearInterval(timer)
+    takeSample()
+  }
+
+  const after = engine.status()
+  const sampledHealth = samples.map(sample => sample.health).filter(Number.isFinite)
+  const minimumHealth = sampledHealth.length ? Math.min(healthAtStart, ...sampledHealth) : healthAtStart
+  const targetHealthValues = samples.map(sample => sample.targetHealth).filter(Number.isFinite)
+  const firstTargetHealth = targetHealthValues.length ? targetHealthValues[0] : null
+  const minimumTargetHealth = targetHealthValues.length ? Math.min(...targetHealthValues) : null
+  const damagePacketsAfter = Number((after.combatNetwork || {}).damageEventCount || 0)
+  const incomingEvents = events.filter(event => event.type === 'damage_packet_received' && event.at >= startedAt)
+  const durationMs = Date.now() - startedAt
+  const defeated = !after.nearbyEntities.some(entity => entity.name === 'zombie')
+  const alive = Number(after.health) > 0
+  const healthLost = Math.max(0, healthAtStart - minimumHealth)
+  const controlsObserved = Object.entries(controlTicks)
+    .filter(([, ticks]) => ticks > 0)
+    .map(([control, ticks]) => ({ control, samples: ticks }))
+  const result = {
+    outcome: defeated && alive && !attackError ? 'WIN' : 'LOSS',
+    attackToolStatus: attackResult && attackResult.status,
+    attackError,
+    durationMs,
+    healthAtStart,
+    minimumHealth,
+    healthAtEnd: after.health,
+    damageTakenHealthPoints: healthLost,
+    damageTakenHearts: Number((healthLost / 2).toFixed(1)),
+    incomingDamagePackets: Math.max(0, damagePacketsAfter - damagePacketsBefore),
+    incomingDamageSources: incomingEvents.map(event => event.sourceName || 'unknown'),
+    zombieHealthAtFirstSample: firstTargetHealth,
+    zombieHealthMinimum: minimumTargetHealth,
+    estimatedDamageDealt: firstTargetHealth != null && minimumTargetHealth != null
+      ? Math.max(0, firstTargetHealth - minimumTargetHealth)
+      : null,
+    pathLengthBlocks: Number(pathLength.toFixed(2)),
+    maxDisplacementBlocks: Number(Math.max(0, ...samples.map(sample => sample.position
+      ? Math.hypot(sample.position.x - before.position.x, sample.position.y - before.position.y, sample.position.z - before.position.z)
+      : 0)).toFixed(2)),
+    controlSamples: controlsObserved,
+    techniquesObserved: {
+      advance: controlTicks.forward > 0,
+      retreat: controlTicks.back > 0,
+      strafe: controlTicks.left > 0 || controlTicks.right > 0,
+      jump: controlTicks.jump > 0,
+      sprint: controlTicks.sprint > 0
+    },
+    knockbackAssessment: after.lastKnockback || null,
+    defeated,
+    alive
+  }
+  result.survivalGrade = !defeated || !alive
+    ? 'F'
+    : result.damageTakenHearts <= 1
+      ? 'A'
+      : result.damageTakenHearts <= 3
+        ? 'B'
+        : result.damageTakenHearts <= 5
+          ? 'C'
+          : 'D'
+  const techniques = result.techniquesObserved
+  result.movementTacticsGrade = techniques.jump && techniques.strafe
+    ? 'A'
+    : techniques.sprint && (techniques.strafe || techniques.retreat)
+      ? 'B'
+      : techniques.sprint || techniques.advance
+        ? 'C'
+        : 'D'
+  result.instrumentationLimitations = [
+    'Jump/strafe/sprint are measured as control-state samples, not proof of critical-hit timing.',
+    'The active-zombie fight evaluates the native Mineflayer combat executor; the deterministic CI policy does not represent LLM tactical decisions.'
+  ]
+
+  try { rcon('kill', '@e[type=minecraft:zombie]') } catch (_) {}
+  return result
 }
 
 async function runKnockbackProbe (engine, events = []) {
@@ -423,10 +592,13 @@ async function main () {
       const status = engine.status()
       return itemCount(status, 'oak_planks') >= 4 &&
         itemCount(status, 'oak_log') === 0 &&
+        itemCount(status, 'raw_iron') >= 1 &&
+        itemCount(status, 'coal') >= 1 &&
         !status.nearbyEntities.some(entity => entity.name === 'zombie')
-    }, 'verified oak-plank crafting and zombie defeat', 20000)
+    }, 'verified wood collection, ore mining, crafting and zombie defeat', 30000)
 
     const finalStatus = engine.status()
+    const combatBenchmark = await runCombatBenchmark(engine, events)
     const knockbackProbe = await runKnockbackProbe(engine, events)
     for (const required of ['collect_blocks', 'craft_item', 'attack_mob']) {
       assert.ok(
@@ -437,15 +609,23 @@ async function main () {
 
     process.stdout.write(JSON.stringify({
       result: 'PASS',
+      trial: Number(process.env.SYN_TEST_TRIAL || 1),
       mode: LIVE_API ? 'live-openai-compatible-api' : 'deterministic-decision-double',
       minecraftVersion: VERSION,
       username: USERNAME,
       fixture,
       executions,
       finalInventory: finalStatus.inventory.items,
+      miningDrops: {
+        rawIron: itemCount(finalStatus, 'raw_iron'),
+        coal: itemCount(finalStatus, 'coal')
+      },
       remainingZombie: finalStatus.nearbyEntities.some(entity => entity.name === 'zombie'),
+      combatBenchmark,
       knockbackProbe
     }, null, 2) + '\n')
+    assert.equal(combatBenchmark.outcome, 'WIN',
+      'The active combat benchmark was not completed successfully: ' + JSON.stringify(combatBenchmark))
   } finally {
     try { await engine.disconnect('SYN world-test completed') } catch (_) {}
     try { fs.rmSync(experienceFile, { force: true }) } catch (_) {}
