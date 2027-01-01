@@ -131,6 +131,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   }
 
   function installAutonomousPlan (plan) {
+    combatDecisionPendingUntil = 0
     autonomousGoal = plan.goal
     autonomousSteps = plan.steps.map(step => ({ ...step }))
     autonomousStepIndex = 0
@@ -1237,7 +1238,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   async function applyPlannerResponse (raw) {
     let plan = validatePlannerResponse(raw)
-    if (plan.action === 'plan' || plan.action === 'stop') combatDecisionPendingUntil = 0
     if (plan.action === 'plan') {
       const nextPlan = { goal: plan.goal, steps: plan.steps }
       if (autonomousStepBusy) {
@@ -1263,6 +1263,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       interruptAutonomousAction()
       await setMission(plan.mission)
     } else if (plan.action === 'stop') {
+      combatDecisionPendingUntil = 0
       autonomousPaused = true
       autonomousSteps = []
       autonomousGoal = ''
