@@ -3,6 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const planner = require('../src/planner')
+const { createMinecraftBotEngine } = require('../src/engine')
 
 test('planner accepts an AI-authored multi-step survival plan', () => {
   const parsed = planner.parsePlannerResponse(JSON.stringify({
@@ -148,4 +149,25 @@ test('planner safely normalizes invalid collect radii instead of rejecting the w
   assert.equal(radius('not-a-number'), 48)
   assert.equal(radius(null), 48)
   assert.equal(radius(undefined), 48)
+})
+
+
+test('older concurrent planner responses are discarded after a newer request starts', async () => {
+  const events = []
+  const engine = createMinecraftBotEngine({ onEvent: event => events.push(event) })
+  const plan = JSON.stringify({
+    action: 'plan',
+    goal: '检查周围环境',
+    steps: [{ tool: 'look', x: 1, y: 64, z: 2 }],
+    reply: '先观察。'
+  })
+  assert.equal(engine.beginPlannerRequest(1).accepted, true)
+  assert.equal(engine.beginPlannerRequest(2).accepted, true)
+  const stale = await engine.applyPlannerResponse(plan, 1)
+  assert.equal(stale.action, 'stale')
+  assert.equal(stale.applied, false)
+  assert.equal(events.some(event => event.type === 'planner_applied'), false)
+  const current = await engine.applyPlannerResponse(plan, 2)
+  assert.equal(current.action, 'plan')
+  assert.equal(events.some(event => event.type === 'planner_applied'), true)
 })
