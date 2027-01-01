@@ -92,3 +92,12 @@ test('experience memory stays bounded and does not claim a completed goal', () =
   assert.equal(context.totalAttempts, MAX_RECORDS)
   assert.match(context.recent[0].note, /not proof that the overall goal/i)
 })
+
+
+test('experience memory retrieves imported Voyager skill references for Chinese gameplay requests', () => {
+  const memory = createExperienceMemory('')
+  const context = memory.context('僵尸战斗')
+  assert.equal(context.voyagerSkillLibrary.available, true)
+  assert.ok(context.voyagerSkillLibrary.totalSkills >= 10)
+  assert.equal(context.voyagerSkillLibrary.matches.some(skill => skill.name === 'killOneZombie'), true)
+})
