@@ -142,6 +142,37 @@ test('damage reflex performs one close-range retaliation when no PVP action is a
   reflex.stop()
 })
 
+
+test('damage reflex raises the off-hand shield before its close-range counterstrike', async () => {
+  const bot = makeBot()
+  const zombie = {
+    id: 26, name: 'zombie', type: 'hostile', kind: 'Hostile mobs',
+    position: new TestVec3(2.4, 64, 0.5), height: 1.95
+  }
+  bot.entities[26] = zombie
+  bot.heldItem = { name: 'iron_sword' }
+  bot.inventory = { slots: Array(46).fill(null), items: () => [] }
+  bot.inventory.slots[45] = { name: 'shield', count: 1 }
+  bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
+  bot.equip = async () => { throw new Error('equipped shield should not be swapped') }
+  bot.lookAt = async () => {}
+  bot.activateItem = offhand => { bot.activatedOffhand = offhand }
+  bot.deactivateItem = () => { bot.deactivated = true }
+  bot.pvp = { target: null }
+  bot.attack = target => { bot.attacked = target }
+  const events = []
+  const reflex = installMindcraftReflexes(bot, { onEvent: event => events.push(event) })
+
+  const blocked = await reflex.onDamage({ sourceEntity: zombie, sourceName: 'zombie', sourceResolved: true })
+  assert.equal(blocked, true)
+  assert.equal(bot.activatedOffhand, true)
+  assert.equal(bot.deactivated, true)
+  assert.equal(bot.attacked, zombie)
+  assert.ok(events.some(event => event.type === 'reflex_shield_block_started'))
+  assert.ok(events.some(event => event.type === 'reflex_retaliation'))
+  reflex.stop()
+})
+
 test('damage reflex never activates a shield for player damage', async () => {
   const bot = makeBot()
   const shield = { name: 'shield', type: 442, count: 1 }

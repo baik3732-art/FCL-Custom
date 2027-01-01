@@ -228,7 +228,7 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
       }
       shieldBlockActive = false
     }
-    if (blocked) attemptRetaliation(attacker)
+    attemptRetaliation(attacker)
     return blocked
   }
   function blockAt (x, y, z) {
