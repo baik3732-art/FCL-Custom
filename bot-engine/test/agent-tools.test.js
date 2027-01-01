@@ -305,9 +305,12 @@ test('collect can harvest its selected target while route digging stays disabled
   const { Movements } = require('mineflayer-pathfinder')
   const movements = Object.create(Movements.prototype)
   Object.assign(movements, {
+    bot: { registry: { blocksByName: { lava: { id: 10 } } } },
     canDig: false,
     dontCreateFlow: false,
     dontMineUnderFallingBlock: false,
+    maxLiquidSpread: 3,
+    getBlock: () => ({ liquid: false }),
     blocksCantBreak: new Set(),
     exclusionBreak: () => 0
   })
