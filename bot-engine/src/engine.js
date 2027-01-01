@@ -12,6 +12,8 @@ const AI_DECISION_INTERVAL_MS = 5 * 60 * 1000
 const KNOCKBACK_SAMPLE_TICKS = 8
 const KNOCKBACK_SAMPLE_TIMEOUT_MS = 900
 const COMBAT_DECISION_TIMEOUT_MS = 20000
+const COMBAT_PLAN_WINDOW_MS = 90000
+const RECENT_KNOCKBACK_CONTEXT_MS = 120000
 
 function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let bot = null
@@ -40,6 +42,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let knockbackAssessment = null
   let lastKnockback = null
   let combatDecisionPendingUntil = 0
+  let combatPlanUntil = 0
   let lastHuntScan = 0
   let lastScaffoldingGatherAt = 0
   let lastAiDecisionAt = 0
@@ -132,6 +135,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   function installAutonomousPlan (plan) {
     combatDecisionPendingUntil = 0
+    if (lastKnockback && Date.now() - lastKnockback.observedAt < RECENT_KNOCKBACK_CONTEXT_MS) {
+      combatPlanUntil = Date.now() + COMBAT_PLAN_WINDOW_MS
+    }
     autonomousGoal = plan.goal
     autonomousSteps = plan.steps.map(step => ({ ...step }))
     autonomousStepIndex = 0
@@ -371,6 +377,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       knockbackAssessment = null
       lastKnockback = null
       combatDecisionPendingUntil = 0
+      combatPlanUntil = 0
       autonomousSteps = []
       autonomousGoal = ''
       autonomousPaused = false
@@ -390,6 +397,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       pendingRetaliation = null
       knockbackAssessment = null
       combatDecisionPendingUntil = 0
+      combatPlanUntil = 0
     })
     return { state }
   }
@@ -621,6 +629,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     pendingAutonomousPlan = null
     autonomousPaused = false
     interruptAutonomousAction()
+    combatPlanUntil = 0
     combatDecisionPendingUntil = Date.now() + COMBAT_DECISION_TIMEOUT_MS
 
     const position = current.entity.position
@@ -1130,7 +1139,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     try {
       // Retaliation to a verified mob damage source takes priority over normal work.
       if (await retaliateFromConfirmedAttacker()) return
-      const awaitingCombatChoice = Date.now() < combatDecisionPendingUntil
+      const awaitingCombatChoice = Date.now() < combatDecisionPendingUntil || Date.now() < combatPlanUntil
       if (!awaitingCombatChoice) {
         const threat = nearestHostile()
         if (threat && await defend()) return
@@ -1241,6 +1250,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     pendingRetaliation = null
     knockbackAssessment = null
     combatDecisionPendingUntil = 0
+    combatPlanUntil = 0
     manualPvpTarget = ''
     await cancelMining()
     await stopCombat()
