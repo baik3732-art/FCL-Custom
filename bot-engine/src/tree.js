@@ -1,5 +1,6 @@
 'use strict'
 const SOIL = new Set(['grass_block','dirt','podzol','coarse_dirt','rooted_dirt','mycelium','moss_block','mud','muddy_mangrove_roots','sand','red_sand','snow_block','netherrack','soul_sand','soul_soil','crimson_nylium','warped_nylium'])
+const HAZARDS = new Set(['water','flowing_water','lava','flowing_lava','fire','soul_fire','cactus','sweet_berry_bush','powder_snow'])
 function isNaturalLogName(name){const n=String(name||'').toLowerCase();return /_(?:log|stem|hyphae)$/.test(n)&&!n.startsWith('stripped_')}
 function family(name){return String(name||'').replace(/_(?:log|stem|hyphae)$/,'')}
 function key(p){return Math.floor(p.x)+','+Math.floor(p.y)+','+Math.floor(p.z)}
@@ -38,4 +39,64 @@ function findNearestNaturalTree(bot,maxDistance=48,blacklist=new Map()){
  }
  return null
 }
-module.exports={collectConnectedTreeLogs,findNearestNaturalTree,isNaturalLogName}
+
+// Pick a real ground-level standing cell beside the trunk. Never use the
+// trunk, leaves, or a canopy block as a navigation destination.
+function findSafeGroundApproach(bot, base){
+ if(!bot||!bot.entity||!bot.entity.position||!base)return null
+ const x=Math.floor(base.x),y=Math.floor(base.y),z=Math.floor(base.z)
+ const dirs=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]
+ const candidates=[]
+ for(const [dx,dz] of dirs){
+  const feet=bot.blockAt(new bot.entity.position.constructor(x+dx,y,z+dz))
+  const head=bot.blockAt(new bot.entity.position.constructor(x+dx,y+1,z+dz))
+  const floor=bot.blockAt(new bot.entity.position.constructor(x+dx,y-1,z+dz))
+  if(!feet||!head||!floor)continue
+  if(feet.boundingBox!=='empty'||head.boundingBox!=='empty'||floor.boundingBox!=='block')continue
+  if(HAZARDS.has(feet.name)||HAZARDS.has(floor.name))continue
+  candidates.push({x:x+dx,y,z:z+dz})
+ }
+ candidates.sort((a,b)=>{
+  const p=bot.entity.position
+  return Math.hypot(a.x+0.5-p.x,a.y-p.y,a.z+0.5-p.z)-Math.hypot(b.x+0.5-p.x,b.y-p.y,b.z+0.5-p.z)
+ })
+ return candidates[0]||null
+}
+
+// Collect only logs reachable from a ground stance. Parkour and terrain
+// digging are temporarily disabled so a high canopy log cannot lure the bot
+// onto the tree. Upper logs beyond normal reach are deliberately left alone.
+async function collectNaturalLogsFromGround(bot, positions, options={}){
+ if(!bot||!bot.entity||!bot.collectBlock)throw new Error('Tree collection is unavailable.')
+ const signal=options.signal
+ const movements=options.movements||bot.collectBlock.movements
+ const blocks=(positions||[]).map(pos=>bot.blockAt(pos)).filter(block=>block&&block.diggable&&isNaturalLogName(block.name))
+ if(!blocks.length)return {collectedBlocks:0,remainingLogs:0,skippedUpperLogs:0}
+ const base=blocks.reduce((a,b)=>b.position.y<a.position.y?b:a).position
+ const approach=findSafeGroundApproach(bot,base)
+ if(!approach)throw new Error('No safe ground-level standing position beside this tree.')
+ const previous=movements?{canDig:movements.canDig,allowParkour:movements.allowParkour}:null
+ if(movements){movements.canDig=false;movements.allowParkour=false}
+ try{
+  const navigation=require('./navigation')
+  await navigation.walkToward(bot,approach,0,{signal,timeoutMs:30000,noProgressMs:10000,pollMs:250,longTravelBlocks:32})
+  const eye=bot.entity.position.offset(0,1.62,0)
+  const reachable=blocks.filter(block=>{
+   const p=block.position
+   return p.y<=base.y+3&&eye.distanceTo(p.offset(0.5,0.5,0.5))<=4.5
+  }).sort((a,b)=>a.position.y-b.position.y||a.position.distanceTo(bot.entity.position)-b.position.distanceTo(bot.entity.position))
+  let collectedBlocks=0
+  for(const target of reachable){
+   if(signal&&signal.aborted)throw new Error('Action cancelled.')
+   const current=bot.blockAt(target.position)
+   if(!current||!isNaturalLogName(current.name)||!current.diggable)continue
+   await bot.collectBlock.collect(current)
+   collectedBlocks++
+  }
+  const remainingLogs=blocks.filter(block=>{const current=bot.blockAt(block.position);return current&&isNaturalLogName(current.name)}).length
+  return {collectedBlocks,remainingLogs,skippedUpperLogs:Math.max(0,remainingLogs)}
+ }finally{
+  if(movements&&previous){movements.canDig=previous.canDig;movements.allowParkour=previous.allowParkour}
+ }
+}
+module.exports={collectConnectedTreeLogs,findNearestNaturalTree,findSafeGroundApproach,collectNaturalLogsFromGround,isNaturalLogName}
