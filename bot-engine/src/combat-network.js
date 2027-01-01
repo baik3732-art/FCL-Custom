@@ -27,7 +27,7 @@ function usesLpVec3EntityVelocity (bot) {
   const major = Number(match[1])
   const minor = Number(match[2])
   const patch = Number(match[3] || 0)
-  return major >= 26 || (major === 1 && minor === 21 && patch >= 9)
+  return major >= 26 || (major === 1 && (minor > 21 || (minor === 21 && patch >= 9)))
 }
 
 function applyEntityVelocityPacket (packet, bot) {
