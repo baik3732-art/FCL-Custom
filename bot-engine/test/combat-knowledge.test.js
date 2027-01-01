@@ -3,6 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { MAX_CONTEXT_ENTRIES, deriveCombatSignals, retrieveCombatKnowledge } = require('../src/combat-knowledge')
+const { createMinecraftBotEngine } = require('../src/engine')
 
 function observation (overrides = {}) {
   return {
@@ -149,4 +150,13 @@ test('fire or lava activates emergency knowledge without inventing a nearby enem
   }))
   assert.equal(result.active, true)
   assert.ok(ids(result).includes('combat_hazard_escape'))
+})
+
+
+test('engine places the compact knowledge block before large observation fields', () => {
+  const engine = createMinecraftBotEngine({ onEvent: () => {} })
+  const status = engine.status()
+  assert.equal(Object.keys(status)[0], 'combatKnowledge')
+  assert.equal(status.combatKnowledge.active, false)
+  assert.ok(JSON.stringify(status).slice(0, 9000).includes('"combatKnowledge"'))
 })
