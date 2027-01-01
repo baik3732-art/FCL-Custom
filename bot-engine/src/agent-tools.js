@@ -187,7 +187,9 @@ async function collectBlocks (bot, step, context) {
       if (!block || !block.position || !block.diggable || DANGEROUS_BLOCKS.has(block.name)) return false
       const key = block.position.x + ',' + block.position.y + ',' + block.position.z
       if (attempted.has(key)) return false
-      if (block.position.distanceTo(current) < 1.5) return false
+      // Adjacent target blocks are valid mining targets (distance is commonly 1.0).
+      // Only reject a block whose center is effectively inside the bot's own cell.
+      if (block.position.distanceTo(current) < 0.5) return false
       if (home && block.position.distanceTo(home) < 2) return false
       return true
     }).sort((left, right) => left.position.distanceTo(current) - right.position.distanceTo(current))
