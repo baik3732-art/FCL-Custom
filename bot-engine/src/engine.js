@@ -372,7 +372,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           sourcePosition: damage.sourcePosition
         }
         combatNetworkStats.lastDamagePacket = packetSummary
-        pendingDamageSource = damage
         // The following supervisor tick must not replace this hit-specific
         // decision with a duplicate generic nearby-hostile request.
         urgentReplanReasons.add('nearby_hostile_mob')
@@ -385,6 +384,30 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           sourceVerified: damage.sourceResolved,
           damageTypeId: damage.sourceTypeId
         })
+
+        if (knockbackAssessment) {
+          // A second hit used to overwrite pendingDamageSource and then be
+          // discarded because observeConfirmedDamageSource() returned early.
+          // Merge hits arriving during the current sample and restart the
+          // tick window so the decision reflects the latest server impulse.
+          const assessment = knockbackAssessment
+          assessment.hitCount = (Number(assessment.hitCount) || 1) + 1
+          const attackerName = String(damage.sourceName || 'unknown damage source')
+          if (!assessment.attackers.includes(attackerName) && assessment.attackers.length < 6) {
+            assessment.attackers.push(attackerName)
+          }
+          assessment.latestDamageReceivedAt = damage.receivedAt
+          assessment.latestDamagePacket = packetSummary
+          assessment.physicsTicks = 0
+          emit('damage_burst_aggregated', {
+            hitCount: assessment.hitCount,
+            attackers: assessment.attackers.slice(),
+            latestDamageReceivedAt: assessment.latestDamageReceivedAt
+          })
+          return
+        }
+
+        pendingDamageSource = damage
         void observeConfirmedDamageSource().catch(error => {
           emit('knockback_assessment_error', {
             message: String(error && error.message || error).slice(0, 180)
@@ -754,7 +777,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       velocityPacketAtHit,
       physicsTicks: 0,
       peakVelocity: { x: initialVelocity.x, y: initialVelocity.y, z: initialVelocity.z },
-      peakHorizontalSpeed: Math.hypot(initialVelocity.x, initialVelocity.z)
+      peakHorizontalSpeed: Math.hypot(initialVelocity.x, initialVelocity.z),
+      hitCount: 1,
+      attackers: [String(damage.sourceName || 'unknown damage source')],
+      latestDamageReceivedAt: damage.receivedAt,
+      latestDamagePacket: null
     }
     knockbackAssessment = assessment
     setState('knockback_assessing', { target: assessment.attacker, force: true })
@@ -824,6 +851,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       sourceResolved: assessment.sourceResolved,
       attackerVisible,
       attackerDistance,
+      hitCount: assessment.hitCount,
+      attackers: assessment.attackers.slice(),
+      latestDamageReceivedAt: assessment.latestDamageReceivedAt,
+      latestDamagePacket: assessment.latestDamagePacket,
       damagePacketReceivedAt: assessment.damagePacketReceivedAt,
       velocityPacketsDuringSample: Math.max(0, combatNetworkStats.velocityPacketCount - assessment.velocityPacketCountAtStart),
       velocityPacketAtHit: assessment.velocityPacketAtHit,
