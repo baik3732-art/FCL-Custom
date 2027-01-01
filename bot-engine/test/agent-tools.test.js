@@ -70,6 +70,7 @@ test('attack tool uses safe lateral movement while the PVP plugin owns attack ti
       setTimeout(() => {
         delete bot.entities[entity.id]
         bot.pvp.target = undefined
+        bot.emit('entityDead', entity)
         bot.emit('entityGone', entity)
         setTimeout(() => bot.emit('stoppedAttacking'), 10)
       }, 350)
@@ -78,7 +79,7 @@ test('attack tool uses safe lateral movement while the PVP plugin owns attack ti
   }
 
   const result = await executeAgentStep(bot, { tool: 'attack', target: 'zombie' })
-  assert.equal(result.outcome, 'target_disappeared')
+  assert.equal(result.outcome, 'target_killed')
   assert.ok(bot.controlHistory.includes('right') || bot.controlHistory.includes('left'),
     'close combat should include a safe lateral step')
   assert.equal(bot.controls.forward, false)
@@ -135,7 +136,7 @@ test('attack tool accepts modern Mineflayer hostile and passive entity types', a
     const result = await executeAgentStep(bot, { tool: 'attack', target: name })
     assert.equal(attacked, target, type + ' should be a supported living mob category')
     assert.equal(result.target, name)
-    assert.equal(result.outcome, 'target_disappeared')
+    assert.equal(result.outcome, 'target_killed')
   }
 })
 
@@ -247,7 +248,23 @@ test('attack tool permits creeper pursuit only when a shield is actually equippe
   bot.inventory.slots[45] = { name: 'shield', count: 1 }
   const result = await executeAgentStep(bot, { tool: 'attack', target: 'minecraft:creeper' })
   assert.equal(bot.pvp.target, undefined)
-  assert.equal(result.outcome, 'target_disappeared')
+  assert.equal(result.outcome, 'target_killed')
+})
+
+
+test('attack tool does not count entity disappearance without a death event as a kill', async () => {
+  const mob = {
+    id: 28, type: 'hostile', kind: 'Hostile mobs', name: 'zombie',
+    position: { distanceTo: () => 3 }, isValid: true
+  }
+  const bot = createAttackBot(mob)
+  const pending = executeAgentStep(bot, { tool: 'attack', target: 'zombie' })
+  await new Promise(resolve => setTimeout(resolve, 10))
+  delete bot.entities[mob.id]
+  bot.pvp.target = undefined
+  bot.emit('entityGone', mob)
+  bot.emit('stoppedAttacking')
+  await assert.rejects(pending, /without a confirmed target death.*target_lost/i)
 })
 
 test('attack tool reports pursuit stop as failure while the target remains in the world', async () => {
@@ -285,12 +302,13 @@ test('attack tool waits for target removal instead of reporting the start of pur
   assert.equal(settled, false, 'attack should remain active while the target still exists')
   assert.equal(bot.pvp.target, mob)
   bot.pvp.target = undefined
+  bot.emit('entityDead', mob)
   bot.emit('entityGone', mob)
   await new Promise(resolve => setTimeout(resolve, 10))
   assert.equal(settled, false, 'action must wait until PVP reports that Pathfinder has stopped')
   bot.emit('stoppedAttacking')
   const result = await pending
-  assert.equal(result.outcome, 'target_disappeared')
+  assert.equal(result.outcome, 'target_killed')
   assert.equal(settled, true)
 })
 
@@ -311,7 +329,7 @@ test('attack tool only accepts visible mobs', async () => {
   const result = await executeAgentStep(bot, { tool: 'attack', target: 'skeleton' })
   assert.equal(attacked, mob)
   assert.equal(result.target, 'skeleton')
-  assert.equal(result.outcome, 'target_disappeared')
+  assert.equal(result.outcome, 'target_killed')
 })
 
 

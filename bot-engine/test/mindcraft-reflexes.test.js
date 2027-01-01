@@ -143,6 +143,31 @@ test('damage reflex performs one close-range retaliation when no PVP action is a
 })
 
 
+
+test('damage reflex finds an off-hand shield from entity equipment when inventory slot is empty', async () => {
+  const bot = makeBot()
+  const zombie = {
+    id: 29, name: 'zombie', type: 'hostile', kind: 'Hostile mobs',
+    position: new TestVec3(2.4, 64, 0.5), height: 1.95
+  }
+  bot.entities[29] = zombie
+  bot.heldItem = { name: 'iron_sword' }
+  bot.entity.equipment = [{ name: 'iron_sword' }, { name: 'shield' }]
+  bot.inventory = { slots: Array(46).fill(null), items: () => [] }
+  bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
+  bot.equip = async () => { throw new Error('entity equipment already confirms the shield is equipped') }
+  bot.lookAt = async () => {}
+  bot.activateItem = offhand => { bot.activatedOffhand = offhand }
+  bot.deactivateItem = () => { bot.deactivated = true }
+  bot.pvp = { target: null }
+  const reflex = installMindcraftReflexes(bot)
+  const blocked = await reflex.onDamage({ sourceEntity: zombie, sourceName: 'zombie', sourceResolved: true })
+  assert.equal(blocked, true)
+  assert.equal(bot.activatedOffhand, true)
+  assert.equal(bot.deactivated, true)
+  reflex.stop()
+})
+
 test('damage reflex raises the off-hand shield before its close-range counterstrike', async () => {
   const bot = makeBot()
   const zombie = {

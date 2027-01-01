@@ -430,20 +430,27 @@ async function useItem (bot, step, signal) {
   const wanted = registryName(step.item)
   let item = null
   let offhand = false
-  if (String(wanted).includes('shield') && bot.inventory && Array.isArray(bot.inventory.slots) &&
-      typeof bot.getEquipmentDestSlot === 'function') {
-    let offhandIndex = -1
-    try { offhandIndex = bot.getEquipmentDestSlot('off-hand') } catch (_) {}
-    const equipped = Number.isInteger(offhandIndex) ? bot.inventory.slots[offhandIndex] : null
-    if (equipped && equipped.name === wanted) {
-      item = equipped
+  if (String(wanted).includes('shield')) {
+    const entityOffhand = bot.entity && Array.isArray(bot.entity.equipment) ? bot.entity.equipment[1] : null
+    if (entityOffhand && entityOffhand.name === wanted) {
+      item = entityOffhand
       offhand = true
     } else {
-      item = bot.inventory.items().find(entry => entry.name === wanted)
-      if (item) {
-        const equip = bot.equip(item, 'off-hand')
-        await bounded(equip, 10000, cancelAndWait(equip), signal)
+      let offhandIndex = -1
+      try { offhandIndex = bot.getEquipmentDestSlot('off-hand') } catch (_) {}
+      const equipped = Number.isInteger(offhandIndex) && bot.inventory && bot.inventory.slots
+        ? bot.inventory.slots[offhandIndex]
+        : null
+      if (equipped && equipped.name === wanted) {
+        item = equipped
         offhand = true
+      } else {
+        item = bot.inventory.items().find(entry => entry.name === wanted)
+        if (item) {
+          const equip = bot.equip(item, 'off-hand')
+          await bounded(equip, 10000, cancelAndWait(equip), signal)
+          offhand = true
+        }
       }
     }
   } else {
@@ -544,8 +551,10 @@ function isAttackableMobEntity (entity, bot) {
 
 function hasEquippedOffhandShield (bot) {
   try {
-    if (!bot || !bot.inventory || typeof bot.getEquipmentDestSlot !== 'function') return false
-    if (typeof bot.supportFeature === 'function' && bot.supportFeature('doesntHaveOffHandSlot')) return false
+    if (!bot) return false
+    const entityOffhand = bot.entity && Array.isArray(bot.entity.equipment) ? bot.entity.equipment[1] : null
+    if (entityOffhand && String(entityOffhand.name || '').toLowerCase().includes('shield')) return true
+    if (!bot.inventory || typeof bot.getEquipmentDestSlot !== 'function') return false
     const slot = bot.getEquipmentDestSlot('off-hand')
     const item = bot.inventory.slots && bot.inventory.slots[slot]
     return Boolean(item && String(item.name || '').toLowerCase().includes('shield'))
@@ -557,6 +566,7 @@ function hasEquippedOffhandShield (bot) {
 function waitForPvpTargetEnd (bot, target) {
   let settled = false
   let targetGone = false
+  let targetDead = false
   let finish = () => {}
   let detach = () => {}
   const promise = new Promise(resolve => {
@@ -566,26 +576,31 @@ function waitForPvpTargetEnd (bot, target) {
       detach()
       resolve(outcome)
     }
-    const onGone = entity => {
-      if (entity === target) targetGone = true
-      // mineflayer-pvp handles entityGone by asynchronously stopping
-      // Pathfinder. Wait for stoppedAttacking so the next model action cannot
-      // race that pathfinder cleanup.
+    const isTarget = entity => entity === target || Boolean(entity && target && entity.id != null && entity.id === target.id)
+    const onDead = entity => {
+      if (isTarget(entity)) targetDead = true
     }
-    const onStopped = () => finish(targetGone ? 'target_disappeared' : 'pursuit_stopped')
+    const onGone = entity => {
+      if (isTarget(entity)) targetGone = true
+      // Entity disappearance alone is not proof of a kill: it can also mean
+      // despawn, chunk unload or loss of tracking.
+    }
+    const onStopped = () => finish(targetDead ? 'target_killed' : targetGone ? 'target_lost' : 'pursuit_stopped')
     detach = () => {
+      bot.removeListener('entityDead', onDead)
       bot.removeListener('entityGone', onGone)
       bot.removeListener('stoppedAttacking', onStopped)
     }
+    bot.on('entityDead', onDead)
     bot.on('entityGone', onGone)
     bot.on('stoppedAttacking', onStopped)
 
-    // The target can vanish between attack() resolving and these listeners
-    // being attached. PVP.target is public in mineflayer-pvp 1.3.2.
+    // The target can change between attack() resolving and these listeners
+    // being attached. Absence without an entityDead event remains unconfirmed.
     if (!bot.pvp || bot.pvp.target !== target) {
       const absentFromWorld = target.isValid === false ||
         (target.id != null && bot.entities && bot.entities[target.id] !== target)
-      queueMicrotask(() => finish(absentFromWorld ? 'target_disappeared' : 'pursuit_stopped'))
+      queueMicrotask(() => finish(absentFromWorld ? 'target_lost' : 'pursuit_stopped'))
     }
   })
   return {
@@ -767,8 +782,8 @@ async function attackMob (bot, step, signal) {
     releaseCombatControls(bot)
     await spacing.catch(() => {})
   }
-  if (outcome !== 'target_disappeared') {
-    throw new Error('Attack pursuit ended before the target disappeared from the world (' + outcome + '). Reassess the target and choose another tactic.')
+  if (outcome !== 'target_killed') {
+    throw new Error('Attack pursuit ended without a confirmed target death (' + outcome + '). The target may have moved out of view; reassess and choose another tactic.')
   }
 
   return {

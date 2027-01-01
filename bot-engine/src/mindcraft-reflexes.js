@@ -167,12 +167,14 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
       return false
     }
     const slots = bot.inventory.slots || []
-    if (!Number.isInteger(offhandIndex) || offhandIndex < 0 || offhandIndex >= slots.length) {
-      emit('reflex_shield_unavailable', { reason: 'offhand_slot_out_of_range', offhandIndex, sourceName })
-      attemptRetaliation(attacker)
-      return false
-    }
-    let shield = slots[offhandIndex]
+    const entityOffhand = bot.entity && Array.isArray(bot.entity.equipment) ? bot.entity.equipment[1] : null
+    let shield = entityOffhand && String(entityOffhand.name || '').includes('shield')
+      ? entityOffhand
+      : (Number.isInteger(offhandIndex) && offhandIndex >= 0 && offhandIndex < slots.length
+          ? slots[offhandIndex]
+          : null)
+    const alreadyEquipped = Boolean(entityOffhand && String(entityOffhand.name || '').includes('shield')) ||
+      Boolean(shield && String(shield.name || '').includes('shield'))
     if (!shield || !String(shield.name || '').includes('shield')) {
       shield = bot.inventory.items().find(item => String(item.name || '').includes('shield'))
     }
@@ -191,9 +193,7 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
     let activated = false
     let blocked = false
     try {
-      if (!slots[offhandIndex] || !String(slots[offhandIndex].name || '').includes('shield')) {
-        await bot.equip(shield, 'off-hand')
-      }
+      if (!alreadyEquipped) await bot.equip(shield, 'off-hand')
       if (attacker.position && typeof bot.lookAt === 'function') {
         const height = Number.isFinite(attacker.height) ? attacker.height * 0.7 : 1.2
         await bot.lookAt(attacker.position.offset(0, height, 0), true)
