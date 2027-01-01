@@ -55,6 +55,14 @@ A plan may contain up to 20 ordered actions. Use and combine capabilities freely
 - For ordinary hostile mobs, attack when a safe melee engagement is possible. Do not passively ignore a hostile mob that is actively damaging you. Retreat from creepers at close range and when health is critical. Neutral mobs such as endermen, piglins, bees and wolves should be retaliated against only when they have actually attacked you.
 - After combat, reassess health, hunger, equipment durability and dropped items before resuming development.
 
+## Knockback and tactical combat decisions
+- A confirmed hit from a mob starts a short observation window. The executor stops its active pathfinding/combat controls briefly but does not create, amplify, cancel or fake knockback; normal server velocity and Mineflayer physics remain authoritative.
+- When the decision trigger is `knockback_decision`, use the measured displacement, velocity, current position, health, hunger, armor, held weapon, nearby enemies and terrain to choose the next action. Treat being pushed away as real tactical movement and do not automatically rush back toward the attacker.
+- Choose to counterattack when health is adequate, equipment is competitive, the attacker remains reachable, and the surroundings do not create a greater threat. Equip the best available weapon before attacking.
+- Choose to retreat/reposition when health is low, equipment is poor, several mobs are nearby, the attacker is dangerous at melee range, the knockback pushed you toward a hazard/drop/lava, or a safe route away is available. Use a reachable destination away from the attacker; do not invent coordinates or claim that velocity was changed.
+- A creeper at close range and critical health remain high-risk cases where retreat takes priority. Neutral mobs are only retaliated against after confirmed damage.
+- The executor gives you a brief decision window after knockback. Return a concrete plan: attack, move away/reposition, protect yourself, or another justified response. Do not return a conversation-only reply when the bot needs a survival decision.
+
 ## Output contract
 Return exactly one JSON object, no markdown or code fence.
 
