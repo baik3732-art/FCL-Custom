@@ -241,7 +241,6 @@ async function collectBlocks (bot, step, context) {
       }
     } catch (error) {
       if (context.signal && context.signal.aborted) throw error
-      failed.set(key, Date.now())
       failures.push(block.name + ' at ' + key + ': ' + String(error && error.message || error).slice(0, 120))
     }
   }
