@@ -135,9 +135,9 @@ async function runMockDecisions (engine) {
 }
 
 function apiEndpoint (baseUrl) {
-  const base = String(baseUrl || '').trim().replace(/\\/+$/, '')
+  const base = String(baseUrl || '').trim().replace(/\/+$/, '')
   if (!base) throw new Error('SYN_API_BASE_URL is required for --live-api.')
-  return /\\/chat\\/completions$/i.test(base) ? base : base + '/chat/completions'
+  return /\/chat\/completions$/i.test(base) ? base : base + '/chat/completions'
 }
 
 async function requestModel (messages, tools) {
@@ -319,7 +319,7 @@ async function main () {
       executions,
       finalInventory: finalStatus.inventory.items,
       remainingZombie: finalStatus.nearbyEntities.some(entity => entity.name === 'zombie')
-    }, null, 2) + '\\n')
+    }, null, 2) + '\n')
   } finally {
     try { await engine.disconnect('SYN world-test completed') } catch (_) {}
     try { fs.rmSync(experienceFile, { force: true }) } catch (_) {}
@@ -327,6 +327,6 @@ async function main () {
 }
 
 main().catch(error => {
-  process.stderr.write('[SYN world-test] ' + String(error && error.stack || error) + '\\n')
+  process.stderr.write('[SYN world-test] ' + String(error && error.stack || error) + '\n')
   process.exitCode = 1
 })
