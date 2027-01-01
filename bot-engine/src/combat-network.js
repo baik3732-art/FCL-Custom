@@ -12,12 +12,22 @@ function protocolEntityId (encodedId) {
 }
 
 function usesLpVec3EntityVelocity (bot) {
+  if (!bot) return false
   try {
-    return Boolean(bot && typeof bot.supportFeature === 'function' &&
-      bot.supportFeature('entityVelocityIsLpVec3'))
-  } catch (_) {
-    return false
-  }
+    if (typeof bot.supportFeature === 'function' &&
+      bot.supportFeature('entityVelocityIsLpVec3')) return true
+  } catch (_) {}
+
+  // Fallback for bundled minecraft-data feature tables that predate the
+  // 26.x calendar-version naming. The lpVec3 feature begins at 1.21.9 and is
+  // present in the Java 26.1 protocol schema used by SYN's runtime.
+  const version = String(bot.version || (bot.registry && bot.registry.version && bot.registry.version.minecraftVersion) || '')
+  const match = version.match(/^(\d+)\.(\d+)(?:\.(\d+))?/)
+  if (!match) return false
+  const major = Number(match[1])
+  const minor = Number(match[2])
+  const patch = Number(match[3] || 0)
+  return major >= 26 || (major === 1 && minor === 21 && patch >= 9)
 }
 
 function applyEntityVelocityPacket (packet, bot) {
