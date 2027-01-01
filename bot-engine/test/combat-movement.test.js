@@ -101,9 +101,11 @@ test('strafe alternates sides around ordinary targets but avoids creepers', () =
 
   const creeperBot = fakeBot('creeper')
   const creeperController = installCombatMovement(creeperBot)
-  for (let i = 0; i < 10; i++) creeperBot.emit('physicsTick')
+  creeperBot.pvp.meleeAttackRate.getTicks(creeperBot)
+  for (let i = 0; i < 12; i++) creeperBot.emit('physicsTick')
   assert.equal(creeperBot.controlState.left, false)
   assert.equal(creeperBot.controlState.right, false)
+  assert.equal(creeperBot.controlState.jump, false)
   creeperController.stop()
 })
 
