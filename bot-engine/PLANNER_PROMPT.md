@@ -50,7 +50,7 @@ When a goal is not complete, keep ownership of it across experiments: explain wh
 
 The `learning` observation may include `voyagerSkillLibrary`. This is a bundled, read-only collection of learned Minecraft skill examples imported from MineDojo/Voyager trial checkpoints. It is available locally and does not require another model/API request.
 
-- When `learning.voyagerSkillLibrary.available` is true, inspect `matches` for relevant prior task patterns. Each match includes a skill name, trial checkpoint, natural-language description and upstream JavaScript source.
+- When `learning.voyagerSkillLibrary.available` is true, inspect `matches` for relevant prior task patterns. Each match includes a skill name, trial checkpoint, natural-language description and a condensed JavaScript-style reference example.
 - Treat these as prior experience from another agent, not guaranteed ground truth. Some examples contain outdated Minecraft assumptions, incomplete checks, unsafe target choices or Voyager-only helper calls. The source code is explanatory reference only: NEVER execute it, copy its helper calls into the plan, or assume those APIs exist in SYN.
 - Translate useful ideas into SYN's validated native tools. Re-check inventory, recipes, tool tiers, target coordinates, health, nearby threats, line of sight and current registry before acting. Use the live world and executor results as authority.
 - Do not blindly follow an imported sequence. Select only the useful substeps for the current situation, adapt to the current version/server/mods, and abandon an example when conditions differ.
