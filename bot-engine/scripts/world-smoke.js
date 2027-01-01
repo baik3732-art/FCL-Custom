@@ -91,6 +91,9 @@ function createFixture (engine) {
   // fixture is being placed. Clear once more immediately before seeding the
   // single intended target, after the no-spawn gamerule has been verified.
   rcon('kill', '@e[type=!player]')
+  // The later knockback probe uses a live zombie; freeze time at night so
+  // daylight does not kill the mob before it can deliver a real hit.
+  rcon('time', 'set', 'midnight')
   rcon('summon', 'zombie', zombie.x + 0.5, zombie.y, zombie.z + 0.5, '{NoAI:1b,PersistenceRequired:1b}')
 
   return { log, zombie }
