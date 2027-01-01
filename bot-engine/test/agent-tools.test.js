@@ -30,6 +30,7 @@ function finishAttackOnEntityGone (bot, entity) {
   setImmediate(() => {
     if (bot.pvp.target !== entity) return
     bot.pvp.target = undefined
+    bot.emit('entityDead', entity)
     bot.emit('entityGone', entity)
     // The upstream PVP plugin emits stoppedAttacking after Pathfinder stops.
     setTimeout(() => bot.emit('stoppedAttacking'), 10)
@@ -233,6 +234,20 @@ test('attack tool rejects creeper melee pursuit without an off-hand shield', asy
   assert.equal(bot.pvp.target, undefined)
 })
 
+
+test('attack tool recognizes an off-hand shield from entity equipment when inventory slots omit it', async () => {
+  const creeper = {
+    id: 30, type: 'hostile', kind: 'Hostile mobs', name: 'creeper',
+    position: { distanceTo: () => 3 }, isValid: true
+  }
+  const bot = createAttackBot(creeper, (current, entity) => finishAttackOnEntityGone(current, entity))
+  bot.entity.equipment = [{ name: 'iron_sword' }, { name: 'shield' }]
+  bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
+  bot.inventory.slots = []
+  const result = await executeAgentStep(bot, { tool: 'attack', target: 'creeper' })
+  assert.equal(result.outcome, 'target_killed')
+})
+
 test('attack tool permits creeper pursuit only when a shield is actually equipped off-hand', async () => {
   const creeper = {
     id: 26,
@@ -281,7 +296,7 @@ test('attack tool reports pursuit stop as failure while the target remains in th
   await new Promise(resolve => setTimeout(resolve, 10))
   bot.pvp.target = undefined
   bot.emit('stoppedAttacking')
-  await assert.rejects(pending, /ended before the target disappeared/i)
+  await assert.rejects(pending, /without a confirmed target death/i)
   assert.equal(bot.entities[mob.id], mob)
 })
 
