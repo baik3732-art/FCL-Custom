@@ -466,13 +466,6 @@ class SynMinecraftBotService : Service() {
                     updateNotification("Minecraft AI 工具回合结束。")
                 }
                 return@launch
-                .getOrElse {
-                    val detail = it.message ?: "请求失败"
-                    nodeRequestChat("AI 通道暂时无法提供可执行的计划：${detail.take(100)}")
-                    updateNotification("AI 通道响应异常：$detail".take(140))
-                    return@launch
-                }
-                if (requestId != plannerRequestSequence.get()) return@launch
 
             } catch (cancelled: CancellationException) {
                 throw cancelled
