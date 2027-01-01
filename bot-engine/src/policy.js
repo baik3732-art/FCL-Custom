@@ -334,6 +334,39 @@ function prospectingTarget (origin, index) {
   }
 }
 
+function summarizeKnockback (startPosition, endPosition, peakVelocity, finalVelocity, physicsTicks = 0) {
+  const validVector = value => value && [value.x, value.y, value.z].every(component => Number.isFinite(Number(component)))
+  const start = validVector(startPosition)
+    ? { x: Number(startPosition.x), y: Number(startPosition.y), z: Number(startPosition.z) }
+    : null
+  const end = validVector(endPosition)
+    ? { x: Number(endPosition.x), y: Number(endPosition.y), z: Number(endPosition.z) }
+    : null
+  const peak = validVector(peakVelocity)
+    ? { x: Number(peakVelocity.x), y: Number(peakVelocity.y), z: Number(peakVelocity.z) }
+    : { x: 0, y: 0, z: 0 }
+  const final = validVector(finalVelocity)
+    ? { x: Number(finalVelocity.x), y: Number(finalVelocity.y), z: Number(finalVelocity.z) }
+    : null
+  const displacement = start && end
+    ? { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z }
+    : null
+  const horizontalDisplacement = displacement ? Math.hypot(displacement.x, displacement.z) : null
+  const peakHorizontalSpeed = Math.hypot(peak.x, peak.z)
+  return {
+    startPosition: start,
+    endPosition: end,
+    displacement,
+    horizontalDisplacement: horizontalDisplacement == null ? null : Number(horizontalDisplacement.toFixed(3)),
+    verticalDisplacement: displacement ? Number(displacement.y.toFixed(3)) : null,
+    peakVelocity: { x: Number(peak.x.toFixed(3)), y: Number(peak.y.toFixed(3)), z: Number(peak.z.toFixed(3)) },
+    peakHorizontalSpeed: Number(peakHorizontalSpeed.toFixed(3)),
+    finalVelocity: final ? { x: Number(final.x.toFixed(3)), y: Number(final.y.toFixed(3)), z: Number(final.z.toFixed(3)) } : null,
+    physicsTicks: Math.max(0, Math.trunc(Number(physicsTicks) || 0)),
+    knockbackObserved: Boolean((horizontalDisplacement != null && horizontalDisplacement >= 0.08) || peakHorizontalSpeed >= 0.08 || Math.abs(peak.y) >= 0.08)
+  }
+}
+
 function survivalPriority ({ health, food, emptySlots, creeperDistance, hostileDistance, mission }) {
   if (Number.isFinite(health) && health <= 8) return 'retreat'
   if (Number.isFinite(creeperDistance) && creeperDistance <= 6) return 'retreat'
@@ -349,5 +382,5 @@ module.exports = {
   SCAFFOLDING_ITEMS, SCAFFOLDING_RESERVE_COUNT, SCAFFOLDING_SOURCE_BLOCKS,
   canAcceptPlayerMission, configureScaffolding, countScaffoldingItems, countWoodItems, extractAddressedPrompt,
   getStorageDepositPlan, isExplicitPlayerTarget, isHostileMob, isMobThreat, isResourceHuntTarget,
-  isScaffoldingItem, isStorableItem, isWoodItemName, normalizeMission, parseLocalWoodMission, prospectingTarget, survivalPriority, validateConnection
+  isScaffoldingItem, isStorableItem, isWoodItemName, normalizeMission, parseLocalWoodMission, prospectingTarget, summarizeKnockback, survivalPriority, validateConnection
 }
