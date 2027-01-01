@@ -302,12 +302,15 @@ test('collect can harvest its selected target while route digging stays disabled
   const target = { name: 'oak_log', type: 17, diggable: true, position: new Position(3, 64, 2) }
   const routeBlock = { name: 'dirt', type: 3, diggable: true, position: new Position(2, 64, 1) }
   const inventory = []
-  const movements = {
+  const { Movements } = require('mineflayer-pathfinder')
+  const movements = Object.create(Movements.prototype)
+  Object.assign(movements, {
     canDig: false,
-    safeToBreak (block) {
-      return this.canDig && Boolean(block && block.diggable)
-    }
-  }
+    dontCreateFlow: false,
+    dontMineUnderFallingBlock: false,
+    blocksCantBreak: new Set(),
+    exclusionBreak: () => 0
+  })
   const bot = {
     entity: { position: new Position(0, 64, 0) },
     registry: { blocksByName: { oak_log: { id: 17 } } },
