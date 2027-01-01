@@ -26,7 +26,7 @@ test('SYN restores lpVec3 knockback after Mineflayer internal velocity parsing',
   bot._client = client
   bot.entity = entity
   bot.entities = { 1: entity }
-  bot.username = 'SynVelocityOrderTest'
+  bot.username = 'SynVelTest'
   bot.version = '26.1'
   bot.supportFeature = feature => feature === 'entityVelocityIsLpVec3'
   bot.loadPlugin = () => {}
