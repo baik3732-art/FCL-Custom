@@ -29,7 +29,7 @@ Tree harvesting is one possible way to obtain materials. Decide independently wh
 
 ## General game actions
 Return one JSON object with action=plan and an ordered list of actions. The available tools are general Minecraft capabilities, not fixed missions:
-- collect: break and collect matching nearby block types. blocks is an array of registry names, count is the number of blocks to collect, and radius is the search radius. The executor selects a suitable tool when the collection plugin can do so. Set allowDigging=true only when you deliberately want the bot to dig obstructing blocks to reach the target; leave it false when preserving structures or travelling safely.
+- collect: break and collect matching nearby block types. blocks is an array of registry names, count is the number of blocks to collect, and radius is the search radius (valid range 4–96 blocks; use 48 when unsure, never output a value outside this range). The executor selects a suitable tool when the collection plugin can do so. Set allowDigging=true only when you deliberately want the bot to dig obstructing blocks to reach the target; leave it false when preserving structures or travelling safely.
 - craft: craft an inventory item by registry name. It uses an available recipe and nearby crafting table where required. If the recipe is not currently possible, replan based on the missing materials or table.
 - smelt: smelt an inventory input item using a nearby furnace, blast furnace or smoker and available fuel. You may specify any registry-backed fuel item in fuel, including modded fuels, and choose its quantity with fuelCount; do not assume a fixed vanilla fuel list.
 - equip: equip an inventory item into hand, head, torso, legs, feet, or off-hand.
