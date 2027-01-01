@@ -731,6 +731,65 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       observedAt: Date.now(),
       physicsEnabled: current.physicsEnabled !== false
     }
+
+    // A confirmed attacker must not wait for a model round-trip before the bot
+    // defends itself. Keep this local fallback deliberately conservative; the
+    // model still receives the knockback observation and can choose what follows.
+    if (attackerVisible && attacker.isValid !== false && Number.isFinite(attackerDistance) && attackerDistance <= 12) {
+      const criticalHealth = Number.isFinite(current.health) && current.health <= 8
+      const unsafeCreeper = attacker.name === 'creeper' && attackerDistance <= 8
+      if (criticalHealth || unsafeCreeper) {
+        emit('retaliation_deferred_for_safety', {
+          target: attacker.name,
+          distance: attackerDistance,
+          health: current.health,
+          reason: criticalHealth ? 'critical_health' : 'creeper_close_range'
+        })
+        await retreatFrom(attacker)
+      } else {
+        try {
+          await cancelMining()
+          await agentTools.equipBestMeleeWeapon(current)
+          if (bot === current && current.entity && attacker.isValid !== false &&
+              current.entities && current.entities[attacker.id] === attacker) {
+            const attackOperation = current.pvp.attack(attacker)
+            setState('defending', {
+              target: attacker.name,
+              distance: attackerDistance,
+              confirmedRetaliation: true,
+              force: true
+            })
+            emit('retaliation_started', {
+              target: attacker.name,
+              distance: attackerDistance,
+              weapon: current.heldItem ? current.heldItem.name : null,
+              sourceVerified: true
+            })
+            Promise.resolve(attackOperation).catch(error => {
+              emit('retaliation_failed', {
+                target: attacker.name,
+                message: String(error && error.message || error).slice(0, 180)
+              })
+            })
+          } else {
+            emit('retaliation_skipped', { target: attacker.name, reason: 'attacker_no_longer_visible' })
+          }
+        } catch (error) {
+          emit('retaliation_failed', {
+            target: attacker.name,
+            message: String(error && error.message || error).slice(0, 180)
+          })
+        }
+      }
+    } else {
+      emit('retaliation_skipped', {
+        target: attacker.name,
+        distance: attackerDistance,
+        attackerVisible,
+        reason: attackerVisible ? 'attacker_out_of_range' : 'attacker_not_visible'
+      })
+    }
+
     lastAiDecisionAt = Date.now()
     emit('knockback_assessed', lastKnockback)
     emit('ai_decision_request', {
