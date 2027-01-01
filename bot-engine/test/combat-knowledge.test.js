@@ -38,6 +38,8 @@ test('nearby hostile mob retrieves baseline, melee and weapon knowledge', () => 
   assert.ok(ids(result).includes('combat_role_separation'))
   assert.ok(ids(result).includes('combat_survival_first'))
   assert.ok(ids(result).includes('combat_melee_timing'))
+  assert.ok(ids(result).includes('combat_critical_hits'))
+  assert.ok(ids(result).includes('combat_strafing'))
   assert.ok(ids(result).includes('combat_weapon_choice'))
 })
 
