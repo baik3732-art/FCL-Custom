@@ -3,6 +3,7 @@
 const policy = require('./policy')
 const treeSkills = require('./tree')
 const agentTools = require('./agent-tools')
+const navigation = require('./navigation')
 
 const LOOP_MS = 1000
 const ORE_SCAN_MS = 6500
@@ -30,6 +31,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let pvpPolicy = { enabled: false, allowedTargets: [] }
   let home = null
   let pathfinderMovements = null
+  let stuckMonitor = null
   let displayName = ''
   let explorationOrigin = null
   let explorationIndex = 0
@@ -298,6 +300,16 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       bot.physicsEnabled = true
       const movements = new pathfinderPlugin.Movements(bot)
       pathfinderMovements = movements
+      // Continue along useful partial A* paths after a search time slice expires.
+      bot.pathfinder.walkOutTimeouts = true
+      // Improve traversal without enabling destructive digging globally.
+      movements.allowSprinting = true
+      movements.allowParkour = true
+      movements.canOpenDoors = true
+      stuckMonitor = navigation.createStuckMonitor(bot, {
+        onRecovery: detail => emit('navigation_stuck_recovered', detail)
+      })
+      stuckMonitor.start()
       // The AI can opt into digging for a specific route or collection action.
       // This avoids destructive pathfinding by default without making mining impossible.
       movements.canDig = false
@@ -394,6 +406,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.on('error', error => emit('error', { message: String(error && error.message || error).slice(0, 300) }))
     bot.on('end', reason => {
       stopLoop()
+      if (stuckMonitor) {
+        stuckMonitor.stop()
+        stuckMonitor = null
+      }
       state = 'disconnected'
       emit('disconnected', { reason: String(reason || '').slice(0, 200) })
       bot = null
