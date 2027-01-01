@@ -126,7 +126,7 @@ async function withTargetBlockDigging (movements, target, operation) {
       position.z === targetPosition.z)
   }
 
-  movements.safeToBreak = function (block) {
+  const targetAwareSafeToBreak = function (block) {
     if (!isTarget(block) || this.canDig) return originalSafeToBreak.call(this, block)
     const previousCanDig = this.canDig
     this.canDig = true
@@ -136,11 +136,14 @@ async function withTargetBlockDigging (movements, target, operation) {
       this.canDig = previousCanDig
     }
   }
+  movements.safeToBreak = targetAwareSafeToBreak
 
   try {
     return await operation()
   } finally {
-    movements.safeToBreak = originalSafeToBreak
+    if (movements.safeToBreak === targetAwareSafeToBreak) {
+      movements.safeToBreak = originalSafeToBreak
+    }
   }
 }
 
