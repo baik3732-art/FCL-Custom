@@ -170,6 +170,40 @@ test('legacy Notch velocity remains unchanged when the lpVec3 feature is absent'
   assert.deepEqual(result.appliedVelocity, { x: 0.4, y: 0.2, z: -0.1 })
 })
 
+test('raw packet listener restores lpVec3 after Mineflayer legacy scaling runs first', () => {
+  const bot = makeBot()
+  bot.supportFeature = feature => feature === 'entityVelocityIsLpVec3'
+  bot.entity.velocity = {
+    x: 0, y: 0, z: 0,
+    update (value) {
+      this.x = value.x
+      this.y = value.y
+      this.z = value.z
+    }
+  }
+
+  // Simulate the Mineflayer 4.39.1 entity_velocity handler registered before
+  // SYN's spawn-time listener.
+  bot._client.on('entity_velocity', packet => {
+    bot.entity.velocity.update({
+      x: packet.velocity.x / 8000,
+      y: packet.velocity.y / 8000,
+      z: packet.velocity.z / 8000
+    })
+  })
+
+  const seen = []
+  attachCombatPacketListeners(bot, { onVelocity: value => seen.push(value) })
+  const vector = { x: 0.25, y: 0.3, z: -0.1 }
+  bot._client.emit('entity_velocity', { entityId: 1, velocity: vector })
+
+  assert.deepEqual(
+    { x: bot.entity.velocity.x, y: bot.entity.velocity.y, z: bot.entity.velocity.z },
+    vector
+  )
+  assert.deepEqual(seen[0].appliedVelocity, vector)
+})
+
 test('packet listeners deliver only local damage and velocity events and can be detached', () => {
   const bot = makeBot()
   const damage = []
