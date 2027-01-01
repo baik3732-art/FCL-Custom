@@ -11,7 +11,6 @@ const { createExperienceMemory } = require('./experience-memory')
 const LOOP_MS = 1000
 const ORE_SCAN_MS = 6500
 const EVENT_THROTTLE_MS = 30000
-const RETREAT_MS = 1300
 const AI_DECISION_INTERVAL_MS = 10 * 1000
 const KNOCKBACK_SAMPLE_TICKS = 8
 const KNOCKBACK_SAMPLE_TIMEOUT_MS = 900
@@ -29,7 +28,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let lastOreScan = 0
   let lastStorageAttempt = 0
   let storingInventory = false
-  let retreatUntil = 0
   let lastEventAt = new Map()
   let pvpPolicy = { enabled: false, allowedTargets: [] }
   let home = null
@@ -635,55 +633,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return { target: name }
   }
 
-  async function eatFood () {
-    if (!bot || eating) return
-    const food = bot.inventory.items().find(item => policy.FOOD_ITEMS.has(item.name))
-    if (!food) {
-      emitThrottled('food_missing', { food: bot.food })
-      setState('needs_food')
-      return
-    }
-    eating = true
-    try {
-      await cancelMining()
-      await bot.equip(food, 'hand')
-      await bot.consume()
-      emit('ate_food', { item: food.name, food: bot.food })
-    } catch (error) {
-      emit('action_error', { action: 'eat', message: String(error && error.message || error).slice(0, 200) })
-    } finally {
-      eating = false
-    }
-  }
-
-  async function retreatFrom (threat) {
-    if (!bot || retreatUntil > Date.now()) return
-    if (autonomousStepBusy) {
-      requestUrgentReplan('retreat_from_threat')
-      return
-    }
-    if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('retreat_from_threat')
-    retreatUntil = Date.now() + RETREAT_MS
-    manualPvpTarget = ''
-    await cancelMining()
-    await stopCombat()
-    if (threat && threat.position) {
-      try { await bot.lookAt(threat.position.offset(0, threat.height || 1, 0), true) } catch (_) {}
-    }
-    bot.pathfinder.setGoal(null)
-    bot.setControlState('back', true)
-    bot.setControlState('sprint', true)
-    setState('retreating', { threat: threat ? threat.name : 'unknown' })
-    setTimeout(() => {
-      if (bot) {
-        bot.setControlState('back', false)
-        bot.setControlState('sprint', false)
-      }
-      if (state === 'retreating') setState('connected')
-      retreatUntil = 0
-    }, RETREAT_MS + 100)
-  }
-
   function nearestHostile () {
     if (!bot || !bot.entity) return null
     let best = null
@@ -694,30 +643,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (!best || distance < best.distance) best = { entity, distance }
     }
     return best
-  }
-
-  async function defend () {
-    if (!bot || mission.autoDefend === false) return false
-    const threat = nearestHostile()
-    if (!threat) return false
-    if (autonomousStepBusy) {
-      requestUrgentReplan('nearby_hostile_mob')
-      return true
-    }
-    if (autonomousSteps.length > 0 || autonomousGoal) requestUrgentReplan('nearby_hostile_mob')
-    // Never close distance to a creeper: its fuse/explosion behaviour makes
-    // ordinary melee pathfinding unsafe even when it is outside immediate range.
-    if ((Number.isFinite(bot.health) && bot.health <= 8) || threat.entity.name === 'creeper') {
-      await retreatFrom(threat.entity)
-      return true
-    }
-    if (bot.pvp.target !== threat.entity) {
-      await cancelMining()
-      await agentTools.equipBestMeleeWeapon(bot)
-      await bot.pvp.attack(threat.entity)
-      setState('defending', { target: threat.entity.name, distance: Number(threat.distance.toFixed(1)) })
-    }
-    return true
   }
 
   async function retaliateFromConfirmedAttacker () {
@@ -1515,7 +1440,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return true
   }
 
-  function status () {
+  function status (experienceQuery = '') {
     const current = bot
     const pos = current && current.entity && current.entity.position
     const snapshot = {
@@ -1595,7 +1520,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       } : { target: null, attempts: explorationIndex }
     }
     const retrievedCombatKnowledge = combatKnowledge.retrieveCombatKnowledge(snapshot)
-    const learning = experienceMemory.context(autonomousGoal, 6)
+    const learning = experienceMemory.context(String(experienceQuery || autonomousGoal), 6)
     // Knowledge is reference material; observed attempts are supplied separately as experience.
     return { combatKnowledge: retrievedCombatKnowledge, learning, ...snapshot }
   }
