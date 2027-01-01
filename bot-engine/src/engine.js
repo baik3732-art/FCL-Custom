@@ -15,7 +15,6 @@ const AI_DECISION_INTERVAL_MS = 10 * 1000
 const KNOCKBACK_SAMPLE_TICKS = 8
 const KNOCKBACK_SAMPLE_TIMEOUT_MS = 900
 const COMBAT_DECISION_TIMEOUT_MS = 20000
-const COMBAT_PLAN_WINDOW_MS = 90000
 const RECENT_KNOCKBACK_CONTEXT_MS = 120000
 
 function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
@@ -43,11 +42,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let followTarget = ''
   let manualPvpTarget = ''
   let resumeMission = null
-  let pendingRetaliation = null
+  let pendingDamageSource = null
   let knockbackAssessment = null
   let lastKnockback = null
   let combatDecisionPendingUntil = 0
-  let combatPlanUntil = 0
   let lastHuntScan = 0
   let lastScaffoldingGatherAt = 0
   let lastAiDecisionAt = 0
@@ -178,9 +176,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   function installAutonomousPlan (plan) {
     combatDecisionPendingUntil = 0
-    if (lastKnockback && Date.now() - lastKnockback.observedAt < RECENT_KNOCKBACK_CONTEXT_MS) {
-      combatPlanUntil = Date.now() + COMBAT_PLAN_WINDOW_MS
-    }
     autonomousGoal = plan.goal
     autonomousPlanMode = plan.mode === 'batch' ? 'batch' : 'experiment'
     autonomousSteps = plan.steps.map(step => ({ ...step }))
@@ -368,12 +363,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.loadPlugin(collectBlock)
 
     bot.once('spawn', () => {
-      pendingRetaliation = null
+      pendingDamageSource = null
       knockbackAssessment = null
       lastKnockback = null
       urgentReplanReasons.clear()
       combatDecisionPendingUntil = 0
-      combatPlanUntil = 0
       // Keep Mineflayer's normal physics active so server-authored velocity impulses
       // are simulated instead of being overwritten by the agent's movement controls.
       bot.physicsEnabled = true
@@ -458,11 +452,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     // A neutral mob is only a threat when it is the concrete damage source.
     bot.on('entityHurt', (hurtEntity, source) => {
       if (hurtEntity !== bot.entity || !policy.isMobThreat(source)) return
-      pendingRetaliation = source
+      pendingDamageSource = source
       emit('threat_detected', { target: source.name, sourceVerified: true })
       // Start sampling immediately on the hit event; do not wait for the 1-second
       // supervisor interval or the initial velocity/displacement may already be gone.
-      void retaliateFromConfirmedAttacker().catch(error => {
+      void observeConfirmedDamageSource().catch(error => {
         emit('knockback_assessment_error', {
           message: String(error && error.message || error).slice(0, 180)
         })
@@ -471,12 +465,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
     bot.on('respawn', () => {
       if (!bot || !bot.entity) return
-      pendingRetaliation = null
+      pendingDamageSource = null
       knockbackAssessment = null
       lastKnockback = null
       urgentReplanReasons.clear()
       combatDecisionPendingUntil = 0
-      combatPlanUntil = 0
       autonomousSteps = []
       autonomousGoal = ''
       autonomousPaused = false
@@ -497,10 +490,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       bot = null
       mining = false
       eating = false
-      pendingRetaliation = null
+      pendingDamageSource = null
       knockbackAssessment = null
       combatDecisionPendingUntil = 0
-      combatPlanUntil = 0
     })
     return { state }
   }
@@ -645,10 +637,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return best
   }
 
-  async function retaliateFromConfirmedAttacker () {
+  async function observeConfirmedDamageSource () {
     if (knockbackAssessment) return true
-    const attacker = pendingRetaliation
-    pendingRetaliation = null
+    const attacker = pendingDamageSource
+    pendingDamageSource = null
     if (!bot || !attacker || !policy.isMobThreat(attacker)) return false
 
     const current = bot
@@ -659,7 +651,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     pendingAutonomousPlan = null
     autonomousPaused = false
     interruptAutonomousAction()
-    combatPlanUntil = 0
     combatDecisionPendingUntil = Date.now() + COMBAT_DECISION_TIMEOUT_MS
 
     const position = current.entity.position
@@ -740,7 +731,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
     // Do not decide attack versus retreat locally. Keep the verified hit and
     // measured knockback as evidence; the autonomous planner chooses the response.
-    emit('retaliation_observed', {
+    emit('damage_source_observed', {
       target: assessment.attacker,
       distance: attackerDistance,
       attackerVisible,
@@ -1179,7 +1170,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (!bot || !bot.entity || state === 'disconnected' || state === 'stopped') return
     try {
       // Retaliation to a verified mob damage source takes priority over normal work.
-      if (await retaliateFromConfirmedAttacker()) return
+      if (await observeConfirmedDamageSource()) return
       const criticalHealth = Number.isFinite(bot.health) && bot.health <= 8
       const criticalFood = Number.isFinite(bot.food) && bot.food <= 12
       if (!criticalHealth) urgentReplanReasons.delete('critical_health')
@@ -1203,7 +1194,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         urgentReplanReasons.delete('nearby_hostile_mob')
         urgentReplanReasons.delete('retreat_from_threat')
       } else if (!criticalHealth && !criticalFood &&
-          Date.now() >= combatPlanUntil && !urgentReplanReasons.has('nearby_hostile_mob')) {
+          !urgentReplanReasons.has('nearby_hostile_mob')) {
         requestUrgentReplan('nearby_hostile_mob')
         return
       }
@@ -1276,10 +1267,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     interruptAutonomousAction()
     mission = { type: 'idle' }
     resumeMission = null
-    pendingRetaliation = null
+    pendingDamageSource = null
     knockbackAssessment = null
     combatDecisionPendingUntil = 0
-    combatPlanUntil = 0
     manualPvpTarget = ''
     await cancelMining()
     await stopCombat()
@@ -1303,8 +1293,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         pendingAutonomousPlan = null
         autonomousPaused = false
         combatDecisionPendingUntil = 0
-        combatPlanUntil = 0
-        lastAiDecisionAt = Date.now()
+          lastAiDecisionAt = Date.now()
         emit('autonomous_plan_handoff_cancelled', {
           requestId: id,
           reason: 'newer_planner_request'
@@ -1343,9 +1332,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (plan.action === 'plan') {
       const nextPlan = { mode: plan.mode, goal: plan.goal, steps: plan.steps }
       if (autonomousStepBusy) {
-        // Keep proximity auto-defence from overriding the model's combat choice
-        // while the interrupted action is still unwinding and the new plan waits.
-        combatDecisionPendingUntil = Date.now() + COMBAT_PLAN_WINDOW_MS + 10000
+        // Keep a pending planner handoff while the interrupted action is still unwinding.
+        combatDecisionPendingUntil = Date.now() + 60000
         pendingAutonomousPlan = nextPlan
         autonomousPaused = true
         autonomousSteps = []
@@ -1373,7 +1361,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (!isCurrentRequest()) return discardStaleResponse()
     } else if (plan.action === 'stop') {
       combatDecisionPendingUntil = 0
-      combatPlanUntil = 0
       autonomousPaused = true
       autonomousSteps = []
       autonomousGoal = ''
