@@ -120,4 +120,35 @@ class SynMinecraftBotPolicyTest {
         assertFalse(budget.tryAcquire(12_000L))
         assertTrue(budget.tryAcquire(3_601_000L))
     }
+    @Test
+    fun persistentBudgetReturnsCooldownAndRollingWindowRetryDelays() {
+        val cooldown = SynMinecraftBotPolicy.evaluateRequestBudget(
+            nowMillis = 10_000L,
+            requestTimestamps = listOf(9_000L),
+            cooldownMillis = 2_000L,
+            maximumRequests = 120
+        )
+        assertFalse(cooldown.allowed)
+        assertEquals(1_000L, cooldown.retryAfterMillis)
+
+        val hourlyCap = SynMinecraftBotPolicy.evaluateRequestBudget(
+            nowMillis = 10_000L,
+            requestTimestamps = listOf(1_000L, 9_000L),
+            cooldownMillis = 0L,
+            maximumRequests = 2,
+            windowMillis = 60_000L
+        )
+        assertFalse(hourlyCap.allowed)
+        assertEquals(51_000L, hourlyCap.retryAfterMillis)
+
+        val expiredRequest = SynMinecraftBotPolicy.evaluateRequestBudget(
+            nowMillis = 61_000L,
+            requestTimestamps = listOf(1_000L, 9_000L),
+            cooldownMillis = 0L,
+            maximumRequests = 2,
+            windowMillis = 60_000L
+        )
+        assertTrue(expiredRequest.allowed)
+    }
+
 }
