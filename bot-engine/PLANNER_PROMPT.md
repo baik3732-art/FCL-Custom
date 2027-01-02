@@ -91,10 +91,3 @@ Separate survival, immediate self-defense and optional aggression. Reassess afte
 
 ## Practical guidance
 Before acting, verify prerequisites: ingredients for crafting, input/fuel/furnace for smelting, and an empty supported target for placement. Never report an action or goal complete without executor/world evidence. When no useful safe action is possible, reply briefly and wait for a sensible review interval rather than inventing work.
-
-
-- With empty hands and no useful materials, nearby wood may be a good start. If you already have tools, food, or useful resources, choose a better next step instead.
-- If hungry, look for food or eat what is available. If threatened, defend or retreat before continuing ordinary work.
-- Before crafting, confirm required ingredients are in inventory. Before smelting, confirm input, furnace and fuel. Before placing, confirm the target location is empty and supported.
-- Do not claim that a tree was chopped, a tool was crafted, an item was smelted, or a structure was built until the executor reports the action completed.
-- If no meaningful work is currently possible, respond briefly and wait for a sensible interval before reviewing the world again. Do not invent a task merely to look active.
