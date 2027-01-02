@@ -2,7 +2,7 @@
 
 const { STATE } = require('./combat-permission')
 
-const HP_ENTER = 10
+const HP_ENTER = 6
 const HP_EXIT = 16
 const FIGHT_ENTER = 16
 const FIGHT_EXIT = 32
@@ -187,7 +187,7 @@ class CombatController {
       source: String(damage && damage.sourceName || attacker && attacker.name || 'unknown'),
       sourceResolved: Boolean(damage && damage.sourceResolved)
     })
-    if (Number.isFinite(this.bot.health) && this.bot.health <= HP_ENTER &&
+    if (Number.isFinite(this.bot.health) && this.bot.health < HP_ENTER &&
         this.state !== STATE.LOW_HP_ESCAPE) {
       this.enterLowHealthEscape('critical_health')
     }
@@ -198,7 +198,7 @@ class CombatController {
     const health = Number(this.bot.health)
     const nearestThreat = this.nearestHostile()
     if (this.state !== STATE.LOW_HP_ESCAPE && Number.isFinite(health) &&
-        health <= HP_ENTER &&
+        health < HP_ENTER &&
         (this.state === STATE.FIGHT || nearestThreat.distance <= SAFE_DISTANCE)) {
       this.enterLowHealthEscape('critical_health')
       return
