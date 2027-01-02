@@ -179,6 +179,14 @@ function itemInfo (bot, name) {
   return found
 }
 
+function withCombatTacticalControl (options, action, operation) {
+  const controller = options && options.combatController
+  if (controller && typeof controller.withTacticalAction === 'function') {
+    return controller.withTacticalAction(action, operation)
+  }
+  return operation()
+}
+
 function executeAgentStep (bot, step, options = {}) {
   const signal = options.signal
   const home = options.home || null
@@ -193,15 +201,15 @@ function executeAgentStep (bot, step, options = {}) {
     case 'smelt':
       return smeltItem(bot, step, signal)
     case 'equip':
-      return equipItem(bot, step, signal)
+      return withCombatTacticalControl(options, 'equip_item', () => equipItem(bot, step, signal))
     case 'use':
-      return useItem(bot, step, signal)
+      return withCombatTacticalControl(options, 'use_item', () => useItem(bot, step, signal))
     case 'use_on_block':
-      return useItemOnBlock(bot, step, signal)
+      return withCombatTacticalControl(options, 'use_item_on_block', () => useItemOnBlock(bot, step, signal))
     case 'move':
-      return moveTo(bot, step, signal, options.movements)
+      return withCombatTacticalControl(options, 'move_to', () => moveTo(bot, step, signal, options.movements))
     case 'place':
-      return placeBlock(bot, step, signal)
+      return withCombatTacticalControl(options, 'place_block', () => placeBlock(bot, step, signal))
     case 'attack':
       return options.combatController
         ? options.combatController.engage(step.target)
@@ -220,7 +228,7 @@ function executeAgentStep (bot, step, options = {}) {
         ? options.combatController.consumeAvailableFood(step.item)
         : eatFood(bot, step, signal)
     case 'switch_weapon':
-      return equipMeleeWeapon(bot, step.item)
+      return withCombatTacticalControl(options, 'switch_weapon', () => equipMeleeWeapon(bot, step.item))
     case 'goto':
       if (!options.combatController) throw new Error('Combat controller is unavailable.')
       return options.combatController.goto(step)
