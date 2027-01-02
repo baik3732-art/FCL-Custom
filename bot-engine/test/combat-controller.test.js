@@ -170,3 +170,25 @@ test('low-health reposition refreshes the retreat path instead of changing to an
   assert.equal(result.state, STATE.LOW_HP_ESCAPE)
   assert.equal(result.reposition, 'backstep')
 })
+
+test('nearest hostile recognizes raw Mineflayer mob entities but excludes passive animals', async () => {
+  const bot = createBot()
+  const zombie = {
+    id: 3, type: 'mob', name: 'zombie',
+    position: { x: 6, y: 64, z: 0, distanceTo (other) {
+      return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z)
+    } }
+  }
+  const cow = {
+    id: 4, type: 'mob', name: 'cow',
+    position: { x: 2, y: 64, z: 0, distanceTo (other) {
+      return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z)
+    } }
+  }
+  bot.entities[3] = zombie
+  bot.entities[4] = cow
+  const controller = new CombatController(bot, { runAttack: () => new Promise(() => {}) })
+  const nearest = controller.nearestHostile()
+  assert.equal(nearest.entity, zombie)
+  assert.equal(nearest.distance, 6)
+})
