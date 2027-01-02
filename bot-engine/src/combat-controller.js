@@ -2,8 +2,8 @@
 
 const { STATE } = require('./combat-permission')
 
-const HP_ENTER = 6
-const HP_EXIT = 12
+const HP_ENTER = 10
+const HP_EXIT = 16
 const SAFE_DISTANCE = 24
 const NO_HIT_MS = 4000
 const COMBAT_MODES = new Set(['auto', 'aggressive', 'defensive', 'circle', 'kite', 'backstep', 'left', 'right'])
