@@ -95,7 +95,7 @@ jobs:
           test -z "$SYN_API_KEY"
           test -z "$SYN_API_BASE_URL"
           test -z "$SYN_API_MODEL"
-          npm run test:world:script-pvp-30-waves
+          npm run test:world:script-pvp-30-solo
 
       - name: Upload combat strategy report
         if: always()
