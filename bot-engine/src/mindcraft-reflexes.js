@@ -175,7 +175,7 @@ function installMindcraftReflexes (bot, { onEvent = () => {}, shouldDeferShield 
       return false
     }
     if (Date.now() - lastShieldBlockAt < SHIELD_REFLEX_COOLDOWN_MS) {
-      attemptRetaliation(attacker)
+      if (!pauseCombatForShield) attemptRetaliation(attacker)
       return false
     }
     if (!bot.inventory || typeof bot.inventory.items !== 'function' ||
