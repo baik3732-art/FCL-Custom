@@ -4,6 +4,8 @@ const { STATE } = require('./combat-permission')
 
 const HP_ENTER = 10
 const HP_EXIT = 16
+const FIGHT_ENTER = 16
+const FIGHT_EXIT = 32
 const SAFE_DISTANCE = 24
 const NO_HIT_MS = 4000
 const COMBAT_MODES = new Set(['auto', 'aggressive', 'defensive', 'circle', 'kite', 'backstep', 'left', 'right'])
@@ -91,7 +93,7 @@ class CombatController {
       throw new Error('Attack request rejected while low-health escape is active.')
     }
     if (this._runPromise && this.targetName === name) {
-      return { started: true, alreadyActive: true, target: name, strategy: { ...this.strategy } }
+      return { started: true, alreadyActive: true, target: name, strategy: { ...this.strategy }, executorOwned: true }
     }
     if (this._runPromise) this.stopAttack('retarget')
 
@@ -208,6 +210,26 @@ class CombatController {
         this.navigationDestination = null
         this.emit('combat_goto_completed')
       }
+    }
+    if (this.state === STATE.IDLE && nearestThreat.entity &&
+        nearestThreat.distance <= FIGHT_ENTER && Number.isFinite(health) && health > HP_ENTER) {
+      const targetName = String(nearestThreat.entity.name || nearestThreat.entity.mobType || '')
+        .replace(/^minecraft:/, '')
+      if (targetName) {
+        this.emit('combat_auto_engage_triggered', {
+          target: targetName,
+          distance: nearestThreat.distance
+        })
+        void this.engage(targetName).catch(error => this.emit('combat_auto_engage_failed', {
+          target: targetName,
+          message: String(error && error.message || error).slice(0, 180)
+        }))
+      }
+      return
+    }
+    if (this.state === STATE.FIGHT && nearestThreat.distance > FIGHT_EXIT &&
+        !this.targetName && !this._runPromise) {
+      this.setState(STATE.IDLE, { reason: 'hostiles_out_of_range' })
     }
     if (this.state !== STATE.LOW_HP_ESCAPE) return
 
@@ -402,4 +424,4 @@ class CombatController {
   }
 }
 
-module.exports = { CombatController, COMBAT_MODES, HP_ENTER, HP_EXIT, NO_HIT_MS, SAFE_DISTANCE }
+module.exports = { CombatController, COMBAT_MODES, FIGHT_ENTER, FIGHT_EXIT, HP_ENTER, HP_EXIT, NO_HIT_MS, SAFE_DISTANCE }
