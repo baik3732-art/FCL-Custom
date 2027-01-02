@@ -705,6 +705,7 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   const { goals } = require('mineflayer-pathfinder')
   let directMode = false
   let lastPvpTargetActive = Boolean(bot.pvp && bot.pvp.target === target)
+  let tacticalLockWasActive = false
   let orbitSide = 1
   let previousOrbitAngle = null
   let lastOrbitProgressAt = Date.now()
@@ -771,12 +772,14 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
     while (!shouldStop() && !(signal && signal.aborted) &&
       bot.entities && bot.entities[target.id] === target && target.isValid !== false) {
       if (isTacticalActionActive()) {
-        // A bounded equipment/item/block action temporarily owns the controls.
-        // The attack executor re-engages the same target after this action.
-        releaseCombatControls(bot)
+        // Release direct-combat keys once; do not repeatedly clear controls
+        // while Pathfinder is executing a bounded high-ground reposition.
+        if (!tacticalLockWasActive) releaseCombatControls(bot)
+        tacticalLockWasActive = true
         await delay(50, signal)
         continue
       }
+      tacticalLockWasActive = false
       if (movementLocked()) {
         await delay(50, signal)
         continue
@@ -946,7 +949,7 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
     }
     // An aborted attack may have been superseded by CombatController's
     // emergency retreat or another owner. Never clear its new path/keys.
-    if (!(signal && signal.aborted) && !movementLocked()) releaseCombatControls(bot)
+    if (!(signal && signal.aborted) && !movementLocked() && !isTacticalActionActive()) releaseCombatControls(bot)
   }
 }
 
