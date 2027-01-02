@@ -548,19 +548,31 @@ const WEAPON_TIER = Object.freeze({
 })
 
 function meleeWeaponScore (name) {
-  const match = String(name || '').toLowerCase().match(/^(wooden|gold|stone|iron|diamond|netherite)_(sword|axe)$/)
-  if (!match) return 0
-  const tier = WEAPON_TIER[match[1]] || 0
-  // Prefer swords for sustained combat; use an axe when no sword is available.
-  return tier * 10 + (match[2] === 'sword' ? 2 : 1)
+  const normalized = String(name || '').toLowerCase()
+  const match = normalized.match(/^(wooden|gold|golden|stone|iron|diamond|netherite)_(sword|axe)$/)
+  if (match) {
+    const tier = match[1] === 'golden' ? WEAPON_TIER.gold : (WEAPON_TIER[match[1]] || 0)
+    return tier * 10 + (match[2] === 'sword' ? 2 : 1)
+  }
+  if (normalized === 'mace') return 38
+  if (normalized === 'trident') return 36
+  if (normalized === 'spear') return 35
+  return 0
 }
 
-async function equipBestMeleeWeapon (bot) {
+function targetHasShield (target) {
+  const equipment = Array.isArray(target && target.equipment) ? target.equipment : []
+  return equipment.some(item => item && String(item.name || '').toLowerCase().includes('shield'))
+}
+
+async function equipBestMeleeWeapon (bot, target = null) {
   if (!bot || !bot.inventory) return null
   const items = bot.inventory.items()
-  const best = items
-    .filter(item => meleeWeaponScore(item.name) > 0)
-    .sort((a, b) => meleeWeaponScore(b.name) - meleeWeaponScore(a.name))[0]
+  const shieldedTarget = targetHasShield(target)
+  const candidates = items.filter(item => meleeWeaponScore(item.name) > 0)
+  const axes = shieldedTarget ? candidates.filter(item => /_axe$/.test(item.name)) : []
+  const pool = axes.length ? axes : candidates
+  const best = pool.sort((a, b) => meleeWeaponScore(b.name) - meleeWeaponScore(a.name))[0]
   if (!best) return null
   if (bot.heldItem && meleeWeaponScore(bot.heldItem.name) >= meleeWeaponScore(best.name)) {
     return bot.heldItem.name
@@ -939,23 +951,34 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
 }
 
 async function attackMob (bot, step, signal, strategyProvider, isMovementLocked = () => false, isTacticalActionActive = () => false) {
-  const targetName = registryName(step.target)
-  const target = Object.values(bot.entities || {})
-    .filter(entity => isAttackableMobEntity(entity, bot) &&
-      registryName(entity.name) === registryName(targetName) &&
-      entity.position && entity.isValid !== false)
-    .map(entity => ({ entity, distance: entity.position.distanceTo(bot.entity.position) }))
-    .filter(value => Number.isFinite(value.distance) && value.distance <= 48)
-    .sort((a, b) => a.distance - b.distance)[0]
-  if (!target) throw new Error('No matching mob is currently visible: ' + targetName)
-  if (targetName === 'creeper' && !hasEquippedOffhandShield(bot)) {
+  const explicitEntity = step && step.targetEntity
+  const requestedName = step && step.target
+    ? step.target
+    : (explicitEntity && (explicitEntity.username || explicitEntity.name))
+  const targetName = registryName(requestedName)
+  const target = explicitEntity
+    ? (explicitEntity.position && explicitEntity.isValid !== false &&
+      bot.entities && bot.entities[explicitEntity.id] === explicitEntity
+        ? { entity: explicitEntity, distance: explicitEntity.position.distanceTo(bot.entity.position) }
+        : null)
+    : Object.values(bot.entities || {})
+      .filter(entity => isAttackableMobEntity(entity, bot) &&
+        registryName(entity.name) === registryName(targetName) &&
+        entity.position && entity.isValid !== false)
+      .map(entity => ({ entity, distance: entity.position.distanceTo(bot.entity.position) }))
+      .filter(value => Number.isFinite(value.distance) && value.distance <= 48)
+      .sort((a, b) => a.distance - b.distance)[0]
+  if (!target) throw new Error('No matching visible target is currently available: ' + targetName)
+  const isPlayerTarget = explicitEntity && (explicitEntity.type === 'player' || Boolean(explicitEntity.username))
+  if (isPlayerTarget && !explicitEntity.username) throw new Error('An explicit player target must include a verified username.')
+  if (!isPlayerTarget && targetName === 'creeper' && !hasEquippedOffhandShield(bot)) {
     throw new Error('Melee pursuit of a creeper is disabled unless a shield is equipped in the off-hand; choose a ranged action or retreat.')
   }
   // A bounded tactical item action may start at the same time as a fight.
   // Do not begin/restart pursuit until it has released item and movement control.
   while (isMovementLocked() || isTacticalActionActive()) await delay(50, signal)
   if (signal && signal.aborted) throw new Error('Action cancelled.')
-  await equipBestMeleeWeapon(bot)
+  await equipBestMeleeWeapon(bot, target.entity)
   while (isTacticalActionActive()) await delay(50, signal)
   if (signal && signal.aborted) throw new Error('Action cancelled.')
   const startOperation = Promise.resolve(bot.pvp.attack(target.entity)).then(value => {
