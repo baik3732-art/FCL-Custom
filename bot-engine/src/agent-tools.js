@@ -1520,4 +1520,4 @@ async function waitFor (step, signal) {
   return { tool: 'wait', seconds: step.seconds }
 }
 
-module.exports = { attackMob, executeAgentStep, equipBestMeleeWeapon, equipMeleeWeapon, withTargetBlocksDigging }
+module.exports = { attackMob, executeAgentStep, equipBestMeleeWeapon, equipMeleeWeapon, runRangedTactics, selectRangedWeapon, withTargetBlocksDigging }
