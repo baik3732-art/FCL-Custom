@@ -53,22 +53,25 @@ test('native action cleanup releases pathfinding, digging and held movement cont
     'native action finally block must always release controls')
 })
 
-test('supervisor does not preempt an active model tool for proximity-only threats', () => {
+test('local combat reflex runs before an active model tool yields; proximity does not start a second model request', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'engine.js'), 'utf8')
   const start = source.indexOf('async function supervise () {')
   const end = source.indexOf('\n  async function disconnect', start)
   assert.ok(start >= 0 && end > start, 'supervisor implementation should be present')
   const supervisor = source.slice(start, end)
 
+  const localCombatTick = supervisor.indexOf('combatController.tick()')
   const damageCheck = supervisor.indexOf('observeConfirmedDamageSource()')
   const activeToolGuard = supervisor.indexOf('if (nativeToolRunActive) return')
-  const proximityThreatCheck = supervisor.indexOf('const currentThreat =')
+  const proximityModelRequest = supervisor.indexOf("requestUrgentReplan('nearby_hostile_mob')")
   const pvpCleanup = supervisor.indexOf('await stopCombat()', supervisor.indexOf('else if (bot.pvp.target'))
 
+  assert.ok(localCombatTick >= 0 && localCombatTick < activeToolGuard,
+    'the local combat controller must keep running while a model tool is active')
   assert.ok(damageCheck >= 0 && damageCheck < activeToolGuard,
     'confirmed damage must still be handled before yielding to the active tool')
-  assert.ok(activeToolGuard > 0 && activeToolGuard < proximityThreatCheck,
-    'the active tool guard must run before proximity-only replanning')
+  assert.ok(activeToolGuard > 0 && activeToolGuard < proximityModelRequest,
+    'an active tool must not be replaced by a second proximity-only model request')
   assert.ok(activeToolGuard < pvpCleanup,
     'the active tool guard must run before supervisor PVP cleanup can stop the chosen target')
 })
