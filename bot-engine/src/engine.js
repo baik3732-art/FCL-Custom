@@ -1594,7 +1594,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         return
       }
 
-      const currentThreat = nearestHostile()
+      const currentThreat = manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)
+        ? null
+        : nearestHostile()
       if (!currentThreat) {
         urgentReplanReasons.delete('nearby_hostile_mob')
         urgentReplanReasons.delete('retreat_from_threat')
