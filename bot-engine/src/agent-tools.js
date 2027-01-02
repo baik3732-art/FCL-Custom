@@ -839,10 +839,21 @@ async function attackMob (bot, step, signal, strategyProvider) {
           ? Math.min(3.6, preferredRange - 0.2)
           : Math.max(1.6, preferredRange - 0.6)
       bot.pvp.attackRange = Math.min(4.2, Math.max(2.7, preferredRange + 0.2))
-      await bounded(Promise.resolve(bot.pvp.attack(target.entity)), 10000,
-        cancelAndWait(Promise.resolve(), () => {
+      const startOperation = Promise.resolve(bot.pvp.attack(target.entity)).then(value => {
+        // Prevent a late pathfinder start from resurrecting pursuit after an
+        // emergency retreat or a newer planner request has cancelled this run.
+        if (signal && signal.aborted) {
           try { bot.pvp.forceStop() } catch (_) {}
-        }), signal)
+          throw new Error('Action cancelled.')
+        }
+        return value
+      })
+      await bounded(startOperation, 10000, cancelAndWait(startOperation, () => {
+        try { bot.pvp.forceStop() } catch (_) {}
+      }), signal)
+      if (bot.pvp.target !== target.entity) {
+        throw new Error('PVP plugin did not retain the selected target after starting the attack.')
+      }
     }
     const completion = waitForPvpTargetEnd(bot, target.entity)
     try {
