@@ -217,7 +217,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           { target },
           signal,
           strategyProvider,
-          () => Boolean(reflexController && reflexController.isMovementLocked && reflexController.isMovementLocked())
+          () => Boolean(reflexController && reflexController.isMovementLocked && reflexController.isMovementLocked()),
+          () => Boolean(combatController && combatController.isTacticalActionActive && combatController.isTacticalActionActive())
         ),
       consumeFood: item => {
         // Food consumption does not own navigation. Low-health escape has
