@@ -211,10 +211,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       }
     }
     combatController = new CombatController(currentBot, {
-      runAttack: (target, signal, strategyProvider) =>
+      runAttack: (target, signal, strategyProvider, targetEntity) =>
         agentTools.attackMob(
           currentBot,
-          { target },
+          { target, ...(targetEntity ? { targetEntity } : {}) },
           signal,
           strategyProvider,
           () => Boolean(reflexController && reflexController.isMovementLocked && reflexController.isMovementLocked()),
@@ -879,9 +879,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (player.entity === current.entity) throw new Error('The bot cannot target itself.')
     manualPvpTarget = entry[0]
     await cancelMining()
-    await current.pvp.attack(player.entity)
-    setState('pvp_engaged', { target: name, force: true })
-    return { target: name }
+    if (!combatController) throw new Error('The local combat controller is unavailable.')
+    const result = await combatController.engage(entry[0], player.entity)
+    setState('pvp_engaged', { target: entry[0], executorOwned: true, force: true })
+    return { target: entry[0], ...result }
   }
 
   function nearestHostile () {
