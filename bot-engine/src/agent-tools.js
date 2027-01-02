@@ -161,6 +161,15 @@ async function withTargetBlockDigging (movements, target, operation) {
   return withTargetBlocksDigging(movements, [target], operation)
 }
 
+/**
+ * Start collectblock only after the temporary target-only digging permission
+ * is installed. Route digging remains disabled unless the selected action opts in.
+ */
+async function collectWithTargetPermissions (bot, targets, movements, allowDigging = false) {
+  return withTargetBlocksDigging(movements, targets, () =>
+    withPathDigging(movements, allowDigging, () => bot.collectBlock.collect(targets)))
+}
+
 function integerCoordinate (value) {
   const n = Number(value)
   if (!Number.isFinite(n) || !Number.isInteger(n) || Math.abs(n) > 30000000) {
@@ -259,18 +268,14 @@ async function collectBlocks (bot, step, context) {
   const home = context.home
     ? new bot.entity.position.constructor(context.home.x, context.home.y, context.home.z)
     : null
-  // Avoid repeating one target inside this tool invocation, but do not
-  // blacklist it across planner turns: the model may change position or method.
   const attempted = new Set()
+  const blockKey = block => block.position.x + ',' + block.position.y + ',' + block.position.z
   const candidateBlocks = () => {
     const positions = bot.findBlocks({ matching, maxDistance: radius, count: 128 }) || []
     const current = bot.entity.position
     return positions.map(position => bot.blockAt(position)).filter(block => {
       if (!block || !block.position || !block.diggable || DANGEROUS_BLOCKS.has(block.name)) return false
-      const key = block.position.x + ',' + block.position.y + ',' + block.position.z
-      if (attempted.has(key)) return false
-      // Adjacent target blocks are valid mining targets (distance is commonly 1.0).
-      // Only reject a block whose center is effectively inside the bot's own cell.
+      if (attempted.has(blockKey(block))) return false
       if (block.position.distanceTo(current) < 0.5) return false
       if (home && block.position.distanceTo(home) < 2) return false
       return true
@@ -293,14 +298,24 @@ async function collectBlocks (bot, step, context) {
     }
     return inventoryTotal() > itemCountBefore
   }
+  const collectTargets = async targets => {
+    const operation = collectWithTargetPermissions(bot, targets, context.movements, step.allowDigging)
+    const timeoutMs = Math.min(90000, Math.max(COLLECT_ONE_TIMEOUT_MS, targets.length * 8000))
+    await bounded(operation, timeoutMs, cancelAndWait(operation, () => {
+      try { bot.pathfinder.setGoal(null) } catch (_) {}
+      try { return bot.collectBlock.cancelTask() } catch (_) { return undefined }
+    }), context.signal)
+  }
   const before = inventoryTotal()
   let collectedBlocks = 0
   let attempts = 0
+  let attemptedVeinBatch = false
   const maxAttempts = Math.min(128, Math.max(16, count * 4))
   const failures = []
   while (collectedBlocks < count && attempts < maxAttempts) {
     if (context.signal && context.signal.aborted) throw new Error('Action cancelled.')
-    const block = candidateBlocks()[0]
+    const candidates = candidateBlocks()
+    const block = candidates[0]
     if (!block) {
       if (!searchedOutward && radius >= 24) {
         searchedOutward = true
@@ -313,28 +328,79 @@ async function collectBlocks (bot, step, context) {
       }
       break
     }
-    const key = block.position.x + ',' + block.position.y + ',' + block.position.z
+
+    // One collectblock call can process a connected vein in distance order.
+    // If the batch cannot finish cleanly, remaining blocks fall back to the
+    // individual path so one unreachable block cannot sink the whole request.
+    if (!attemptedVeinBatch && collectedBlocks < count &&
+        bot.collectBlock && typeof bot.collectBlock.findFromVein === 'function') {
+      attemptedVeinBatch = true
+      const availableKeys = new Set(candidates.map(blockKey))
+      let vein = []
+      try {
+        vein = bot.collectBlock.findFromVein(
+          block, Math.min(16, count - collectedBlocks), 8, 1
+        ) || []
+      } catch (_) {}
+      const batch = vein
+        .filter(target => target && target.position && availableKeys.has(blockKey(target)))
+        .slice(0, count - collectedBlocks)
+      if (batch.length > 1) {
+        for (const target of batch) attempted.add(blockKey(target))
+        attempts += batch.length
+        const itemCountBefore = inventoryTotal()
+        let batchFailure = null
+        try {
+          await collectTargets(batch)
+        } catch (error) {
+          if (context.signal && context.signal.aborted) throw error
+          batchFailure = String(error && error.message || error).slice(0, 160)
+        }
+
+        let removed = batch.filter(target => {
+          const remaining = bot.blockAt(target.position)
+          return !remaining || remaining.type !== target.type
+        })
+        if (removed.length > 0) {
+          try {
+            await waitForInventoryIncrease(itemCountBefore)
+          } catch (error) {
+            if (context.signal && context.signal.aborted) throw error
+          }
+          removed = batch.filter(target => {
+            const remaining = bot.blockAt(target.position)
+            return !remaining || remaining.type !== target.type
+          })
+        }
+        const gained = Math.max(0, inventoryTotal() - itemCountBefore)
+        const confirmed = Math.min(removed.length, gained)
+        collectedBlocks += confirmed
+
+        const removedKeys = new Set(removed.map(blockKey))
+        for (const target of batch) {
+          if (!removedKeys.has(blockKey(target))) attempted.delete(blockKey(target))
+        }
+        if (confirmed < removed.length) {
+          failures.push(removed.length - confirmed +
+            ' vein block(s) were removed without a confirmed inventory increase')
+        }
+        if (batchFailure && removed.length === 0) {
+          failures.push('vein batch failed: ' + batchFailure)
+        }
+        continue
+      }
+    }
+
+    const key = blockKey(block)
     attempted.add(key)
     attempts++
     const itemCountBefore = inventoryTotal()
-    const operation = bot.collectBlock.collect([block])
     try {
-      await withTargetBlockDigging(context.movements, block, () =>
-        withPathDigging(context.movements, step.allowDigging, () => bounded(
-          operation, COLLECT_ONE_TIMEOUT_MS,
-          cancelAndWait(operation, () => {
-            try { bot.pathfinder.setGoal(null) } catch (_) {}
-            try { return bot.collectBlock.cancelTask() } catch (_) { return undefined }
-          }),
-          context.signal
-        ))
-      )
+      await collectTargets([block])
       const inventoryIncreased = await waitForInventoryIncrease(itemCountBefore)
       const remainingBlock = bot.blockAt(block.position)
       const targetRemoved = !remainingBlock || remainingBlock.type !== block.type
       if (inventoryIncreased) {
-        // The inventory packet is authoritative. Mineflayer can briefly retain
-        // a stale block object after the server has already accepted the dig.
         collectedBlocks++
       } else {
         failures.push(block.name + ' at ' + key + ': ' +
@@ -348,8 +414,6 @@ async function collectBlocks (bot, step, context) {
       try { inventoryIncreased = await waitForInventoryIncrease(itemCountBefore) } catch (waitError) {
         if (context.signal && context.signal.aborted) throw waitError
       }
-      const remainingBlock = bot.blockAt(block.position)
-      const targetRemoved = !remainingBlock || remainingBlock.type !== block.type
       if (inventoryIncreased) collectedBlocks++
       else failures.push(block.name + ' at ' + key + ': ' + String(error && error.message || error).slice(0, 120))
     }
@@ -1179,4 +1243,4 @@ async function waitFor (step, signal) {
   return { tool: 'wait', seconds: step.seconds }
 }
 
-module.exports = { attackMob, executeAgentStep, equipBestMeleeWeapon, equipMeleeWeapon, withTargetBlocksDigging }
+module.exports = { attackMob, collectWithTargetPermissions, executeAgentStep, equipBestMeleeWeapon, equipMeleeWeapon, withTargetBlocksDigging }
