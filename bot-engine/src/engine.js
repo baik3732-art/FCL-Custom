@@ -48,6 +48,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let explorationStartedAt = 0
   let followTarget = ''
   let manualPvpTarget = ''
+  let playerPvpSpacingAbort = null
+  let playerPvpSpacingTask = null
   let resumeMission = null
   let pendingDamageSource = null
   let knockbackAssessment = null
@@ -188,6 +190,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   }
 
   async function stopCombat () {
+    stopPlayerPvpSpacing()
     if (combatController && combatController.state === COMBAT_STATE.FIGHT) {
       combatController.stopAttack('combat_owner_released')
     }
@@ -263,6 +266,42 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       }
     })
     return combatController
+  }
+
+  function stopPlayerPvpSpacing () {
+    if (playerPvpSpacingAbort) {
+      try { playerPvpSpacingAbort.abort() } catch (_) {}
+    }
+    playerPvpSpacingAbort = null
+    playerPvpSpacingTask = null
+  }
+
+  function startPlayerPvpSpacing (currentBot, target) {
+    if (!currentBot || !target || !currentBot.pvp || currentBot.pvp.target !== target) return false
+    if (playerPvpSpacingAbort) return true
+    const controller = new AbortController()
+    playerPvpSpacingAbort = controller
+    const task = agentTools.runMeleeSpacing(
+      currentBot,
+      target,
+      () => controller.signal.aborted || currentBot.pvp.target !== target ||
+        !manualPvpTarget || !policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy),
+      controller.signal,
+      () => combatController ? { ...combatController.strategy } : { mode: 'defensive', range: 2.6 },
+      () => Boolean(reflexController && reflexController.isMovementLocked && reflexController.isMovementLocked())
+    ).catch(error => {
+      if (!controller.signal.aborted) emit('player_pvp_spacing_failed', {
+        target: String(target.username || target.name || 'player'),
+        message: String(error && error.message || error).slice(0, 160)
+      })
+    }).finally(() => {
+      if (playerPvpSpacingAbort === controller) {
+        playerPvpSpacingAbort = null
+        playerPvpSpacingTask = null
+      }
+    })
+    playerPvpSpacingTask = task
+    return true
   }
 
   async function handleLocalWoodRequest (player, task) {
@@ -955,7 +994,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (combatController && combatController.state === COMBAT_STATE.FIGHT) {
       combatController.stopAttack('explicit_player_pvp')
     }
+    stopPlayerPvpSpacing()
     await current.pvp.attack(player.entity)
+    startPlayerPvpSpacing(current, player.entity)
     setState('pvp_engaged', { target: name, force: true })
     return { target: name }
   }
@@ -1677,12 +1718,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         const player = entry && entry[1]
         if (player && player.entity) {
           if (bot.pvp.target !== player.entity) {
+            stopPlayerPvpSpacing()
             await cancelMining()
             await bot.pvp.attack(player.entity)
           }
+          startPlayerPvpSpacing(bot, player.entity)
           setState('pvp_engaged', { target: entry[0] })
           return
         }
+        stopPlayerPvpSpacing()
         if (bot.pvp.target && bot.pvp.target.type === 'player') await stopCombat()
         emitThrottled('pvp_target_not_visible', { player: manualPvpTarget })
       } else if (bot.pvp.target && bot.pvp.target.type !== 'player' &&
