@@ -925,6 +925,7 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
       z: Number((origin.z + Math.sin(angle) * 10).toFixed(2))
     }
   })
+  const before = startingStatus
   const startedAt = Date.now()
   for (const spawn of spawns) {
     rcon('summon', 'minecraft:zombie', spawn.x, spawn.y, spawn.z, '{PersistenceRequired:1b,CanPickUpLoot:0b}')
@@ -936,7 +937,7 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
     15000
   )
 
-  const before = engine.status()
+  const encounterObservation = engine.status()
   process.stdout.write(JSON.stringify({ liveCombatStart: true, equipment: before.equipment || [], health: before.health, food: before.food, serverZombieCount: countServerZombies() }) + '\\n')
   const messages = [
     {
@@ -956,7 +957,7 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
     },
     {
       role: 'user',
-      content: 'Begin the 30-zombie siege. Preparation phase results from the same bot session: ' + JSON.stringify(preparation ? { timeLimitSeconds: preparation.timeLimitSeconds, stageSnapshots: preparation.stageSnapshots, actions: preparation.actions, finalInventory: preparation.finalInventory, finalEquipment: preparation.finalEquipment, healthAtEnd: preparation.healthAtEnd, foodAtEnd: preparation.foodAtEnd, rewardSystem: preparation.rewardSystem } : null) + '. Current authoritative observation: ' + JSON.stringify({ ...before, serverZombieCount: countServerZombies() })
+      content: 'Begin the 30-zombie siege. Preparation phase results from the same bot session: ' + JSON.stringify(preparation ? { timeLimitSeconds: preparation.timeLimitSeconds, stageSnapshots: preparation.stageSnapshots, actions: preparation.actions, finalInventory: preparation.finalInventory, finalEquipment: preparation.finalEquipment, healthAtEnd: preparation.healthAtEnd, foodAtEnd: preparation.foodAtEnd, rewardSystem: preparation.rewardSystem } : null) + '. Current authoritative observation: ' + JSON.stringify({ ...encounterObservation, serverZombieCount: countServerZombies() })
     }
   ]
 
@@ -1235,7 +1236,10 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
           : defeatedAll
             ? 'C'
             : 'D',
-    startingEquipment: startingStatus.equipment || [],
+    startingEquipment: before.equipment || [],
+    startingInventory: survivalInventorySummary(before),
+    finalInventory: survivalInventorySummary(after),
+    finalEquipment: after.equipment || [],
     reflexEvents: events.filter(event => event.at >= startedAt && String(event.type || '').startsWith('reflex_')).slice(-40),
     instrumentationLimitations: [
       'The model chooses each high-level tool call from a fresh world observation; Mineflayer performs the low-level pursuit and hit timing after attack_mob is selected. The siege begins with the preparation phase's actual inventory and equipment; no combat supplies are injected.',
