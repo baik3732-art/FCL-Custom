@@ -39,3 +39,25 @@ test('final survival and exploration rewards are bounded by 100', () => {
   for (let i = 0; i < 20; i++) tracker.award('test', 10)
   assert.equal(tracker.score, MAX_SCORE)
 })
+
+test('first acquisition of each mineral grants 20 points independently and only once', () => {
+  const tracker = new RewardTracker()
+  tracker.observeAction({
+    action: { name: 'collect_blocks', status: 'ok' },
+    before: status([['oak_log', 2]]),
+    after: status([['oak_log', 2], ['raw_iron', 3]])
+  })
+  tracker.observeAction({
+    action: { name: 'collect_blocks', status: 'ok' },
+    before: status([['oak_log', 2], ['raw_iron', 3]]),
+    after: status([['oak_log', 2], ['raw_iron', 5]])
+  })
+  tracker.observeAction({
+    action: { name: 'collect_blocks', status: 'ok' },
+    before: status([['oak_log', 2], ['raw_iron', 5]]),
+    after: status([['oak_log', 2], ['raw_iron', 5], ['diamond', 1]])
+  })
+  assert.equal(tracker.score, 40)
+  assert.equal(tracker.events.filter(event => event.kind === 'mineral_acquired').length, 2)
+  assert.deepEqual(tracker.events.filter(event => event.kind === 'mineral_acquired').map(event => event.item), ['raw_iron', 'diamond'])
+})
