@@ -457,25 +457,18 @@ class SynMinecraftBotService : Service() {
                 .put("runtime_version", status.optString("version", "unknown"))
                 .put("agent_role", "Independent in-world player; autonomous survival and development")
             val nativeToolProtocol = """
-                原生工具调用协议（优先级高于本提示中的旧 JSON 计划格式）：
-                你可以调用 SYN 提供的 Minecraft function tools。需要观察或执行游戏动作时，必须使用真实工具调用，不要只输出 action=plan JSON，也不要声称自己已经执行。
-                每条模型回复最多调用一个 Minecraft 动作工具。工具执行后，SYN 会返回真实执行结果和刷新后的世界状态；读取它们后再决定下一步。动作失败时分析错误并改变目标、位置、装备或方法，禁止原样重复失败动作。
-                战斗权限规则：attack、aim、shoot、sprintHit、crit 等逐帧攻击原语不提供给模型，攻击节奏和每帧控制由本地 CombatController 独占。敌对生物进入 16 格以内时，本地反射层会立即自动接敌，无需等待模型响应；attack_mob 是高层攻击请求，可用于请求攻击或确认已有攻击，它会立即返回，之后本地执行器持续负责追击和攻击冷却；不要重复调用 attack_mob 来控制每一击。
-                战斗中你仍然可以继续分析新观察并调用 set_combat_mode、reposition、retreat、consume_item、switch_weapon、goto。set_combat_mode 改变攻击执行器的策略参数；reposition 改变侧移/环绕方式。低血量撤退状态下 attack_mob 会被权限门拒绝，只能调用撤退、位置、进食或换装备等逃生脚本。请读取工具返回的 permission/status 字段并据此调整方案。
-                由你决定目标、策略、动作顺序和是否继续发展。不要把砍树、挖矿、制作或战斗写成固定开局脚本。面对未知情况先观察；不确定时每次只试一个有意义的动作。
-                可以采集、移动、制作、熔炼、装备、使用物品、放置、交互、扫描区域、攻击可见怪物、存取箱子、拾取掉落物、钓鱼、进食、转向和等待。只能通过 attack_mob 攻击怪物；没有针对玩家的模型工具。玩家主动发起明确 PvP 挑战时，由 SYN 自动处理，仅对挑战者启动本次会话 PvP，不需要额外允许开关。
-                不存在任意 JavaScript、Shell、服务器命令、OP、数据包或任意文件操作工具。不要要求或声称绕过这些边界。
-                工具返回成功只表示该动作执行成功，不代表更大的任务已经完成。只有观察到足够证据时才报告目标完成。可使用 minecraft_knowledge_search 查找 Minecraft 版本机制或模组资料，但每轮最多两次；不要为普通动作搜索，实时世界观察优先。
-                若当前不需要动作，直接用自然语言回复玩家。
+                工具按需加载：初始只提供 load_tool_group 和 minecraft_knowledge_search。
+                工具组：world（观察/导航）、gathering（采集/拾取/钓鱼）、crafting（合成/熔炼/装备/使用/放置）、combat（怪物战斗/战术/撤退/换武器）、survival（进食）、storage（容器存取）。
+                根据当前观察和自主目标选择一个或多个工具组；加载工具组不是游戏动作，加载后该组工具在本轮持续可用。不要机械地加载全部工具，也不要把类别当成固定任务顺序。
+                每条模型回复最多调用一个 Minecraft 游戏动作。动作执行后读取真实结果和刷新后的世界观察，再决定下一步。低血量撤退期间遵守工具返回的权限状态。
+                知识搜索仅用于实时观察无法回答的机制或模组问题，每轮最多两次。不要编造游戏状态或操作结果。禁止任意代码、Shell、服务器命令、OP、原始数据包、凭据和任意文件操作。
+                玩家明确发起游戏内 PvP 挑战时由 SYN 本地处理，仅限该挑战者和本次会话；模型没有主动攻击玩家的工具。
             """.trimIndent()
-            val tools = runCatching { node.request("native_tools", JSONObject(), 5_000L).optJSONArray("tools") }
-                .getOrElse { throw IllegalStateException("无法读取本地 Minecraft 工具注册表：" + (it.message ?: "未知错误"), it) }
-                ?: throw IllegalStateException("本地 Minecraft 工具注册表为空。")
-            if (tools.length() == 0) throw IllegalStateException("本地没有可供模型调用的 Minecraft 工具。")
-            tools.put(JSONObject("{\"type\":\"function\",\"function\":{\"name\":\"minecraft_knowledge_search\",\"description\":\"搜索 Minecraft Java 版或当前模组版本的游戏机制、配方、物品用途和实体行为。只有实时世界状态或已知知识不足时才调用，不要为普通移动、采集或每个动作搜索。\",\"parameters\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"minLength\":3,\"maxLength\":500}},\"required\":[\"query\"],\"additionalProperties\":false}}}"))
+            val tools = JSONArray()
+                .put(JSONObject("""{"type":"function","function":{"name":"load_tool_group","description":"按需加载 Minecraft 原生工具组，可一次加载多个组：world=观察与导航，gathering=采集/拾取/钓鱼，crafting=制作/装备/放置，combat=怪物战斗/战术/撤退，survival=进食，storage=容器存取。只加载当前决策需要的能力。","parameters":{"type":"object","properties":{"groups":{"type":"array","minItems":1,"maxItems":6,"uniqueItems":true,"items":{"type":"string","enum":["world","gathering","crafting","combat","survival","storage"]}}},"required":["groups"],"additionalProperties":false}}}"""))
+                .put(JSONObject("""{"type":"function","function":{"name":"minecraft_knowledge_search","description":"搜索 Minecraft Java 版或当前模组版本的机制、配方、物品用途和实体行为。只有实时观察与已有知识不足时才调用。","parameters":{"type":"object","properties":{"query":{"type":"string","minLength":3,"maxLength":500}},"required":["query"],"additionalProperties":false}}}"""))
             val messages = JSONArray()
-                .put(JSONObject().put("role", "system").put("content", systemPrompt))
-                .put(JSONObject().put("role", "system").put("content", nativeToolProtocol))
+                .put(JSONObject().put("role", "system").put("content", systemPrompt + "\n\n" + nativeToolProtocol))
                 .put(JSONObject().put("role", "user").put("content", context.toString()))
 
                 val nativeReply = requestAiNativeToolLoop(apiKey, model, messages, tools, node, requestId, prompt)
@@ -631,14 +624,13 @@ class SynMinecraftBotService : Service() {
     }
 
     /**
-     * Keep the initial request context and only the two latest complete native-tool
-     * rounds. Each assistant tool_calls message stays paired with all of its tool
-     * results, so providers never receive a broken function-calling transcript.
+     * Keep the initial system/user context and only the latest complete tool round.
+     * Assistant tool_calls and their tool results always stay paired.
      */
-    private fun compactNativeToolMessages(messages: JSONArray) {
-        if (messages.length() <= 7) return
+    private fun compactNativeToolMessages(messages: JSONArray, initialMessageCount: Int) {
+        if (messages.length() <= initialMessageCount + 3) return
         val prefix = JSONArray()
-        for (index in 0 until minOf(3, messages.length())) {
+        for (index in 0 until minOf(initialMessageCount, messages.length())) {
             prefix.put(messages.opt(index))
         }
 
@@ -646,7 +638,7 @@ class SynMinecraftBotService : Service() {
         var current: JSONArray? = null
         var expectedToolResults = 0
         var receivedToolResults = 0
-        for (index in 3 until messages.length()) {
+        for (index in initialMessageCount until messages.length()) {
             val item = messages.optJSONObject(index) ?: continue
             val role = item.optString("role")
             if (role == "assistant" && item.optJSONArray("tool_calls") != null) {
@@ -671,7 +663,7 @@ class SynMinecraftBotService : Service() {
 
         val compacted = JSONArray()
         for (index in 0 until prefix.length()) compacted.put(prefix.opt(index))
-        for (round in rounds.takeLast(2)) {
+        for (round in rounds.takeLast(1)) {
             for (index in 0 until round.length()) compacted.put(round.opt(index))
         }
         if (compacted.length() < messages.length()) {
@@ -690,7 +682,9 @@ class SynMinecraftBotService : Service() {
         goal: String
     ): String {
         val maxToolCalls = 12
-        val maxTurns = 12
+        val maxTurns = 18
+        val initialMessageCount = messages.length()
+        val loadedToolGroups = mutableSetOf<String>()
         var executedToolCalls = 0
         var knowledgeSearchCalls = 0
         var legacyPlanCorrections = 0
@@ -849,12 +843,8 @@ class SynMinecraftBotService : Service() {
                 val toolResult = when {
                     index > 0 -> JSONObject()
                         .put("status", "blocked")
-                        .put("error", "本轮每次模型回复只执行一个 Minecraft 动作。请先读取第一个工具的结果和新世界状态，再决定是否需要调用其他工具。")
-                    executedToolCalls >= maxToolCalls -> JSONObject()
-                        .put("status", "blocked")
-                        .put("error", "本轮已达到 " + maxToolCalls + " 次动作上限。请根据已有观察总结结果，不要继续调用工具。")
+                        .put("error", "本轮每次模型回复只执行一个工具调用。请先读取第一个工具的结果，再决定下一步。")
                     else -> {
-                        executedToolCalls++
                         var argumentError: String? = null
                         val parsed = try {
                             val rawArguments = function.opt("arguments")
@@ -871,51 +861,125 @@ class SynMinecraftBotService : Service() {
                             JSONObject()
                                 .put("status", "failed")
                                 .put("error", "工具参数 JSON 无效：" + argumentError)
-                        } else if (toolName == "minecraft_knowledge_search") {
-                            if (knowledgeSearchCalls >= 2) {
-                                JSONObject().put("status", "blocked").put("error", "本轮联网检索已达到 2 次上限。请使用已获得的信息和实时世界观察继续决策。")
-                            } else {
-                                knowledgeSearchCalls++
-                                val query = parsed.optString("query", "").trim().take(500)
-                                if (query.length < 3) {
-                                    JSONObject().put("status", "failed").put("error", "搜索内容至少需要 3 个字符。")
+                        } else when (toolName) {
+                            "load_tool_group" -> {
+                                val groups = parsed.optJSONArray("groups")
+                                val allowedGroups = setOf("world", "gathering", "crafting", "combat", "survival", "storage")
+                                if (groups == null || groups.length() !in 1..6) {
+                                    JSONObject().put("status", "failed").put("error", "groups 必须包含 1 到 6 个工具组。")
                                 } else {
-                                    val searchMessages = JSONArray()
-                                        .put(JSONObject().put("role", "system").put("content",
-                                            "你是 Minecraft Java 版机制资料检索助手。只根据联网搜索结果回答具体机制、配方、物品用途、实体行为和版本差异；优先官方文档、Minecraft Wiki 或模组作者资料。区分不同版本与模组。没有可靠结果就明确说未找到，不要猜测。")
-                                        )
-                                        .put(JSONObject().put("role", "user").put("content", query))
-                                    runCatching {
-                                        requestAiWithOptionalWebSearch(
-                                            apiKey, model, searchMessages, 768, 64 * 1024, 5_000, null, false
-                                        )
-                                    }.fold(
-                                        onSuccess = { result ->
-                                            JSONObject().put("status", "ok").put("query", query).put("result", result)
-                                        },
-                                        onFailure = { error ->
-                                            JSONObject().put("status", "failed").put("query", query)
-                                                .put("error", error.message ?: "联网搜索失败")
+                                    val loaded = JSONArray()
+                                    val added = JSONArray()
+                                    val errors = JSONArray()
+                                    val seen = mutableSetOf<String>()
+                                    val existingNames = mutableSetOf<String>()
+                                    for (toolIndex in 0 until tools.length()) {
+                                        val item = tools.optJSONObject(toolIndex)
+                                        val functionItem = item?.optJSONObject("function")
+                                        val name = functionItem?.optString("name", "").orEmpty()
+                                        if (name.isNotBlank()) existingNames.add(name)
+                                    }
+                                    for (groupIndex in 0 until groups.length()) {
+                                        val group = groups.optString(groupIndex, "").trim()
+                                        if (group !in allowedGroups) {
+                                            errors.put("未知工具组：" + group)
+                                            continue
                                         }
-                                    )
+                                        if (!seen.add(group)) continue
+                                        if (group in loadedToolGroups) {
+                                            loaded.put(group)
+                                            continue
+                                        }
+                                        val groupResponse = try {
+                                            node.request(
+                                                "native_tools",
+                                                JSONObject().put("group", group),
+                                                5_000L
+                                            )
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (error: Throwable) {
+                                            errors.put(group + "：" + (error.message ?: "读取工具定义失败"))
+                                            null
+                                        }
+                                        val groupTools = groupResponse?.optJSONArray("tools")
+                                        if (groupTools == null || groupTools.length() == 0) {
+                                            if (groupResponse != null) errors.put(group + "：工具组为空")
+                                            continue
+                                        }
+                                        for (groupToolIndex in 0 until groupTools.length()) {
+                                            val definition = groupTools.optJSONObject(groupToolIndex) ?: continue
+                                            val functionDefinition = definition.optJSONObject("function")
+                                            val name = functionDefinition?.optString("name", "").orEmpty()
+                                            if (name.isNotBlank() && existingNames.add(name)) {
+                                                tools.put(definition)
+                                                added.put(name)
+                                            }
+                                        }
+                                        loadedToolGroups.add(group)
+                                        loaded.put(group)
+                                    }
+                                    JSONObject()
+                                        .put("status", if (errors.length() == 0) "loaded" else "partial")
+                                        .put("groups", loaded)
+                                        .put("toolsAdded", added)
+                                        .put("errors", errors)
                                 }
                             }
-                        } else {
-                            runCatching {
-                                node.request(
-                                    "execute_native_tool",
-                                    JSONObject()
-                                        .put("requestId", requestId)
-                                        .put("name", toolName)
-                                        .put("arguments", parsed)
-                                        .put("goal", goal.take(180)),
-                                    630_000L
-                                )
-                            }.getOrElse { error ->
-                                JSONObject()
-                                    .put("status", "failed")
-                                    .put("name", toolName)
-                                    .put("error", error.message ?: "本地工具执行失败")
+                            "minecraft_knowledge_search" -> {
+                                if (knowledgeSearchCalls >= 2) {
+                                    JSONObject().put("status", "blocked")
+                                        .put("error", "本轮联网检索已达到 2 次上限。请使用已有信息和实时世界观察继续决策。")
+                                } else {
+                                    knowledgeSearchCalls++
+                                    val query = parsed.optString("query", "").trim().take(500)
+                                    if (query.length < 3) {
+                                        JSONObject().put("status", "failed").put("error", "搜索内容至少需要 3 个字符。")
+                                    } else {
+                                        val searchMessages = JSONArray()
+                                            .put(JSONObject().put("role", "system").put("content",
+                                                "你是 Minecraft Java 版机制资料检索助手。只根据联网搜索结果回答具体机制、配方、物品用途、实体行为和版本差异；优先官方文档、Minecraft Wiki 或模组作者资料。区分不同版本与模组。没有可靠结果就明确说未找到，不要猜测。")
+                                            )
+                                            .put(JSONObject().put("role", "user").put("content", query))
+                                        runCatching {
+                                            requestAiWithOptionalWebSearch(
+                                                apiKey, model, searchMessages, 768, 64 * 1024, 5_000, null, false
+                                            )
+                                        }.fold(
+                                            onSuccess = { result ->
+                                                JSONObject().put("status", "ok").put("query", query).put("result", result)
+                                            },
+                                            onFailure = { error ->
+                                                JSONObject().put("status", "failed").put("query", query)
+                                                    .put("error", error.message ?: "联网搜索失败")
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            else -> {
+                                if (executedToolCalls >= maxToolCalls) {
+                                    JSONObject().put("status", "blocked")
+                                        .put("error", "本轮已达到 " + maxToolCalls + " 次游戏动作上限。请根据已有观察总结，不要继续调用动作工具。")
+                                } else {
+                                    executedToolCalls++
+                                    runCatching {
+                                        node.request(
+                                            "execute_native_tool",
+                                            JSONObject()
+                                                .put("requestId", requestId)
+                                                .put("name", toolName)
+                                                .put("arguments", parsed)
+                                                .put("goal", goal.take(180)),
+                                            630_000L
+                                        )
+                                    }.getOrElse { error ->
+                                        JSONObject()
+                                            .put("status", "failed")
+                                            .put("name", toolName)
+                                            .put("error", error.message ?: "本地工具执行失败")
+                                    }
+                                }
                             }
                         }
                     }
@@ -927,7 +991,7 @@ class SynMinecraftBotService : Service() {
                         .put("name", toolName)
                         .put("content", toolResult.toString().take(6_000))
                 )
-                compactNativeToolMessages(messages)
+                compactNativeToolMessages(messages, initialMessageCount)
                 val returnedState = toolResult.optJSONObject("observation")
                     ?.optJSONObject("combat")
                     ?.optJSONObject("controller")
