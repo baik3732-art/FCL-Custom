@@ -280,7 +280,10 @@ class SynMinecraftBotService : Service() {
             "ai_request" -> {
                 val player = event.optString("player", "玩家")
                 val prompt = event.optString("prompt").trim()
-                if (prompt.isNotBlank()) requestAiPlanner(player, prompt, config)
+                val sourceMessage = event.optString("message").takeIf { it.isNotBlank() }
+                if (prompt.isNotBlank()) {
+                    requestAiPlanner(player, prompt, config, sourceMessage = sourceMessage)
+                }
             }
             "ai_decision_request" -> {
                 val reason = event.optString("reason", "world_update")
@@ -405,7 +408,8 @@ class SynMinecraftBotService : Service() {
         player: String,
         prompt: String,
         config: SynMinecraftBotPolicy.ConnectionConfig,
-        periodicReview: Boolean = false
+        periodicReview: Boolean = false,
+        sourceMessage: String? = null
     ) {
         if (periodicReview && !periodicPlannerRequestActive.compareAndSet(false, true)) return
         val requestId = plannerRequestSequence.incrementAndGet()
@@ -430,15 +434,43 @@ class SynMinecraftBotService : Service() {
                 if (stopRequested) return@launch
             val status = runCatching { node.request("status", JSONObject().put("query", prompt)) }
                 .getOrElse { throw IllegalStateException("无法读取 Minecraft 实时世界状态，本轮决策已取消：" + (it.message ?: "未知错误"), it) }
-            val recent = recentChat(this@SynMinecraftBotService, 1).optJSONArray("messages") ?: JSONArray()
+            val recentLimit = if (sourceMessage.isNullOrBlank()) 1 else 2
+            val recent = recentChat(this@SynMinecraftBotService, recentLimit).optJSONArray("messages") ?: JSONArray()
             val compactHistory = JSONArray()
-            for (index in 0 until recent.length()) {
-                val item = recent.optJSONObject(index) ?: continue
-                compactHistory.put(
-                    JSONObject()
-                        .put("player", item.optString("sender"))
-                        .put("text", item.optString("message").take(100))
-                )
+            var previousIndex = recent.length() - 1
+            if (!sourceMessage.isNullOrBlank()) {
+                val source = sourceMessage.take(240)
+                val currentIndex = (recent.length() - 1 downTo 0).firstOrNull { index ->
+                    val item = recent.optJSONObject(index) ?: return@firstOrNull false
+                    val storedMessage = item.optString("message")
+                    item.optString("sender").equals(player, ignoreCase = true) &&
+                        (storedMessage == source || storedMessage.startsWith(source) || source.startsWith(storedMessage))
+                }
+                if (currentIndex != null) {
+                    previousIndex = currentIndex - 1
+                } else {
+                    // If appendChat and ai_request race, never copy a likely duplicate
+                    // of the current message into recent_chat.
+                    val latest = recent.optJSONObject(recent.length() - 1)
+                    if (latest != null &&
+                        latest.optString("sender").equals(player, ignoreCase = true) &&
+                        latest.optString("message").let { stored ->
+                            stored == source || stored.startsWith(source) || source.startsWith(stored)
+                        }
+                    ) {
+                        previousIndex = recent.length() - 2
+                    }
+                }
+            }
+            if (previousIndex in 0 until recent.length()) {
+                val item = recent.optJSONObject(previousIndex)
+                if (item != null) {
+                    compactHistory.put(
+                        JSONObject()
+                            .put("player", item.optString("sender"))
+                            .put("text", item.optString("message").take(100))
+                    )
+                }
             }
             val systemPrompt = runCatching {
                 File(filesDir, "syn-minecraft-bot-engine/PLANNER_PROMPT.md")
