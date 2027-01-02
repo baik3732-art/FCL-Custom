@@ -17,10 +17,12 @@ function predictProjectileDodge ({
   if (values.some(value => !value ||
       ![value.x, value.y, value.z].every(component => Number.isFinite(Number(component))))) return null
 
+  // Projectile position relative to the bot. The future separation is
+  // relative + velocity * ticks; a negative dot product means it is closing.
   const relative = {
-    x: Number(botPosition.x) - Number(projectilePosition.x),
-    y: Number(botPosition.y) - Number(projectilePosition.y),
-    z: Number(botPosition.z) - Number(projectilePosition.z)
+    x: Number(projectilePosition.x) - Number(botPosition.x),
+    y: Number(projectilePosition.y) - Number(botPosition.y),
+    z: Number(projectilePosition.z) - Number(botPosition.z)
   }
   const motion = { x: Number(velocity.x), y: Number(velocity.y), z: Number(velocity.z) }
   const speedSquared = motion.x * motion.x + motion.y * motion.y + motion.z * motion.z
