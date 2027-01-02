@@ -227,7 +227,7 @@ class ChatGPTActivity : FCLActivity() {
                 "同一轮可以连续调用 download_resource_file 提交多个已验证文件；普通模式会汇总成一个批量确认框，工作模式或连续执行模式则按任务开始时冻结的下载授权自动提交或跳过。不得声称已下载或安装，除非启动器实际报告成功。" +
                 "不要请求或输出 API Key，不要访问任意文件、路径、Shell 或任意网络地址。AI 可用 propose_mod_toggle 启用/停用已扫描 JAR（.jar.disabled 可逆），用 propose_mod_quarantine 隔离、propose_mod_delete 可恢复删除（仅在对应权限开启后）、propose_mod_permanent_delete 永久删除（只有用户明确要求“永久删除”或“不可恢复删除”，并且独立永久删除权限已开启时才能使用；普通的“删除”一律仍表示移入 SYN_AI_Quarantine 的可恢复删除；普通模式永久删除还必须经过批次确认和二次确认；工作模式必须有独立预授权，普通模式连续执行永远不授权永久删除）、propose_restore_mod 恢复。安装/更新必须先搜索真实项目、核对 Minecraft 版本与加载器、查询真实文件版本，再用 download_resource_file 交给 SYN 原生下载队列；替换旧模组时先向用户说明并把旧 JAR 纳入可恢复隔离批次。普通模式默认先暂存并由用户确认整批执行；若普通模式“连续执行”已开启，或处于工作模式，则仅在任务开始时冻结的授权快照允许范围内自动执行，其他动作跳过并记录。普通模式连续执行永远不授权永久删除、启动设置修改或 Minecraft 启动验证；永久删除始终受独立权限约束。Minecraft 运行时禁止改动模组。模组归档编辑只允许修改已扫描 JAR 内 assets/、data/、config/、defaultconfigs/ 中受支持的 JSON、语言、properties、TOML、CFG、INI、YAML 和文本资源；禁止修改 class、脚本、加载器描述文件、签名文件、任意二进制或路径外文件。修改前自动备份整个 JAR，校验原始 SHA-256，写入临时归档并验证后替换；失败回滚，并保留独立恢复备份。启动设置只允许通过白名单工具调整：自动内存/最大内存、已安装 Java、已注册渲染器、图形后端；禁止写入任意 JVM 参数。每次变更只影响当前选中版本并先保存备份；普通模式要求原生确认，工作模式只有在任务开始前授权启动设置时才自动执行，普通模式连续执行不会授权。缺少 Minecraft 版本或加载器时可以先问；自动执行任务中不要中途等待，跳过依赖缺失信息的步骤并在最终报告中说明。用中文回答，简洁准确。" +
                 "特别注意：SYN 启动器本身可以在发送本轮请求前执行受限的本地模组清单扫描；这不是模型直接访问文件，也不需要 Tool Calling。若当前请求附带了标记为【SYN_LOCAL_MOD_SCAN】的系统上下文，其中 JSON 就是启动器刚刚实际扫描得到的结果。你必须读取 scan_status、profiles_found、mods_directories_found、jar_files_found、jar_files_included、unreadable_or_unrecognized、profile_diagnostics 和 mods 字段，并基于它们回答。绝不能声称 SYN 没有本地模组扫描能力，也不能让用户手动复制清单。若目录数或文件数为 0，应明确说这是扫描结果/路径发现问题，不能推断手机没有安装模组。若 scan_error 存在，说明扫描失败及其错误，不得伪造扫描结果。" +
-                (if (workModeEnabled) "工作模式可使用 minecraft_bot_status、minecraft_bot_recent_chat、minecraft_bot_set_mission、minecraft_bot_set_home、minecraft_bot_attack_player、minecraft_bot_send_chat 和 minecraft_bot_disconnect 管理独立 Minecraft 玩家机器人。不得声称机器人已连接，除非状态工具返回 connected。可将收集末影珍珠、烈焰棒、骨头、线或腐肉的请求转换为 minecraft_bot_set_mission 的 hunt 任务，并给出目标数量；只允许狩猎对应生物，达到数量后机器人恢复先前任务。中立生物仅在确认其实际攻击机器人时自卫；玩家攻击不会自动触发 PvP，玩家目标必须经过 SYN 独立白名单授权。机器人玩家只在明确点名或 !syn ask 时向模型提问，普通服务器聊天不会消耗 API。不得向它发送以 / 开头的服务器命令；不得绕过 online-mode、白名单或服务器规则。当前仅支持 Java 26.1 与管理员明确允许的 offline-mode 私服。" else "")
+                (if (workModeEnabled) "工作模式可使用 minecraft_bot_status、minecraft_bot_recent_chat、minecraft_bot_set_mission、minecraft_bot_set_home、minecraft_bot_send_chat 和 minecraft_bot_disconnect 管理独立 Minecraft 玩家机器人。不得声称机器人已连接，除非状态工具返回 connected。可将收集末影珍珠、烈焰棒、骨头、线或腐肉的请求转换为 minecraft_bot_set_mission 的 hunt 任务，并给出目标数量；只允许狩猎对应生物，达到数量后机器人恢复先前任务。中立生物仅在确认其实际攻击机器人时自卫；玩家在服务器聊天中明确主动挑战时，SYN 自动接受且仅对该挑战者启动本次会话 PvP；机器人不得主动挑选或攻击其他玩家。机器人玩家只在明确点名或 !syn ask 时向模型提问，普通服务器聊天不会消耗 API。不得向它发送以 / 开头的服务器命令；不得绕过 online-mode、白名单或服务器规则。当前仅支持 Java 26.1 与管理员明确允许的 offline-mode 私服。" else "")
         )
 
     private fun restoreConversation() {
@@ -1009,26 +1009,8 @@ preferences.edit()
         }
         content.addView(autonomousMode)
 
-        val pvpEnabled = CheckBox(this).apply {
-            text = "允许 PvP：机器人可攻击下方名单中的指定玩家（默认关闭）"
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            isChecked = current.optBoolean("pvp_enabled", false)
-            isEnabled = !active
-        }
-        content.addView(pvpEnabled)
-        val pvpTargets = field(
-            "PvP 允许名单：Minecraft 用户名，逗号分隔（最多 8 个）",
-            current.optString("pvp_targets").let { raw ->
-                runCatching {
-                    val array = org.json.JSONArray(raw)
-                    (0 until array.length()).joinToString(",") { array.optString(it) }
-                }.getOrDefault("")
-            }
-        ).apply { isEnabled = !active }
-
         val warning = TextView(this).apply {
-            text = "当前仅支持 Minecraft Java 26.1 与管理员明确允许的 online-mode=false 私服。自主模式需要 APK 内置的 arm64 Node 运行时；正版 online-mode 服务器尚未接入独立 Microsoft 账号认证。PvP 默认关闭，仅攻击你在下方名单中明确授权的用户名。"
+            text = "当前仅支持 Minecraft Java 26.1 与管理员明确允许的 online-mode=false 私服。自主模式需要 APK 内置的 arm64 Node 运行时；正版 online-mode 服务器尚未接入独立 Microsoft 账号认证。PvP 只响应玩家在游戏聊天中的明确主动挑战，并且仅对该挑战者在本次会话中生效。"
             textSize = 11f
             setTextColor(Color.rgb(235, 190, 125))
             setPadding(0, dp(5), 0, dp(7))
@@ -1107,31 +1089,10 @@ preferences.edit()
                         displayName = nickname.text?.toString()?.trim().orEmpty(),
                         serverOfflineModeConfirmed = offlineConfirmed.isChecked
                     )
-                    val parsedTargets = JSONArray()
-                    pvpTargets.text?.toString().orEmpty()
-                        .split(',', '，', ';', '；', ' ', '\n', '\t')
-                        .map { it.trim() }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                        .take(8)
-                        .forEach { parsedTargets.put(it) }
-                    if (pvpEnabled.isChecked && parsedTargets.length() == 0) {
-                        statusText.text = "已启用 PvP，但允许名单为空。请填写至少一个准确的 Minecraft 用户名。"
-                        return@setOnClickListener
-                    }
-                    val invalidTarget = (0 until parsedTargets.length()).firstOrNull {
-                        !parsedTargets.optString(it).matches(Regex("[A-Za-z0-9_]{3,16}"))
-                    }
-                    if (invalidTarget != null) {
-                        statusText.text = "PvP 名单只接受 3–16 位英文、数字或下划线用户名。"
-                        return@setOnClickListener
-                    }
                     val error = SynMinecraftBotService.connect(
                         this,
                         config,
-                        autonomous = autonomousMode.isChecked,
-                        pvpEnabled = pvpEnabled.isChecked,
-                        pvpTargets = parsedTargets
+                        autonomous = autonomousMode.isChecked
                     )
                     if (error != null) {
                         statusText.text = error
@@ -4056,12 +4017,6 @@ preferences.edit()
                 JSONArray()
             ))
             tools.put(function(
-                "minecraft_bot_attack_player",
-                "命令机器人攻击一个精确用户名的玩家。只有用户已在机器人连接面板中开启 PvP 并把该玩家加入允许名单时才会执行；不会攻击其他玩家。",
-                JSONObject().put("username", stringProperty("需要攻击的精确 Minecraft 用户名，必须已在用户允许名单中")),
-                JSONArray().put("username")
-            ))
-            tools.put(function(
                 "minecraft_bot_send_chat",
                 "让已连接的 SYN 机器人向 Minecraft 服务器发送一条聊天消息。只能发送文字，不可执行命令、管理服务器或操作其他玩家。",
                 JSONObject().put("message", stringProperty("要发送的普通聊天文字，不能以斜杠开头")),
@@ -4320,18 +4275,6 @@ preferences.edit()
                     val submitted = SynMinecraftBotService.setHome(this)
                     JSONObject().put("ok", submitted)
                         .put("status", if (submitted) "submitted" else "bot_not_ready")
-                }
-            }
-            "minecraft_bot_attack_player" -> {
-                if (!workModeEnabled) {
-                    JSONObject().put("ok", false).put("error", "服务器机器人工具仅在工作模式可用。")
-                } else {
-                    val target = args.optString("username").trim()
-                    val submitted = SynMinecraftBotService.attackPlayer(this, target)
-                    JSONObject().put("ok", submitted)
-                        .put("target", target)
-                        .put("status", if (submitted) "submitted" else "not_authorized_or_not_ready")
-                        .put("note", "执行端还会再次核对 PvP 开关与精确用户名白名单。")
                 }
             }
             "minecraft_bot_send_chat" -> {
