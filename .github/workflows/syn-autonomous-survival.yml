@@ -1,4 +1,4 @@
-name: SYN Two-Minute Autonomous Survival
+name: SYN Continuous Preparation + 30-Zombie Siege
 
 on:
   pull_request:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   autonomous-survival:
-    name: No-task survival — 120 seconds
+    name: Autonomous preparation — 180 seconds + 30-zombie siege
     runs-on: ubuntu-latest
     timeout-minutes: 18
     env:
@@ -21,7 +21,7 @@ jobs:
       MC_PORT: 25565
       MC_USERNAME: SynAutonomousBot
       SYN_API_BASE_URL: ${{ secrets.SYN_API_BASE_URL || 'https://www.xishuapi.com/v1' }}
-      SYN_API_MODEL: gpt-6-luna
+      SYN_API_MODEL: gpt-6.2-sol # user-requested model for the next live benchmark
       SYN_API_KEY: ${{ secrets.SYN_API_KEY }}
       SYN_AUTONOMY_REPORT: autonomous-survival-report.json
     steps:
@@ -82,17 +82,17 @@ jobs:
           docker logs "$MC_SERVER_CONTAINER" || true
           echo "Timed out waiting for the temporary Minecraft server."
 
-      - name: Run the two-minute no-task live-model survival experiment
+      - name: Run continuous live-model preparation and 30-zombie siege
         working-directory: bot-engine
         env:
           NODE_OPTIONS: --dns-result-order=ipv4first
         run: npm run test:world:autonomy:api
 
-      - name: Upload the scored survival report
+      - name: Upload the staged survival and siege report
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: syn-two-minute-autonomous-survival-report
+          name: syn-6.2-sol-preparation-30-zombie-siege-report
           path: bot-engine/autonomous-survival-report.json
           if-no-files-found: warn
           retention-days: 7
