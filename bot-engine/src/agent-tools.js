@@ -795,6 +795,8 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   let sprintResetUntil = 0
   let lastWeaponDecisionAt = 0
   let weaponSwitchPending = false
+  let nextCriticalJumpAt = 0
+  let criticalJumpActive = false
   const triggerSprintReset = () => {
     let locked = false
     try { locked = typeof isMovementLocked === 'function' && isMovementLocked() === true } catch (_) { locked = true }
@@ -963,6 +965,40 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
         }
         sprintResetUntil = 0
       } else if (sprintResetUntil) sprintResetUntil = 0
+
+      // Create occasional vanilla critical-hit windows: start a short jump only
+      // at melee range, then release jump and sprint while descending. The PVP
+      // plugin still owns attack cooldown/timing; this is an opportunity, not a
+      // claim that the next hit is guaranteed to be critical.
+      const verticalVelocity = Number(bot.entity.velocity && bot.entity.velocity.y)
+      const canAttemptCritical = distance >= 2.45 && distance <= 3.25 &&
+        Number(bot.health) > 8 && !bot.entity.isInWater && !bot.entity.isInLava &&
+        !bot.entity.isClimbing && !bot.entity.isInWeb && !bot.entity.vehicle
+      if (criticalJumpActive) {
+        sprint = false
+        if (bot.entity.onGround && Number.isFinite(verticalVelocity) && verticalVelocity <= 0.02) {
+          criticalJumpActive = false
+        }
+      }
+      if (!criticalJumpActive && canAttemptCritical && bot.entity.onGround && now >= nextCriticalJumpAt &&
+          !back && !isMovementLocked()) {
+        criticalJumpActive = true
+        nextCriticalJumpAt = now + 1150
+        jump = true
+        sprint = false
+        try {
+          bot.emit('synCriticalJumpStarted', {
+            target: String(target.name || target.type || 'unknown'),
+            distance: Number(distance.toFixed(2)),
+            at: now
+          })
+        } catch (_) {}
+      } else if (criticalJumpActive && !bot.entity.onGround) {
+        // Never sprint during the airborne phase; falling is required for a
+        // vanilla melee critical hit. Keep ordinary lateral movement available.
+        sprint = false
+        jump = false
+      }
 
       const moved = lastPosition &&
         Math.hypot(me.x - lastPosition.x, me.z - lastPosition.z) > 0.06
