@@ -236,7 +236,7 @@ test('nearby hostile proximity starts one executor-owned attack before the model
   const bot = createBot()
   bot.entities[1] = {
     id: 1, type: 'mob', name: 'zombie',
-    position: { x: 8, y: 64, z: 0, distanceTo (other) {
+    position: { x: 4.5, y: 64, z: 0, distanceTo (other) {
       return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z)
     } }
   }
