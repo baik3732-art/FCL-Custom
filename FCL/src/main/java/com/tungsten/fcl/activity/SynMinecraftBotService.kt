@@ -499,7 +499,7 @@ class SynMinecraftBotService : Service() {
                 .put("runtime_version", status.optString("version", "unknown"))
                 .put("agent_role", "Independent in-world player; autonomous survival and development")
             val nativeToolProtocol = """
-                工具按需加载：初始只提供 load_tool_group 和 minecraft_knowledge_search。
+                工具按需加载：始终提供 load_tool_group 和 minecraft_knowledge_search；SYN 会在本地恢复上一轮实际使用的最多三个工具组。先检查当前可用工具，不要重复加载已存在的组。
                 工具组：world（观察/导航）、gathering（采集/拾取/钓鱼）、crafting（合成/熔炼/装备/使用/放置）、combat（怪物战斗/战术/撤退/换武器）、survival（进食）、storage（容器存取）。
                 根据当前观察和自主目标选择一到三个工具组；加载工具组不是游戏动作。每次加载会替换活动工具组，想继续使用的组必须一并列出。不要机械地加载全部工具，也不要把类别当成固定任务顺序。
                 每条模型回复最多调用一个 Minecraft 游戏动作。动作执行后读取真实结果和刷新后的世界观察，再决定下一步。低血量撤退期间遵守工具返回的权限状态。
