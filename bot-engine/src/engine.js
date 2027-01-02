@@ -223,18 +223,24 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         emit('combat_wtap_triggered', detail || {})
       })
       currentBot.on('entityHurt', (entity, source) => {
-        if (source !== currentBot.entity || !entity) return
+        if (!entity) return
+        const targetId = entity.id == null ? null : Number(entity.id)
+        if (source !== currentBot.entity) {
+          // A later hit from another source invalidates our provisional kill attribution.
+          if (Number.isSafeInteger(targetId)) recentCombatHits.delete(targetId)
+          return
+        }
         const weapon = currentBot.heldItem && currentBot.heldItem.name
-        if (weapon && Number.isSafeInteger(Number(entity.id))) {
+        if (weapon && Number.isSafeInteger(targetId)) {
           const now = Date.now()
           for (const [id, hit] of recentCombatHits) {
             if (now - hit.at > 3000) recentCombatHits.delete(id)
           }
-          recentCombatHits.set(Number(entity.id), { weapon: String(weapon), at: now })
+          recentCombatHits.set(targetId, { weapon: String(weapon), at: now })
           const eventCount = rewardTracker.events.length
           const reward = rewardTracker.observeWeaponUse({ weapon, hitConfirmed: true })
           if (rewardTracker.events.length > eventCount) {
-            emit('reward_updated', { reward, source: 'confirmed_combat_hit', weapon, targetEntityId: Number(entity.id) })
+            emit('reward_updated', { reward, source: 'confirmed_combat_hit', weapon, targetEntityId: targetId })
           }
         }
         const velocity = currentBot.entity && currentBot.entity.velocity
@@ -250,7 +256,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         })
       })
       currentBot.on('entityDead', entity => {
-        if (!entity || !Number.isSafeInteger(Number(entity.id))) return
+        if (!entity || entity.id == null || !Number.isSafeInteger(Number(entity.id))) return
         const id = Number(entity.id)
         const hit = recentCombatHits.get(id)
         recentCombatHits.delete(id)
