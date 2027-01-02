@@ -91,7 +91,7 @@ test('low-health escape uses hysteresis and never exits merely because a timer e
   bot.entities[1] = hostile
   bot.health = 5
   const controller = new CombatController(bot, {
-    runAttack: async () => ({ outcome: 'done' }),
+    runAttack: () => new Promise(() => {}),
     now: () => now
   })
   await controller.engage('zombie')
