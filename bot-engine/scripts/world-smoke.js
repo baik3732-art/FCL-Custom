@@ -656,6 +656,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
         'Your objective is to survive and defeat all three active zombies on hard difficulty.',
         'Confirmed equipment: iron_sword in main hand, shield in off-hand, full iron armor worn. Equipment is prepared before the model starts. attack_mob is a high-level request that immediately starts the local CombatController; the controller owns every attack tick, pursuit, cooldown and spacing loop in the background. Do not call attack or aim primitives; none are exposed.',
         'You retain tactical authority during combat. You may call set_combat_mode to change aggressive/defensive/circle/kite strategy, reposition to switch movement style, retreat to yield combat and escape, consume_item to eat, switch_weapon to choose another melee weapon, or goto to navigate. Each call is checked against the current permission state. If health becomes critical the executor automatically preempts attack and enters low_hp_escape; attack_mob will be denied until recovery. Do not repeatedly call attack_mob to request individual swings.',
+        'As an integration check, make at least one set_combat_mode or reposition call during this encounter, choosing the mode from the live situation. This is only a strategy adjustment; you must still decide the actual combat actions from each new observation.',
         'Do not run blindly out of range: the observation includes a server-wide zombie count. A zombie outside the nearby entity list is still alive until the server count reaches zero.',
         'Use only the supplied native Minecraft tools. Never issue server commands, never target players, and never claim an action succeeded without its tool result.',
         'Make exactly one tool call per model response. After every result, inspect the new health, food, position, nearby entities and combat controller state before choosing again.',
@@ -708,6 +709,17 @@ async function runLiveApiCombatDecisions (engine, events = []) {
       countServerZombies() > 0 &&
       Number(engine.status().health) > 0 &&
       Date.now() - startedAt < 300000; turn++) {
+      if (turn > 1) {
+        // Match the production combat planner's 2.5-second rate limit and
+        // send a fresh observation after the background executor has run.
+        await sleep(2500)
+        const fresh = engine.status()
+        messages.push({
+          role: 'user',
+          content: 'Fresh combat observation after the 2.5-second decision interval: ' +
+            JSON.stringify({ ...fresh, serverZombieCount: countServerZombies() })
+        })
+      }
       const requestId = 100 + turn
       const registration = engine.beginPlannerRequest(requestId)
       assert.equal(registration.accepted, true, 'Combat planner request ' + requestId + ' was rejected.')
@@ -780,7 +792,11 @@ async function runLiveApiCombatDecisions (engine, events = []) {
           healthAfter: statusAfter.health,
           foodAfter: statusAfter.food,
           zombiesAfter: countServerZombies(),
-          positionAfter: statusAfter.position
+          positionAfter: statusAfter.position,
+          controllerStateAfter: statusAfter.combat && statusAfter.combat.controller
+            ? statusAfter.combat.controller.state
+            : null,
+          controllerActiveAfter: Boolean(statusAfter.combat && statusAfter.combat.controller && statusAfter.combat.controller.active)
         }
         actions.push(actionRecord)
         process.stdout.write(JSON.stringify({ liveCombatTurn: turn, ...actionRecord }) + '\\n')
@@ -823,6 +839,13 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   }
   const result = {
     controller: 'live-model-tool-calling',
+    strategyScriptCalls: actions.filter(action =>
+      ['set_combat_mode', 'reposition', 'retreat', 'consume_item', 'switch_weapon', 'goto'].includes(action.name) &&
+      action.status === 'ok'
+    ).length,
+    backgroundAttackRequests: actions.filter(action =>
+      action.name === 'attack_mob' && action.toolResult && action.toolResult.executorOwned === true
+    ).length,
     difficulty: 'hard',
     enemiesSpawned: spawns.length,
     outcome: defeatedAll && alive ? 'WIN' : (!alive ? 'DEATH' : 'INCOMPLETE'),
@@ -1413,6 +1436,10 @@ async function main () {
     if (LIVE_API) {
       assert.equal(liveApiCombatBenchmark.outcome, 'WIN',
         'The model-driven hard combat benchmark was not completed successfully: ' + JSON.stringify(liveApiCombatBenchmark))
+      assert.ok(liveApiCombatBenchmark.strategyScriptCalls >= 1,
+        'The live model did not execute any combat strategy script: ' + JSON.stringify(liveApiCombatBenchmark.actions))
+      assert.ok(liveApiCombatBenchmark.backgroundAttackRequests >= 1,
+        'The live model did not start the executor-owned background attack loop: ' + JSON.stringify(liveApiCombatBenchmark.actions))
     } else {
       assert.equal(combatBenchmark.outcome, 'WIN',
         'The active executor combat benchmark was not completed successfully: ' + JSON.stringify(combatBenchmark))
