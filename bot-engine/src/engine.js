@@ -901,7 +901,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       // An explicit challenge is handled locally and does not consume an AI call.
       if (policy.isExplicitPvpChallenge(text)) {
         recordChatFilter('handled', 'pvp_invitation', username, text)
-        emit('pvp_challenge_accepted', { player: username, inGame: true, sessionOnly: true })
+        emit('pvp_challenge_received', { player: username, inGame: true, sessionOnly: true })
         void attackPlayer(username).then(() => {
           try { bot.chat('接受你的游戏内 PVP。') } catch (_) {}
         }).catch(error => {
@@ -1119,13 +1119,13 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const player = entry && entry[1]
     if (!player || !player.entity) throw new Error('The approved player is not visible to the bot.')
     if (player.entity === current.entity) throw new Error('The bot cannot target itself.')
-    manualPvpTarget = entry[0]
     await cancelMining()
     if (combatController && combatController.state === COMBAT_STATE.FIGHT) {
       combatController.stopAttack('explicit_player_pvp')
     }
     stopPlayerPvpSpacing()
     await current.pvp.attack(player.entity)
+    manualPvpTarget = entry[0]
     startPlayerPvpSpacing(current, player.entity)
     setState('pvp_engaged', { target: name, force: true })
     return { target: name }
