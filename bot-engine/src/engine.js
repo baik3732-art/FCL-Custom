@@ -2053,7 +2053,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
             state: COMBAT_STATE.IDLE,
             active: false,
             target: null,
-            strategy: { mode: 'auto', range: 2.8 }
+            strategy: { mode: 'defensive', range: 3.2 }
           },
           recentRejections: recentCombatRejections.slice(-12),
           targetActive: Boolean(target),
