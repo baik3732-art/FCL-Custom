@@ -267,6 +267,9 @@ test('fight style director restores public opponent patterns from persistent exp
   const state = directorState([{ name: 'bow' }])
   const profile = director.begin(state, 1000)
   assert.equal(profile.opponent, 'alex')
+  assert.equal(profile.baselineStyle, 'SCHUETZE')
+  assert.equal(profile.style, 'KONTER',
+    'a repeated, currently observed ranged threat should use the previously learned counter on the next encounter')
   assert.ok(profile.rememberedPatterns.some(item =>
     item.name === 'opponent_ranged_weapon' && item.count === 7
   ))
