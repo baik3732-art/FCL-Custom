@@ -770,9 +770,9 @@ function releaseCombatControls (bot) {
   }
 }
 
-// The model chooses whether to attack. While that action is active, the PVP
-// plugin owns target tracking and attack cooldown; this layer adds safe
-// spacing and lateral movement instead of walking straight into the target.
+// The model may nominate a target, but close-range combat decisions stay local:
+// this loop reassesses weapon choice and spacing without a model/API round trip.
+// The PVP plugin retains target tracking and vanilla cooldown-aware attack execution.
 async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvider, isMovementLocked = () => false) {
   if (!target || !target.position ||
       ![target.position.x, target.position.y, target.position.z].every(Number.isFinite) ||
@@ -845,8 +845,10 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
       lastPvpTargetActive = pvpTargetActive
       const strategy = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
       const mode = String(strategy.mode || 'auto').toLowerCase()
-      // Re-evaluate weapon choice locally during combat. A short switch cooldown
-      // prevents inventory thrashing while still adapting to crowding and range.
+      // Re-evaluate weapon choice locally during combat. Swords are favored when
+      // multiple hostiles are clustered (vanilla sweep value); axes are favored
+      // for isolated targets, kite spacing, and shield-bearing player targets.
+      // A switch cooldown prevents inventory thrashing.
       if (!weaponSwitchPending && now - lastWeaponDecisionAt >= 650) {
         lastWeaponDecisionAt = now
         const desired = chooseCombatWeapon(bot, target, mode)
