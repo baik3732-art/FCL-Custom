@@ -250,3 +250,25 @@ test('multi-threat step returns null for a single attacker or unsafe surrounding
     safeStep: () => false
   }), null)
 })
+
+test('fight style director restores public opponent patterns from persistent experience records', () => {
+  const director = createFightStyleDirector()
+  const restored = director.restore([{
+    goal: 'PvP opponent tactical memory',
+    result: {
+      opponent: 'alex',
+      rememberedPatterns: [
+        { name: 'opponent_ranged_weapon', count: 7 },
+        { name: 'opponent_high_ground', count: 3 }
+      ]
+    }
+  }])
+  assert.equal(restored, 1)
+  const state = directorState([{ name: 'bow' }])
+  const profile = director.begin(state, 1000)
+  assert.equal(profile.opponent, 'alex')
+  assert.ok(profile.rememberedPatterns.some(item =>
+    item.name === 'opponent_ranged_weapon' && item.count === 7
+  ))
+  assert.ok(director.exportMemory().some(item => item.opponent === 'alex'))
+})
