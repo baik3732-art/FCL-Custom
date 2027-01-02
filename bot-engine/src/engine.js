@@ -406,11 +406,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return true
   }
 
-  async function handleLocalWoodRequest (player, task) {
+  async function handleLocalWoodRequest (player, task, sourceMessage = '') {
     if (!bot || !bot.entity) return false
     const requestedCount = Number.isInteger(task && task.count) ? task.count : 8
     emit('ai_request', {
       player,
+      message: String(sourceMessage || '').slice(0, 240),
       prompt: '玩家明确请求收集约 ' + requestedCount + ' 个原木。请把这个请求作为当前目标之一，结合真实树木位置、工具、背包、危险和其他生存需求自主制定计划；不要直接套用固定 gather_wood 任务。'
     })
     return true
@@ -926,19 +927,19 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         const localWoodTask = policy.parseLocalWoodMission(prompt)
         if (localWoodTask) {
           recordChatFilter('handled', 'local_wood_request', username, text, prompt)
-          void handleLocalWoodRequest(username, localWoodTask)
+          void handleLocalWoodRequest(username, localWoodTask, text)
           return
         }
         const reason = /^!syn\s+ask\b/i.test(text) ? 'explicit_ask' : 'bot_name_mention'
         recordChatFilter('routed', reason, username, text, prompt)
-        emit('ai_request', { player: username, prompt: prompt.slice(0, 500) })
+        emit('ai_request', { player: username, message: text.slice(0, 240), prompt: prompt.slice(0, 500) })
         return
       }
       if (chatSessionMessagesRemaining > 0 &&
         policy.isActiveChatFollowUp(chatSessionPlayer, chatSessionExpiresAt, username)) {
         chatSessionMessagesRemaining--
         recordChatFilter('routed', 'active_chat_followup', username, text, text)
-        emit('ai_request', { player: username, prompt: text.slice(0, 500) })
+        emit('ai_request', { player: username, message: text.slice(0, 240), prompt: text.slice(0, 500) })
         return
       }
       if (Date.now() > chatSessionExpiresAt) {
