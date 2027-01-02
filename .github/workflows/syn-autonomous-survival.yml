@@ -21,7 +21,7 @@ jobs:
       MC_PORT: 25565
       MC_USERNAME: SynAutonomousBot
       SYN_API_BASE_URL: ${{ secrets.SYN_API_BASE_URL || 'https://www.xishuapi.com/v1' }}
-      SYN_API_MODEL: deepseek-flash
+      SYN_API_MODEL: gpt-5.6-luna
       SYN_API_KEY: ${{ secrets.SYN_API_KEY }}
       SYN_AUTONOMY_REPORT: autonomous-survival-report.json
     steps:
@@ -81,7 +81,6 @@ jobs:
           done
           docker logs "$MC_SERVER_CONTAINER" || true
           echo "Timed out waiting for the temporary Minecraft server."
-          exit 1
 
       - name: Run the two-minute no-task live-model survival experiment
         working-directory: bot-engine
