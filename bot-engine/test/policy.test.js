@@ -422,7 +422,7 @@ test('natural language wood commands are routed locally without model calls', ()
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '小铁，我叫你去砍树'), '我叫你去砍树')
 })
 
-test('combat equips the strongest available melee weapon before attacking', async () => {
+test('combat does not impose a default melee weapon without a target', async () => {
   const { equipBestMeleeWeapon } = require('../src/agent-tools')
   const inventory = [
     { name: 'wooden_sword' },
@@ -436,9 +436,11 @@ test('combat equips the strongest available melee weapon before attacking', asyn
     heldItem: null,
     equip: async item => { equipped = item.name; bot.heldItem = item }
   }
-  assert.equal(await equipBestMeleeWeapon(bot), 'diamond_sword')
-  assert.equal(equipped, 'diamond_sword')
-  assert.equal(await equipBestMeleeWeapon(bot), 'diamond_sword')
+  assert.equal(await equipBestMeleeWeapon(bot), null)
+  assert.equal(equipped, null)
+  bot.heldItem = inventory[2]
+  assert.equal(await equipBestMeleeWeapon(bot), 'diamond_axe')
+  assert.equal(equipped, null)
 })
 
 test('knockback assessment reports natural displacement and velocity without fabricating movement', () => {
