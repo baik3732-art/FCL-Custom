@@ -304,6 +304,10 @@ class CombatController {
 
   async retreat (distance = 12) {
     if (this._ended) throw new Error('Combat controller has stopped.')
+    const health = Number(this.bot.health)
+    if (!Number.isFinite(health) || health >= HP_ENTER) {
+      throw new Error('Emergency retreat is reserved for health below three hearts; use backstep, kite or reposition for tactical movement.')
+    }
     this.setState(STATE.LOW_HP_ESCAPE, { reason: 'model_requested_retreat' })
     this.escapeStartedAt = this.now()
     this.lastHitAt = Math.max(this.lastHitAt, this.escapeStartedAt)
