@@ -207,6 +207,31 @@ test('critical-health reflex starts at the safer ten-point threshold during near
   assert.equal(controller.state, STATE.LOW_HP_ESCAPE)
 })
 
+test('physics ticks trigger defensive local combat only inside close range', async () => {
+  const bot = createBot()
+  const zombie = {
+    id: 21, type: 'mob', name: 'zombie',
+    position: { x: 8, y: 64, z: 0, distanceTo (other) {
+      return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z)
+    } }
+  }
+  bot.entities[21] = zombie
+  let starts = 0
+  const controller = new CombatController(bot, {
+    runAttack: () => { starts++; return new Promise(() => {}) }
+  })
+  assert.equal(controller.snapshot().strategy.mode, 'defensive')
+  bot.emit('physicsTick')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(starts, 0, 'distant threats are left for model-level tactical decisions')
+  zombie.position.x = 5.5
+  bot.emit('physicsTick')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(starts, 1, 'close threats start local combat without waiting for a model turn')
+  controller.stop()
+  assert.equal(bot.listenerCount('physicsTick'), 0, 'controller removes its physics listener on stop')
+})
+
 test('nearby hostile proximity starts one executor-owned attack before the model request', async () => {
   const bot = createBot()
   bot.entities[1] = {
