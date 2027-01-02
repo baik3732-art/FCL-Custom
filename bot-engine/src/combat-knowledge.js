@@ -45,8 +45,11 @@ function deriveCombatSignals (state = {}, now = Date.now()) {
   const knockbackAt = knockback && knockback.observedAt != null ? Number(knockback.observedAt) : NaN
   const recentKnockback = Number.isFinite(knockbackAt) && now >= knockbackAt && now - knockbackAt <= KNOCKBACK_MEMORY_MS
   const players = entities.filter(entity => entity && String(entity.type || '').toLowerCase() === 'player')
-  const allowed = new Set((state.pvp && Array.isArray(state.pvp.allowedTargets) ? state.pvp.allowedTargets : []).map(name => String(name).toLowerCase()))
-  const authorizedPlayerNearby = Boolean(state.pvp && state.pvp.enabled === true && players.some(player => allowed.has(String(player.name || '').toLowerCase())))
+  const sessionPvpTarget = String(state.pvp && state.pvp.target || '').trim().toLowerCase()
+  const authorizedPlayerNearby = Boolean(
+    state.pvp && state.pvp.active === true && sessionPvpTarget &&
+    players.some(player => sessionPvpTarget === String(player.name || '').trim().toLowerCase())
+  )
 
   if (nearbyHostiles.length) signals.add('nearby_hostile')
   if (mobs.some(entity => distance(entity) <= 4.5)) signals.add('melee_engagement')
