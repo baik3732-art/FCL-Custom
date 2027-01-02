@@ -210,6 +210,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           targetEntityId: target && target.id != null ? target.id : null
         })
       })
+      currentBot.on('synSprintReset', detail => {
+        emit('combat_wtap_triggered', detail || {})
+      })
       currentBot.on('entityHurt', (entity, source) => {
         if (source !== currentBot.entity || !entity) return
         emit('combat_target_hurt', {
@@ -274,6 +277,13 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     }
     playerPvpSpacingAbort = null
     playerPvpSpacingTask = null
+    const combatOwns = Boolean(combatController && typeof combatController.ownsControls === 'function' && combatController.ownsControls())
+    const reflexOwns = Boolean(reflexController && typeof reflexController.isMovementLocked === 'function' && reflexController.isMovementLocked())
+    if (!combatOwns && !reflexOwns && !autonomousStepBusy && bot && typeof bot.setControlState === 'function') {
+      for (const key of ['forward', 'back', 'left', 'right', 'jump', 'sprint']) {
+        try { bot.setControlState(key, false) } catch (_) {}
+      }
+    }
   }
 
   function startPlayerPvpSpacing (currentBot, target) {
@@ -718,6 +728,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       reflexController = installMindcraftReflexes(bot, {
         onEvent: event => emit(event.type, event),
         shouldDeferShield: attacker => {
+          // Emergency retreat owns shield input as well as navigation. Letting
+          // the generic reflex timer release it would cancel the escape shield.
+          if (combatController && combatController.state === COMBAT_STATE.LOW_HP_ESCAPE) return true
           const target = bot.pvp && bot.pvp.target
           if (!target) return false
           if (target === attacker) return true
