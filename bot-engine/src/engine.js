@@ -1326,15 +1326,48 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const targets = Array.isArray(vein) && vein.length ? vein : [block]
     mining = true
     setState('collecting_ore', { block: block.name, position: block.position, veinSize: targets.length })
+    const inventoryBefore = bot.inventory.items().reduce((total, item) => total + item.count, 0)
+    let collectionFailure = null
     try {
       // Only the selected vein is temporarily mineable. Route digging remains
       // disabled while adjacent ore blocks are collected in one plugin task.
       await agentTools.collectWithTargetPermissions(bot, targets, pathfinderMovements, false)
-      emit('ore_collected', { block: block.name, position: block.position, veinSize: targets.length })
     } catch (error) {
-      emit('action_error', { action: 'mine', block: block.name, message: String(error && error.message || error).slice(0, 200) })
+      collectionFailure = String(error && error.message || error).slice(0, 200)
     } finally {
       mining = false
+    }
+
+    // A resolved collectblock promise is not proof that the server broke the
+    // target or that its drop reached the inventory. Verify both observations
+    // before recording progress, rewards or a successful mining event.
+    const inventoryDelta = Math.max(0,
+      bot.inventory.items().reduce((total, item) => total + item.count, 0) - inventoryBefore)
+    const removedBlocks = targets.filter(target => {
+      const remaining = bot.blockAt(target.position)
+      return !remaining || remaining.type !== target.type
+    }).length
+    const collectedBlocks = Math.min(removedBlocks, inventoryDelta)
+    if (collectedBlocks > 0) {
+      emit('ore_collected', {
+        block: block.name,
+        position: block.position,
+        veinSize: targets.length,
+        collectedBlocks,
+        inventoryDelta
+      })
+    }
+    if (collectionFailure || collectedBlocks < targets.length) {
+      emit('action_error', {
+        action: 'mine',
+        block: block.name,
+        message: collectionFailure || (
+          'Only ' + collectedBlocks + ' of ' + targets.length +
+          ' target ore block(s) were verified by world removal and inventory gain.'
+        ),
+        removedBlocks,
+        inventoryDelta
+      })
     }
   }
 
