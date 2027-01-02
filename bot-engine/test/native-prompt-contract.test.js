@@ -23,6 +23,7 @@ test('autonomous prompt describes all six capability groups and the optional kno
   }
   assert.match(prompt, /minecraft_knowledge_search/)
   assert.match(prompt, /Do not load every group automatically/)
+  assert.match(prompt, /Each load call replaces the active group set/)
 })
 
 test('autonomous prompt preserves autonomy, live-state validation and session-scoped PvP boundaries', () => {
