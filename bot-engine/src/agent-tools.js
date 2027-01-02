@@ -732,9 +732,11 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
     } catch (_) {}
   }
   const protocolClient = bot._client && typeof bot._client.on === 'function' ? bot._client : null
+  // Java 26.1 damage_event stores entity IDs directly as VarInts.
+  // -1 is the protocol sentinel for an absent source, not an offset.
   const decodeEntityId = value => {
-    const encoded = Number(value)
-    return Number.isSafeInteger(encoded) && encoded > 0 ? encoded - 1 : null
+    const entityId = Number(value)
+    return Number.isSafeInteger(entityId) && entityId >= 0 ? entityId : null
   }
   const onTargetDamage = packet => {
     if (!packet || Number(packet.entityId) !== Number(target.id)) return
