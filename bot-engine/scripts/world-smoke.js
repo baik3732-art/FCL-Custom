@@ -866,7 +866,7 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
   }
   process.stdout.write(JSON.stringify({ autonomousSurvivalBenchmark: result }, null, 2) + '\\n')
   if (process.env.SYN_AUTONOMY_REPORT) {
-    fs.writeFileSync(process.env.SYN_AUTONOMY_REPORT, JSON.stringify(result, null, 2) + '\\n', 'utf8')
+    fs.writeFileSync(process.env.SYN_AUTONOMY_REPORT, JSON.stringify(result, null, 2) + '\n', 'utf8')
   }
   return result
 }
@@ -1878,7 +1878,7 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = []) {
   }
   try { rcon('kill', '@e[type=minecraft:zombie,tag=syn_active_target]') } catch (_) {}
   try { rcon('difficulty', 'normal') } catch (_) {}
-  process.stdout.write(JSON.stringify({ scriptOnlyThirtyZombieSiege: result }, null, 2) + '\\n')
+  process.stdout.write(JSON.stringify({ scriptOnlyThirtyZombieSiege: result }, null, 2) + '\n')
   if (process.env.SYN_AUTONOMY_REPORT) {
     fs.writeFileSync(process.env.SYN_AUTONOMY_REPORT, JSON.stringify(result, null, 2) + '\\n', 'utf8')
   }
