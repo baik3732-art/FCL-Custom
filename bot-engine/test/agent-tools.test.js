@@ -79,10 +79,14 @@ test('attack tool uses exclusive local melee spacing while PVP owns attack timin
     forceStop: () => { bot.pvp.target = undefined }
   }
 
-  const result = await executeAgentStep(bot, { tool: 'attack', target: 'zombie' })
+  const result = await executeAgentStep(bot, { tool: 'attack', target: 'zombie' }, {
+    strategyProvider: () => ({ mode: 'defensive', range: 3.2 })
+  })
   assert.equal(result.outcome, 'target_killed')
   assert.ok(bot.controlHistory.length > 0,
     'the local spacing controller should take ownership of close-range movement')
+  assert.ok(bot.controlHistory.includes('forward'),
+    'defensive spacing must close from 3.2 blocks into the PVP plugin attack reach')
   assert.equal(bot.lastGoal, null,
     'the spacing controller must clear GoalFollow before issuing direct strafe controls')
   assert.equal(bot.pvp.target, undefined,
