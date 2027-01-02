@@ -36,7 +36,7 @@ function isHostile (entity) {
 }
 
 class CombatController {
-  constructor (bot, { runAttack, consumeFood, getCombatState, onEvent = () => {}, now = () => Date.now() } = {}) {
+  constructor (bot, { runAttack, consumeFood, getCombatState, opponentHistory = [], onEvent = () => {}, now = () => Date.now() } = {}) {
     if (!bot) throw new Error('A Mineflayer bot is required.')
     if (typeof runAttack !== 'function') throw new Error('A combat attack executor is required.')
     this.bot = bot
@@ -44,6 +44,7 @@ class CombatController {
     this.consumeFood = typeof consumeFood === 'function' ? consumeFood : null
     this.getCombatState = typeof getCombatState === 'function' ? getCombatState : null
     this.fightStyleDirector = createFightStyleDirector()
+    this.restoredOpponentProfiles = this.fightStyleDirector.restore(opponentHistory)
     this.fightStyle = null
     this._fightStyleApplied = false
     this.onEvent = onEvent
