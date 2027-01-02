@@ -986,6 +986,8 @@ remove service PvP actions            ACTION_DISCONNECT -> {
         var legacyPlanCorrections = 0
         var combatReviewActive = false
         var lastModelRequestAt = 0L
+        var continuationCount = 0
+        val continuedAnswer = StringBuilder()
 
         repeat(maxTurns) {
             if (requestId != plannerRequestSequence.get() || stopRequested) return ""
@@ -1080,7 +1082,28 @@ remove service PvP actions            ACTION_DISCONNECT -> {
             val calls = message.optJSONArray("tool_calls")
             if (calls == null || calls.length() == 0) {
                 if (choice.optString("finish_reason") == "length") {
-                    throw IllegalStateException("模型最终回复被截断，未能完整结束工具回合。")
+                    if (assistantText.isBlank()) {
+                        throw IllegalStateException("模型达到输出上限，但没有返回可续写的文本。")
+                    }
+                    if (continuationCount >= 3) {
+                        if (continuedAnswer.isNotEmpty()) continuedAnswer.append("\n")
+                        continuedAnswer.append(assistantText)
+                        return continuedAnswer.toString().trim()
+                            .plus("\n（模型连续达到单次输出上限，以上内容可能仍不完整。）")
+                    }
+                    if (continuedAnswer.isNotEmpty()) continuedAnswer.append("\n")
+                    continuedAnswer.append(assistantText)
+                    messages.put(JSONObject().put("role", "assistant").put("content", assistantText))
+                    messages.put(
+                        JSONObject()
+                            .put("role", "user")
+                            .put(
+                                "content",
+                                "上一条回复因单次输出长度限制中断。请从中断处直接继续，不要重复已经说过的内容；如果还需要调用 Minecraft 工具，请正常调用当前已加载的工具。"
+                            )
+                    )
+                    continuationCount++
+                    return@repeat
                 }
                 if (assistantText.isBlank()) {
                     val refusal = message.optString("refusal", "")
@@ -1107,11 +1130,17 @@ remove service PvP actions            ACTION_DISCONNECT -> {
                     }
                     "reply", "clarify" -> {
                         val reply = legacy?.optString("reply", "").orEmpty().trim()
-                        if (reply.isNotBlank()) return reply.take(220)
+                        if (reply.isNotBlank()) {
+                            if (continuedAnswer.isNotEmpty()) continuedAnswer.append("\n")
+                            continuedAnswer.append(reply)
+                            return continuedAnswer.toString().replace(Regex("[\\r\\n]+"), " ").trim().take(900)
+                        }
                     }
                     "stop" -> return "已停止当前工作。"
                 }
-                return assistantText.replace(Regex("[\\r\\n]+"), " ").trim().take(220)
+                if (continuedAnswer.isNotEmpty()) continuedAnswer.append("\n")
+                continuedAnswer.append(assistantText.replace(Regex("[\\r\\n]+"), " ").trim())
+                return continuedAnswer.toString().trim().take(900)
             }
 
             if (requestId != plannerRequestSequence.get() || stopRequested) return ""
