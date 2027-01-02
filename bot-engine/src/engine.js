@@ -35,6 +35,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let lastStorageAttempt = 0
   let storingInventory = false
   let lastEventAt = new Map()
+  const chatFilterStats = {
+    received: 0, routed: 0, handled: 0, ignored: 0,
+    lastDecision: null, lastReason: null, lastPlayer: null, lastAt: null
+  }
   let pvpPolicy = { enabled: false, allowedTargets: [] }
   let home = null
   let pathfinderMovements = null
@@ -104,6 +108,30 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (now - (lastEventAt.get(type) || 0) < EVENT_THROTTLE_MS) return
     lastEventAt.set(type, now)
     emit(type, detail)
+  }
+
+  function recordChatFilter (decision, reason, player, message, prompt = '') {
+    chatFilterStats.received++
+    if (decision === 'routed') chatFilterStats.routed++
+    else if (decision === 'handled') chatFilterStats.handled++
+    else chatFilterStats.ignored++
+    chatFilterStats.lastDecision = decision
+    chatFilterStats.lastReason = reason
+    chatFilterStats.lastPlayer = String(player || '').slice(0, 32)
+    chatFilterStats.lastAt = Date.now()
+    emit('chat_filter', {
+      player: chatFilterStats.lastPlayer,
+      decision,
+      reason,
+      messagePreview: String(message || '').slice(0, 100),
+      promptLength: String(prompt || '').length,
+      totals: {
+        received: chatFilterStats.received,
+        routed: chatFilterStats.routed,
+        handled: chatFilterStats.handled,
+        ignored: chatFilterStats.ignored
+      }
+    })
   }
 
   function recordCombatRejection (detail) {
@@ -854,21 +882,23 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (!text) return
       emit('player_chat', { player: username, message: text.slice(0, 240) })
       if (text.toLowerCase() === '!syn status') {
+        recordChatFilter('handled', 'status_command', username, text)
         bot.chat('我在线。自主任务由 SYN 工作模式控制。')
         return
       }
       if (text.toLowerCase() === '!syn help') {
+        recordChatFilter('handled', 'help_command', username, text)
         bot.chat('可以在 SYN 工作模式中给我安排任务。普通公屏不会触发 AI 请求。')
         return
       }
-      if (/^!syn\s+name\s+/i.test(text)) {
-        emit('nickname_proposed', { player: username, nickname: text.replace(/^!syn\s+name\s+/i, '').trim() })
+      if (/^!syn\\s+name\\s+/i.test(text)) {
+        recordChatFilter('handled', 'nickname_command', username, text)
+        emit('nickname_proposed', { player: username, nickname: text.replace(/^!syn\\s+name\\s+/i, '').trim() })
         return
       }
-      // A direct PvP invitation is itself an explicit request. It does not
-      // require the bot's name or a separate allow checkbox, and authorizes
-      // only this challenger for the current live session.
+      // An explicit challenge is handled locally and does not consume an AI call.
       if (policy.isExplicitPvpChallenge(text)) {
+        recordChatFilter('handled', 'pvp_invitation', username, text)
         manualPvpTarget = username
         emit('pvp_challenge_accepted', { player: username, inGame: true, sessionOnly: true })
         void attackPlayer(username).then(() => {
@@ -885,10 +915,20 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       const prompt = policy.extractAddressedPrompt(bot.username, displayName, text)
       if (prompt) {
         const localWoodTask = policy.parseLocalWoodMission(prompt)
-        if (localWoodTask) { void handleLocalWoodRequest(username, localWoodTask); return }
+        if (localWoodTask) {
+          recordChatFilter('handled', 'local_wood_request', username, text, prompt)
+          void handleLocalWoodRequest(username, localWoodTask)
+          return
+        }
+        const reason = /^!syn\\s+ask\\b/i.test(text) ? 'explicit_ask' : 'bot_name_mention'
+        recordChatFilter('routed', reason, username, text, prompt)
         emit('ai_request', { player: username, prompt: prompt.slice(0, 500) })
+        return
       }
-      // Public chat that does not address the bot is never sent to the model.
+      const names = [bot.username, displayName].filter(Boolean)
+      const looksLikeMention = names.some(name => text.toLocaleLowerCase().includes(String(name).toLocaleLowerCase()))
+      recordChatFilter('ignored', looksLikeMention ? 'mention_not_matched' : 'not_addressed', username, text)
+      // Unaddressed public chat stays local to avoid unnecessary model calls.
     })
 
     bot.on('goal_reached', () => {
@@ -2010,8 +2050,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return true
   }
 
-  function getNativeTools () {
-    return { tools: nativeTools.getNativeToolDefinitions() }
+  function getNativeTools (group = null) {
+    return {
+      group: group == null ? null : String(group),
+      groups: nativeTools.getNativeToolGroups(),
+      tools: nativeTools.getNativeToolDefinitions(group)
+    }
   }
 
   async function executeNativeTool (name, args, requestId, goal = '') {
@@ -2279,6 +2323,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       })() : null,
       home: home ? { ...home } : null,
       nativeToolRun: { active: nativeToolRunActive, requestId: nativeToolRunRequestId || null },
+      chatFilter: { ...chatFilterStats },
       autonomous: {
         goal: autonomousGoal || null,
         mode: autonomousPlanMode,
