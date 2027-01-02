@@ -123,6 +123,16 @@ test('player PvP knowledge appears only for an explicitly enabled allowlisted ne
   }))
   assert.equal(allowed.active, true)
   assert.ok(ids(allowed).includes('combat_pvp_authorization'))
+  assert.equal(allowed.selectedStyle.style, 'ANSTURM')
+  assert.equal(allowed.selectedStyle.targetType, 'authorized_player_pvp')
+  assert.equal(allowed.selectedStyle.styleSwitchLimit, 2)
+
+  const ranged = retrieveCombatKnowledge(observation({
+    pvp: { enabled: true, allowedTargets: ['Alex'] },
+    inventory: { items: [{ name: 'crossbow', count: 1 }, { name: 'arrow', count: 32 }] },
+    nearbyEntities: [{ name: 'Alex', type: 'player', distance: 8 }]
+  }))
+  assert.equal(ranged.selectedStyle.style, 'SCHUETZE')
 })
 
 test('retriever bounds context size and returns independent compact entries', () => {
