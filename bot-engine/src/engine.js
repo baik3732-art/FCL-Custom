@@ -891,9 +891,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         bot.chat('可以在 SYN 工作模式中给我安排任务。普通公屏不会触发 AI 请求。')
         return
       }
-      if (/^!syn\\s+name\\s+/i.test(text)) {
+      if (/^!syn\s+name\s+/i.test(text)) {
         recordChatFilter('handled', 'nickname_command', username, text)
-        emit('nickname_proposed', { player: username, nickname: text.replace(/^!syn\\s+name\\s+/i, '').trim() })
+        emit('nickname_proposed', { player: username, nickname: text.replace(/^!syn\s+name\s+/i, '').trim() })
         return
       }
       // An explicit challenge is handled locally and does not consume an AI call.
@@ -920,7 +920,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           void handleLocalWoodRequest(username, localWoodTask)
           return
         }
-        const reason = /^!syn\\s+ask\\b/i.test(text) ? 'explicit_ask' : 'bot_name_mention'
+        const reason = /^!syn\s+ask\b/i.test(text) ? 'explicit_ask' : 'bot_name_mention'
         recordChatFilter('routed', reason, username, text, prompt)
         emit('ai_request', { player: username, prompt: prompt.slice(0, 500) })
         return
