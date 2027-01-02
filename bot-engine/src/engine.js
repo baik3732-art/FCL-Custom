@@ -227,7 +227,14 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         // consume_item is itself counted as an active native step.
         return agentTools.executeAgentStep(currentBot, { tool: 'eat', ...(item ? { item } : {}) })
       },
-      onEvent: event => emit(event.type, event)
+      onEvent: event => {
+        emit(event.type, event)
+        if (event && ['combat_attack_finished', 'combat_attack_failed'].includes(event.type) &&
+            event.targetType === 'player' &&
+            String(manualPvpTarget).toLowerCase() === String(event.target || '').toLowerCase()) {
+          manualPvpTarget = ''
+        }
+      }
     })
     return combatController
   }
@@ -1496,7 +1503,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       // Retaliation to a verified mob damage source takes priority over normal work.
       if (combatController) combatController.tick()
       if (await observeConfirmedDamageSource()) return
-      const criticalHealth = Number.isFinite(bot.health) && bot.health <= 8
+      const criticalHealth = Number.isFinite(bot.health) && bot.health < 6
       const criticalFood = Number.isFinite(bot.food) && bot.food <= 12
       if (!criticalHealth) urgentReplanReasons.delete('critical_health')
       if (!criticalFood) urgentReplanReasons.delete('food_critical')
@@ -1554,17 +1561,18 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         return
       }
 
-      // Player PvP remains an explicit SYN-authorized order. Mineflayer PVP
-      // executes the approved target; no local jump/strafe policy is installed.
+      // Player PvP remains an explicit SYN-authorized order. The shared local
+      // combat controller owns pursuit, spacing, hit confirmation and cleanup.
       if (manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)) {
         const entry = Object.entries(bot.players).find(([name]) => name.toLowerCase() === manualPvpTarget.toLowerCase())
         const player = entry && entry[1]
         if (player && player.entity) {
-          if (bot.pvp.target !== player.entity) {
+          if (!combatController) throw new Error('The local combat controller is unavailable.')
+          if (!combatController.isTargetActive(player.entity)) {
             await cancelMining()
-            await bot.pvp.attack(player.entity)
+            await combatController.engage(entry[0], player.entity)
           }
-          setState('pvp_engaged', { target: entry[0] })
+          setState('pvp_engaged', { target: entry[0], executorOwned: true })
           return
         }
         if (bot.pvp.target && bot.pvp.target.type === 'player') await stopCombat()
