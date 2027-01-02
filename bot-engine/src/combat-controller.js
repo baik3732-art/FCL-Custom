@@ -1,6 +1,7 @@
 'use strict'
 
 const { STATE } = require('./combat-permission')
+const { createFightStyleDirector, FIGHT_STYLE_MODE } = require('./pvp-tactics')
 
 const HP_ENTER = 6
 const HP_EXIT = 16
@@ -35,16 +36,20 @@ function isHostile (entity) {
 }
 
 class CombatController {
-  constructor (bot, { runAttack, consumeFood, onEvent = () => {}, now = () => Date.now() } = {}) {
+  constructor (bot, { runAttack, consumeFood, getCombatState, onEvent = () => {}, now = () => Date.now() } = {}) {
     if (!bot) throw new Error('A Mineflayer bot is required.')
     if (typeof runAttack !== 'function') throw new Error('A combat attack executor is required.')
     this.bot = bot
     this.runAttack = runAttack
     this.consumeFood = typeof consumeFood === 'function' ? consumeFood : null
+    this.getCombatState = typeof getCombatState === 'function' ? getCombatState : null
+    this.fightStyleDirector = createFightStyleDirector()
+    this.fightStyle = null
+    this._fightStyleApplied = false
     this.onEvent = onEvent
     this.now = now
     this.state = STATE.IDLE
-    this.strategy = { mode: 'auto', range: 2.8 }
+    this.strategy = { mode: 'auto', range: 2.8, style: null }
     this.targetName = ''
     this.lastHitAt = 0
     this.escapeStartedAt = 0
@@ -129,6 +134,8 @@ class CombatController {
       targetEntityId: this._activeTargetEntity && Number.isSafeInteger(Number(this._activeTargetEntity.id)) ? Number(this._activeTargetEntity.id) : null,
       tacticalActionActive: this.isTacticalActionActive(),
       strategy: { ...this.strategy },
+      fightStyle: this.fightStyle,
+      styleMemory: this.fightStyleDirector.active,
       lastHitAt: this.lastHitAt || null,
       escapeDestination: this.escapeDestination
     }
@@ -151,7 +158,24 @@ class CombatController {
     this.navigationDestination = null
     this.targetName = name
     this._activeTargetEntity = targetEntity || null
-    this.setState(STATE.FIGHT, { target: name, targetType: targetEntity ? 'player' : 'mob' })
+    this.fightStyle = null
+    this._fightStyleApplied = false
+    if (targetEntity && this.getCombatState) {
+      try {
+        const styleState = this.getCombatState(targetEntity)
+        const style = this.fightStyleDirector.begin(styleState, this.now())
+        if (style) {
+          this.fightStyle = style.style
+          this.strategy.style = style.style
+          this.strategy.mode = FIGHT_STYLE_MODE[style.style] || 'auto'
+          this._fightStyleApplied = true
+          this.emit('combat_style_selected', { ...style, mode: this.strategy.mode })
+        }
+      } catch (error) {
+        this.emit('combat_style_selection_failed', { message: String(error && error.message || error).slice(0, 160) })
+      }
+    }
+    this.setState(STATE.FIGHT, { target: name, targetType: targetEntity ? 'player' : 'mob', fightStyle: this.fightStyle })
     const sequence = ++this._sequence
     const abortController = new AbortController()
     this._abortController = abortController
@@ -176,6 +200,8 @@ class CombatController {
     const targetType = targetEntity ? 'player' : (target ? 'mob' : null)
     this.targetName = ''
     this._activeTargetEntity = null
+    this.fightStyle = null
+    this._fightStyleApplied = false
     if (error) {
       this.emit('combat_attack_failed', {
         target,
@@ -189,7 +215,14 @@ class CombatController {
     if (this.state === STATE.FIGHT) this.setState(STATE.IDLE, { target })
   }
 
-  applyStrategy ({ mode, range } = {}) {
+  applyStrategy ({ mode, range, style } = {}) {
+    if (style != null) {
+      const normalizedStyle = String(style).trim().toUpperCase()
+      if (!FIGHT_STYLE_MODE[normalizedStyle]) throw new Error('Unsupported PvP fight style.')
+      this.fightStyle = normalizedStyle
+      this.strategy.style = normalizedStyle
+      if (mode == null) mode = FIGHT_STYLE_MODE[normalizedStyle]
+    }
     if (mode != null) {
       const normalized = String(mode).trim().toLowerCase()
       if (!COMBAT_MODES.has(normalized)) throw new Error('Unsupported combat mode.')
@@ -267,6 +300,9 @@ class CombatController {
         this.emit('combat_goto_completed')
       }
     }
+    if (this.state === STATE.FIGHT && this._activeTargetEntity && this.getCombatState) {
+      this.updateFightStyle()
+    }
     if (this.state === STATE.IDLE && nearestThreat.entity &&
         nearestThreat.distance <= FIGHT_ENTER && Number.isFinite(health) && health > HP_ENTER) {
       const targetName = String(nearestThreat.entity.name || nearestThreat.entity.mobType || '')
@@ -297,6 +333,38 @@ class CombatController {
       this.escapeDestination = null
       this.setState(STATE.IDLE, { reason: 'safe_recovered', health, nearestDistance: nearest.distance })
       this.emit('combat_escape_completed', { health, nearestDistance: nearest.distance })
+    }
+  }
+
+  updateFightStyle () {
+    if (!this._activeTargetEntity || !this.getCombatState || this.state !== STATE.FIGHT) return null
+    try {
+      const state = this.getCombatState(this._activeTargetEntity)
+      const decision = this.fightStyleDirector.observe(state, this.now())
+      if (!decision) return null
+      if (!this._fightStyleApplied) {
+        this._fightStyleApplied = true
+        this.fightStyle = decision.style
+        this.strategy.style = decision.style
+        const mode = FIGHT_STYLE_MODE[decision.style] || 'auto'
+        this.applyStrategy({ mode })
+        this.emit('combat_style_selected', { ...decision, mode })
+      } else if (decision.changed) {
+        this.fightStyle = decision.style
+        this.strategy.style = decision.style
+        const mode = FIGHT_STYLE_MODE[decision.style] || 'auto'
+        this.applyStrategy({ mode })
+        this.emit('combat_style_changed', {
+          ...decision,
+          mode,
+          reason: 'repeated_opponent_pattern',
+          maximumSwitches: 2
+        })
+      }
+      return decision
+    } catch (error) {
+      this.emit('combat_style_observation_failed', { message: String(error && error.message || error).slice(0, 160) })
+      return null
     }
   }
 
