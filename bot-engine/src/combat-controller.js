@@ -209,7 +209,7 @@ class CombatController {
     this.lastHitAt = Math.max(this.lastHitAt, this.escapeStartedAt)
     this.stopAttack('low_health_escape', true)
     this.startRetreat(12)
-    this.consumeAvailableFood()
+    void this.consumeAvailableFood().catch(() => {})
     this.emit('combat_low_health_escape_started', { health: this.bot.health, reason })
   }
 
@@ -220,7 +220,7 @@ class CombatController {
     this.lastHitAt = Math.max(this.lastHitAt, this.escapeStartedAt)
     this.stopAttack('model_requested_retreat', true)
     const result = this.startRetreat(distance)
-    this.consumeAvailableFood()
+    void this.consumeAvailableFood().catch(() => {})
     this.emit('combat_retreat_requested', result)
     return result
   }
