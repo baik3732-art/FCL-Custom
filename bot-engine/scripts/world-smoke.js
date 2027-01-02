@@ -838,6 +838,24 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
     finalInventory: inventory,
     finalEquipment: after.equipment || [],
     stageSnapshots,
+    finalCheckpoint: {
+      elapsedSeconds: Math.floor(elapsedMs / 1000),
+      score,
+      grade: score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 55 ? 'C' : score >= 40 ? 'D' : 'F',
+      scoring: {
+        survival: healthScore,
+        initiative: initiativeScore,
+        resourceDevelopment: resourceScore,
+        craftingAndEquipment: craftingScore,
+        exploration: explorationScore,
+        decisionQuality: qualityScore
+      },
+      verifiedRewardScore: rewardSystem.score,
+      health: after.health,
+      food: after.food,
+      inventory,
+      equipment: after.equipment || []
+    },
     actions,
     apiError,
     apiUsage: API_USAGE.slice(),
@@ -1177,6 +1195,32 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
   const damagePacketsAfter = Number((after.combatNetwork || {}).damageEventCount || 0)
   const incomingEvents = events.filter(event => event.type === 'damage_packet_received' && event.at >= startedAt)
   const remaining = countServerZombies()
+  const finalElapsedSeconds = Math.floor((Date.now() - startedAt) / 1000)
+  const finalKillsVerified = Math.max(0, 30 - remaining)
+  const finalHealth = Number(after.health)
+  const finalSurvivalPoints = finalHealth > 0 ? 30 : 0
+  const finalKillProgressPoints = Math.round((finalKillsVerified / 30) * 40)
+  const finalHealthPoints = Math.round((Math.max(0, Math.min(20, finalHealth)) / 20) * 20)
+  const finalTacticsPoints = (controlTicks.forward > 0 ? 3 : 0) +
+    (controlTicks.left > 0 || controlTicks.right > 0 ? 3 : 0) +
+    (controlTicks.back > 0 ? 2 : 0) +
+    (controlTicks.jump > 0 ? 1 : 0) +
+    (controlTicks.sprint > 0 ? 1 : 0)
+  const finalSiegeScore = finalSurvivalPoints + finalKillProgressPoints + finalHealthPoints + finalTacticsPoints
+  const finalCheckpoint = {
+    elapsedSeconds: finalElapsedSeconds,
+    score: finalSiegeScore,
+    grade: finalSiegeScore >= 90 ? 'A' : finalSiegeScore >= 80 ? 'B' : finalSiegeScore >= 65 ? 'C' : finalSiegeScore >= 50 ? 'D' : 'F',
+    scoring: { survival: finalSurvivalPoints, verifiedKills: finalKillProgressPoints, health: finalHealthPoints, tactics: finalTacticsPoints },
+    zombiesSpawned: 30,
+    zombiesRemaining: remaining,
+    killsVerified: finalKillsVerified,
+    health: finalHealth,
+    food: Number(after.food),
+    position: after.position,
+    equipment: after.equipment || [],
+    controls: { ...controlTicks }
+  }
   const diedDuringFight = minimumHealth <= 0
   const alive = Number(after.health) > 0 && !diedDuringFight
   const defeatedAll = remaining === 0
@@ -1222,6 +1266,7 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
     })),
     enemiesRemaining: remaining,
     stageSnapshots,
+    finalCheckpoint,
     diedDuringFight,
     pathLengthBlocks: Number(pathLength.toFixed(2)),
     controlSamples: Object.entries(controlTicks)
