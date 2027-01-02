@@ -157,3 +157,31 @@ test('ranged loadout selection requires real ammunition and prefers loaded weapo
   ])).kind, 'crossbow')
   assert.equal(selectRangedWeapon(createInventoryBot([{ name: 'trident' }])).kind, 'trident')
 })
+
+test('melee spacing reports and evades an incoming arrow instead of blindly circling', async () => {
+  const { bot } = createCombatBot(2)
+  const arrow = {
+    id: 99,
+    name: 'arrow',
+    type: 'projectile',
+    position: new Position(-3.5, 64, 0.5),
+    velocity: { x: 0.8, y: 0, z: 0 }
+  }
+  bot.entities[99] = arrow
+  const events = []
+  bot.on('synCombatTactic', event => events.push(event))
+  bot.pvp.attack = async entity => {
+    bot.pvp.target = entity
+    setTimeout(() => {
+      delete bot.entities[entity.id]
+      bot.pvp.target = null
+      bot.emit('entityDead', entity)
+      bot.emit('entityGone', entity)
+      bot.emit('stoppedAttacking')
+    }, 600)
+  }
+  const result = await attackMob(bot, { target: 'zombie' }, new AbortController().signal,
+    () => ({ mode: 'auto', range: 2.8 }))
+  assert.equal(result.outcome, 'target_killed')
+  assert.ok(events.some(event => event.tactic === 'projectile_dodge'))
+})
