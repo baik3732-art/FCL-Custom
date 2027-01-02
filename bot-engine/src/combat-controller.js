@@ -144,6 +144,16 @@ class CombatController {
       }
       this.strategy.range = value
     }
+    if (this.bot.pvp) {
+      const preferredRange = this.strategy.range
+      const mode = this.strategy.mode
+      this.bot.pvp.followRange = mode === 'aggressive'
+        ? Math.max(1.2, preferredRange - 1.1)
+        : mode === 'defensive' || mode === 'kite'
+          ? Math.min(3.6, preferredRange - 0.2)
+          : Math.max(1.6, preferredRange - 0.6)
+      this.bot.pvp.attackRange = Math.min(4.2, Math.max(2.7, preferredRange + 0.2))
+    }
     this.emit('combat_strategy_changed', { strategy: { ...this.strategy } })
     return { strategy: { ...this.strategy }, active: Boolean(this._runPromise) }
   }
