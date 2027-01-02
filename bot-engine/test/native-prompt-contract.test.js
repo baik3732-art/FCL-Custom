@@ -38,6 +38,6 @@ test('autonomous planner prompt stays compact without dropping core player behav
   assert.match(prompt, /continue developing without waiting for new player prompts/i)
   assert.match(prompt, /persistent records of your own attempts/)
   assert.match(prompt, /Never execute or copy its JavaScript/)
-  assert.match(prompt, /health or hunger/i)
+  assert.match(prompt, /health, hunger/i)
   assert.match(prompt, /Knockback/)
 })
