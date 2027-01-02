@@ -420,14 +420,14 @@ class SynMinecraftBotService : Service() {
                 if (stopRequested) return@launch
             val status = runCatching { node.request("status", JSONObject().put("query", prompt)) }
                 .getOrElse { throw IllegalStateException("无法读取 Minecraft 实时世界状态，本轮决策已取消：" + (it.message ?: "未知错误"), it) }
-            val recent = recentChat(this@SynMinecraftBotService, 6).optJSONArray("messages") ?: JSONArray()
+            val recent = recentChat(this@SynMinecraftBotService, 4).optJSONArray("messages") ?: JSONArray()
             val compactHistory = JSONArray()
             for (index in 0 until recent.length()) {
                 val item = recent.optJSONObject(index) ?: continue
                 compactHistory.put(
                     JSONObject()
                         .put("player", item.optString("sender"))
-                        .put("text", item.optString("message").take(140))
+                        .put("text", item.optString("message").take(100))
                 )
             }
             val systemPrompt = runCatching {
@@ -446,7 +446,7 @@ class SynMinecraftBotService : Service() {
             }
             val context = JSONObject()
                 .put("player", player.take(48))
-                .put("message", prompt.take(16_000)) // Preserve bounded spatial scan results and action feedback for the next experiment.
+                .put("message", prompt.take(8_000))
                 .put("bot_status", status)
                 .put("recent_chat", compactHistory)
                 .put("display_name", currentDisplayName())
@@ -510,6 +510,57 @@ class SynMinecraftBotService : Service() {
         }
     }
 
+
+    /**
+     * Keep the initial request context and only the two latest complete native-tool
+     * rounds. Each assistant tool_calls message stays paired with all of its tool
+     * results, so providers never receive a broken function-calling transcript.
+     */
+    private fun compactNativeToolMessages(messages: JSONArray) {
+        if (messages.length() <= 7) return
+        val prefix = JSONArray()
+        for (index in 0 until minOf(3, messages.length())) {
+            prefix.put(messages.opt(index))
+        }
+
+        val rounds = mutableListOf<JSONArray>()
+        var current: JSONArray? = null
+        var expectedToolResults = 0
+        var receivedToolResults = 0
+        for (index in 3 until messages.length()) {
+            val item = messages.optJSONObject(index) ?: continue
+            val role = item.optString("role")
+            if (role == "assistant" && item.optJSONArray("tool_calls") != null) {
+                if (current != null) rounds.add(current)
+                current = JSONArray().put(item)
+                expectedToolResults = item.optJSONArray("tool_calls")?.length() ?: 0
+                receivedToolResults = 0
+            } else if (current != null) {
+                current.put(item)
+                if (role == "tool") {
+                    receivedToolResults++
+                    if (receivedToolResults >= expectedToolResults) {
+                        rounds.add(current)
+                        current = null
+                        expectedToolResults = 0
+                        receivedToolResults = 0
+                    }
+                }
+            }
+        }
+        if (current != null) rounds.add(current)
+
+        val compacted = JSONArray()
+        for (index in 0 until prefix.length()) compacted.put(prefix.opt(index))
+        for (round in rounds.takeLast(2)) {
+            for (index in 0 until round.length()) compacted.put(round.opt(index))
+        }
+        if (compacted.length() < messages.length()) {
+            while (messages.length() > 0) messages.remove(0)
+            for (index in 0 until compacted.length()) messages.put(compacted.opt(index))
+        }
+    }
+
     private suspend fun requestAiNativeToolLoop(
         apiKey: String,
         model: String,
@@ -520,7 +571,7 @@ class SynMinecraftBotService : Service() {
         goal: String
     ): String {
         val maxToolCalls = 12
-        val maxTurns = 16
+        val maxTurns = 12
         var executedToolCalls = 0
         var knowledgeSearchCalls = 0
         var legacyPlanCorrections = 0
@@ -540,7 +591,7 @@ class SynMinecraftBotService : Service() {
                     messages.put(
                         JSONObject()
                             .put("role", "user")
-                            .put("content", "战斗节流窗口结束后的最新服务器观察（以此为准）： " + liveObservation.toString())
+                            .put("content", "最新服务器观察（以此为准）： " + liveObservation.toString().take(3_000))
                     )
                     val state = liveObservation.optJSONObject("combat")
                         ?.optJSONObject("controller")
@@ -565,7 +616,7 @@ class SynMinecraftBotService : Service() {
                 .put("tools", tools)
                 .put("tool_choice", "auto")
                 .put("parallel_tool_calls", false)
-                .put("max_tokens", if (combatReviewActive) 768 else 1024)
+                .put("max_tokens", if (combatReviewActive) 512 else 768)
             val responseText: String
             try {
                 connection.outputStream.use { output ->
@@ -755,8 +806,9 @@ class SynMinecraftBotService : Service() {
                         .put("role", "tool")
                         .put("tool_call_id", callId)
                         .put("name", toolName)
-                        .put("content", toolResult.toString().take(36_000))
+                        .put("content", toolResult.toString().take(6_000))
                 )
+                compactNativeToolMessages(messages)
                 val returnedState = toolResult.optJSONObject("observation")
                     ?.optJSONObject("combat")
                     ?.optJSONObject("controller")
