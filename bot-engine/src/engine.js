@@ -69,6 +69,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let deferredCombatDecision = false
   let reflexController = null
   let combatController = null
+  let detachCombatTacticListener = null
   let recentCombatRejections = []
   const permissionGate = new PermissionGate()
   // One tracker per live bot engine session. It survives mission changes and
@@ -196,7 +197,19 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   }
 
   function createCombatController (currentBot) {
+    if (detachCombatTacticListener) {
+      try { detachCombatTacticListener() } catch (_) {}
+      detachCombatTacticListener = null
+    }
     if (combatController) combatController.stop()
+    if (currentBot && typeof currentBot.on === 'function') {
+      const onTactic = event => emit('combat_tactic', event || {})
+      currentBot.on('synCombatTactic', onTactic)
+      detachCombatTacticListener = () => {
+        if (typeof currentBot.off === 'function') currentBot.off('synCombatTactic', onTactic)
+        else if (typeof currentBot.removeListener === 'function') currentBot.removeListener('synCombatTactic', onTactic)
+      }
+    }
     combatController = new CombatController(currentBot, {
       runAttack: (target, signal, strategyProvider) =>
         agentTools.attackMob(
