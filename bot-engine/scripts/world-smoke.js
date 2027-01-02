@@ -13,6 +13,7 @@ const dns = require('node:dns')
 
 dns.setDefaultResultOrder('ipv4first')
 const { createMinecraftBotEngine } = require('../src/engine')
+const { RewardTracker, finalSurvivalReward } = require('../src/reward-system')
 
 const SERVER_CONTAINER = process.env.MC_SERVER_CONTAINER || 'syn-minecraft-world'
 const HOST = process.env.MC_HOST || '127.0.0.1'
@@ -618,6 +619,7 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
   const startedAt = Date.now()
   const deadline = startedAt + 120000
   const actions = []
+  const rewardTracker = new RewardTracker()
   const samples = []
   const stageSnapshots = []
   let modelTurns = 0
@@ -671,7 +673,8 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
           role: 'system',
           content: [
             'You are an autonomous Minecraft Java 26.1 survival player controlling a real bot through native tools.',
-            'There is no assigned task, mission, checklist, reward condition or required item. Do not wait for the user to tell you what to do.',
+            'There is no assigned task, mission, checklist or required item. Do not wait for the user to tell you what to do.',
+            'A transparent external reward system awards points only for verified inventory gains, genuinely completed new crafts, real equipment changes, survival and exploration. Repeated farming of the same material does not earn more resource points. Use the feedback to prioritize useful progress, but never chase points at the expense of survival or make unsupported claims.',
             'Observe the world, decide what matters, and independently choose sensible next actions for survival and long-term development.',
             'You may explore, gather resources, craft, equip, eat, build, avoid danger or fight when justified by the current situation.',
             'Do not follow a fixed sequence. Do not assume a resource or block exists unless the observation supports it.',
@@ -689,6 +692,7 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
           content: 'Time budget: ' + Math.max(0, Math.ceil(remainingMs / 1000)) + ' seconds remaining.' +
             ' Current world observation: ' + JSON.stringify(observation) +
             '. Recent actions: ' + JSON.stringify(recentActions) +
+            '. Verified reward feedback: ' + JSON.stringify(rewardTracker.snapshot()) +
             '. Decide the most useful next action from the current evidence and remaining time. There is no fixed objective or required action sequence.'
         }
       ]
@@ -755,6 +759,9 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
         positionAfter: after.position || null,
         inventoryAfter: survivalInventorySummary(after)
       }
+      const rewardState = rewardTracker.observeAction({ action, before: status, after })
+      action.reward = rewardState.events.slice(-3)
+      action.rewardScore = rewardState.score
       actions.push(action)
       process.stdout.write(JSON.stringify({ autonomousSurvivalTurn: action }) + '\\n')
       engine.finishNativeToolRun(requestId)
@@ -768,6 +775,7 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
   const after = engine.status()
   const elapsedMs = Math.min(120000, Date.now() - startedAt)
   const inventory = survivalInventorySummary(after)
+  const rewardSystem = finalSurvivalReward({ health: after.health, maxDisplacementBlocks: maxDisplacement, tracker: rewardTracker })
   const names = new Set(inventory.map(item => item.name))
   const successful = actions.filter(action => action.status === 'ok')
   const failed = actions.filter(action => action.status !== 'ok' && action.status !== 'no_tool_call')
@@ -793,6 +801,7 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
     outcome: alive ? (apiError ? 'API_ERROR_ALIVE' : 'SURVIVED') : 'DEATH',
     score,
     grade: score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 55 ? 'C' : score >= 40 ? 'D' : 'F',
+    rewardSystem,
     scoring: {
       survival: healthScore,
       initiative: initiativeScore,
