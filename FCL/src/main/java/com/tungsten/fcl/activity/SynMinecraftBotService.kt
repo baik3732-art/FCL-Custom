@@ -1025,16 +1025,17 @@ class SynMinecraftBotService : Service() {
                                     if (desiredGroups.isEmpty()) {
                                         JSONObject().put("status", "failed").put("error", "没有有效的工具组。")
                                             .put("errors", errors)
+                                    } else if (toolGroupLoadCalls >= 8) {
+                                        JSONObject()
+                                            .put("status", "blocked")
+                                            .put("error", "本轮工具组加载已达到 8 次上限。请使用当前能力行动或总结。")
                                     } else if (desiredGroups == loadedToolGroups) {
+                                        toolGroupLoadCalls++
                                         JSONObject()
                                             .put("status", "already_loaded")
                                             .put("groups", JSONArray().apply { desiredGroups.forEach { put(it) } })
                                             .put("toolsAdded", JSONArray())
                                             .put("errors", errors)
-                                    } else if (toolGroupLoadCalls >= 8) {
-                                        JSONObject()
-                                            .put("status", "blocked")
-                                            .put("error", "本轮工具组加载已达到 8 次上限。请使用当前能力行动或总结。")
                                     } else {
                                         toolGroupLoadCalls++
                                         val nextTools = JSONArray()
