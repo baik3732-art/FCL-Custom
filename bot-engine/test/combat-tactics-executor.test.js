@@ -204,9 +204,11 @@ test('TUEFTLER places a cobweb near an opponent under a serialized tactical acti
     tacticalLock = true
     try { return await operation() } finally { tacticalLock = false }
   }
+  target.type = 'player'
+  target.username = 'Alex'
   await runTerrainTactics(
     bot,
-    { ...target, type: 'player', username: 'Alex' },
+    target,
     () => placed,
     new AbortController().signal,
     () => ({ style: 'TUEFTLER' }),
