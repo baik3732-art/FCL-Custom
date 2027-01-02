@@ -205,9 +205,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       currentBot.__synCombatTelemetryInstalled = true
       currentBot.on('attackedTarget', () => {
         const target = currentBot.pvp && currentBot.pvp.target
+        const velocity = currentBot.entity && currentBot.entity.velocity
+        const controls = currentBot.controlState || {}
         emit('combat_attack_swing', {
           target: target ? String(target.name || target.type || 'unknown') : null,
-          targetEntityId: target && target.id != null ? target.id : null
+          targetEntityId: target && target.id != null ? target.id : null,
+          attackerOnGround: Boolean(currentBot.entity && currentBot.entity.onGround),
+          attackerVerticalVelocity: velocity && Number.isFinite(velocity.y) ? Number(velocity.y.toFixed(3)) : null,
+          attackerSprinting: Boolean(controls.sprint),
+          attackerInWater: Boolean(currentBot.entity && currentBot.entity.isInWater)
         })
       })
       currentBot.on('synSprintReset', detail => {
@@ -215,9 +221,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       })
       currentBot.on('entityHurt', (entity, source) => {
         if (source !== currentBot.entity || !entity) return
+        const velocity = currentBot.entity && currentBot.entity.velocity
+        const controls = currentBot.controlState || {}
         emit('combat_target_hurt', {
           target: String(entity.name || entity.type || 'unknown'),
-          targetEntityId: entity.id == null ? null : entity.id
+          targetEntityId: entity.id == null ? null : entity.id,
+          attackerOnGround: Boolean(currentBot.entity && currentBot.entity.onGround),
+          attackerVerticalVelocity: velocity && Number.isFinite(velocity.y) ? Number(velocity.y.toFixed(3)) : null,
+          attackerSprinting: Boolean(controls.sprint),
+          attackerInWater: Boolean(currentBot.entity && currentBot.entity.isInWater)
         })
       })
       currentBot.on('death', () => {
