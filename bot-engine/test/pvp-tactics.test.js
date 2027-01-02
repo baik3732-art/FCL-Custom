@@ -2,7 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { orbitControls, relativeOrbitStep, createFightStyleDirector, selectFightStyle, wrapAngle } = require('../src/pvp-tactics')
+const { orbitControls, relativeOrbitStep, createFightStyleDirector, predictProjectileDodge, selectFightStyle, wrapAngle } = require('../src/pvp-tactics')
 
 test('orbit step follows a target-relative tangent and reports the actual polar angle', () => {
   const step = relativeOrbitStep({
@@ -184,4 +184,37 @@ test('opponent movement and high ground are identified from observed positions a
   const retreatSignals = require('../src/pvp-tactics').inferOpponentCounter(retreating, 'ANSTURM')
   assert.ok(retreatSignals.signals.includes('opponent_retreating'))
   assert.equal(retreatSignals.style, 'SCHUETZE')
+})
+
+test('projectile trajectory predicts an incoming arrow that intersects the player', () => {
+  const prediction = predictProjectileDodge({
+    botPosition: { x: 0, y: 64, z: 0 },
+    projectilePosition: { x: -4, y: 64, z: 0 },
+    velocity: { x: 0.8, y: 0, z: 0 },
+    maxTicks: 8,
+    hitRadius: 0.8
+  })
+  assert.ok(prediction)
+  assert.ok(prediction.timeTicks > 4.8 && prediction.timeTicks < 5.1)
+  assert.ok(prediction.closestDistance < 0.01)
+  assert.equal(Math.abs(prediction.direction.z), 1)
+})
+
+test('projectile trajectory ignores arrows that miss or are moving away', () => {
+  const miss = predictProjectileDodge({
+    botPosition: { x: 0, y: 64, z: 0 },
+    projectilePosition: { x: -4, y: 64, z: 3 },
+    velocity: { x: 0.8, y: 0, z: 0 },
+    maxTicks: 8,
+    hitRadius: 0.8
+  })
+  const away = predictProjectileDodge({
+    botPosition: { x: 0, y: 64, z: 0 },
+    projectilePosition: { x: -4, y: 64, z: 0 },
+    velocity: { x: -0.8, y: 0, z: 0 },
+    maxTicks: 8,
+    hitRadius: 0.8
+  })
+  assert.equal(miss, null)
+  assert.equal(away, null)
 })
