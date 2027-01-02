@@ -360,3 +360,34 @@ test('healthy tactical retreat requests must use backstep or kite instead of eme
   assert.equal(controller.state, STATE.IDLE)
   controller.stop()
 })
+
+
+test('critical-health retreat raises the off-hand shield and faces the nearest attacker', async () => {
+  const bot = createBot()
+  bot.health = 5.5
+  bot.entity.equipment = [{ name: 'shield' }]
+  const hostile = {
+    id: 77, type: 'mob', name: 'zombie',
+    position: { x: 4, y: 64, z: 0, offset (x, y, z) { return { x: this.x + x, y: this.y + y, z: this.z + z } },
+      distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) } }
+  }
+  bot.entities[77] = hostile
+  let raised = 0
+  let released = 0
+  bot.activateItem = offHand => { assert.equal(offHand, true); raised++ }
+  bot.deactivateItem = () => { released++ }
+  bot.lookAt = async point => { bot.lastLookAt = point }
+  const events = []
+  const controller = new CombatController(bot, {
+    runAttack: () => new Promise(() => {}),
+    onEvent: event => events.push(event)
+  })
+  controller.onDamage({ sourceName: 'zombie', sourceResolved: true })
+  assert.equal(controller.state, STATE.LOW_HP_ESCAPE)
+  assert.equal(raised, 1, 'shield should be raised immediately on emergency retreat')
+  assert.deepEqual(bot.lastLookAt, { x: 4, y: 64.8, z: 0 }, 'shield should face the nearest attacker while pathfinding away')
+  assert.ok(events.some(event => event.type === 'combat_escape_shield_raised'))
+  controller.releaseEscapeShield()
+  assert.equal(released, 1, 'shield use must be released when the escape controller ends')
+  controller.stop()
+})
