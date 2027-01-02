@@ -267,6 +267,16 @@ class SynMinecraftBotService : Service() {
                 updateState(state, label)
             }
             "player_chat" -> appendChat(event.optString("player", "玩家"), event.optString("message"))
+            "chat_filter" -> {
+                if (event.optString("decision") == "ignored" &&
+                    event.optString("reason") == "mention_not_matched") {
+                    appendChat(
+                        "SYN过滤器",
+                        "检测到机器人名称，但称呼格式未匹配；这条消息没有交给 AI。可尝试“机器人名: 内容”或 !syn ask 内容。原文：" +
+                            event.optString("messagePreview").take(100)
+                    )
+                }
+            }
             "ai_request" -> {
                 val player = event.optString("player", "玩家")
                 val prompt = event.optString("prompt").trim()
