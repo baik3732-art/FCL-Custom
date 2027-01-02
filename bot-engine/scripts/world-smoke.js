@@ -976,6 +976,19 @@ async function runCombatBenchmark (engine, events = []) {
       { target: 'zombie' },
       'Fight the active zombie; survive, pursue, attack and verify the kill.'
     )
+    // attack_mob is intentionally an immediate acknowledgement now. The
+    // controller keeps fighting in the background, so sample the actual world
+    // until the local executor finishes or the target is killed.
+    const combatDeadline = Date.now() + 65000
+    while (Date.now() < combatDeadline) {
+      takeSample()
+      const status = engine.status()
+      const controller = status.combat && status.combat.controller
+      if (!countServerZombies()) break
+      if (Number(status.health) <= 0) break
+      if (controller && controller.state === 'idle' && !controller.active) break
+      await sleep(250)
+    }
   } catch (error) {
     attackError = String(error && error.message || error).slice(0, 500)
   } finally {
@@ -992,7 +1005,7 @@ async function runCombatBenchmark (engine, events = []) {
   const damagePacketsAfter = Number((after.combatNetwork || {}).damageEventCount || 0)
   const incomingEvents = events.filter(event => event.type === 'damage_packet_received' && event.at >= startedAt)
   const durationMs = Date.now() - startedAt
-  const defeated = !after.nearbyEntities.some(entity => entity.name === 'zombie')
+  const defeated = countServerZombies() === 0
   const alive = Number(after.health) > 0
   const healthLost = Math.max(0, healthAtStart - minimumHealth)
   const controlsObserved = Object.entries(controlTicks)
