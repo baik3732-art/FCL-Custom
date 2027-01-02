@@ -25,9 +25,12 @@ test('low-level attack primitives are executor-owned in every state', () => {
 
 test('fight state permits only the approved combat strategy scripts', () => {
   const gate = new PermissionGate()
-  for (const name of ['attack_mob', 'set_combat_mode', 'reposition', 'retreat', 'consume_item', 'switch_weapon', 'goto']) {
+  for (const name of ['attack_mob', 'set_combat_mode', 'reposition', 'retreat', 'consume_item', 'switch_weapon']) {
     assert.equal(gate.check(name, STATE.FIGHT).ok, true, name + ' should be allowed')
   }
+  assert.equal(gate.check('goto', STATE.FIGHT,
+    { x: 4, y: 64, z: 0 }, { position: { x: 0, y: 64, z: 0 } }).ok, true,
+  'goto should be allowed for nearby high-ground repositioning')
   for (const name of ['collect_blocks', 'craft_item', 'move_to', 'place_block', 'wait_seconds']) {
     assert.equal(gate.check(name, STATE.FIGHT).ok, false, name + ' must not take conflicting movement ownership')
   }
