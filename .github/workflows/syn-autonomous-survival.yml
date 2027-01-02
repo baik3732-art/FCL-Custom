@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   script-only-pvp:
@@ -27,6 +28,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Cancel older model-API siege runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          for run_id in $(gh run list --workflow syn-autonomous-survival.yml --branch "$branch" --limit 100 --json databaseId,status --jq '.[] | select(.status == "queued" or .status == "in_progress") | .databaseId'); do
+            if [ "$run_id" != "$GITHUB_RUN_ID" ]; then
+              echo "Cancelling superseded siege run $run_id"
+              gh run cancel "$run_id" --repo "$GITHUB_REPOSITORY" || true
+            fi
+          done
 
       - name: Set up Node.js 24
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
