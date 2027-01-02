@@ -215,7 +215,9 @@ function executeAgentStep (bot, step, options = {}) {
       if (!options.combatController) throw new Error('Combat controller is unavailable.')
       return options.combatController.retreat(step.distance)
     case 'consume':
-      return eatFood(bot, step, signal)
+      return options.combatController
+        ? options.combatController.consumeAvailableFood(step.item)
+        : eatFood(bot, step, signal)
     case 'switch_weapon':
       return equipMeleeWeapon(bot, step.item)
     case 'goto':
