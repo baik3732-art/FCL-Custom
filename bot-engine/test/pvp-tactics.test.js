@@ -2,7 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { orbitControls, relativeOrbitStep, wrapAngle } = require('../src/pvp-tactics')
+const { orbitControls, relativeOrbitStep, selectFightStyle, wrapAngle } = require('../src/pvp-tactics')
 
 test('orbit step follows a target-relative tangent and reports the actual polar angle', () => {
   const step = relativeOrbitStep({
@@ -48,4 +48,46 @@ test('orbit helpers reject missing positions and normalize angle wraparound', ()
   assert.equal(relativeOrbitStep({ self: null, target: { x: 0, z: 0 } }), null)
   assert.equal(wrapAngle(Math.PI + 0.1), -Math.PI + 0.1)
   assert.equal(wrapAngle(-Math.PI - 0.1), Math.PI - 0.1)
+})
+
+test('authorized PvP selects a counter style below ten HP without triggering emergency retreat', () => {
+  const result = selectFightStyle({
+    health: 8,
+    food: 20,
+    pvp: { enabled: true, allowedTargets: ['Alex'] },
+    nearbyEntities: [{ name: 'Alex', type: 'player', distance: 4 }],
+    inventory: { items: [{ name: 'iron_sword' }, { name: 'shield' }] }
+  })
+  assert.equal(result.style, 'KONTER')
+  assert.match(result.guidance, /低于 6 HP/)
+})
+
+test('authorized PvP selects ranged, terrain and acrobatic styles only when matching items exist', () => {
+  const common = {
+    health: 20,
+    food: 20,
+    pvp: { enabled: true, allowedTargets: ['Alex'] },
+    nearbyEntities: [{ name: 'Alex', type: 'player', distance: 8 }]
+  }
+  assert.equal(selectFightStyle({
+    ...common, inventory: { items: [{ name: 'crossbow' }, { name: 'arrow' }] }
+  }).style, 'SCHUETZE')
+  assert.equal(selectFightStyle({
+    ...common, inventory: { items: [{ name: 'cobweb' }, { name: 'water_bucket' }] }
+  }).style, 'TUEFTLER')
+  assert.equal(selectFightStyle({
+    ...common, inventory: { items: [{ name: 'mace' }, { name: 'wind_charge' }] }
+  }).style, 'AKROBAT')
+})
+
+test('unapproved nearby players never trigger specialized player PvP styles', () => {
+  const result = selectFightStyle({
+    health: 20,
+    food: 20,
+    pvp: { enabled: false, allowedTargets: [] },
+    nearbyEntities: [{ name: 'Alex', type: 'player', distance: 2 }],
+    inventory: { items: [{ name: 'bow' }] }
+  })
+  assert.equal(result.style, 'ANSTURM')
+  assert.match(result.reason, /尚未授权/)
 })
