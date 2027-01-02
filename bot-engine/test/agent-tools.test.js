@@ -637,12 +637,12 @@ test('collect can harvest its selected target while route digging stays disabled
     inventory: { items: () => inventory },
     collectBlock: {
       collect: async () => {
-        // collectblock 1.6.0 awaits before entering mineBlock(); mirror that
-        // async boundary before evaluating the target-only safety override.
-        await Promise.resolve()
+        // Permissions must be installed before collect() is called, not only
+        // before the plugin's first awaited continuation.
         assert.equal(movements.safeToBreak(target), true)
         assert.equal(movements.safeToBreak(routeBlock), false)
         assert.equal(movements.canDig, false)
+        await Promise.resolve()
         inventory.push({ name: 'oak_log', count: 1 })
       },
       cancelTask: async () => {}
@@ -661,6 +661,64 @@ test('collect can harvest its selected target while route digging stays disabled
   assert.equal(movements.safeToBreak(routeBlock), false)
 })
 
+
+test('collect batches adjacent vein blocks into one target-guarded task', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+  }
+  const positions = [1, 2, 3].map(x => new Position(x, 64, 0))
+  const targets = positions.map(position => ({
+    name: 'iron_ore', type: 15, diggable: true, position
+  }))
+  const world = new Map(targets.map(block => [
+    block.position.x + ',' + block.position.y + ',' + block.position.z, block
+  ]))
+  const inventory = []
+  const collectedCalls = []
+  const routeBlock = { name: 'dirt', diggable: true, position: new Position(0, 64, 1) }
+  const movements = {
+    canDig: false,
+    safeToBreak (block) { return this.canDig && Boolean(block && block.diggable) }
+  }
+  const bot = {
+    entity: { position: new Position(0, 64, 0) },
+    registry: { blocksByName: { iron_ore: { id: 15 } } },
+    findBlocks: () => Array.from(world.values()).map(block => block.position),
+    blockAt: position => world.get(position.x + ',' + position.y + ',' + position.z) || null,
+    inventory: { items: () => inventory },
+    collectBlock: {
+      findFromVein: (block, maxBlocks) => targets.slice(0, maxBlocks),
+      collect: async blocks => {
+        collectedCalls.push(blocks.slice())
+        assert.equal(blocks.length, 3)
+        for (const block of blocks) {
+          assert.equal(movements.safeToBreak(block), true)
+        }
+        assert.equal(movements.safeToBreak(routeBlock), false)
+        assert.equal(movements.canDig, false)
+        await Promise.resolve()
+        for (const block of blocks) {
+          world.delete(block.position.x + ',' + block.position.y + ',' + block.position.z)
+        }
+        inventory.push({ name: 'raw_iron', count: blocks.length })
+      },
+      cancelTask: async () => {}
+    },
+    pathfinder: { setGoal: () => {} }
+  }
+
+  const result = await executeAgentStep(bot, {
+    tool: 'collect', blocks: ['iron_ore'], count: 3, radius: 8
+  }, { movements })
+
+  assert.equal(collectedCalls.length, 1)
+  assert.equal(result.collectedBlocks, 3)
+  assert.equal(result.attemptedBlocks, 3)
+  assert.equal(result.inventoryDelta, 3)
+  assert.equal(movements.canDig, false)
+  assert.equal(movements.safeToBreak(targets[0]), false)
+})
 
 test('collect waits for delayed inventory updates before counting a broken block', async () => {
   class Position {
