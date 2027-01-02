@@ -893,6 +893,49 @@ class SynMinecraftBotService : Service() {
         return compact
     }
 
+    private fun compactNativeToolContent(source: JSONObject): String {
+        val compact = compactNativeToolResult(source)
+        var encoded = compact.toString()
+        if (encoded.length <= 6_000) return encoded
+
+        compact.optJSONObject("before")?.remove("inventory")
+        compact.optJSONObject("observation")?.apply {
+            remove("learning")
+            remove("combatKnowledge")
+            remove("nearbyBlocks")
+            remove("visibleOres")
+        }
+        encoded = compact.toString()
+        if (encoded.length <= 6_000) return encoded
+
+        // Last-resort envelope: retain the action outcome and the state needed
+        // for the next decision, while keeping the returned JSON valid.
+        val fallback = JSONObject()
+        for (key in listOf(
+            "status", "name", "action", "error", "warning", "permission",
+            "combatState", "previousError", "query", "goal"
+        )) {
+            if (compact.has(key)) fallback.put(key, compactNativeToolValue(compact.opt(key)))
+        }
+        if (compact.has("result")) {
+            fallback.put("result", compactNativeToolValue(compact.opt("result")))
+        }
+        val observation = compact.optJSONObject("observation")
+        if (observation != null) {
+            val minimal = JSONObject()
+            for (key in listOf(
+                "state", "mission", "reward", "health", "food",
+                "position", "heldItem", "equipment", "combat", "nearbyEntities"
+            )) {
+                if (observation.has(key)) minimal.put(key, compactNativeToolValue(observation.opt(key)))
+            }
+            val inventory = observation.optJSONObject("inventory")
+            if (inventory != null) minimal.put("inventorySummary", inventory.toString().take(1_400))
+            fallback.put("observation", minimal)
+        }
+        return fallback.toString()
+    }
+
     /**
      * Keep the initial system/user context and only the latest complete tool round.
      * Assistant tool_calls and their tool results always stay paired.
@@ -1314,7 +1357,7 @@ class SynMinecraftBotService : Service() {
                         .put("role", "tool")
                         .put("tool_call_id", callId)
                         .put("name", toolName)
-                        .put("content", compactNativeToolResult(toolResult).toString().take(6_000))
+                        .put("content", compactNativeToolContent(toolResult))
                 )
                 compactNativeToolMessages(messages, initialMessageCount)
                 val returnedState = toolResult.optJSONObject("observation")
