@@ -192,10 +192,53 @@ const definitions = [
   }
 ]
 
+const TOOL_GROUPS = Object.freeze({
+  world: Object.freeze({
+    description: '观察周围方块、转向并在世界中导航。',
+    tools: Object.freeze(['inspect_area', 'look_at', 'move_to', 'goto', 'wait_seconds'])
+  }),
+  gathering: Object.freeze({
+    description: '采集附近方块、拾取掉落物和通过钓鱼获取资源。',
+    tools: Object.freeze(['collect_blocks', 'pickup_drops', 'fish_for_food'])
+  }),
+  crafting: Object.freeze({
+    description: '合成、熔炼、装备、使用物品和放置方块。',
+    tools: Object.freeze(['craft_item', 'smelt_item', 'equip_item', 'use_item', 'use_item_on_block', 'place_block'])
+  }),
+  combat: Object.freeze({
+    description: '攻击怪物、调整战术、走位、撤退和切换武器。',
+    tools: Object.freeze(['attack_mob', 'set_combat_mode', 'reposition', 'retreat', 'switch_weapon'])
+  }),
+  survival: Object.freeze({
+    description: '进食和处理基础生存需求。',
+    tools: Object.freeze(['consume_item', 'eat_food'])
+  }),
+  storage: Object.freeze({
+    description: '与容器交互，以及存取背包物品。',
+    tools: Object.freeze(['interact_block', 'deposit_items', 'withdraw_item'])
+  })
+})
+
 const byName = new Map(definitions.map(entry => [entry.name, entry]))
 
-function getNativeToolDefinitions () {
-  return definitions.map(entry => ({
+function getNativeToolGroups () {
+  return Object.entries(TOOL_GROUPS).map(([name, group]) => ({
+    name,
+    description: group.description,
+    toolCount: group.tools.length
+  }))
+}
+
+function getNativeToolDefinitions (group = null) {
+  let selected = definitions
+  if (group != null) {
+    const key = String(group)
+    const selectedGroup = TOOL_GROUPS[key]
+    if (!selectedGroup) throw new Error('Unknown native tool group: ' + key)
+    const allowed = new Set(selectedGroup.tools)
+    selected = definitions.filter(entry => allowed.has(entry.name))
+  }
+  return selected.map(entry => ({
     type: 'function',
     function: {
       name: entry.name,
@@ -217,4 +260,4 @@ function normalizeNativeToolCall (name, args) {
   return normalizePlanStep({ tool: definition.step, ...args })
 }
 
-module.exports = { getNativeToolDefinitions, normalizeNativeToolCall }
+module.exports = { getNativeToolDefinitions, getNativeToolGroups, normalizeNativeToolCall }

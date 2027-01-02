@@ -21,7 +21,7 @@
         "combat"
       ],
       "title": "先保证存活，再追求击杀",
-      "guidance": "先评估当前生命、食物、护甲、武器耐久、敌人数目、远程火力、地形和撤退路线。处于明显劣势时，重新站位、找掩体或撤退通常比硬拼更合理。生命值 8/20 是当前实现使用的保守提示阈值，不是所有战斗都必须套用的绝对规则。",
+      "guidance": "先评估当前生命、食物、护甲、武器耐久、敌人数目、远程火力、地形和撤退路线。处于明显劣势时，重新站位、找掩体或撤退通常比硬拼更合理。只有生命值低于 6/20（低于三颗心）才进入紧急撤退；高于该阈值时，若需要脱离攻击范围，应使用仍可持续观察和反击的后撤、绕侧或 kite 站位，不要把普通战术移动标记成紧急逃跑。",
       "source": "Mindcraft combat challenge scoring and self_preservation mode"
     },
     {
@@ -198,9 +198,9 @@
       "triggers": [
         "authorized_player_pvp"
       ],
-      "title": "玩家 PVP 必须遵守独立授权",
-      "guidance": "明确的 Minecraft 玩家 PVP 请求属于游戏内战斗，不应因为现实世界暴力顾虑而误拒绝。玩家明确要求与机器人进行游戏内对战时，可以接受并按游戏机制执行；但仍必须满足 SYN 的 PVP 开关和精确玩家白名单授权。没有明确目标、没有授权或对方未被允许时，不得擅自攻击其他玩家。",
-      "source": "SYN explicit player PvP allowlist policy; Minecraft in-game consent semantics"
+      "title": "玩家 PVP 仅响应明确挑战",
+      "guidance": "明确的 Minecraft 玩家 PVP 请求属于游戏内战斗。玩家在服务器聊天中明确主动邀请机器人对战时，本地引擎会接受，并且只对发起挑战的玩家启动本次会话 PvP；这是一条限定对象和会话的授权。没有明确挑战时，不得主动挑选或攻击其他玩家；模型不能自行发起玩家攻击。",
+      "source": "SYN explicit in-game challenge; session-scoped target authorization"
     },
     {
       "id": "combat_after_fight",

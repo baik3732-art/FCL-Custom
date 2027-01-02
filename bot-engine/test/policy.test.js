@@ -9,10 +9,20 @@ test('calling the bot by name works without @ and filters incidental mentions', 
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '小铁你在干嘛？'), '你在干嘛？')
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '小铁'), '有人呼唤了我的名字，请自然回应。')
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '@小铁 你好'), '你好')
+  assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '小铁+来帮我'), '来帮我')
+  assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '@小铁>看这里'), '看这里')
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '大家好，小铁你在吗？'), '大家好，你在吗？')
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '小铁猫 你好'), null)
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '我昨天见到小铁了'), null)
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '!syn ask 查一下村庄'), '查一下村庄')
+})
+
+test('active chat follow-ups are accepted only for the last addressed player and within the timeout', () => {
+  assert.equal(policy.isActiveChatFollowUp('Alex', 10_000, 'Alex', 9_999), true)
+  assert.equal(policy.isActiveChatFollowUp('Alex', 10_000, 'aLeX', 9_999), true)
+  assert.equal(policy.isActiveChatFollowUp('Alex', 10_000, 'Steve', 9_999), false)
+  assert.equal(policy.isActiveChatFollowUp('Alex', 10_000, 'Alex', 10_000), false)
+  assert.equal(policy.isActiveChatFollowUp('', 10_000, 'Alex', 9_999), false)
 })
 
 test('offline connection requires explicit server configuration and Java 26.1', () => {
@@ -135,16 +145,12 @@ test('explicit addressed Minecraft PvP challenges are recognized without accepti
   assert.equal(policy.isExplicitPvpChallenge('PvP with me'), true)
   assert.equal(policy.isExplicitPvpChallenge('我想跟你PVP'), true)
   assert.equal(policy.isExplicitPvpChallenge('来和我决斗'), true)
+  assert.equal(policy.isExplicitPvpChallenge('来跟我打'), true)
+  assert.equal(policy.isExplicitPvpChallenge('我要跟你PVP'), true)
+  assert.equal(policy.isExplicitPvpChallenge('跟我PVP'), true)
   assert.equal(policy.isExplicitPvpChallenge("don't fight me"), false)
   assert.equal(policy.isExplicitPvpChallenge('不要和我PVP'), false)
   assert.equal(policy.isExplicitPvpChallenge('I saw a PvP match yesterday'), false)
-})
-
-test('PvP requires enabled policy and an exact explicitly approved username', () => {
-  assert.equal(policy.isExplicitPlayerTarget('Alex', { enabled: false, allowedTargets: ['Alex'] }), false)
-  assert.equal(policy.isExplicitPlayerTarget('Alex', { enabled: true, allowedTargets: ['Alex'] }), true)
-  assert.equal(policy.isExplicitPlayerTarget('Alex2', { enabled: true, allowedTargets: ['Alex'] }), false)
-  assert.equal(policy.isExplicitPlayerTarget('Steve', { enabled: true, allowedTargets: ['Alex'] }), false)
 })
 
 test('storage preserves eight scaffold blocks total across material types', () => {
@@ -422,7 +428,7 @@ test('natural language wood commands are routed locally without model calls', ()
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '小铁，我叫你去砍树'), '我叫你去砍树')
 })
 
-test('combat equips the strongest available melee weapon before attacking', async () => {
+test('combat does not impose a default melee weapon without a target', async () => {
   const { equipBestMeleeWeapon } = require('../src/agent-tools')
   const inventory = [
     { name: 'wooden_sword' },
@@ -436,9 +442,11 @@ test('combat equips the strongest available melee weapon before attacking', asyn
     heldItem: null,
     equip: async item => { equipped = item.name; bot.heldItem = item }
   }
-  assert.equal(await equipBestMeleeWeapon(bot), 'diamond_sword')
-  assert.equal(equipped, 'diamond_sword')
-  assert.equal(await equipBestMeleeWeapon(bot), 'diamond_sword')
+  assert.equal(await equipBestMeleeWeapon(bot), null)
+  assert.equal(equipped, null)
+  bot.heldItem = inventory[2]
+  assert.equal(await equipBestMeleeWeapon(bot), 'diamond_axe')
+  assert.equal(equipped, null)
 })
 
 test('knockback assessment reports natural displacement and velocity without fabricating movement', () => {

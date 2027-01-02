@@ -20,6 +20,23 @@ test('native tool runs are serialized and expose their active request in status'
   assert.deepEqual(engine.status().nativeToolRun, { active: false, requestId: null })
 })
 
+test('native engine returns only the selected native tool group and exposes chat filter counters', () => {
+  const engine = createMinecraftBotEngine({ onEvent: () => {} })
+  const combat = engine.getNativeTools('combat')
+  assert.deepEqual(combat.tools.map(tool => tool.function.name).sort(), [
+    'attack_mob', 'reposition', 'retreat', 'set_combat_mode', 'switch_weapon'
+  ].sort())
+  assert.equal(engine.getNativeTools().tools.length, 24)
+  assert.deepEqual(engine.status().pvp, { active: false, target: null })
+  assert.equal(Object.hasOwn(engine, 'attackPlayer'), false)
+  assert.equal(Object.hasOwn(engine, 'setPvpPolicy'), false)
+  assert.deepEqual(engine.status().pvp, { active: false, target: null })
+  assert.deepEqual(engine.status().chatFilter, {
+    received: 0, routed: 0, handled: 0, ignored: 0,
+    lastDecision: null, lastReason: null, lastPlayer: null, lastAt: null
+  })
+})
+
 test('native tool execution rejects stale request IDs before touching the world', async () => {
   const engine = createMinecraftBotEngine({ onEvent: () => {} })
   engine.beginPlannerRequest(8)

@@ -1,4 +1,4 @@
-name: SYN Script-only 30-Zombie PvP
+name: SYN Script-only Forest 20-Zombie Combat
 
 on:
   pull_request:
@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - "work/syn-continuous-mining-20270102"
+      - "work/syn-pvp-tactics-import-20270102"
     paths:
       - "bot-engine/**"
       - ".github/workflows/syn-autonomous-survival.yml"
@@ -19,7 +20,7 @@ permissions:
 
 jobs:
   script-only-pvp:
-    name: Full iron kit — 30 zombies, no model API
+    name: Forest combat — 20 simultaneous zombies, iron armor/sword/axe, no model API
     runs-on: ubuntu-latest
     timeout-minutes: 18
     env:
@@ -27,7 +28,7 @@ jobs:
       MC_HOST: 127.0.0.1
       MC_PORT: 25565
       MC_USERNAME: SynScriptPvPBot
-      SYN_AUTONOMY_REPORT: syn-script-pvp-30-report.json
+      SYN_AUTONOMY_REPORT: syn-script-pvp-forest-20-report.json
       SYN_API_KEY: ""
       SYN_API_BASE_URL: ""
       SYN_API_MODEL: ""
@@ -41,7 +42,9 @@ jobs:
         run: |
           branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
           for run_id in $(gh run list --workflow syn-autonomous-survival.yml --branch "$branch" --limit 100 --json databaseId,status --jq '.[] | select(.status == "queued" or .status == "in_progress") | .databaseId'); do
-            if [ "$run_id" != "$GITHUB_RUN_ID" ]; then
+            # Run IDs increase monotonically. Cancel only older runs; otherwise
+            # an earlier queued run can race and cancel a newer run on the same branch.
+            if [ "$run_id" -lt "$GITHUB_RUN_ID" ]; then
               echo "Cancelling superseded siege run $run_id"
               gh run cancel "$run_id" --repo "$GITHUB_REPOSITORY" || true
             fi
@@ -93,7 +96,7 @@ jobs:
           docker logs "$MC_SERVER_CONTAINER" || true
           echo "Timed out waiting for the temporary Minecraft server."
 
-      - name: Run 30-zombie siege using only local combat scripts
+      - name: Run 20-zombie forest combat using only local combat scripts
         working-directory: bot-engine
         env:
           NODE_OPTIONS: --dns-result-order=ipv4first
@@ -101,14 +104,14 @@ jobs:
           test -z "$SYN_API_KEY"
           test -z "$SYN_API_BASE_URL"
           test -z "$SYN_API_MODEL"
-          npm run test:world:script-pvp-30-solo
+          npm run test:world:script-pvp-forest-20
 
       - name: Upload combat strategy report
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: syn-script-only-30-zombie-pvp-report
-          path: bot-engine/syn-script-pvp-30-report.json
+          name: syn-script-only-forest-20-zombie-pvp-report
+          path: bot-engine/syn-script-pvp-forest-20-report.json
           if-no-files-found: warn
           retention-days: 7
 

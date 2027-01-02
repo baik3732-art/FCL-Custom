@@ -610,16 +610,57 @@ function meleeWeaponScore (name) {
   return tier * 10 + (match[2] === 'sword' ? 2 : 1)
 }
 
-async function equipBestMeleeWeapon (bot) {
+function chooseCombatWeapon (bot, target, mode = 'auto') {
   if (!bot || !bot.inventory) return null
-  const items = bot.inventory.items()
-  const best = items
-    .filter(item => meleeWeaponScore(item.name) > 0)
-    .sort((a, b) => meleeWeaponScore(b.name) - meleeWeaponScore(a.name))[0]
-  if (!best) return null
-  if (bot.heldItem && meleeWeaponScore(bot.heldItem.name) >= meleeWeaponScore(best.name)) {
-    return bot.heldItem.name
+  const position = bot.entity && bot.entity.position
+  // Do not impose a default weapon when there is no concrete combat context.
+  // Keep the currently held weapon; the next target-aware decision may switch it.
+  if (!target || !target.position || !position) {
+    const held = bot.heldItem
+    return held && meleeWeaponScore(held.name) > 0 ? held : null
   }
+  const items = bot.inventory.items().filter(item => meleeWeaponScore(item.name) > 0)
+  if (!items.length) return null
+  // Count nearby hostiles across a wider engagement radius. A one-at-a-time
+  // wave rewards a high-impact single-target axe; clustered enemies favor the
+  // sword's faster cadence and sweep damage.
+  const nearby = Object.values(bot.entities || {}).filter(entity =>
+    entity && entity !== bot.entity && entity.position && entity.isValid !== false &&
+    (entity.type === 'hostile' || entity.kind === 'Hostile mobs' ||
+      /zombie|skeleton|spider|creeper|witch|pillager|vindicator|ravager|piglin|warden|slime|phantom|enderman/i.test(String(entity.name || ''))) &&
+    entity.position.distanceTo(position) <= 8
+  )
+  const clustered = nearby.length >= 2
+  const distance = target.position.distanceTo(position)
+  const targetName = String(target && (target.name || target.username) || '').toLowerCase()
+  const shieldOpponent = Boolean(target && (target.username || target.type === 'player') &&
+    (target.usingHeldItem || target.isBlocking || target.blocking))
+  const preferSword = clustered
+  const preferAxe = shieldOpponent || mode === 'kite' || mode === 'backstep' || !clustered
+  const score = item => {
+    const name = String(item.name || '').toLowerCase()
+    const axe = name.endsWith('_axe')
+    const sword = name.endsWith('_sword')
+    const tier = WEAPON_TIER[name.split('_')[0]] || 0
+    const maxDurability = Number(item.maxDurability) || 0
+    const durability = Number(item.durabilityUsed) || 0
+    const remaining = maxDurability > 0 ? Math.max(0, (maxDurability - durability) / maxDurability) : 1
+    let value = tier * 10 + remaining * 1.5
+    if (preferSword && sword) value += 8
+    if (preferAxe && axe) value += 8
+    if (shieldOpponent && axe) value += 12
+    if (clustered && axe) value -= 5
+    if (targetName.includes('creeper') && axe) value -= 2
+    return value
+  }
+  return items.sort((a, b) => score(b) - score(a))[0] || null
+}
+
+async function equipBestMeleeWeapon (bot, target = null, mode = 'auto') {
+  if (!bot || !bot.inventory) return null
+  const best = chooseCombatWeapon(bot, target, mode)
+  if (!best) return null
+  if (bot.heldItem && registryName(bot.heldItem.name) === registryName(best.name)) return bot.heldItem.name
   await bot.equip(best, 'hand')
   return best.name
 }
@@ -736,9 +777,9 @@ function releaseCombatControls (bot) {
   }
 }
 
-// The model chooses whether to attack. While that action is active, the PVP
-// plugin owns target tracking and attack cooldown; this layer adds safe
-// spacing and lateral movement instead of walking straight into the target.
+// The model may nominate a target, but close-range combat decisions stay local:
+// this loop reassesses weapon choice and spacing without a model/API round trip.
+// The PVP plugin retains target tracking and vanilla cooldown-aware attack execution.
 async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvider, isMovementLocked = () => false) {
   if (!target || !target.position ||
       ![target.position.x, target.position.y, target.position.z].every(Number.isFinite) ||
@@ -750,6 +791,40 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   let lastPvpTargetActive = Boolean(bot.pvp && bot.pvp.target === target)
   let side = 1
   let nextSideSwitch = Date.now() + 700
+  let lastTargetHitAt = 0
+  let sprintResetUntil = 0
+  let lastWeaponDecisionAt = 0
+  let weaponSwitchPending = false
+  let nextCriticalJumpAt = 0
+  let criticalJumpActive = false
+  let criticalJumpLeftGround = false
+  const triggerSprintReset = () => {
+    let locked = false
+    try { locked = typeof isMovementLocked === 'function' && isMovementLocked() === true } catch (_) { locked = true }
+    if (locked) return
+    const at = Date.now()
+    if (at - lastTargetHitAt < 180) return
+    lastTargetHitAt = at
+    sprintResetUntil = at + 60
+    try { bot.setControlState('forward', false) } catch (_) {}
+    try { bot.setControlState('sprint', false) } catch (_) {}
+    try { bot.emit('synSprintReset', { target: String(target.name || target.type || 'unknown'), at }) } catch (_) {}
+  }
+  const onTargetHurt = (entity, source) => {
+    if (entity === target && source === bot.entity) triggerSprintReset()
+  }
+  // Newer Minecraft protocols expose the authoritative damage_event packet;
+  // entityHurt is not consistently emitted by Mineflayer on every version.
+  const client = bot._client
+  const onDamagePacket = packet => {
+    if (!packet || Number(packet.entityId) !== Number(target.id)) return
+    const cause = Number(packet.sourceCauseId)
+    const direct = Number(packet.sourceDirectId)
+    const selfId = Number(bot.entity.id)
+    if (cause === selfId || direct === selfId) triggerSprintReset()
+  }
+  if (typeof bot.on === 'function') bot.on('entityHurt', onTargetHurt)
+  if (client && typeof client.on === 'function') client.on('damage_event', onDamagePacket)
   let lastPosition = bot.entity.position.clone ? bot.entity.position.clone() : null
   let stuckSince = 0
   const movementLocked = () => {
@@ -780,6 +855,30 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
       lastPvpTargetActive = pvpTargetActive
       const strategy = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
       const mode = String(strategy.mode || 'auto').toLowerCase()
+      // Re-evaluate weapon choice locally during combat. Swords are favored when
+      // multiple hostiles are clustered (vanilla sweep value); axes are favored
+      // for isolated targets, kite spacing, and shield-bearing player targets.
+      // A switch cooldown prevents inventory thrashing.
+      if (!weaponSwitchPending && now - lastWeaponDecisionAt >= 650) {
+        lastWeaponDecisionAt = now
+        const desired = chooseCombatWeapon(bot, target, mode)
+        if (desired && (!bot.heldItem || registryName(bot.heldItem.name) !== registryName(desired.name))) {
+          weaponSwitchPending = true
+          Promise.resolve(bot.equip(desired, 'hand')).then(() => {
+            try { bot.emit('combat_weapon_selected', {
+              weapon: desired.name,
+              reason: mode === 'kite' || mode === 'backstep'
+                ? 'spacing_tactic'
+                : desired.name.endsWith('_axe') ? 'isolated_single_target_burst' : 'clustered_target_sweep',
+              nearbyHostiles: Object.values(bot.entities || {}).filter(entity =>
+                entity && entity !== bot.entity && entity.position && entity.isValid !== false &&
+                (entity.type === 'hostile' || entity.kind === 'Hostile mobs') &&
+                entity.position.distanceTo(bot.entity.position) <= 8
+              ).length
+            }) } catch (_) {}
+          }).catch(() => {}).finally(() => { weaponSwitchPending = false })
+        }
+      }
       const requestedRange = Number(strategy.range)
       const baseRange = Number.isFinite(requestedRange) ? Math.max(2, Math.min(4.2, requestedRange)) : 2.8
       const pluginAttackRange = Number(bot.pvp && bot.pvp.attackRange)
@@ -849,6 +948,62 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
         else if (canStep(reverse, 0.7)) back = true
       }
 
+      // W-Tap is hit-triggered: release forward+sprint briefly after a confirmed
+      // hit, then re-press sprint on the next safe approach step. Never run it
+      // from a blind timer or while another controller owns movement.
+      if (sprintResetUntil && now < sprintResetUntil) {
+        forward = false
+        sprint = false
+      } else if (sprintResetUntil && now <= sprintResetUntil + 220) {
+        // A W-Tap must re-press forward as well as sprint. This short, safe
+        // re-entry also works when the normal spacing choice was a strafe.
+        if (distance > 2.2 && canStep(ahead, 0.6)) {
+          forward = true
+          back = false
+          left = false
+          strafeRight = false
+          sprint = true
+        }
+        sprintResetUntil = 0
+      } else if (sprintResetUntil) sprintResetUntil = 0
+
+      // Create occasional vanilla critical-hit windows: start a short jump only
+      // at melee range, then release jump and sprint while descending. The PVP
+      // plugin still owns attack cooldown/timing; this is an opportunity, not a
+      // claim that the next hit is guaranteed to be critical.
+      const verticalVelocity = Number(bot.entity.velocity && bot.entity.velocity.y)
+      const canAttemptCritical = distance >= 2.45 && distance <= 3.25 &&
+        Number(bot.health) > 8 && !bot.entity.isInWater && !bot.entity.isInLava &&
+        !bot.entity.isClimbing && !bot.entity.isInWeb && !bot.entity.vehicle
+      if (criticalJumpActive) {
+        sprint = false
+        if (!bot.entity.onGround) criticalJumpLeftGround = true
+        else if (criticalJumpLeftGround) {
+          criticalJumpActive = false
+          criticalJumpLeftGround = false
+        }
+      }
+      if (!criticalJumpActive && canAttemptCritical && bot.entity.onGround && now >= nextCriticalJumpAt &&
+          !back && !isMovementLocked()) {
+        criticalJumpActive = true
+        criticalJumpLeftGround = false
+        nextCriticalJumpAt = now + 1150
+        jump = true
+        sprint = false
+        try {
+          bot.emit('synCriticalJumpStarted', {
+            target: String(target.name || target.type || 'unknown'),
+            distance: Number(distance.toFixed(2)),
+            at: now
+          })
+        } catch (_) {}
+      } else if (criticalJumpActive && !bot.entity.onGround) {
+        // Never sprint during the airborne phase; falling is required for a
+        // vanilla melee critical hit. Keep ordinary lateral movement available.
+        sprint = false
+        jump = false
+      }
+
       const moved = lastPosition &&
         Math.hypot(me.x - lastPosition.x, me.z - lastPosition.z) > 0.06
       if (forward && !moved) {
@@ -868,6 +1023,8 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   } catch (error) {
     if (!(signal && signal.aborted) && !shouldStop()) throw error
   } finally {
+    if (typeof bot.removeListener === 'function') bot.removeListener('entityHurt', onTargetHurt)
+    if (client && typeof client.removeListener === 'function') client.removeListener('damage_event', onDamagePacket)
     // An aborted attack may have been superseded by CombatController's
     // emergency retreat or another owner. Never clear its new path/keys.
     if (!(signal && signal.aborted) && !movementLocked()) releaseCombatControls(bot)
@@ -890,7 +1047,7 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
   // Wait for a temporary defensive reflex to release movement/item control.
   while (isMovementLocked()) await delay(50, signal)
   if (signal && signal.aborted) throw new Error('Action cancelled.')
-  await equipBestMeleeWeapon(bot)
+  await equipBestMeleeWeapon(bot, target.entity, 'auto')
   const startOperation = Promise.resolve(bot.pvp.attack(target.entity)).then(value => {
     // PVP.attack() may be waiting for a previous target to stop. If this
     // action was cancelled during that wait, do not let its late completion
@@ -1255,4 +1412,4 @@ async function waitFor (step, signal) {
   return { tool: 'wait', seconds: step.seconds }
 }
 
-module.exports = { attackMob, collectWithTargetPermissions, executeAgentStep, equipBestMeleeWeapon, equipMeleeWeapon, withTargetBlocksDigging }
+module.exports = { attackMob, chooseCombatWeapon, collectWithTargetPermissions, executeAgentStep, equipBestMeleeWeapon, equipMeleeWeapon, runMeleeSpacing, withTargetBlocksDigging }

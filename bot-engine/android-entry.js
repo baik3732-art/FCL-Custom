@@ -60,10 +60,6 @@ async function handleRequest (request) {
       return engine.setHome()
     case 'display_name':
       return engine.setDisplayName(payload.name)
-    case 'pvp_policy':
-      return engine.setPvpPolicy(payload.enabled === true, payload.allowedTargets)
-    case 'attack_player':
-      return engine.attackPlayer(payload.username)
     case 'chat':
       return engine.sendChat(payload.message)
     case 'status':
@@ -75,7 +71,7 @@ async function handleRequest (request) {
     case 'planner_response':
       return engine.applyPlannerResponse(payload.raw, payload.requestId)
     case 'native_tools':
-      return engine.getNativeTools()
+      return engine.getNativeTools(payload.group || null)
     case 'execute_native_tool':
       return engine.executeNativeTool(payload.name, payload.arguments, payload.requestId, payload.goal)
     case 'native_tool_run_finished':

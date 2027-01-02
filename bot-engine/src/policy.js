@@ -217,7 +217,7 @@ function normalizeMission (input) {
 }
 
 const ADDRESS_CONTINUATION_STARTS = new Set(Array.from('你我他在干吗嘛呢会能可怎为帮请去来回看听跟挖砍伐打做找吃拿给问说有没想要别快这那'))
-const ADDRESS_SEPARATORS = /^[\s，,:：、。！？!?；;]+/u
+const ADDRESS_SEPARATORS = /^[\s，,:：、。！？!?；;+~*>\-]+/u
 const ADDRESS_TRAILING_SEPARATORS = /[\s，,:：、。！？!?；;]+$/u
 
 /**
@@ -233,8 +233,8 @@ function extractAddressedPrompt (username, displayName, message) {
   const names = [...new Set([displayName, username]
     .map(value => String(value || '').trim())
     .filter(Boolean))].sort((a, b) => b.length - a.length)
-  const prefixBoundary = /[\s，,:：、。！？!?；;@]/u
-  const suffixBoundary = /[\s，,:：、。！？!?；;]/u
+  const prefixBoundary = /[\s，,:：、。！？!?；;@+~*>\-]/u
+  const suffixBoundary = /[\s，,:：、。！？!?；;+~*>\-]/u
   const normalized = text.toLocaleLowerCase()
 
   for (const name of names) {
@@ -259,11 +259,18 @@ function extractAddressedPrompt (username, displayName, message) {
   return null
 }
 
+function isActiveChatFollowUp (activePlayer, expiresAt, player, now = Date.now()) {
+  const active = String(activePlayer || '').trim().toLowerCase()
+  const sender = String(player || '').trim().toLowerCase()
+  const expiry = Number(expiresAt)
+  return Boolean(active && sender && active === sender && Number.isFinite(expiry) && now < expiry)
+}
+
 function isExplicitPvpChallenge (prompt) {
   const text = String(prompt || '').trim()
   if (!text) return false
   if (/(?:\b(?:don't|do not|not|no|stop|cancel|avoid)\b|不要|别|不想|停止|取消)/i.test(text)) return false
-  return /(?:\b(?:fight me|duel me|pvp me|pvp with me|duel with me|let'?s pvp|can we pvp|want to pvp|challenge me)\b|\bchallenge\b.{0,24}\bpvp\b|(?:和我(?:打|pvp|决斗)|跟我(?:打|pvp|决斗)|我想(?:跟你|和你)(?:打|pvp|决斗)|来(?:和我)?(?:打|pvp|决斗)))/i.test(text)
+  return /(?:\b(?:fight me|duel me|pvp me|pvp with me|duel with me|let'?s pvp|can we pvp|want to pvp|challenge me)\b|\bchallenge\b.{0,24}\bpvp\b|(?:(?:和|跟)我(?:打|pvp|决斗)|我(?:想|要)?(?:跟你|和你)(?:打|pvp|决斗)|来(?:(?:和|跟)我)?(?:打|pvp|决斗)))/i.test(text)
 }
 
 function parseLocalWoodMission (prompt) {
@@ -322,12 +329,6 @@ function isMobThreat (entity) {
 function isResourceHuntTarget (resource, entityName) {
   const targets = RESOURCE_HUNT_TARGETS[String(resource || '').toLowerCase()]
   return Boolean(targets && targets.entities.includes(String(entityName || '').toLowerCase()))
-}
-
-function isExplicitPlayerTarget (playerName, pvpPolicy) {
-  if (!pvpPolicy || pvpPolicy.enabled !== true || !Array.isArray(pvpPolicy.allowedTargets)) return false
-  const wanted = String(playerName || '').toLowerCase()
-  return wanted !== '' && pvpPolicy.allowedTargets.some(name => String(name).toLowerCase() === wanted)
 }
 
 // The player is independent, not owned by a particular server user. It may accept
@@ -414,7 +415,7 @@ function survivalPriority ({ health, food, emptySlots, creeperDistance, hostileD
 module.exports = {
   DEFAULT_ORES, FOOD_ITEMS, STORABLE_ITEMS, TARGET_VERSION, RESOURCE_HUNT_TARGETS,
   SCAFFOLDING_ITEMS, SCAFFOLDING_RESERVE_COUNT, SCAFFOLDING_SOURCE_BLOCKS,
-  canAcceptPlayerMission, configureScaffolding, countScaffoldingItems, countWoodItems, extractAddressedPrompt,
-  getStorageDepositPlan, isExplicitPlayerTarget, isExplicitPvpChallenge, isMobEntity, isHostileMob, isMobThreat, isResourceHuntTarget,
+  canAcceptPlayerMission, configureScaffolding, countScaffoldingItems, countWoodItems, extractAddressedPrompt, isActiveChatFollowUp,
+  getStorageDepositPlan, isExplicitPvpChallenge, isMobEntity, isHostileMob, isMobThreat, isResourceHuntTarget,
   isScaffoldingItem, isStorableItem, isWoodItemName, normalizeMission, parseLocalWoodMission, prospectingTarget, summarizeKnockback, survivalPriority, validateConnection
 }

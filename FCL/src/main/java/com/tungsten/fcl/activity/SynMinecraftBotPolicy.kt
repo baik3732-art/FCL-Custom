@@ -91,7 +91,7 @@ object SynMinecraftBotPolicy {
             .filter { it.isNotEmpty() }
             .distinct()
             .sortedByDescending { it.length }
-        val separators = charArrayOf(' ', '\t', '，', ',', ':', '：', '、', '。', '！', '？', '!', '?', ';', '；', '@')
+        val separators = charArrayOf(' ', '\t', '，', ',', ':', '：', '、', '。', '！', '？', '!', '?', ';', '；', '@', '+', '~', '*', '>', '-')
         val naturalContinuation = "你我他在干吗嘛呢会能可怎为帮请去来回看听跟挖打做找吃拿给问说有没想要别快这那"
         for (name in names) {
             var searchFrom = 0

@@ -3,7 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
-const { executeAgentStep, withTargetBlocksDigging } = require('../src/agent-tools')
+const { executeAgentStep, runMeleeSpacing, withTargetBlocksDigging } = require('../src/agent-tools')
 
 function createAttackBot (target, onAttack) {
   const bot = new EventEmitter()
@@ -906,4 +906,158 @@ test('multi-target tree harvest restores safeToBreak when collection throws', as
   )
   assert.equal(movements.safeToBreak, original)
   assert.equal(movements.canDig, false)
+})
+
+
+test('W-Tap resets sprint only after a confirmed hit and re-engages on a safe approach', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    offset (x, y, z) { return new Position(this.x + x, this.y + y, this.z + z) }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+    clone () { return new Position(this.x, this.y, this.z) }
+  }
+  const bot = new EventEmitter()
+  bot._client = new EventEmitter()
+  bot.entity = { id: 7, position: new Position(0.5, 64, 0.5), yaw: 0, onGround: true }
+  const target = { id: 91, type: 'hostile', kind: 'Hostile mobs', name: 'zombie', position: new Position(3.1, 64, 0.5), height: 1.95, isValid: true }
+  bot.entities = { 91: target }
+  bot.inventory = { items: () => [] }
+  bot.controls = {}
+  const transitions = []
+  let hitAt = 0
+  bot.setControlState = (key, value) => {
+    bot.controls[key] = value
+    if (key === 'forward' || key === 'sprint') transitions.push({ key, value, at: Date.now() })
+  }
+  bot.lookAt = async () => {}
+  bot.blockAt = position => position.y < 64 ? { name: 'stone', boundingBox: 'block' } : { name: 'air', boundingBox: 'empty' }
+  bot.pathfinder = { setGoal: () => {} }
+  bot.pvp = {
+    target: undefined,
+    attack: async entity => {
+      bot.pvp.target = entity
+      setTimeout(() => { hitAt = Date.now(); bot._client.emit('damage_event', { entityId: entity.id, sourceCauseId: bot.entity.id, sourceDirectId: bot.entity.id }) }, 100)
+      setTimeout(() => {
+        delete bot.entities[entity.id]
+        bot.pvp.target = undefined
+        bot.emit('entityDead', entity)
+        bot.emit('entityGone', entity)
+        setTimeout(() => bot.emit('stoppedAttacking'), 10)
+      }, 350)
+    },
+    forceStop: () => { bot.pvp.target = undefined }
+  }
+  await executeAgentStep(bot, { tool: 'attack', target: 'zombie' }, {
+    strategyProvider: () => ({ mode: 'aggressive', range: 2.6 })
+  })
+  const afterHit = transitions.filter(entry => entry.at >= hitAt)
+  assert.ok(hitAt > 0, 'the test must emit a confirmed hit')
+  assert.ok(afterHit.some(entry => entry.key === 'forward' && entry.value === false),
+    'confirmed target hit should release forward')
+  assert.ok(afterHit.some(entry => entry.key === 'sprint' && entry.value === false),
+    'confirmed target hit should release sprint')
+  assert.ok(afterHit.some(entry => entry.key === 'forward' && entry.value === true),
+    'W-Tap should re-press forward after the reset window, even from a strafe')
+  assert.ok(afterHit.some(entry => entry.key === 'sprint' && entry.value === true),
+    'W-Tap should re-engage sprint after the reset window')
+  assert.equal(bot._client.listenerCount('damage_event'), 0, 'packet listener must be removed after the fight')
+})
+
+
+test('authorized player entities can use the same close-range spacing controller as mobs', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    offset (x, y, z) { return new Position(this.x + x, this.y + y, this.z + z) }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+    clone () { return new Position(this.x, this.y, this.z) }
+  }
+  const bot = new EventEmitter()
+  bot.entity = { position: new Position(0.5, 64, 0.5), yaw: 0, onGround: true }
+  const player = { id: 101, type: 'player', username: 'Alex', name: 'Alex', position: new Position(3.1, 64, 0.5), height: 1.8, isValid: true }
+  bot.entities = { 101: player }
+  bot.pvp = { target: player }
+  const controls = []
+  bot.setControlState = (key, value) => { controls.push({ key, value }) }
+  bot.lookAt = async () => {}
+  bot.blockAt = position => position.y < 64 ? { name: 'stone', boundingBox: 'block' } : { name: 'air', boundingBox: 'empty' }
+  bot.pathfinder = { setGoal: () => {} }
+  let stop = false
+  const task = runMeleeSpacing(bot, player, () => stop, undefined,
+    () => ({ mode: 'circle', range: 2.6 }))
+  await new Promise(resolve => setTimeout(resolve, 180))
+  stop = true
+  await task
+  assert.ok(controls.some(entry => (entry.key === 'left' || entry.key === 'right') && entry.value),
+    'player PvP should receive active lateral movement instead of stationary plugin pursuit')
+  assert.equal(bot.listenerCount('entityHurt'), 0, 'spacing must remove its hit listener after completion')
+})
+
+test('prefers an axe for one isolated zombie but a sword for clustered hostiles', () => {
+  const { chooseCombatWeapon } = require('../src/agent-tools')
+  const position = (x, y = 64, z = 0) => ({
+    x, y, z,
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+  })
+  const bot = {
+    entity: { position: position(0) },
+    inventory: { items: () => [{ name: 'iron_sword' }, { name: 'iron_axe' }] },
+    entities: {}
+  }
+  const firstZombie = { id: 1, name: 'zombie', type: 'hostile', position: position(2.5), isValid: true }
+  bot.entities[1] = firstZombie
+  assert.equal(chooseCombatWeapon(bot, firstZombie, 'auto').name, 'iron_axe')
+
+  const secondZombie = { id: 2, name: 'zombie', type: 'hostile', position: position(-2.5), isValid: true }
+  bot.entities[2] = secondZombie
+  assert.equal(chooseCombatWeapon(bot, firstZombie, 'auto').name, 'iron_sword')
+})
+
+
+test('melee spacing opens a non-sprinting jump window at close range for critical attempts', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    offset (x, y, z) { return new Position(this.x + x, this.y + y, this.z + z) }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+    clone () { return new Position(this.x, this.y, this.z) }
+  }
+  const bot = new EventEmitter()
+  bot.health = 20
+  bot.entity = { position: new Position(0.5, 64, 0.5), yaw: 0, onGround: true, velocity: { y: 0 }, isInWater: false }
+  const target = {
+    id: 78, type: 'hostile', kind: 'Hostile mobs', name: 'zombie',
+    position: new Position(3.5, 64, 0.5), height: 1.95, isValid: true
+  }
+  bot.entities = { 78: target }
+  bot.inventory = { items: () => [] }
+  bot.controls = {}
+  let criticalJumpStarted = false
+  let jumpPressed = false
+  bot.on('synCriticalJumpStarted', () => { criticalJumpStarted = true })
+  bot.setControlState = (key, value) => {
+    bot.controls[key] = value
+    if (key === 'jump' && value) jumpPressed = true
+  }
+  bot.lookAt = async () => {}
+  bot.blockAt = position => position.y < 64
+    ? { name: 'stone', boundingBox: 'block' }
+    : { name: 'air', boundingBox: 'empty' }
+  bot.pathfinder = { setGoal: () => {} }
+  bot.pvp = {
+    target: undefined,
+    attack: async entity => {
+      bot.pvp.target = entity
+      setTimeout(() => {
+        delete bot.entities[entity.id]
+        bot.pvp.target = undefined
+        bot.emit('entityDead', entity)
+        bot.emit('entityGone', entity)
+        setTimeout(() => bot.emit('stoppedAttacking'), 10)
+      }, 350)
+    },
+    forceStop: () => { bot.pvp.target = undefined }
+  }
+  const result = await executeAgentStep(bot, { tool: 'attack', target: 'zombie' })
+  assert.equal(result.outcome, 'target_killed')
+  assert.equal(criticalJumpStarted, true)
+  assert.equal(jumpPressed, true)
 })

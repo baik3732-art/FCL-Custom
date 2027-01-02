@@ -13,7 +13,7 @@ function observation (overrides = {}) {
     equipment: ['iron_chestplate'],
     inventory: { items: [{ name: 'iron_sword', count: 1 }, { name: 'shield', count: 1 }] },
     physics: { inWater: false, inLava: false, onFire: false },
-    pvp: { enabled: false, allowedTargets: [] },
+    pvp: { active: false, target: null },
     nearbyEntities: [],
     lastKnockback: null,
     mission: { type: 'idle' },
@@ -105,24 +105,31 @@ test('conditional neutral mobs are documented but are not automatically treated 
   assert.ok(ids(duringOtherCombat).includes('combat_neutral_mobs'))
 })
 
-test('player PvP knowledge appears only for an explicitly enabled allowlisted nearby player', () => {
-  const disabled = retrieveCombatKnowledge(observation({
+test('player PvP knowledge appears only for the active session challenger nearby', () => {
+  const challengeNotActive = retrieveCombatKnowledge(observation({
     nearbyEntities: [{ name: 'Alex', type: 'player', distance: 3 }]
   }))
-  assert.equal(disabled.active, false)
+  assert.equal(challengeNotActive.active, false)
 
-  const notAllowed = retrieveCombatKnowledge(observation({
-    pvp: { enabled: true, allowedTargets: ['Steve'] },
+  const inactive = retrieveCombatKnowledge(observation({
+    pvp: { active: false, target: 'Alex' },
     nearbyEntities: [{ name: 'Alex', type: 'player', distance: 3 }]
   }))
-  assert.equal(notAllowed.active, false)
+  assert.equal(inactive.active, false)
 
-  const allowed = retrieveCombatKnowledge(observation({
-    pvp: { enabled: true, allowedTargets: ['Alex'] },
+  const wrongPlayer = retrieveCombatKnowledge(observation({
+    pvp: { active: true, target: 'Steve' },
     nearbyEntities: [{ name: 'Alex', type: 'player', distance: 3 }]
   }))
-  assert.equal(allowed.active, true)
-  assert.ok(ids(allowed).includes('combat_pvp_authorization'))
+  assert.equal(wrongPlayer.active, false)
+
+  const challenger = retrieveCombatKnowledge(observation({
+    pvp: { active: true, target: 'Alex' },
+    nearbyEntities: [{ name: 'Alex', type: 'player', distance: 3 }]
+  }))
+  assert.equal(challenger.active, true)
+  assert.ok(challenger.signals.includes('authorized_player_pvp'))
+  assert.ok(ids(challenger).includes('combat_pvp_authorization'))
 })
 
 test('retriever bounds context size and returns independent compact entries', () => {
@@ -162,4 +169,18 @@ test('engine places the compact knowledge block before large observation fields'
   assert.equal(Object.keys(status)[0], 'combatKnowledge')
   assert.equal(status.combatKnowledge.active, false)
   assert.ok(JSON.stringify(status).slice(0, 9000).includes('"combatKnowledge"'))
+})
+
+
+test('critical-health knowledge is emitted strictly below three hearts', () => {
+  const exactlyThree = deriveCombatSignals(observation({
+    health: 6,
+    nearbyEntities: [{ name: 'zombie', type: 'mob', distance: 3 }]
+  }))
+  assert.ok(!exactlyThree.includes('critical_health'))
+  const belowThree = deriveCombatSignals(observation({
+    health: 5.9,
+    nearbyEntities: [{ name: 'zombie', type: 'mob', distance: 3 }]
+  }))
+  assert.ok(belowThree.includes('critical_health'))
 })

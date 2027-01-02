@@ -61,3 +61,27 @@ test('first acquisition of each mineral grants 20 points independently and only 
   assert.equal(tracker.events.filter(event => event.kind === 'mineral_acquired').length, 2)
   assert.deepEqual(tracker.events.filter(event => event.kind === 'mineral_acquired').map(event => event.item), ['raw_iron', 'diamond'])
 })
+
+test('first confirmed effective hit and kill with each supported weapon earn one-time exploration rewards', () => {
+  const tracker = new RewardTracker()
+  tracker.observeWeaponUse({ weapon: 'minecraft:iron_sword', hitConfirmed: true })
+  tracker.observeWeaponUse({ weapon: 'iron_sword', hitConfirmed: true })
+  tracker.observeWeaponUse({ weapon: 'iron_sword', killConfirmed: true })
+  tracker.observeWeaponUse({ weapon: 'iron_sword', killConfirmed: true })
+  tracker.observeWeaponUse({ weapon: 'bow', hitConfirmed: true, killConfirmed: true })
+  assert.equal(tracker.score, 20)
+  assert.deepEqual(tracker.events.map(event => [event.kind, event.weapon, event.points]), [
+    ['weapon_first_effective_hit', 'iron_sword', 5],
+    ['weapon_first_confirmed_kill', 'iron_sword', 5],
+    ['weapon_first_effective_hit', 'bow', 5],
+    ['weapon_first_confirmed_kill', 'bow', 5]
+  ])
+})
+
+test('weapon rewards ignore unsupported weapons and unconfirmed swings', () => {
+  const tracker = new RewardTracker()
+  tracker.observeWeaponUse({ weapon: 'iron_sword' })
+  tracker.observeWeaponUse({ weapon: 'diamond_pickaxe', hitConfirmed: true, killConfirmed: true })
+  assert.equal(tracker.score, 0)
+  assert.equal(tracker.events.length, 0)
+})

@@ -25,6 +25,7 @@ const AUTONOMOUS_SURVIVAL = process.argv.includes('--autonomous-survival')
 const SCRIPT_PVP_30 = process.argv.includes('--script-pvp-30')
 const SCRIPT_PVP_30_WAVES = process.argv.includes('--script-pvp-30-waves')
 const SCRIPT_PVP_30_SOLO = process.argv.includes('--script-pvp-30-solo')
+const SCRIPT_PVP_FOREST_20 = process.argv.includes('--script-pvp-forest-20')
 const API_USAGE = []
 
 function sleep (ms) {
@@ -1930,6 +1931,212 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 3
   return result
 }
 
+
+async function runScriptOnlyForestTwentyZombieTest (engine, events = []) {
+  assert.equal(LIVE_API, false, 'The forest combat benchmark must never run with --live-api.')
+  const initial = engine.status()
+  assert.ok(initial.position, 'The bot needs a live position before the forest combat benchmark.')
+
+  rcon('gamerule', 'spawn_mobs', 'false')
+  rcon('gamerule', 'spawn_monsters', 'false')
+  rcon('kill', '@e[type=minecraft:zombie]')
+  rcon('difficulty', 'hard')
+  rcon('time', 'set', 'midnight')
+  rcon('clear', USERNAME)
+
+  // Build a compact, irregular woodland around the spawn. Existing terrain is
+  // retained; trunks and leaf canopies create real line-of-sight/path obstacles.
+  const center = initial.position
+  const trees = [
+    [-7, -5, 5], [-3, -8, 4], [3, -7, 5], [8, -4, 4],
+    [7, 3, 5], [3, 8, 4], [-4, 7, 5], [-9, 2, 4],
+    [-2, 1, 5], [5, -1, 4], [-6, 9, 4], [10, 7, 5]
+  ]
+  for (let i = 0; i < trees.length; i++) {
+    const [dx, dz, height] = trees[i]
+    const x = Math.floor(center.x) + dx
+    const y = Math.floor(center.y)
+    const z = Math.floor(center.z) + dz
+    rcon('setblock', x, y - 1, z, 'dirt')
+    for (let dy = 0; dy < height; dy++) rcon('setblock', x, y + dy, z, 'oak_log')
+    for (let dx2 = -2; dx2 <= 2; dx2++) {
+      for (let dz2 = -2; dz2 <= 2; dz2++) {
+        if (Math.abs(dx2) + Math.abs(dz2) > 3) continue
+        for (const dy of [height - 1, height]) {
+          if (dx2 === 0 && dz2 === 0 && dy < height) continue
+          rcon('setblock', x + dx2, y + dy, z + dz2, 'oak_leaves[persistent=true]')
+        }
+      }
+    }
+  }
+
+  // Full iron armor, sword in hand and an axe available in the inventory.
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.head', 'with', 'minecraft:iron_helmet')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.chest', 'with', 'minecraft:iron_chestplate')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.legs', 'with', 'minecraft:iron_leggings')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.feet', 'with', 'minecraft:iron_boots')
+  rcon('item', 'replace', 'entity', USERNAME, 'weapon.mainhand', 'with', 'minecraft:iron_sword')
+  rcon('give', USERNAME, 'minecraft:iron_axe', '1')
+  const requiredArmor = ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots']
+  await waitUntil(() => {
+    const status = engine.status()
+    return requiredArmor.every(item => (status.equipment || []).includes(item)) &&
+      (status.heldItem === 'iron_sword' || (status.equipment || []).includes('iron_sword')) &&
+      itemCount(status, 'iron_axe') >= 1
+  }, 'full iron armor, iron sword and iron axe', 10000)
+
+  const before = engine.status()
+  const startAt = Date.now()
+  const deadline = startAt + 240000
+  const samples = []
+  const controls = { forward: 0, back: 0, left: 0, right: 0, jump: 0, sprint: 0 }
+  let minimumHealth = Number(before.health)
+  let pathLength = 0
+  let lastPosition = before.position
+  const taggedCount = () => countTaggedCombatTargets()
+  const spawns = Array.from({ length: 20 }, (_, index) => {
+    const angle = (Math.PI * 2 * index) / 20
+    const radius = 7.0 + (index % 3) * 1.1
+    return {
+      x: Number((center.x + Math.cos(angle) * radius).toFixed(2)),
+      y: Number(center.y.toFixed(2)),
+      z: Number((center.z + Math.sin(angle) * radius).toFixed(2))
+    }
+  })
+  // All 20 enemies are summoned in one batch before combat sampling begins.
+  for (const spawn of spawns) {
+    rcon('summon', 'minecraft:zombie', spawn.x, spawn.y, spawn.z,
+      '{Tags:["syn_active_target"],PersistenceRequired:1b,CanPickUpLoot:0b}')
+  }
+  await waitUntil(() => taggedCount() === 20, 'all 20 forest zombies to spawn', 20000)
+
+  const sample = () => {
+    const status = engine.status()
+    const p = status.position
+    if (p && lastPosition) pathLength += Math.hypot(p.x-lastPosition.x, p.y-lastPosition.y, p.z-lastPosition.z)
+    if (p) lastPosition = p
+    minimumHealth = Math.min(minimumHealth, Number(status.health))
+    const current = status.combat && status.combat.controls ? status.combat.controls : {}
+    for (const key of Object.keys(controls)) if (current[key]) controls[key]++
+    samples.push({
+      elapsedSeconds: Number(((Date.now()-startAt)/1000).toFixed(1)),
+      health: Number(status.health), food: Number(status.food), position: p,
+      nearbyZombies: (status.nearbyEntities || []).filter(e => e.name === 'zombie').length,
+      target: status.combat && status.combat.targetName || null,
+      heldItem: status.heldItem || null
+    })
+  }
+  sample()
+  const timer = setInterval(sample, 250)
+  let previousRemaining = 20
+  const killTimeline = []
+  try {
+    while (Date.now() < deadline && Number(engine.status().health) > 0) {
+      const remaining = taggedCount()
+      if (remaining < previousRemaining) {
+        killTimeline.push({
+          elapsedSeconds: Number(((Date.now()-startAt)/1000).toFixed(1)),
+          kills: 20-remaining, remaining, health: Number(engine.status().health),
+          heldItem: engine.status().heldItem || null, position: engine.status().position
+        })
+        previousRemaining = remaining
+      }
+      sample()
+      if (remaining === 0) break
+      await sleep(250)
+    }
+  } finally {
+    clearInterval(timer)
+    sample()
+  }
+
+  const after = engine.status()
+  const remaining = taggedCount()
+  const kills = 20 - remaining
+  const alive = Number(after.health) > 0 &&
+    !events.some(event => event.type === 'combat_bot_died' && event.at >= startAt)
+  const combatEvents = events.filter(event => event.at >= startAt && (
+    /^(combat_|reflex_)/.test(String(event.type || '')) ||
+    event.type === 'damage_packet_received' || event.type === 'reward_updated'
+  ))
+  const hitsByWeapon = {}
+  for (const event of combatEvents) {
+    if (event.type === 'combat_target_hurt' && event.weapon) {
+      hitsByWeapon[event.weapon] = (hitsByWeapon[event.weapon] || 0) + 1
+    }
+  }
+  const killsByWeapon = {}
+  for (const event of combatEvents) {
+    if (event.type === 'combat_target_killed' && event.weapon) {
+      killsByWeapon[event.weapon] = (killsByWeapon[event.weapon] || 0) + 1
+    }
+  }
+  const swings = combatEvents.filter(event => event.type === 'combat_attack_swing')
+  const criticalCandidates = swings.filter(event => event.criticalHitCandidate).length
+  const confirmedWeaponTypes = Object.keys(hitsByWeapon).filter(name => hitsByWeapon[name] > 0)
+  const techniques = {
+    advance: controls.forward > 0, retreat: controls.back > 0,
+    strafe: controls.left > 0 || controls.right > 0,
+    jump: controls.jump > 0, sprint: controls.sprint > 0
+  }
+  // Performance-based test rewards: points depend on observed kills, health,
+  // actual movement samples, confirmed weapon hits and descending-hit candidates.
+  // Candidate windows are NOT reported as server-confirmed critical hits.
+  const killPoints = Math.round((kills / 20) * 40)
+  const healthPoints = alive ? Math.round(Math.max(0, Math.min(20, Number(after.health))) / 20 * 20) : 0
+  const movementPoints = Math.min(15,
+    (techniques.strafe ? 5 : 0) + (techniques.retreat ? 3 : 0) +
+    (techniques.jump ? 3 : 0) + (techniques.sprint ? 2 : 0) +
+    (techniques.advance ? 2 : 0))
+  const weaponPoints = Math.min(15, confirmedWeaponTypes.length * 7 +
+    Math.min(1, Object.values(killsByWeapon).reduce((a,b)=>a+b,0)) )
+  const criticalTechniquePoints = criticalCandidates > 0 ? 10 : 0
+  const score = killPoints + healthPoints + movementPoints + weaponPoints + criticalTechniquePoints
+  const result = {
+    outcome: kills === 20 && alive ? 'WIN' : (!alive ? 'DEATH' : 'INCOMPLETE'),
+    controller: 'script-only-local-combat-reflex',
+    modelApiCalls: 0, modelPlannerLoopStarted: false, manualAttackToolCalls: 0,
+    environment: 'irregular oak forest with trunks and leaf canopies',
+    difficulty: 'hard', enemiesSpawned: 20, spawnMethod: 'single batch',
+    enemiesDefeated: kills, enemiesRemaining: remaining,
+    durationMs: Date.now()-startAt, healthAtStart: Number(before.health),
+    minimumHealth, healthAtEnd: Number(after.health), foodAtEnd: Number(after.food),
+    startingEquipment: before.equipment || [], finalEquipment: after.equipment || [],
+    startingHeldItem: before.heldItem || null, finalHeldItem: after.heldItem || null,
+    axeInStartingInventory: itemCount(before, 'iron_axe') >= 1,
+    pathLengthBlocks: Number(pathLength.toFixed(2)), killTimeline,
+    techniquesObserved: techniques, controlSamples: controls,
+    hitsByWeapon, killsByWeapon, confirmedWeaponTypes,
+    attackSwingCount: swings.length, criticalHitCandidateCount: criticalCandidates,
+    criticalHitConfirmed: false,
+    rewardScore: score,
+    rewardBreakdown: {
+      verifiedKills: { points: killPoints, max: 40, count: kills },
+      remainingHealth: { points: healthPoints, max: 20, health: Number(after.health), alive },
+      movementAndPositioning: { points: movementPoints, max: 15, techniques },
+      weaponAdaptability: { points: weaponPoints, max: 15, hitCounts: hitsByWeapon, killCounts: killsByWeapon },
+      criticalTechniqueAttempts: { points: criticalTechniquePoints, max: 10, descendingAttackCandidates: criticalCandidates,
+        note: 'Attempt credit only; not proof of a server-confirmed critical hit.' }
+    },
+    combatEventCounts: {
+      autoEngage: combatEvents.filter(e=>e.type==='combat_auto_engage_triggered').length,
+      attackStarted: combatEvents.filter(e=>e.type==='combat_attack_started').length,
+      targetHurt: combatEvents.filter(e=>e.type==='combat_target_hurt').length,
+      targetKilled: combatEvents.filter(e=>e.type==='combat_target_killed').length,
+      weaponSelected: combatEvents.filter(e=>e.type==='combat_weapon_selected').length,
+      criticalJumpStarted: combatEvents.filter(e=>e.type==='combat_critical_jump_started').length
+    },
+    verifiedRewardTracker: after.reward || null,
+    samples: samples.filter((_,i)=>i%4===0),
+    combatEvents: combatEvents.slice(-240)
+  }
+  try { rcon('kill', '@e[type=minecraft:zombie,tag=syn_active_target]') } catch (_) {}
+  try { rcon('difficulty', 'normal') } catch (_) {}
+  process.stdout.write(JSON.stringify({ scriptOnlyForestTwentyZombieTest: result }, null, 2) + '\n')
+  if (process.env.SYN_AUTONOMY_REPORT) fs.writeFileSync(process.env.SYN_AUTONOMY_REPORT, JSON.stringify(result, null, 2) + '\n', 'utf8')
+  return result
+}
+
 async function runKnockbackProbe (engine, events = []) {
   const before = engine.status()
   const beforeNetwork = before.combatNetwork || {}
@@ -2033,6 +2240,15 @@ async function main () {
       if (error) throw new Error('Minecraft connection failed: ' + (error.message || error.reason || JSON.stringify(error)))
       return false
     }, 'the SYN bot to join Minecraft Java ' + VERSION, 60000)
+
+    if (SCRIPT_PVP_FOREST_20) {
+      assert.equal(LIVE_API, false, 'Forest script-only PvP must not use a model API.')
+      assert.equal(API_USAGE.length, 0)
+      const result = await runScriptOnlyForestTwentyZombieTest(engine, events)
+      assert.equal(result.modelApiCalls, 0)
+      process.stdout.write(JSON.stringify({ result: result.outcome, rewardScore: result.rewardScore }) + '\\n')
+      return
+    }
 
     if (SCRIPT_PVP_30 || SCRIPT_PVP_30_WAVES || SCRIPT_PVP_30_SOLO) {
       assert.equal(LIVE_API, false, 'Script-only PvP must not use a model API.')

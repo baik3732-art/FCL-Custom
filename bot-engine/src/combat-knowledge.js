@@ -45,8 +45,11 @@ function deriveCombatSignals (state = {}, now = Date.now()) {
   const knockbackAt = knockback && knockback.observedAt != null ? Number(knockback.observedAt) : NaN
   const recentKnockback = Number.isFinite(knockbackAt) && now >= knockbackAt && now - knockbackAt <= KNOCKBACK_MEMORY_MS
   const players = entities.filter(entity => entity && String(entity.type || '').toLowerCase() === 'player')
-  const allowed = new Set((state.pvp && Array.isArray(state.pvp.allowedTargets) ? state.pvp.allowedTargets : []).map(name => String(name).toLowerCase()))
-  const authorizedPlayerNearby = Boolean(state.pvp && state.pvp.enabled === true && players.some(player => allowed.has(String(player.name || '').toLowerCase())))
+  const sessionPvpTarget = String(state.pvp && state.pvp.target || '').trim().toLowerCase()
+  const authorizedPlayerNearby = Boolean(
+    state.pvp && state.pvp.active === true && sessionPvpTarget &&
+    players.some(player => sessionPvpTarget === String(player.name || '').trim().toLowerCase())
+  )
 
   if (nearbyHostiles.length) signals.add('nearby_hostile')
   if (mobs.some(entity => distance(entity) <= 4.5)) signals.add('melee_engagement')
@@ -59,7 +62,7 @@ function deriveCombatSignals (state = {}, now = Date.now()) {
   const explicitHunt = Boolean(state.mission && state.mission.type === 'hunt' && conditionalMobs.length > 0)
   if (recentKnockback) signals.add('knockback')
   if (physics.inLava === true || physics.onFire === true || state.inLava === true || state.onFire === true) signals.add('hazard')
-  if (state.health != null && Number.isFinite(Number(state.health)) && Number(state.health) <= 8) signals.add('critical_health')
+  if (state.health != null && Number.isFinite(Number(state.health)) && Number(state.health) < 6) signals.add('critical_health')
   if (state.food != null && Number.isFinite(Number(state.food)) && Number(state.food) <= 6) signals.add('critical_food')
   if (hasMeleeWeapon) signals.add('melee_weapon_available')
   if (hasAnyCombatWeapon) signals.add('weapon_available')

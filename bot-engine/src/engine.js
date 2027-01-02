@@ -35,19 +35,27 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let lastStorageAttempt = 0
   let storingInventory = false
   let lastEventAt = new Map()
-  let pvpPolicy = { enabled: false, allowedTargets: [] }
+  const chatFilterStats = {
+    received: 0, routed: 0, handled: 0, ignored: 0,
+    lastDecision: null, lastReason: null, lastPlayer: null, lastAt: null
+  }
   let home = null
   let pathfinderMovements = null
   let stuckMonitor = null
   let experienceMemory = createExperienceMemory('')
   let autonomousPlanMode = 'experiment'
   let displayName = ''
+  let chatSessionPlayer = ''
+  let chatSessionExpiresAt = 0
+  let chatSessionMessagesRemaining = 4
   let explorationOrigin = null
   let explorationIndex = 0
   let explorationGoal = null
   let explorationStartedAt = 0
   let followTarget = ''
   let manualPvpTarget = ''
+  let playerPvpSpacingAbort = null
+  let playerPvpSpacingTask = null
   let resumeMission = null
   let pendingDamageSource = null
   let knockbackAssessment = null
@@ -75,6 +83,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   // One tracker per live bot engine session. It survives mission changes and
   // feeds verified progress back through status() to every subsequent planner turn.
   const rewardTracker = new RewardTracker()
+  // Last server-confirmed hit by this bot, keyed by target entity ID. A death
+  // shortly after that hit can then be attributed to the weapon that landed it.
+  const recentCombatHits = new Map()
   const nativeToolStallGuard = new NativeToolStallGuard()
   const urgentReplanReasons = new Set()
   let lastWoodScan = 0
@@ -99,6 +110,30 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (now - (lastEventAt.get(type) || 0) < EVENT_THROTTLE_MS) return
     lastEventAt.set(type, now)
     emit(type, detail)
+  }
+
+  function recordChatFilter (decision, reason, player, message, prompt = '') {
+    chatFilterStats.received++
+    if (decision === 'routed') chatFilterStats.routed++
+    else if (decision === 'handled') chatFilterStats.handled++
+    else chatFilterStats.ignored++
+    chatFilterStats.lastDecision = decision
+    chatFilterStats.lastReason = reason
+    chatFilterStats.lastPlayer = String(player || '').slice(0, 32)
+    chatFilterStats.lastAt = Date.now()
+    emit('chat_filter', {
+      player: chatFilterStats.lastPlayer,
+      decision,
+      reason,
+      messagePreview: String(message || '').slice(0, 100),
+      promptLength: String(prompt || '').length,
+      totals: {
+        received: chatFilterStats.received,
+        routed: chatFilterStats.routed,
+        handled: chatFilterStats.handled,
+        ignored: chatFilterStats.ignored
+      }
+    })
   }
 
   function recordCombatRejection (detail) {
@@ -188,6 +223,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   }
 
   async function stopCombat () {
+    stopPlayerPvpSpacing()
     if (combatController && combatController.state === COMBAT_STATE.FIGHT) {
       combatController.stopAttack('combat_owner_released')
     }
@@ -202,16 +238,77 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       currentBot.__synCombatTelemetryInstalled = true
       currentBot.on('attackedTarget', () => {
         const target = currentBot.pvp && currentBot.pvp.target
+        const velocity = currentBot.entity && currentBot.entity.velocity
+        const controls = currentBot.controlState || {}
         emit('combat_attack_swing', {
           target: target ? String(target.name || target.type || 'unknown') : null,
-          targetEntityId: target && target.id != null ? target.id : null
+          targetEntityId: target && target.id != null ? target.id : null,
+          attackerOnGround: Boolean(currentBot.entity && currentBot.entity.onGround),
+          attackerVerticalVelocity: velocity && Number.isFinite(velocity.y) ? Number(velocity.y.toFixed(3)) : null,
+          attackerSprinting: Boolean(controls.sprint),
+          attackerInWater: Boolean(currentBot.entity && currentBot.entity.isInWater),
+          criticalHitCandidate: Boolean(currentBot.entity && !currentBot.entity.onGround &&
+            velocity && Number(velocity.y) < -0.02 && !controls.sprint && !currentBot.entity.isInWater)
         })
       })
+      currentBot.on('synSprintReset', detail => {
+        emit('combat_wtap_triggered', detail || {})
+      })
+      currentBot.on('synCriticalJumpStarted', detail => {
+        emit('combat_critical_jump_started', detail || {})
+      })
       currentBot.on('entityHurt', (entity, source) => {
-        if (source !== currentBot.entity || !entity) return
+        if (!entity) return
+        const targetId = entity.id == null ? null : Number(entity.id)
+        if (source !== currentBot.entity) {
+          // A later hit from another source invalidates our provisional kill attribution.
+          if (Number.isSafeInteger(targetId)) recentCombatHits.delete(targetId)
+          return
+        }
+        const weapon = currentBot.heldItem && currentBot.heldItem.name
+        if (weapon && Number.isSafeInteger(targetId)) {
+          const now = Date.now()
+          for (const [id, hit] of recentCombatHits) {
+            if (now - hit.at > 3000) recentCombatHits.delete(id)
+          }
+          recentCombatHits.set(targetId, { weapon: String(weapon), at: now })
+          const eventCount = rewardTracker.events.length
+          const reward = rewardTracker.observeWeaponUse({ weapon, hitConfirmed: true })
+          if (rewardTracker.events.length > eventCount) {
+            emit('reward_updated', { reward, source: 'confirmed_combat_hit', weapon, targetEntityId: targetId })
+          }
+        }
+        const velocity = currentBot.entity && currentBot.entity.velocity
+        const controls = currentBot.controlState || {}
         emit('combat_target_hurt', {
           target: String(entity.name || entity.type || 'unknown'),
-          targetEntityId: entity.id == null ? null : entity.id
+          targetEntityId: entity.id == null ? null : entity.id,
+          weapon: weapon ? String(weapon) : null,
+          attackerOnGround: Boolean(currentBot.entity && currentBot.entity.onGround),
+          attackerVerticalVelocity: velocity && Number.isFinite(velocity.y) ? Number(velocity.y.toFixed(3)) : null,
+          attackerSprinting: Boolean(controls.sprint),
+          attackerInWater: Boolean(currentBot.entity && currentBot.entity.isInWater)
+        })
+      })
+      currentBot.on('entityDead', entity => {
+        if (!entity || entity.id == null || !Number.isSafeInteger(Number(entity.id))) return
+        const id = Number(entity.id)
+        const hit = recentCombatHits.get(id)
+        recentCombatHits.delete(id)
+        // entityDead is a server-observed death. Attribute it only when the
+        // bot's own confirmed damage event was recent; disappearance alone
+        // never earns a kill reward.
+        if (!hit || Date.now() - hit.at > 3000) return
+        const eventCount = rewardTracker.events.length
+        const reward = rewardTracker.observeWeaponUse({ weapon: hit.weapon, killConfirmed: true })
+        if (rewardTracker.events.length > eventCount) {
+          emit('reward_updated', { reward, source: 'recent_confirmed_hit_then_death', weapon: hit.weapon, targetEntityId: id })
+        }
+        emit('combat_target_killed', {
+          target: String(entity.name || entity.type || 'unknown'),
+          targetEntityId: id,
+          weapon: hit.weapon,
+          killAttributed: true
         })
       })
       currentBot.on('death', () => {
@@ -265,11 +362,56 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return combatController
   }
 
-  async function handleLocalWoodRequest (player, task) {
+  function stopPlayerPvpSpacing () {
+    if (playerPvpSpacingAbort) {
+      try { playerPvpSpacingAbort.abort() } catch (_) {}
+    }
+    playerPvpSpacingAbort = null
+    playerPvpSpacingTask = null
+    const combatOwns = Boolean(combatController && typeof combatController.ownsControls === 'function' && combatController.ownsControls())
+    const reflexOwns = Boolean(reflexController && typeof reflexController.isMovementLocked === 'function' && reflexController.isMovementLocked())
+    if (!combatOwns && !reflexOwns && !autonomousStepBusy && bot && typeof bot.setControlState === 'function') {
+      for (const key of ['forward', 'back', 'left', 'right', 'jump', 'sprint']) {
+        try { bot.setControlState(key, false) } catch (_) {}
+      }
+    }
+  }
+
+  function startPlayerPvpSpacing (currentBot, target) {
+    if (!currentBot || !target || !currentBot.pvp || currentBot.pvp.target !== target) return false
+    if (playerPvpSpacingAbort) return true
+    const controller = new AbortController()
+    playerPvpSpacingAbort = controller
+    const task = agentTools.runMeleeSpacing(
+      currentBot,
+      target,
+      () => controller.signal.aborted || currentBot.pvp.target !== target ||
+        !manualPvpTarget ||
+        manualPvpTarget.toLowerCase() !== String(target.username || target.name || '').toLowerCase(),
+      controller.signal,
+      () => combatController ? { ...combatController.strategy } : { mode: 'defensive', range: 2.6 },
+      () => Boolean(reflexController && reflexController.isMovementLocked && reflexController.isMovementLocked())
+    ).catch(error => {
+      if (!controller.signal.aborted) emit('player_pvp_spacing_failed', {
+        target: String(target.username || target.name || 'player'),
+        message: String(error && error.message || error).slice(0, 160)
+      })
+    }).finally(() => {
+      if (playerPvpSpacingAbort === controller) {
+        playerPvpSpacingAbort = null
+        playerPvpSpacingTask = null
+      }
+    })
+    playerPvpSpacingTask = task
+    return true
+  }
+
+  async function handleLocalWoodRequest (player, task, sourceMessage = '') {
     if (!bot || !bot.entity) return false
     const requestedCount = Number.isInteger(task && task.count) ? task.count : 8
     emit('ai_request', {
       player,
+      message: String(sourceMessage || '').slice(0, 240),
       prompt: '玩家明确请求收集约 ' + requestedCount + ' 个原木。请把这个请求作为当前目标之一，结合真实树木位置、工具、背包、危险和其他生存需求自主制定计划；不要直接套用固定 gather_wood 任务。'
     })
     return true
@@ -558,7 +700,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         // The following supervisor tick must not replace this hit-specific
         // decision with a duplicate generic nearby-hostile request.
         urgentReplanReasons.add('nearby_hostile_mob')
-        if (Number.isFinite(bot.health) && bot.health <= 8) urgentReplanReasons.add('critical_health')
+        if (Number.isFinite(bot.health) && bot.health < 6) urgentReplanReasons.add('critical_health')
         emit('damage_packet_received', packetSummary)
         emit('threat_detected', {
           target: damage.sourceName,
@@ -679,6 +821,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       reflexController = installMindcraftReflexes(bot, {
         onEvent: event => emit(event.type, event),
         shouldDeferShield: attacker => {
+          // Emergency retreat owns shield input as well as navigation. Letting
+          // the generic reflex timer release it would cancel the escape shield.
+          if (combatController && combatController.state === COMBAT_STATE.LOW_HP_ESCAPE) return true
           const target = bot.pvp && bot.pvp.target
           if (!target) return false
           if (target === attacker) return true
@@ -740,44 +885,72 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (!text) return
       emit('player_chat', { player: username, message: text.slice(0, 240) })
       if (text.toLowerCase() === '!syn status') {
-        bot.chat('我在线。自主任务由 SYN 工作模式控制。')
+        recordChatFilter('handled', 'status_command', username, text)
+        bot.chat(
+          '我在线。聊天统计：收到 ' + chatFilterStats.received +
+          '，交给 AI ' + chatFilterStats.routed +
+          '，本地处理 ' + chatFilterStats.handled +
+          '，已过滤 ' + chatFilterStats.ignored + '。'
+        )
         return
       }
       if (text.toLowerCase() === '!syn help') {
-        bot.chat('可以在 SYN 工作模式中给我安排任务。普通公屏不会触发 AI 请求。')
+        recordChatFilter('handled', 'help_command', username, text)
+        bot.chat('提到我的名字或使用 !syn ask 内容即可开始对话；首次称呼后 60 秒内可连续发最多 4 条消息，无需重复名字。普通公屏仍过滤。明确邀请我进行游戏内 PvP 时，我只会对挑战者在本次会话接受。')
         return
       }
       if (/^!syn\s+name\s+/i.test(text)) {
+        recordChatFilter('handled', 'nickname_command', username, text)
         emit('nickname_proposed', { player: username, nickname: text.replace(/^!syn\s+name\s+/i, '').trim() })
+        return
+      }
+      // An explicit challenge is handled locally and does not consume an AI call.
+      if (policy.isExplicitPvpChallenge(text)) {
+        recordChatFilter('handled', 'pvp_invitation', username, text)
+        emit('pvp_challenge_received', { player: username, inGame: true, sessionOnly: true })
+        void attackPlayer(username).then(() => {
+          try { bot.chat('接受你的游戏内 PVP。') } catch (_) {}
+        }).catch(error => {
+          emit('pvp_challenge_unavailable', {
+            player: username,
+            message: String(error && error.message || error).slice(0, 180)
+          })
+          try { bot.chat('我接受游戏内 PVP；请靠近到我能看见你。') } catch (_) {}
+        })
         return
       }
       const prompt = policy.extractAddressedPrompt(bot.username, displayName, text)
       if (prompt) {
-        if (policy.isExplicitPvpChallenge(prompt)) {
-          // A direct challenge is explicit in-game consent. Authorize only the
-          // challenger for this live session; never broaden PvP to bystanders.
-          pvpPolicy = {
-            enabled: true,
-            allowedTargets: [...new Set([...pvpPolicy.allowedTargets, username])].slice(-8)
-          }
-          manualPvpTarget = username
-          emit('pvp_challenge_accepted', { player: username, inGame: true, sessionOnly: true })
-          void attackPlayer(username).then(() => {
-            try { bot.chat('接受你的游戏内 PVP。') } catch (_) {}
-          }).catch(error => {
-            emit('pvp_challenge_unavailable', {
-              player: username,
-              message: String(error && error.message || error).slice(0, 180)
-            })
-            try { bot.chat('我接受游戏内 PVP；请靠近到我能看见你。') } catch (_) {}
-          })
+        chatSessionPlayer = username
+        chatSessionExpiresAt = Date.now() + 60_000
+        chatSessionMessagesRemaining = 4
+        const localWoodTask = policy.parseLocalWoodMission(prompt)
+        if (localWoodTask) {
+          recordChatFilter('handled', 'local_wood_request', username, text, prompt)
+          void handleLocalWoodRequest(username, localWoodTask, text)
           return
         }
-        const localWoodTask = policy.parseLocalWoodMission(prompt)
-        if (localWoodTask) { void handleLocalWoodRequest(username, localWoodTask); return }
-        emit('ai_request', { player: username, prompt: prompt.slice(0, 500) })
+        const reason = /^!syn\s+ask\b/i.test(text) ? 'explicit_ask' : 'bot_name_mention'
+        recordChatFilter('routed', reason, username, text, prompt)
+        emit('ai_request', { player: username, message: text.slice(0, 240), prompt: prompt.slice(0, 500) })
+        return
       }
-      // Public chat that does not address the bot is never sent to the model.
+      if (chatSessionMessagesRemaining > 0 &&
+        policy.isActiveChatFollowUp(chatSessionPlayer, chatSessionExpiresAt, username)) {
+        chatSessionMessagesRemaining--
+        recordChatFilter('routed', 'active_chat_followup', username, text, text)
+        emit('ai_request', { player: username, message: text.slice(0, 240), prompt: text.slice(0, 500) })
+        return
+      }
+      if (Date.now() > chatSessionExpiresAt) {
+        chatSessionPlayer = ''
+        chatSessionExpiresAt = 0
+        chatSessionMessagesRemaining = 0
+      }
+      const names = [bot.username, displayName].filter(Boolean)
+      const looksLikeMention = names.some(name => text.toLocaleLowerCase().includes(String(name).toLocaleLowerCase()))
+      recordChatFilter('ignored', looksLikeMention ? 'mention_not_matched' : 'not_addressed', username, text)
+      // Unaddressed public chat stays local to avoid unnecessary model calls.
     })
 
     bot.on('goal_reached', () => {
@@ -805,6 +978,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.on('kicked', reason => emit('kicked', { reason: String(reason).slice(0, 300) }))
     bot.on('error', error => emit('error', { message: String(error && error.message || error).slice(0, 300) }))
     bot.on('end', reason => {
+      chatSessionPlayer = ''
+      chatSessionExpiresAt = 0
+      chatSessionMessagesRemaining = 0
       if (detachCombatPacketListeners) {
         detachCombatPacketListeners()
         detachCombatPacketListeners = null
@@ -927,35 +1103,26 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return home
   }
 
-  function setPvpPolicy (enabled, allowedTargets = []) {
-    const targets = [...new Set((Array.isArray(allowedTargets) ? allowedTargets : [])
-      .map(value => String(value).trim())
-      .filter(value => /^[A-Za-z0-9_]{3,16}$/.test(value)))].slice(0, 8)
-    pvpPolicy = { enabled: enabled === true, allowedTargets: targets }
-    if (!pvpPolicy.enabled) {
-      manualPvpTarget = ''
-      void stopCombat()
-    }
-    emit('pvp_policy', { ...pvpPolicy })
-    return { ...pvpPolicy }
-  }
-
   async function attackPlayer (username) {
     const name = String(username || '').trim()
-    if (!policy.isExplicitPlayerTarget(name, pvpPolicy)) {
-      throw new Error('PvP is disabled or this player was not explicitly approved in SYN.')
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) {
+      throw new Error('Invalid Minecraft player name.')
     }
+    // This function is only reached after a direct in-game challenge from this player.
+    // No global allow checkbox or model-selected player target can start PvP.
     const current = requireBot()
     const entry = Object.entries(current.players).find(([playerName]) => playerName.toLowerCase() === name.toLowerCase())
     const player = entry && entry[1]
     if (!player || !player.entity) throw new Error('The approved player is not visible to the bot.')
     if (player.entity === current.entity) throw new Error('The bot cannot target itself.')
-    manualPvpTarget = entry[0]
     await cancelMining()
     if (combatController && combatController.state === COMBAT_STATE.FIGHT) {
       combatController.stopAttack('explicit_player_pvp')
     }
+    stopPlayerPvpSpacing()
     await current.pvp.attack(player.entity)
+    manualPvpTarget = entry[0]
+    startPlayerPvpSpacing(current, player.entity)
     setState('pvp_engaged', { target: name, force: true })
     return { target: name }
   }
@@ -1610,7 +1777,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       // Retaliation to a verified mob damage source takes priority over normal work.
       if (combatController) combatController.tick()
       if (await observeConfirmedDamageSource()) return
-      const criticalHealth = Number.isFinite(bot.health) && bot.health <= 8
+      const criticalHealth = Number.isFinite(bot.health) && bot.health < 6
       const criticalFood = Number.isFinite(bot.food) && bot.food <= 12
       if (!criticalHealth) urgentReplanReasons.delete('critical_health')
       if (!criticalFood) urgentReplanReasons.delete('food_critical')
@@ -1653,9 +1820,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         return
       }
 
-      const currentThreat = manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)
-        ? null
-        : nearestHostile()
+      const activePvpEntity = bot.pvp && bot.pvp.target
+      const playerPvpActive = Boolean(
+        manualPvpTarget && activePvpEntity &&
+        (activePvpEntity.username || String(activePvpEntity.type || '').toLowerCase() === 'player')
+      )
+      const currentThreat = playerPvpActive ? null : nearestHostile()
       if (!currentThreat) {
         urgentReplanReasons.delete('nearby_hostile_mob')
         urgentReplanReasons.delete('retreat_from_threat')
@@ -1670,20 +1840,23 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         return
       }
 
-      // Player PvP remains an explicit SYN-authorized order. Mineflayer PVP
-      // executes the approved target; no local jump/strafe policy is installed.
-      if (manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)) {
+      // Player PvP remains scoped to the challenger whose attack was successfully started.
+      // Mineflayer PVP executes that target; no global allowlist or model-selected target is used.
+      if (manualPvpTarget) {
         const entry = Object.entries(bot.players).find(([name]) => name.toLowerCase() === manualPvpTarget.toLowerCase())
         const player = entry && entry[1]
         if (player && player.entity) {
           if (bot.pvp.target !== player.entity) {
+            stopPlayerPvpSpacing()
             await cancelMining()
             await bot.pvp.attack(player.entity)
           }
+          startPlayerPvpSpacing(bot, player.entity)
           setState('pvp_engaged', { target: entry[0] })
           return
         }
-        if (bot.pvp.target && bot.pvp.target.type === 'player') await stopCombat()
+        stopPlayerPvpSpacing()
+        if (bot.pvp.target && (bot.pvp.target.username || String(bot.pvp.target.type || '').toLowerCase() === 'player')) await stopCombat()
         emitThrottled('pvp_target_not_visible', { player: manualPvpTarget })
       } else if (bot.pvp.target && bot.pvp.target.type !== 'player' &&
           !(combatController && combatController.ownsControls())) {
@@ -1893,8 +2066,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return true
   }
 
-  function getNativeTools () {
-    return { tools: nativeTools.getNativeToolDefinitions() }
+  function getNativeTools (group = null) {
+    return {
+      group: group == null ? null : String(group),
+      groups: nativeTools.getNativeToolGroups(),
+      tools: nativeTools.getNativeToolDefinitions(group)
+    }
   }
 
   async function executeNativeTool (name, args, requestId, goal = '') {
@@ -2121,7 +2298,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         groundBlock: pos ? ((current.blockAt(pos.offset(0, -1, 0)) || {}).name || null) : null
       } : null,
       position: pos ? { x: Number(pos.x.toFixed(1)), y: Number(pos.y.toFixed(1)), z: Number(pos.z.toFixed(1)) } : null,
-      pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
+      pvp: { active: Boolean(manualPvpTarget), target: manualPvpTarget || null },
       combat: current ? (() => {
         const target = current.pvp && current.pvp.target ? current.pvp.target : null
         const controls = {}
@@ -2162,6 +2339,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       })() : null,
       home: home ? { ...home } : null,
       nativeToolRun: { active: nativeToolRunActive, requestId: nativeToolRunRequestId || null },
+      chatFilter: { ...chatFilterStats },
       autonomous: {
         goal: autonomousGoal || null,
         mode: autonomousPlanMode,
@@ -2214,7 +2392,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     // Knowledge is reference material; observed attempts are supplied separately as experience.
     return { combatKnowledge: retrievedCombatKnowledge, learning, ...snapshot }
   }
-  return { applyPlannerResponse, attackPlayer, beginPlannerRequest, connect, disconnect, executeNativeTool, finishNativeToolRun, getNativeTools, sendChat, setDisplayName, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
+  return { applyPlannerResponse, beginPlannerRequest, connect, disconnect, executeNativeTool, finishNativeToolRun, getNativeTools, sendChat, setDisplayName, setHome, setMission, status, validatePlannerResponse }
 }
 
 module.exports = { createMinecraftBotEngine }
