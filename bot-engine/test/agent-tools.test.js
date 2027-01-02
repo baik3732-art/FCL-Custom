@@ -1021,6 +1021,7 @@ test('melee spacing opens a non-sprinting jump window at close range for critica
     clone () { return new Position(this.x, this.y, this.z) }
   }
   const bot = new EventEmitter()
+  bot.health = 20
   bot.entity = { position: new Position(0.5, 64, 0.5), yaw: 0, onGround: true, velocity: { y: 0 }, isInWater: false }
   const target = {
     id: 78, type: 'hostile', kind: 'Hostile mobs', name: 'zombie',
