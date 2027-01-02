@@ -2,7 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { getNativeToolDefinitions, normalizeNativeToolCall } = require('../src/native-tools')
+const { getNativeToolDefinitions, getNativeToolGroups, normalizeNativeToolCall } = require('../src/native-tools')
 
 test('native tool registry exposes bounded Minecraft actions without arbitrary code or player PvP', () => {
   const tools = getNativeToolDefinitions()
@@ -24,6 +24,24 @@ test('native tool registry exposes bounded Minecraft actions without arbitrary c
     assert.equal(tool.function.parameters.type, 'object')
     assert.equal(tool.function.parameters.additionalProperties, false)
   }
+})
+
+test('native tool groups partition every registered action and load only the requested group', () => {
+  const groups = getNativeToolGroups()
+  assert.deepEqual(groups.map(group => group.name), [
+    'world', 'gathering', 'crafting', 'combat', 'survival', 'storage'
+  ])
+  const groupedNames = groups.flatMap(group =>
+    getNativeToolDefinitions(group.name).map(tool => tool.function.name)
+  )
+  const allNames = getNativeToolDefinitions().map(tool => tool.function.name)
+  assert.equal(new Set(groupedNames).size, allNames.length)
+  assert.deepEqual([...groupedNames].sort(), [...allNames].sort())
+  assert.deepEqual(
+    getNativeToolDefinitions('combat').map(tool => tool.function.name).sort(),
+    ['attack_mob', 'reposition', 'retreat', 'set_combat_mode', 'switch_weapon'].sort()
+  )
+  assert.throws(() => getNativeToolDefinitions('arbitrary_code'), /Unknown native tool group/)
 })
 
 test('native tool calls map to the existing strict planner/executor contract', () => {
