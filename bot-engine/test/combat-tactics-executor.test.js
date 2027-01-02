@@ -68,7 +68,7 @@ function createCombatBot (damageSourceId) {
 }
 
 test('W-Tap runs only after a server-confirmed hit caused by the bot while sprinting', async () => {
-  const { bot, target } = createCombatBot(2) // protocol entity ids are encoded as id + 1
+  const { bot, target } = createCombatBot(1) // raw protocol entity id equals bot.entity.id
   const tactics = []
   bot.on('synCombatTactic', event => tactics.push(event))
   const result = await attackMob(bot, { target: 'zombie' }, new AbortController().signal,
@@ -85,7 +85,7 @@ test('W-Tap runs only after a server-confirmed hit caused by the bot while sprin
 })
 
 test('damage from another entity cannot trigger the bot W-Tap sequence', async () => {
-  const { bot } = createCombatBot(3) // decoded attacker id is 2, not local id 1
+  const { bot } = createCombatBot(2) // raw attacker id 2 is not local entity id 1
   const tactics = []
   bot.on('synCombatTactic', event => tactics.push(event))
   const result = await attackMob(bot, { target: 'zombie' }, new AbortController().signal,
