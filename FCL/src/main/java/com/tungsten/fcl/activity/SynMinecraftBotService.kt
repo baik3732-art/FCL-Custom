@@ -1518,7 +1518,8 @@ remove service PvP actions            ACTION_DISCONNECT -> {
         maxTokens: Int,
         maxResponseBytes: Int,
         maxContentChars: Int,
-        temperature: Double?
+        temperature: Double?,
+        continuationCount: Int = 0
     ): String {
         val connection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/chat/completions")
             .openConnection() as HttpURLConnection
@@ -1548,8 +1549,10 @@ remove service PvP actions            ACTION_DISCONNECT -> {
             }
             val response = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
             if (response.length > maxResponseBytes) throw IllegalStateException("AI response too large")
-            val message = JSONObject(response).optJSONArray("choices")
-                ?.optJSONObject(0)?.optJSONObject("message")
+            val choice = JSONObject(response).optJSONArray("choices")
+                ?.optJSONObject(0)
+                ?: throw IllegalStateException("AI Chat Completions 没有返回 choice。")
+            val message = choice.optJSONObject("message")
                 ?: throw IllegalStateException("AI Chat Completions 没有返回 message。")
             val contentValue = message.opt("content")
             val content = when (contentValue) {
@@ -1571,6 +1574,35 @@ remove service PvP actions            ACTION_DISCONNECT -> {
                 }
                 else -> ""
             }.trim()
+            if (choice.optString("finish_reason") == "length") {
+                if (content.isBlank()) {
+                    throw IllegalStateException("模型达到单次输出上限，但没有返回可续写文本。")
+                }
+                if (continuationCount >= 3 || content.length >= maxContentChars) {
+                    return content.take(maxContentChars)
+                }
+                messages.put(JSONObject().put("role", "assistant").put("content", content))
+                messages.put(
+                    JSONObject()
+                        .put("role", "user")
+                        .put(
+                            "content",
+                            "上一条回复因单次输出长度限制中断。请从中断处直接继续，不要重复已经说过的内容。"
+                        )
+                )
+                val remainingChars = (maxContentChars - content.length).coerceAtLeast(1)
+                val continuation = requestAiChatCompletion(
+                    apiKey,
+                    model,
+                    messages,
+                    maxTokens,
+                    maxResponseBytes,
+                    remainingChars,
+                    temperature,
+                    continuationCount + 1
+                )
+                return (content + continuation).take(maxContentChars)
+            }
             if (content.isNotBlank()) return content.take(maxContentChars)
 
             val toolCalls = message.optJSONArray("tool_calls")
