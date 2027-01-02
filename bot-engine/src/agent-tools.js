@@ -743,6 +743,7 @@ async function runRangedTactics (bot, target, shouldStop, signal, strategyProvid
   const crossbowStates = new Map()
   let nextShotAt = 0
   let lastNoAmmoNoticeAt = 0
+  let lastStyle = null
 
   while (!shouldStop() && !(signal && signal.aborted) &&
       bot.entities && bot.entities[target.id] === target && target.isValid !== false) {
@@ -752,6 +753,10 @@ async function runRangedTactics (bot, target, shouldStop, signal, strategyProvid
     }
     const strategy = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
     const style = String(strategy.style || '').toUpperCase()
+    if (lastStyle === 'SCHUETZE' && style !== 'SCHUETZE') {
+      await equipBestMeleeWeapon(bot, target)
+    }
+    lastStyle = style
     const distance = target.position
       ? Math.hypot(target.position.x - bot.entity.position.x,
         target.position.y - bot.entity.position.y,
@@ -861,7 +866,14 @@ async function runTerrainTactics (bot, target, shouldStop, signal, strategyProvi
           y: Math.floor(target.position.y),
           z: Math.floor(target.position.z)
         }
-        const action = () => placeBlock(bot, step, signal)
+        const action = async () => {
+          const result = await placeBlock(bot, step, signal)
+          // placeBlock equips the cobweb in the main hand. Restore a real
+          // melee weapon before releasing the lock so re-engagement never
+          // swings the trap item at the opponent.
+          await equipBestMeleeWeapon(bot, target)
+          return result
+        }
         try {
           if (typeof withTacticalAction === 'function') {
             await withTacticalAction('place_block', action)
