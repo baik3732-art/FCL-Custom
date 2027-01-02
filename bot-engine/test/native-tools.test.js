@@ -10,6 +10,12 @@ test('native tool registry exposes bounded Minecraft actions without arbitrary c
   assert.ok(names.includes('collect_blocks'))
   assert.ok(names.includes('craft_item'))
   assert.ok(names.includes('attack_mob'))
+  assert.ok(names.includes('set_combat_mode'))
+  assert.ok(names.includes('reposition'))
+  assert.ok(names.includes('retreat'))
+  assert.ok(names.includes('consume_item'))
+  assert.ok(names.includes('switch_weapon'))
+  assert.ok(names.includes('goto'))
   assert.ok(names.includes('inspect_area'))
   assert.ok(!names.includes('execute_code'))
   assert.ok(!names.includes('attack_player'))
@@ -29,6 +35,21 @@ test('native tool calls map to the existing strict planner/executor contract', (
   assert.deepEqual(normalizeNativeToolCall('attack_mob', { target: 'zombie' }), {
     tool: 'attack', target: 'zombie'
   })
+  assert.deepEqual(normalizeNativeToolCall('set_combat_mode', { mode: 'circle', range: 3.1 }), {
+    tool: 'combat_mode', mode: 'circle', range: 3.1
+  })
+  assert.deepEqual(normalizeNativeToolCall('retreat', {}), {
+    tool: 'retreat', distance: 12
+  })
+  assert.deepEqual(normalizeNativeToolCall('consume_item', {}), { tool: 'consume' })
+  assert.deepEqual(normalizeNativeToolCall('switch_weapon', { item: 'iron_sword' }), {
+    tool: 'switch_weapon', item: 'iron_sword'
+  })
+  assert.deepEqual(normalizeNativeToolCall('goto', { x: 10, y: 64, z: -4 }), {
+    tool: 'goto', x: 10, y: 64, z: -4, radius: 2
+  })
+  assert.throws(() => normalizeNativeToolCall('set_combat_mode', { mode: 'teleport' }), /not supported/i)
+  assert.throws(() => normalizeNativeToolCall('retreat', { distance: 1000 }), /from 6 to 24/i)
   assert.throws(() => normalizeNativeToolCall('attack_player', { target: 'Player123' }), /not found or disabled/i)
   assert.throws(() => normalizeNativeToolCall('collect_blocks', {
     blocks: ['oak_log'], count: 1, arbitraryCommand: 'op'
