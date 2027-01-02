@@ -348,3 +348,15 @@ test('exactly three hearts does not trigger emergency retreat', async () => {
   assert.notEqual(controller.state, STATE.LOW_HP_ESCAPE)
   controller.stop()
 })
+
+
+test('healthy tactical retreat requests must use backstep or kite instead of emergency retreat', async () => {
+  const bot = createBot()
+  bot.health = 12
+  const controller = new CombatController(bot, { runAttack: () => new Promise(() => {}) })
+  await assert.rejects(controller.retreat(12), /reserved for health below three hearts/i)
+  assert.equal(controller.state, STATE.IDLE)
+  assert.equal(controller.reposition('backstep').reposition, 'backstep')
+  assert.equal(controller.state, STATE.IDLE)
+  controller.stop()
+})
