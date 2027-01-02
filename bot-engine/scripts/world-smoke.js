@@ -949,7 +949,7 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
         'Use only the supplied native Minecraft tools. Never issue server commands, never target players, and never claim an action succeeded without its tool result.',
         'Make exactly one tool call per model response. After every result, inspect the new health, food, position, nearby entities and combat controller state before choosing again.',
         'Do not follow a fixed sequence. Adapt to incoming damage, enemy count, distance, controller strategy, the permission gate response and the result of the previous action.',
-        'Do not use long waits as a substitute for action. Stop when all zombies are defeated, or state that the situation is no longer recoverable. The preparation phase allows at most 24 model decisions; each request carries only a compact current observation to bound token usage.'
+        'Do not use long waits as a substitute for action. Stop when all 30 zombies are defeated, or state that the situation is no longer recoverable. The siege allows at most sixteen model decisions; each request carries only a compact current observation to bound token usage.'
       ].join(' ')
     },
     {
@@ -982,6 +982,7 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
     lastKnockback: status.lastKnockback || null
   })
   const samples = []
+  const stageSnapshots = []
   const controlTicks = { forward: 0, back: 0, left: 0, right: 0, jump: 0, sprint: 0, sneak: 0 }
   const actions = []
   let pathLength = 0
@@ -1001,14 +1002,48 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
     for (const key of Object.keys(controlTicks)) {
       if (controls[key]) controlTicks[key]++
     }
+    const elapsedSeconds = Math.floor((Date.now() - startedAt) / 1000)
     samples.push({
       at: Date.now(),
+      elapsedSeconds,
       health: Number(status.health),
       food: Number(status.food),
       position,
       nearbyZombies: status.nearbyEntities.filter(entity => entity.name === 'zombie').length,
       activeTarget: status.combat && status.combat.targetName ? status.combat.targetName : null
     })
+    for (const boundarySeconds of [30, 60, 90, 120, 150, 180, 210, 240, 270, 300]) {
+      if (elapsedSeconds >= boundarySeconds && !stageSnapshots.some(entry => entry.boundarySeconds === boundarySeconds)) {
+        const zombiesRemaining = countServerZombies()
+        const health = Number(status.health)
+        const aliveAtBoundary = health > 0
+        const killsVerified = Math.max(0, 30 - zombiesRemaining)
+        const survivalPoints = aliveAtBoundary ? 30 : 0
+        const killProgressPoints = Math.round((killsVerified / 30) * 40)
+        const healthPoints = Math.round((Math.max(0, Math.min(20, health)) / 20) * 20)
+        const tacticsPoints = (controlTicks.forward > 0 ? 3 : 0) +
+          (controlTicks.left > 0 || controlTicks.right > 0 ? 3 : 0) +
+          (controlTicks.back > 0 ? 2 : 0) +
+          (controlTicks.jump > 0 ? 1 : 0) +
+          (controlTicks.sprint > 0 ? 1 : 0)
+        const score = survivalPoints + killProgressPoints + healthPoints + tacticsPoints
+        stageSnapshots.push({
+          boundarySeconds,
+          elapsedSeconds,
+          score,
+          grade: score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 65 ? 'C' : score >= 50 ? 'D' : 'F',
+          scoring: { survival: survivalPoints, verifiedKills: killProgressPoints, health: healthPoints, tactics: tacticsPoints },
+          zombiesSpawned: 30,
+          zombiesRemaining,
+          killsVerified,
+          health,
+          food: Number(status.food),
+          position,
+          equipment: status.equipment || [],
+          controls: { ...controlTicks }
+        })
+      }
+    }
   }
 
   takeSample()
@@ -1182,6 +1217,7 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
       sourcePosition: event.sourcePosition || null
     })),
     enemiesRemaining: remaining,
+    stageSnapshots,
     diedDuringFight,
     pathLengthBlocks: Number(pathLength.toFixed(2)),
     controlSamples: Object.entries(controlTicks)
