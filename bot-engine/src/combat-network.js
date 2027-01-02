@@ -7,8 +7,10 @@ function finiteVector (value) {
 }
 
 function protocolEntityId (encodedId) {
+  // Java 26.1 damage_event sourceCauseId/sourceDirectId are raw entity IDs.
+  // The protocol uses -1 for "no source"; no +1/-1 encoding is applied.
   const value = Number(encodedId)
-  return Number.isSafeInteger(value) && value > 0 ? value - 1 : null
+  return Number.isSafeInteger(value) && value >= 0 ? value : null
 }
 
 function usesLpVec3EntityVelocity (bot) {
