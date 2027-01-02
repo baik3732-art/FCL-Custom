@@ -1824,8 +1824,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         return
       }
 
+      const activePvpEntity = bot.pvp && bot.pvp.target
       const playerPvpActive = Boolean(
-        manualPvpTarget && bot.pvp && bot.pvp.target && bot.pvp.target.type === 'player'
+        manualPvpTarget && activePvpEntity &&
+        (activePvpEntity.username || String(activePvpEntity.type || '').toLowerCase() === 'player')
       )
       const currentThreat = playerPvpActive ? null : nearestHostile()
       if (!currentThreat) {
@@ -1858,7 +1860,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           return
         }
         stopPlayerPvpSpacing()
-        if (bot.pvp.target && bot.pvp.target.type === 'player') await stopCombat()
+        if (bot.pvp.target && (bot.pvp.target.username || String(bot.pvp.target.type || '').toLowerCase() === 'player')) await stopCombat()
         emitThrottled('pvp_target_not_visible', { player: manualPvpTarget })
       } else if (bot.pvp.target && bot.pvp.target.type !== 'player' &&
           !(combatController && combatController.ownsControls())) {
