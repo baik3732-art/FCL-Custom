@@ -557,7 +557,7 @@ class SynMinecraftBotService : Service() {
                 .put("tools", tools)
                 .put("tool_choice", "auto")
                 .put("parallel_tool_calls", false)
-                .put("max_tokens", 1024)
+                .put("max_tokens", if (combatReviewActive) 768 else 1024)
             val responseText: String
             try {
                 connection.outputStream.use { output ->
