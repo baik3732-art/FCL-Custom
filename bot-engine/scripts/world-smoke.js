@@ -675,16 +675,21 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
             'Observe the world, decide what matters, and independently choose sensible next actions for survival and long-term development.',
             'You may explore, gather resources, craft, equip, eat, build, avoid danger or fight when justified by the current situation.',
             'Do not follow a fixed sequence. Do not assume a resource or block exists unless the observation supports it.',
+            'Manage the remaining time deliberately: choose actions for useful progress per second, and avoid starting a long action when there is not enough time to finish it.',
+            'Gather only the amount of a resource that is useful for the next likely step. When the inventory already contains enough materials for a useful craft, stop gathering that resource and consider crafting or equipping instead.',
+            'Avoid repeatedly collecting the same resource without a clear reason. After each action, compare the updated inventory and world state with the previous observation; if progress is small or absent, change the approach.',
+            'Consider practical survival progression such as obtaining basic tools when the observed materials and nearby resources make that feasible, but choose the goal and order yourself rather than following a prescribed recipe sequence.',
             'Use one native tool call per response. After the tool result, reconsider the current world rather than blindly repeating the previous action.',
             'Avoid repeating a failed action with unchanged arguments. Do not use wait actions. Never claim success without a successful tool result.',
-            'You have only two real-world minutes. Prioritize useful progress while preserving health and hunger.'
+            'Preserve health and hunger while making meaningful progress.'
           ].join(' ')
         },
         {
           role: 'user',
-          content: 'Current world observation: ' + JSON.stringify(observation) +
+          content: 'Time budget: ' + Math.max(0, Math.ceil(remainingMs / 1000)) + ' seconds remaining.' +
+            ' Current world observation: ' + JSON.stringify(observation) +
             '. Recent actions: ' + JSON.stringify(recentActions) +
-            '. Decide what you want to do next. There is no predefined objective.'
+            '. Decide the most useful next action from the current evidence and remaining time. There is no fixed objective or required action sequence.'
         }
       ]
       const requestId = 500 + modelTurns
