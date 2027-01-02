@@ -194,9 +194,9 @@ test('nearest hostile recognizes raw Mineflayer mob entities but excludes passiv
   assert.equal(nearest.distance, 6)
 })
 
-test('critical-health reflex starts at the safer ten-point threshold during nearby combat', async () => {
+test('critical-health reflex starts only below three hearts during nearby combat', async () => {
   const bot = createBot()
-  bot.health = 9
+  bot.health = 5.9
   bot.entities[8] = {
     id: 8, type: 'mob', name: 'zombie',
     position: { x: 8, y: 64, z: 0, distanceTo (other) {
@@ -330,5 +330,21 @@ test('nearby hostile proximity starts one executor-owned attack before the model
   assert.equal(modelRequest.alreadyActive, true)
   assert.equal(modelRequest.executorOwned, true)
   assert.equal(starts, 1, 'model acknowledgement must not create a duplicate attack loop')
+  controller.stop()
+})
+
+
+test('exactly three hearts does not trigger emergency retreat', async () => {
+  const bot = createBot()
+  bot.health = 6
+  bot.entities[9] = {
+    id: 9, type: 'mob', name: 'zombie',
+    position: { x: 4, y: 64, z: 0, distanceTo (other) {
+      return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z)
+    } }
+  }
+  const controller = new CombatController(bot, { runAttack: () => new Promise(() => {}) })
+  controller.tick()
+  assert.notEqual(controller.state, STATE.LOW_HP_ESCAPE)
   controller.stop()
 })
