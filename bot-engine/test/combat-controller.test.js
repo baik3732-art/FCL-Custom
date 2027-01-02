@@ -342,3 +342,29 @@ test('authorized player combat selects an inventory style and adapts after repea
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(controller.snapshot().strategy.style, null)
 })
+
+test('retreat selects the safest open sector instead of a cancelling average flee vector', async () => {
+  const bot = createBot()
+  class Vec3 {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+  }
+  bot.entity.position = new Vec3(0, 64, 0)
+  bot.blockAt = position => position.y === 63
+    ? { name: 'stone', boundingBox: 'block' }
+    : { name: 'air', boundingBox: 'empty' }
+  for (const [id, x, z] of [[1, 2, 0], [2, -2, 0], [3, 0, 2]]) {
+    bot.entities[id] = {
+      id, name: 'zombie', type: 'mob',
+      position: new Vec3(x, 64, z), isValid: true
+    }
+  }
+  const controller = new CombatController(bot, { runAttack: () => new Promise(() => {}) })
+  const result = controller.startRetreat(12)
+  assert.equal(result.started, true)
+  assert.ok(result.safeStand)
+  assert.ok(result.destination.z < -10,
+    'the empty -Z sector should be selected opposite three threats from +X, -X and +Z')
+  assert.equal(result.hostileCount, 3)
+  assert.ok(result.nearestClearance > 12)
+})
