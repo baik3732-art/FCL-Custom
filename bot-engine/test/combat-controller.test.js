@@ -105,6 +105,7 @@ test('low-health escape uses hysteresis and never exits merely because a timer e
     'a distant timeout must not release escape while a hostile is still close')
 
   hostile.position.x = 30
+  now += 101
   controller.tick()
   assert.equal(controller.state, STATE.IDLE,
     'escape exits only after healing, a no-hit window and safe distance')
