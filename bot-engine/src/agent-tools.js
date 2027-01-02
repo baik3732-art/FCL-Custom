@@ -752,8 +752,7 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   let nextSideSwitch = Date.now() + 700
   let lastTargetHitAt = 0
   let sprintResetUntil = 0
-  const onTargetHurt = (entity, source) => {
-    if (entity !== target || source !== bot.entity) return
+  const triggerSprintReset = () => {
     let locked = false
     try { locked = typeof isMovementLocked === 'function' && isMovementLocked() === true } catch (_) { locked = true }
     if (locked) return
@@ -765,7 +764,21 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
     try { bot.setControlState('sprint', false) } catch (_) {}
     try { bot.emit('synSprintReset', { target: String(target.name || target.type || 'unknown'), at }) } catch (_) {}
   }
+  const onTargetHurt = (entity, source) => {
+    if (entity === target && source === bot.entity) triggerSprintReset()
+  }
+  // Newer Minecraft protocols expose the authoritative damage_event packet;
+  // entityHurt is not consistently emitted by Mineflayer on every version.
+  const client = bot._client
+  const onDamagePacket = packet => {
+    if (!packet || Number(packet.entityId) !== Number(target.id)) return
+    const cause = Number(packet.sourceCauseId)
+    const direct = Number(packet.sourceDirectId)
+    const selfId = Number(bot.entity.id)
+    if (cause === selfId || direct === selfId) triggerSprintReset()
+  }
   if (typeof bot.on === 'function') bot.on('entityHurt', onTargetHurt)
+  if (client && typeof client.on === 'function') client.on('damage_event', onDamagePacket)
   let lastPosition = bot.entity.position.clone ? bot.entity.position.clone() : null
   let stuckSince = 0
   const movementLocked = () => {
@@ -904,6 +917,7 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
     if (!(signal && signal.aborted) && !shouldStop()) throw error
   } finally {
     if (typeof bot.removeListener === 'function') bot.removeListener('entityHurt', onTargetHurt)
+    if (client && typeof client.removeListener === 'function') client.removeListener('damage_event', onDamagePacket)
     // An aborted attack may have been superseded by CombatController's
     // emergency retreat or another owner. Never clear its new path/keys.
     if (!(signal && signal.aborted) && !movementLocked()) releaseCombatControls(bot)
