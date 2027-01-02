@@ -635,14 +635,31 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
       : 0
     maxDisplacement = Math.max(maxDisplacement, displacement)
     const elapsedMs = Date.now() - startedAt
+    const inventory = survivalInventorySummary(status)
+    const names = new Set(inventory.map(item => item.name))
+    const successfulSoFar = actions.filter(action => action.status === 'ok')
+    const failedSoFar = actions.filter(action => action.status !== 'ok' && action.status !== 'no_tool_call')
+    const segmentScoring = {
+      survival: Number(status.health) <= 0 ? 0 : Number(status.health) >= 16 ? 25 : Number(status.health) >= 10 ? 18 : 10,
+      initiative: Math.min(20, successfulSoFar.length * 3),
+      resourceDevelopment: Math.min(20, inventory.filter(item => item.count > 0).length * 4 + ([...names].some(name => /_log$|planks/.test(name)) ? 2 : 0)),
+      craftingAndEquipment: Math.min(15, ([...names].some(name => /planks|stick|crafting_table/.test(name)) ? 5 : 0) + ([...names].some(name => /wooden_|stone_|iron_|diamond_/.test(name)) || (status.equipment || []).some(name => /sword|pickaxe|axe|armor|shield/.test(name)) ? 10 : 0)),
+      exploration: Math.min(10, Math.round(maxDisplacement / 2)),
+      decisionQuality: actions.length ? Math.round(10 * successfulSoFar.length / Math.max(1, successfulSoFar.length + failedSoFar.length)) : 0
+    }
+    const segmentScore = Object.values(segmentScoring).reduce((sum, value) => sum + value, 0)
     const snapshot = {
       elapsedSeconds: Math.min(180, Math.round(elapsedMs / 1000)),
       health: Number(status.health),
       food: Number(status.food),
       position: position || null,
-      inventory: survivalInventorySummary(status),
+      inventory,
       equipment: status.equipment || [],
-      stage: survivalProgressStage(status)
+      stage: survivalProgressStage(status),
+      segmentScore,
+      segmentGrade: segmentScore >= 85 ? 'A' : segmentScore >= 70 ? 'B' : segmentScore >= 55 ? 'C' : segmentScore >= 40 ? 'D' : 'F',
+      segmentScoring,
+      verifiedRewardScore: rewardTracker.snapshot().score
     }
     samples.push(snapshot)
     for (const boundary of [30, 60, 90, 120, 150, 180]) {
@@ -794,7 +811,7 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
   const alive = Number(after.health) > 0
   const result = {
     controller: 'live-model-autonomous-survival',
-    mode: 'no-assigned-task',
+    mode: 'prepare-for-30-zombie-siege',
     world: 'naturally-generated survival; normal difficulty; no seeded resources or enemies',
     timeLimitSeconds: 180,
     elapsedMs,
@@ -932,7 +949,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
         'Use only the supplied native Minecraft tools. Never issue server commands, never target players, and never claim an action succeeded without its tool result.',
         'Make exactly one tool call per model response. After every result, inspect the new health, food, position, nearby entities and combat controller state before choosing again.',
         'Do not follow a fixed sequence. Adapt to incoming damage, enemy count, distance, controller strategy, the permission gate response and the result of the previous action.',
-        'Do not use long waits as a substitute for action. Stop when all zombies are defeated, or state that the situation is no longer recoverable. The test allows at most eight model decisions; each request carries only a compact current observation to bound token usage.'
+        'Do not use long waits as a substitute for action. Stop when all zombies are defeated, or state that the situation is no longer recoverable. The preparation phase allows at most 24 model decisions; each request carries only a compact current observation to bound token usage.'
       ].join(' ')
     },
     {
