@@ -469,7 +469,7 @@ class SynMinecraftBotService : Service() {
             val nativeToolProtocol = """
                 工具按需加载：初始只提供 load_tool_group 和 minecraft_knowledge_search。
                 工具组：world（观察/导航）、gathering（采集/拾取/钓鱼）、crafting（合成/熔炼/装备/使用/放置）、combat（怪物战斗/战术/撤退/换武器）、survival（进食）、storage（容器存取）。
-                根据当前观察和自主目标选择一个或多个工具组；加载工具组不是游戏动作，加载后该组工具在本轮持续可用。不要机械地加载全部工具，也不要把类别当成固定任务顺序。
+                根据当前观察和自主目标选择一到三个工具组；加载工具组不是游戏动作。每次加载会替换活动工具组，想继续使用的组必须一并列出。不要机械地加载全部工具，也不要把类别当成固定任务顺序。
                 每条模型回复最多调用一个 Minecraft 游戏动作。动作执行后读取真实结果和刷新后的世界观察，再决定下一步。低血量撤退期间遵守工具返回的权限状态。
                 知识搜索仅用于实时观察无法回答的机制或模组问题，每轮最多两次。不要编造游戏状态或操作结果。禁止任意代码、Shell、服务器命令、OP、原始数据包、凭据和任意文件操作。
                 玩家明确发起游戏内 PvP 挑战时由 SYN 本地处理，仅限该挑战者和本次会话；模型没有主动攻击玩家的工具。
@@ -894,7 +894,6 @@ class SynMinecraftBotService : Service() {
                                         JSONObject().put("status", "failed").put("error", "没有有效的工具组。")
                                             .put("errors", errors)
                                     } else {
-                                        val baseTools = JSONArray()
                                         val nextTools = JSONArray()
                                         val added = JSONArray()
                                         val existingNames = mutableSetOf<String>()
@@ -903,7 +902,6 @@ class SynMinecraftBotService : Service() {
                                             val functionDefinition = definition.optJSONObject("function")
                                             val name = functionDefinition?.optString("name", "").orEmpty()
                                             if (name == "load_tool_group" || name == "minecraft_knowledge_search") {
-                                                baseTools.put(definition)
                                                 nextTools.put(definition)
                                                 existingNames.add(name)
                                             }
