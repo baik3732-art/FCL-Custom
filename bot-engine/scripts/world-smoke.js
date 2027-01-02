@@ -1243,7 +1243,7 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
     finalEquipment: after.equipment || [],
     reflexEvents: events.filter(event => event.at >= startedAt && String(event.type || '').startsWith('reflex_')).slice(-40),
     instrumentationLimitations: [
-      'The model chooses each high-level tool call from a fresh world observation; Mineflayer performs the low-level pursuit and hit timing after attack_mob is selected. The siege begins with the preparation phase's actual inventory and equipment; no combat supplies are injected.',
+      'The model chooses each high-level tool call from a fresh world observation; Mineflayer performs the low-level pursuit and hit timing after attack_mob is selected. The siege begins with the actual inventory and equipment left by preparation; no combat supplies are injected.',
       'Jump and strafe are reported only when those control states are observed; move_to does not itself guarantee a dodge or critical hit.'
     ]
   }
