@@ -837,15 +837,12 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
     throw new Error('PVP plugin did not retain the selected target after starting the attack.')
   }
 
-  // mineflayer-pvp 1.3.2 attack() only installs a GoalFollow and returns;
-  // its actual hits happen on physics ticks. Keep this native action active
-  // until the target disappears, PVP stops pursuing, cancellation occurs or
-  // the bounded combat window expires. Otherwise the next model action can
-  // overwrite the PVP path before a single hit is registered.
-  // The PVP plugin is the sole owner of GoalFollow and pathfinder movement
-  // during this phase. A separate strafing loop that repeatedly clears or
-  // replaces its goal can cancel pursuit before the target is defeated.
-  // Strategy settings are applied to PVP's own follow/attack ranges instead.
+  // mineflayer-pvp 1.3.2 attack() installs a GoalFollow and returns; its
+  // actual attacks happen on physics ticks. Keep this local action active
+  // until the target dies, tracking is lost, cancellation occurs or the
+  // bounded combat window expires. PVP owns attack timing; SYN's spacing
+  // controller exclusively owns movement near the target, then hands it back
+  // to Pathfinder when knockback moves the target out of melee range.
   // PVP owns attack timing and hit packets on physicsTick. SYN's spacing
   // loop owns movement only at close range; Pathfinder follows at long range.
   let outcome = null
