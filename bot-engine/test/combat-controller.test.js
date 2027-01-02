@@ -118,7 +118,7 @@ test('automatic and model-requested food actions share one in-flight consumption
     runAttack: () => new Promise(() => {}),
     consumeFood: item => {
       calls++
-      assert.equal(item, 'golden_carrot')
+      assert.equal(item, undefined, 'automatic escape selects its own best food item')
       return new Promise(resolve => { finish = resolve })
     }
   })
