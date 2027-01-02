@@ -47,7 +47,7 @@ test('attack requests start executor-owned combat in the background and return i
   assert.equal(typeof finish, 'function')
 
   controller.applyStrategy({ mode: 'circle', range: 3.2 })
-  assert.deepEqual(strategyProvider(), { mode: 'circle', range: 3.2 })
+  assert.deepEqual(strategyProvider(), { mode: 'circle', range: 3.2, style: null })
   finish({ outcome: 'target_killed' })
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(controller.state, STATE.IDLE)
@@ -286,4 +286,59 @@ test('nested tactical actions retain one movement lock until the outer action re
   })
   assert.equal(controller.isTacticalActionActive(), false)
   controller.stop()
+})
+
+test('authorized player combat selects an inventory style and adapts after repeated ranged pressure', async () => {
+  const bot = createBot()
+  let now = 1000
+  const target = {
+    id: 77,
+    username: 'Alex',
+    type: 'player',
+    position: { x: 0, y: 64, z: 5 },
+    velocity: { x: 0, y: 0, z: 0 },
+    equipment: [{ name: 'bow' }]
+  }
+  const combatState = {
+    health: 20,
+    food: 20,
+    heldItem: 'iron_sword',
+    equipment: [{ name: 'shield' }],
+    inventory: { items: [
+      { name: 'iron_sword' }, { name: 'iron_axe' },
+      { name: 'shield' }, { name: 'bow' }, { name: 'arrow' }
+    ] },
+    pvp: { enabled: true, allowedTargets: ['Alex'] },
+    selfPosition: { x: 0, y: 64, z: 0 },
+    targetEntity: target,
+    nearbyEntities: [{ name: 'Alex', type: 'player', distance: 5 }]
+  }
+  const events = []
+  const controller = new CombatController(bot, {
+    now: () => now,
+    getCombatState: () => combatState,
+    runAttack: (name, signal) => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('Action cancelled.')), { once: true })
+    }),
+    onEvent: event => events.push(event)
+  })
+
+  const started = await controller.engage('Alex', target)
+  assert.equal(started.strategy.style, 'SCHUETZE')
+  assert.equal(started.strategy.mode, 'kite')
+  assert.equal(controller.snapshot().targetType, 'player')
+
+  await new Promise(resolve => setImmediate(resolve))
+  for (let i = 1; i <= 32; i++) {
+    now = 1000 + i * 250
+    controller.tick()
+  }
+
+  assert.equal(controller.snapshot().fightStyle, 'KONTER')
+  assert.equal(controller.snapshot().strategy.mode, 'defensive')
+  assert.ok(events.some(event => event.type === 'combat_style_changed' &&
+    event.previousStyle === 'SCHUETZE' && event.style === 'KONTER'))
+  controller.stop()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(controller.snapshot().strategy.style, null)
 })
