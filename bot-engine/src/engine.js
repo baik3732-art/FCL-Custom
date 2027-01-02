@@ -22,7 +22,6 @@ const KNOCKBACK_SAMPLE_TICKS = 8
 const KNOCKBACK_SAMPLE_TIMEOUT_MS = 900
 const COMBAT_DECISION_TIMEOUT_MS = 20000
 const RECENT_KNOCKBACK_CONTEXT_MS = 120000
-const COMBAT_PLAN_MIN_MS = 2500
 
 function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let bot = null
@@ -70,7 +69,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let deferredCombatDecision = false
   let reflexController = null
   let combatController = null
-  let lastCombatReviewAt = 0
   let recentCombatRejections = []
   const permissionGate = new PermissionGate()
   // One tracker per live bot engine session. It survives mission changes and
@@ -201,7 +199,13 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (combatController) combatController.stop()
     combatController = new CombatController(currentBot, {
       runAttack: (target, signal, strategyProvider) =>
-        agentTools.attackMob(currentBot, { target }, signal, strategyProvider),
+        agentTools.attackMob(
+          currentBot,
+          { target },
+          signal,
+          strategyProvider,
+          () => Boolean(reflexController && reflexController.isMovementLocked && reflexController.isMovementLocked())
+        ),
       consumeFood: item => {
         // Food consumption does not own navigation. Low-health escape has
         // already cancelled attack/work and installed its retreat path; do
@@ -209,12 +213,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         // consume_item is itself counted as an active native step.
         return agentTools.executeAgentStep(currentBot, { tool: 'eat', ...(item ? { item } : {}) })
       },
-      onEvent: event => {
-        if (event.type === 'combat_attack_started') lastCombatReviewAt = Date.now()
-        emit(event.type, event)
-      }
+      onEvent: event => emit(event.type, event)
     })
-    lastCombatReviewAt = Date.now()
     return combatController
   }
 
@@ -629,7 +629,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       policy.configureScaffolding(movements, bot.registry)
       bot.pathfinder.setMovements(movements)
       // Mindcraft-inspired always-on reflexes run on physics ticks and never wait for the LLM.
-      reflexController = installMindcraftReflexes(bot, { onEvent: event => emit(event.type, event) })
+      reflexController = installMindcraftReflexes(bot, {
+        onEvent: event => emit(event.type, event),
+        shouldDeferShield: () => Boolean(combatController && combatController.ownsControls())
+      })
       createCombatController(bot)
       bot.pvp.movements = movements
       bot.collectBlock.movements = movements
@@ -651,7 +654,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       autonomousStepBusy = false
       autonomousStepIndex = 0
       lastAiDecisionAt = Date.now()
-      lastCombatReviewAt = Date.now()
       setState('connected', { username: bot.username, version: bot.version, autonomous: true, force: true })
       emit('ai_decision_request', { reason: 'spawn', observation: status() })
       loopTimer = setInterval(() => { void supervise() }, LOOP_MS)
@@ -1483,18 +1485,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (nativeToolRunActive) return
       const combatState = combatController ? combatController.state : COMBAT_STATE.IDLE
       if (combatState !== COMBAT_STATE.IDLE) {
-        const now = Date.now()
-        if (now - lastCombatReviewAt >= COMBAT_PLAN_MIN_MS) {
-          lastCombatReviewAt = now
-          deferredCombatDecision = false
-          urgentReplanReasons.clear()
-          emit('ai_decision_request', {
-            reason: combatState === COMBAT_STATE.LOW_HP_ESCAPE
-              ? 'low_hp_strategy_review'
-              : 'combat_strategy_review',
-            observation: status()
-          })
-        }
+        // Combat and emergency retreat are local real-time control loops.
+        // Do not query the LLM every few seconds while a fight is active.
+        // Damage/knockback feedback is accumulated and sent once the local
+        // combat controller releases ownership, through the deferred branch below.
         return
       }
       if (deferredCombatDecision && bot.pvp && bot.pvp.target) return
@@ -1927,9 +1921,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (responseId !== latestPlannerRequestId) return { finished: false, stale: true }
     if (nativeToolRunRequestId === responseId) {
       nativeToolRunActive = false
-      if (combatController && combatController.state !== COMBAT_STATE.IDLE) {
-        lastCombatReviewAt = Date.now()
-      }
       if (nativeToolRunHadAction) {
         autonomousGoal = ''
         if (mission.type === 'idle' && !autonomousStepBusy) {
@@ -2012,7 +2003,14 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           },
           recentRejections: recentCombatRejections.slice(-12),
           targetActive: Boolean(target),
+          targetEntityId: target && Number.isSafeInteger(Number(target.id)) ? Number(target.id) : null,
           targetName: target ? String(target.name || target.username || target.type || 'unknown') : null,
+          targetPosition: target && target.position
+            ? { x: Number(target.position.x.toFixed(2)), y: Number(target.position.y.toFixed(2)), z: Number(target.position.z.toFixed(2)) }
+            : null,
+          targetVelocity: target && target.velocity
+            ? { x: Number(target.velocity.x.toFixed(3)), y: Number(target.velocity.y.toFixed(3)), z: Number(target.velocity.z.toFixed(3)) }
+            : null,
           targetDistance: target && target.position && pos
             ? Number(target.position.distanceTo(pos).toFixed(2))
             : null,
