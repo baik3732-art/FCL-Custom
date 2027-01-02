@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - "work/syn-continuous-mining-20270102"
+      - "work/syn-pvp-tactics-import-20270102"
     paths:
       - "bot-engine/**"
       - ".github/workflows/syn-autonomous-survival.yml"
