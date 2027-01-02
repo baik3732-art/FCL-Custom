@@ -558,7 +558,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         // The following supervisor tick must not replace this hit-specific
         // decision with a duplicate generic nearby-hostile request.
         urgentReplanReasons.add('nearby_hostile_mob')
-        if (Number.isFinite(bot.health) && bot.health <= 8) urgentReplanReasons.add('critical_health')
+        if (Number.isFinite(bot.health) && bot.health < 6) urgentReplanReasons.add('critical_health')
         emit('damage_packet_received', packetSummary)
         emit('threat_detected', {
           target: damage.sourceName,
@@ -1610,7 +1610,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       // Retaliation to a verified mob damage source takes priority over normal work.
       if (combatController) combatController.tick()
       if (await observeConfirmedDamageSource()) return
-      const criticalHealth = Number.isFinite(bot.health) && bot.health <= 8
+      const criticalHealth = Number.isFinite(bot.health) && bot.health < 6
       const criticalFood = Number.isFinite(bot.food) && bot.food <= 12
       if (!criticalHealth) urgentReplanReasons.delete('critical_health')
       if (!criticalFood) urgentReplanReasons.delete('food_critical')
