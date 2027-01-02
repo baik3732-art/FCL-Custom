@@ -1,0 +1,98 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { EventEmitter } = require('node:events')
+const { attackMob } = require('../src/agent-tools')
+
+class Position {
+  constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+  offset (x, y, z) { return new Position(this.x + x, this.y + y, this.z + z) }
+  clone () { return new Position(this.x, this.y, this.z) }
+  distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+}
+
+function createCombatBot (damageSourceId) {
+  const bot = new EventEmitter()
+  const protocol = new EventEmitter()
+  const target = {
+    id: 7,
+    name: 'zombie',
+    type: 'hostile',
+    kind: 'Hostile mobs',
+    height: 1.9,
+    isValid: true,
+    position: new Position(0.5, 64, -2.7)
+  }
+
+  bot._client = protocol
+  bot.entity = { id: 1, position: new Position(0.5, 64, 0.5), yaw: 0, onGround: true }
+  bot.entities = { [target.id]: target }
+  bot.health = 20
+  bot.food = 20
+  bot.inventory = { items: () => [{ name: 'iron_sword' }] }
+  bot.heldItem = { name: 'iron_sword' }
+  bot.controls = {}
+  bot.controlHistory = []
+  bot.setControlState = (key, value) => {
+    bot.controls[key] = value
+    bot.controlHistory.push({ key, value, at: Date.now() })
+  }
+  bot.lookAt = async () => { bot.entity.yaw = 0 }
+  bot.blockAt = position => position.y < 64
+    ? { name: 'stone', boundingBox: 'block' }
+    : { name: 'air', boundingBox: 'empty' }
+  bot.pathfinder = { setGoal: goal => { bot.lastGoal = goal } }
+  bot.pvp = {
+    target: null,
+    async attack (entity) {
+      this.target = entity
+      setTimeout(() => {
+        protocol.emit('damage_event', {
+          entityId: entity.id,
+          sourceCauseId: damageSourceId,
+          sourceDirectId: damageSourceId
+        })
+      }, 120)
+      setTimeout(() => {
+        delete bot.entities[entity.id]
+        this.target = null
+        bot.emit('entityDead', entity)
+        bot.emit('entityGone', entity)
+        bot.emit('stoppedAttacking')
+      }, 620)
+    },
+    forceStop () { this.target = null }
+  }
+  return { bot, target, protocol }
+}
+
+test('W-Tap runs only after a server-confirmed hit caused by the bot while sprinting', async () => {
+  const { bot, target } = createCombatBot(2) // protocol entity ids are encoded as id + 1
+  const tactics = []
+  bot.on('synCombatTactic', event => tactics.push(event))
+  const result = await attackMob(bot, { target: 'zombie' }, new AbortController().signal,
+    () => ({ mode: 'auto', range: 2.8 }))
+
+  assert.equal(result.outcome, 'target_killed')
+  assert.ok(tactics.some(event => event.tactic === 'confirmed_hit' && event.source === 'server_damage_event'))
+  assert.ok(tactics.some(event => event.tactic === 'w_tap'))
+  const sprint = bot.controlHistory.filter(entry => entry.key === 'sprint').map(entry => entry.value)
+  const release = sprint.findIndex((value, index) => value === false && sprint.slice(0, index).includes(true))
+  assert.ok(release >= 0, 'confirmed hit should briefly release sprint')
+  assert.ok(sprint.slice(release + 1).includes(true), 'W-Tap should re-accelerate after release')
+  assert.equal(bot._client.listenerCount('damage_event'), 0, 'target packet listener must be detached')
+})
+
+test('damage from another entity cannot trigger the bot W-Tap sequence', async () => {
+  const { bot } = createCombatBot(3) // decoded attacker id is 2, not local id 1
+  const tactics = []
+  bot.on('synCombatTactic', event => tactics.push(event))
+  const result = await attackMob(bot, { target: 'zombie' }, new AbortController().signal,
+    () => ({ mode: 'auto', range: 2.8 }))
+
+  assert.equal(result.outcome, 'target_killed')
+  assert.ok(!tactics.some(event => event.tactic === 'w_tap'))
+  assert.ok(!tactics.some(event => event.tactic === 'confirmed_hit'))
+  assert.equal(bot._client.listenerCount('damage_event'), 0, 'target packet listener must be detached')
+})
