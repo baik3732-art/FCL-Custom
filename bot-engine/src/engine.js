@@ -929,7 +929,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         emit('ai_request', { player: username, prompt: prompt.slice(0, 500) })
         return
       }
-      if (username === chatSessionPlayer && Date.now() <= chatSessionExpiresAt) {
+      if (policy.isActiveChatFollowUp(chatSessionPlayer, chatSessionExpiresAt, username)) {
         chatSessionExpiresAt = Date.now() + 60_000
         recordChatFilter('routed', 'active_chat_followup', username, text, text)
         emit('ai_request', { player: username, prompt: text.slice(0, 500) })
