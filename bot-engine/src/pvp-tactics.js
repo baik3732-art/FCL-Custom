@@ -79,6 +79,21 @@ function orbitControls ({ direction, yaw = 0, threshold = 0.34 } = {}) {
   }
 }
 
+function stateItemNames (state = {}) {
+  const names = new Set()
+  const addName = value => {
+    const name = String(value || '').toLowerCase().replace(/^minecraft:/, '')
+    if (name) names.add(name)
+  }
+  addName(state.heldItem)
+  for (const item of Array.isArray(state.equipment) ? state.equipment : []) {
+    addName(typeof item === 'string' ? item : item && item.name)
+  }
+  const items = state.inventory && Array.isArray(state.inventory.items) ? state.inventory.items : []
+  for (const item of items) if (item && item.name) addName(item.name)
+  return names
+}
+
 const FIGHT_STYLE_GUIDANCE = Object.freeze({
   ANSTURM: '近战压迫：利用安全接近、服务器确认命中后的 W-Tap 和目标相对绕侧；不要直线追入熔岩、悬崖或多人包围。',
   SCHUETZE: '远程压制：只有背包真实拥有弓、弩、三叉戟或长矛时才保持射程并使用对应武器；侧移躲避弹道，利用掩体，不要假装拥有弹药。',
@@ -88,17 +103,7 @@ const FIGHT_STYLE_GUIDANCE = Object.freeze({
 })
 
 function selectFightStyle (state = {}) {
-  const inventory = new Set()
-  const addName = value => {
-    const name = String(value || '').toLowerCase().replace(/^minecraft:/, '')
-    if (name) inventory.add(name)
-  }
-  addName(state.heldItem)
-  for (const item of Array.isArray(state.equipment) ? state.equipment : []) {
-    addName(typeof item === 'string' ? item : item && item.name)
-  }
-  const items = state.inventory && Array.isArray(state.inventory.items) ? state.inventory.items : []
-  for (const item of items) if (item && item.name) addName(item.name)
+  const inventory = stateItemNames(state)
 
   const players = Array.isArray(state.nearbyEntities)
     ? state.nearbyEntities.filter(entity => entity && String(entity.type || '').toLowerCase() === 'player')
@@ -160,7 +165,7 @@ function inferOpponentCounter (state = {}, baselineStyle = 'ANSTURM') {
   const target = state.targetEntity || null
   if (!target) return { style: baselineStyle, signals: [] }
 
-  const ownItems = itemNames(state)
+  const ownItems = stateItemNames(state)
   const enemyItems = entityItemNames(target)
   const self = state.selfPosition || null
   const enemyPosition = target.position || null
@@ -308,4 +313,4 @@ function createFightStyleDirector ({
   }
 }
 
-module.exports = { FIGHT_STYLE_GUIDANCE, FIGHT_STYLE_MODE, createFightStyleDirector, inferOpponentCounter, orbitControls, relativeOrbitStep, selectFightStyle, wrapAngle }
+module.exports = { FIGHT_STYLE_GUIDANCE, FIGHT_STYLE_MODE, createFightStyleDirector, inferOpponentCounter, stateItemNames, orbitControls, relativeOrbitStep, selectFightStyle, wrapAngle }
