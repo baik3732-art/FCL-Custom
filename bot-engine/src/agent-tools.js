@@ -610,16 +610,50 @@ function meleeWeaponScore (name) {
   return tier * 10 + (match[2] === 'sword' ? 2 : 1)
 }
 
-async function equipBestMeleeWeapon (bot) {
+function chooseCombatWeapon (bot, target, mode = 'auto') {
   if (!bot || !bot.inventory) return null
-  const items = bot.inventory.items()
-  const best = items
-    .filter(item => meleeWeaponScore(item.name) > 0)
-    .sort((a, b) => meleeWeaponScore(b.name) - meleeWeaponScore(a.name))[0]
-  if (!best) return null
-  if (bot.heldItem && meleeWeaponScore(bot.heldItem.name) >= meleeWeaponScore(best.name)) {
-    return bot.heldItem.name
+  const items = bot.inventory.items().filter(item => meleeWeaponScore(item.name) > 0)
+  if (!items.length) return null
+  const position = bot.entity && bot.entity.position
+  const nearby = Object.values(bot.entities || {}).filter(entity =>
+    entity && entity !== bot.entity && entity.position && entity.isValid !== false &&
+    (entity.type === 'hostile' || entity.kind === 'Hostile mobs' ||
+      /zombie|skeleton|spider|creeper|witch|pillager|vindicator|ravager|piglin|warden|slime|phantom|enderman/i.test(String(entity.name || ''))) &&
+    entity.position.distanceTo(position) <= 3.8
+  )
+  const clustered = nearby.length >= 2
+  const distance = target && target.position && position
+    ? target.position.distanceTo(position)
+    : Infinity
+  const targetName = String(target && (target.name || target.username) || '').toLowerCase()
+  const shieldOpponent = Boolean(target && (target.username || target.type === 'player') &&
+    (target.usingHeldItem || target.isBlocking || target.blocking))
+  const preferSword = clustered
+  const preferAxe = shieldOpponent || (!clustered && (mode === 'kite' || mode === 'backstep' || distance > 2.7))
+  const score = item => {
+    const name = String(item.name || '').toLowerCase()
+    const axe = name.endsWith('_axe')
+    const sword = name.endsWith('_sword')
+    const tier = WEAPON_TIER[name.split('_')[0]] || 0
+    const maxDurability = Number(item.maxDurability) || 0
+    const durability = Number(item.durabilityUsed) || 0
+    const remaining = maxDurability > 0 ? Math.max(0, (maxDurability - durability) / maxDurability) : 1
+    let value = tier * 10 + remaining * 1.5
+    if (preferSword && sword) value += 8
+    if (preferAxe && axe) value += 8
+    if (shieldOpponent && axe) value += 12
+    if (clustered && axe) value -= 5
+    if (targetName.includes('creeper') && axe) value -= 2
+    return value
   }
+  return items.sort((a, b) => score(b) - score(a))[0] || null
+}
+
+async function equipBestMeleeWeapon (bot, target = null, mode = 'auto') {
+  if (!bot || !bot.inventory) return null
+  const best = chooseCombatWeapon(bot, target, mode)
+  if (!best) return null
+  if (bot.heldItem && registryName(bot.heldItem.name) === registryName(best.name)) return bot.heldItem.name
   await bot.equip(best, 'hand')
   return best.name
 }
@@ -752,6 +786,8 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   let nextSideSwitch = Date.now() + 700
   let lastTargetHitAt = 0
   let sprintResetUntil = 0
+  let lastWeaponDecisionAt = 0
+  let weaponSwitchPending = false
   const triggerSprintReset = () => {
     let locked = false
     try { locked = typeof isMovementLocked === 'function' && isMovementLocked() === true } catch (_) { locked = true }
@@ -809,6 +845,26 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
       lastPvpTargetActive = pvpTargetActive
       const strategy = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
       const mode = String(strategy.mode || 'auto').toLowerCase()
+      // Re-evaluate weapon choice locally during combat. A short switch cooldown
+      // prevents inventory thrashing while still adapting to crowding and range.
+      if (!weaponSwitchPending && now - lastWeaponDecisionAt >= 650) {
+        lastWeaponDecisionAt = now
+        const desired = chooseCombatWeapon(bot, target, mode)
+        if (desired && (!bot.heldItem || registryName(bot.heldItem.name) !== registryName(desired.name))) {
+          weaponSwitchPending = true
+          Promise.resolve(bot.equip(desired, 'hand')).then(() => {
+            try { bot.emit('combat_weapon_selected', {
+              weapon: desired.name,
+              reason: mode === 'kite' || mode === 'backstep' ? 'spacing_tactic' : 'live_battle_assessment',
+              nearbyHostiles: Object.values(bot.entities || {}).filter(entity =>
+                entity && entity !== bot.entity && entity.position && entity.isValid !== false &&
+                (entity.type === 'hostile' || entity.kind === 'Hostile mobs') &&
+                entity.position.distanceTo(bot.entity.position) <= 3.8
+              ).length
+            }) } catch (_) {}
+          }).catch(() => {}).finally(() => { weaponSwitchPending = false })
+        }
+      }
       const requestedRange = Number(strategy.range)
       const baseRange = Number.isFinite(requestedRange) ? Math.max(2, Math.min(4.2, requestedRange)) : 2.8
       const pluginAttackRange = Number(bot.pvp && bot.pvp.attackRange)
@@ -940,7 +996,7 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
   // Wait for a temporary defensive reflex to release movement/item control.
   while (isMovementLocked()) await delay(50, signal)
   if (signal && signal.aborted) throw new Error('Action cancelled.')
-  await equipBestMeleeWeapon(bot)
+  await equipBestMeleeWeapon(bot, target.entity, 'auto')
   const startOperation = Promise.resolve(bot.pvp.attack(target.entity)).then(value => {
     // PVP.attack() may be waiting for a previous target to stop. If this
     // action was cancelled during that wait, do not let its late completion
