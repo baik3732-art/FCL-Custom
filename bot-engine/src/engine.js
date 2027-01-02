@@ -199,7 +199,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       runAttack: (target, signal, strategyProvider) =>
         agentTools.attackMob(currentBot, { target }, signal, strategyProvider),
       consumeFood: async item => {
-        const deadline = Date.now() + 4000
+        const deadline = Date.now() + 8000
         while (autonomousStepBusy && Date.now() < deadline) {
           await new Promise(resolve => setTimeout(resolve, 40))
         }
