@@ -39,7 +39,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     received: 0, routed: 0, handled: 0, ignored: 0,
     lastDecision: null, lastReason: null, lastPlayer: null, lastAt: null
   }
-  let pvpPolicy = { enabled: false, allowedTargets: [] }
   let home = null
   let pathfinderMovements = null
   let stuckMonitor = null
@@ -902,7 +901,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       // An explicit challenge is handled locally and does not consume an AI call.
       if (policy.isExplicitPvpChallenge(text)) {
         recordChatFilter('handled', 'pvp_invitation', username, text)
-        manualPvpTarget = username
         emit('pvp_challenge_accepted', { player: username, inGame: true, sessionOnly: true })
         void attackPlayer(username).then(() => {
           try { bot.chat('接受你的游戏内 PVP。') } catch (_) {}
@@ -1099,16 +1097,14 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return home
   }
 
-  function setPvpPolicy (enabled, allowedTargets = []) {
-    const targets = [...new Set((Array.isArray(allowedTargets) ? allowedTargets : [])
-      .map(value => String(value).trim())
-      .filter(value => /^[A-Za-z0-9_]{3,16}$/.test(value)))].slice(0, 8)
-    pvpPolicy = { enabled: enabled === true, allowedTargets: targets }
-    // Legacy UI policy payload is retained for IPC compatibility only.
-    // Player PvP is now session-scoped and starts only from a direct challenge
-    // or an explicit in-app attack action; a stale checkbox cannot block it.
-    emit('pvp_policy', { ...pvpPolicy })
-    return { ...pvpPolicy }
+  function setPvpPolicy () {
+    // Legacy IPC compatibility only. A global checkbox or allowlist never grants PvP.
+    const sessionPolicy = {
+      active: Boolean(manualPvpTarget),
+      target: manualPvpTarget || null
+    }
+    emit('pvp_policy_ignored', { ...sessionPolicy })
+    return sessionPolicy
   }
 
   async function attackPlayer (username) {
@@ -1116,8 +1112,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) {
       throw new Error('Invalid Minecraft player name.')
     }
-    // This function is only reached through an explicit in-app target action
-    // or the player's direct in-game PvP challenge. No global allow checkbox.
+    // This function is only reached after a direct in-game challenge from this player.
+    // No global allow checkbox or model-selected player target can start PvP.
     const current = requireBot()
     const entry = Object.entries(current.players).find(([playerName]) => playerName.toLowerCase() === name.toLowerCase())
     const player = entry && entry[1]
@@ -2303,7 +2299,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         groundBlock: pos ? ((current.blockAt(pos.offset(0, -1, 0)) || {}).name || null) : null
       } : null,
       position: pos ? { x: Number(pos.x.toFixed(1)), y: Number(pos.y.toFixed(1)), z: Number(pos.z.toFixed(1)) } : null,
-      pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
+      pvp: { active: Boolean(manualPvpTarget), target: manualPvpTarget || null },
       combat: current ? (() => {
         const target = current.pvp && current.pvp.target ? current.pvp.target : null
         const controls = {}
