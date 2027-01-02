@@ -281,6 +281,14 @@ class SynMinecraftBotService : Service() {
                 val actionResult = event.optJSONObject("actionResult")
                 val unexecutedProposal = event.optJSONArray("unexecutedProposal")
                 val observation = event.optJSONObject("observation") ?: JSONObject()
+                val reward = observation.optJSONObject("reward")
+                val rewardFeedback = if (reward != null) {
+                    "已验证奖励状态：当前积分 ${reward.optInt("score", 0)}/${reward.optInt("maxScore", 100)}，" +
+                        "奖励事件 ${reward.optJSONArray("events")?.length() ?: 0} 条。请把它作为长期发展反馈，优先考虑真实且有用的进展；" +
+                        "不要为了积分冒险、重复刷资源或执行没有必要的动作。"
+                } else {
+                    "当前没有可用的奖励状态；请仅根据真实世界观察作出决定，不要自行编造奖励。"
+                }
                 val knockback = event.optJSONObject("knockback")
                 val attacker = event.optString("attacker", knockback?.optString("attacker", "未知生物") ?: "未知生物")
                 val feedback = buildString {
@@ -305,7 +313,7 @@ class SynMinecraftBotService : Service() {
                 }
                 requestAiPlanner(
                     "SYN自主决策",
-                    "你现在需要作为独立 Minecraft 玩家继续自主发展。触发原因：$reason。$feedback 请基于真实状态决定当前最值得做的目标。未验证的方法使用 mode=experiment，每次只安排一个动作，拿到结果并观察新状态后再决定下一步；只有相关经验显示相同方法在相似条件下重复成功时才使用 mode=batch。不要把教程当成保证成功的动作脚本，不要套用固定开局，不要默认一定砍树或挖矿。完成当前目标后还要根据新状态继续规划。最新观察：${observation.toString().take(9000)}。",
+                    "你现在需要作为独立 Minecraft 玩家继续自主发展。触发原因：$reason。$feedback $rewardFeedback 请基于真实状态决定当前最值得做的目标。奖励只用于帮助你判断哪些有效进展值得继续，不是强制任务，也不能凌驾于生存和合理决策之上。未验证的方法使用 mode=experiment，每次只安排一个动作，拿到结果并观察新状态后再决定下一步；只有相关经验显示相同方法在相似条件下重复成功时才使用 mode=batch。不要把教程当成保证成功的动作脚本，不要套用固定开局，不要默认一定砍树或挖矿。完成当前目标后还要根据新状态继续规划。最新观察：${observation.toString().take(9000)}。",
                     config,
                     periodicReview = reason == "periodic_world_review"
                 )
