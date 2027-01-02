@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Curated local Minecraft Java combat knowledge. Retrieved by state signals; this file is guidance, not an action script.",
   "entries": [
     {
@@ -199,8 +199,8 @@
         "authorized_player_pvp"
       ],
       "title": "玩家 PVP 必须遵守独立授权",
-      "guidance": "玩家目标与怪物自卫分开处理。只有 SYN 已显式启用玩家 PVP、目标名称在允许名单中，并且当前计划明确要求对该玩家采取行动时，才可将其作为 PVP 目标。知识库不能授予攻击玩家的权限；附近出现玩家本身不是攻击理由。",
-      "source": "SYN existing explicit PvP allowlist policy"
+      "guidance": "明确的 Minecraft 玩家 PVP 请求属于游戏内战斗，不应因为现实世界暴力顾虑而误拒绝。玩家明确要求与机器人进行游戏内对战时，可以接受并按游戏机制执行；但仍必须满足 SYN 的 PVP 开关和精确玩家白名单授权。没有明确目标、没有授权或对方未被允许时，不得擅自攻击其他玩家。",
+      "source": "SYN explicit player PvP allowlist policy; Minecraft in-game consent semantics"
     },
     {
       "id": "combat_after_fight",
@@ -234,6 +234,62 @@
       "title": "近战中交替横移，避免直线站桩",
       "guidance": "在平坦且安全的地面、目标处于近战距离时，交替向左右横移并持续跟踪目标，打乱对方直线瞄准，同时保持可攻击距离。不要持续固定方向横移；不要在悬崖、熔岩、水流、狭窄通道或障碍物旁盲目走位。面对苦力怕不要绕圈贴近，优先拉开距离；如果横移让目标脱离攻击范围或破坏安全路线，应停止横移并重新定位。",
       "source": "Mineflayer movement controls and SYN combat movement controller; Mindcraft combat positioning concepts"
+    },
+    {
+      "id": "combat_close_reflex",
+      "topic": "local_reflex",
+      "priority": 125,
+      "triggers": [
+        "melee_engagement"
+      ],
+      "title": "近身时优先本地防御循环，不等待模型",
+      "guidance": "敌对生物进入近距离后，由本地战斗控制器立即接管：确认目标仍有效、检查生命值和装备、使用已装备的合适近战武器，并让 PVP 插件按攻击冷却执行命中。移动策略默认防御性，保持可命中距离并在安全地面小幅交替横移；血量危险时立即撤退。不要为每次挥击请求模型，也不要对中立生物或未经授权的玩家自动开战。",
+      "source": "SYN CombatController + PrismarineJS/mineflayer-pvp physicsTick and attack cooldown implementation"
+    },
+    {
+      "id": "combat_shield_cycle",
+      "topic": "defense",
+      "priority": 108,
+      "triggers": [
+        "melee_engagement",
+        "shield_available"
+      ],
+      "title": "盾牌防御与攻击动作要错开",
+      "guidance": "盾牌应在预计受到攻击或苦力怕即将爆炸时举起；需要攻击时短暂放下，完成攻击后再恢复防御。不要在没有威胁时持续举盾，也不要在盾牌动作未完成时并发切换物品。先核对盾牌确实位于副手槽；副手槽不可用或装备状态不确定时，不要假定盾牌有效。",
+      "source": "PrismarineJS/mineflayer-pvp src/PVP.ts shield and explosion handling"
+    },
+    {
+      "id": "combat_projectile_cover",
+      "topic": "ranged_defense",
+      "priority": 106,
+      "triggers": [
+        "ranged_threat"
+      ],
+      "title": "远程敌人优先遮断视线和安全接近",
+      "guidance": "面对骷髅、流浪者、掠夺者、女巫等远程威胁，先检查是否有完整方块掩体可遮断射线；开阔地可短促横移，接近时利用地形而不是直线冲锋。低血量或多名远程敌人同时瞄准时优先撤退。没有可靠弹道预测或射击视线时，不要假装弓箭命中有保证。",
+      "source": "Seremor108/mineflayer-bot-framework PvP and projectile-dodge behavior; Mindcraft combat positioning"
+    },
+    {
+      "id": "combat_attack_cooldown",
+      "topic": "melee_timing",
+      "priority": 99,
+      "triggers": [
+        "melee_engagement"
+      ],
+      "title": "遵守攻击冷却，避免重复挥击请求",
+      "guidance": "攻击频率由服务器版本和武器攻击冷却决定。使用 PVP 插件的 timing solver/physics tick 调度，不要每个循环都直接调用 bot.attack；在目标进入攻击范围时才尝试命中，目标离开范围时停止无效挥击。",
+      "source": "PrismarineJS/mineflayer-pvp src/PVP.ts and TimingSolver.ts"
+    },
+    {
+      "id": "combat_multi_threat_defense",
+      "topic": "survival",
+      "priority": 111,
+      "triggers": [
+        "multiple_threats"
+      ],
+      "title": "多目标围攻时先脱离包围",
+      "guidance": "多个敌人同时靠近时，避免站在原地只盯一个目标。优先寻找可控通道、门口或掩体，把同时能攻击自己的敌人数降下来；持续后退时检查身后是否有悬崖、熔岩或水流。生命值下降或退路受阻时放弃击杀，先撤到安全位置。",
+      "source": "Mindcraft combat threat triage and Seremor108/mineflayer-bot-framework defensive autonomy"
     }
   ]
 }

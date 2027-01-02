@@ -75,7 +75,7 @@ function emitFallbackEvent (bot, damage, attacker) {
   }
 }
 
-function installMindcraftReflexes (bot, { onEvent = () => {}, shouldDeferShield = () => false } = {}) {
+function installMindcraftReflexes (bot, { onEvent = () => {}, shouldDeferShield = () => undefined } = {}) {
   if (!bot || typeof bot.on !== 'function') throw new Error('A Mineflayer bot is required.')
   let tick = 0
   let wayOut = null
@@ -151,8 +151,16 @@ function installMindcraftReflexes (bot, { onEvent = () => {}, shouldDeferShield 
       await retargetActiveShield(attacker)
       return false
     }
-    let combatOwnsControls = Boolean(bot.pvp && bot.pvp.target)
-    try { combatOwnsControls = combatOwnsControls || shouldDeferShield() === true } catch (_) { combatOwnsControls = true }
+    let combatOwnsControls = false
+    let pauseCombatForShield = false
+    try {
+      const shieldMode = shouldDeferShield(attacker)
+      combatOwnsControls = shieldMode === true ||
+        (shieldMode == null && Boolean(bot.pvp && bot.pvp.target))
+      pauseCombatForShield = shieldMode === 'pause'
+    } catch (_) {
+      combatOwnsControls = Boolean(bot.pvp && bot.pvp.target)
+    }
     if (combatOwnsControls) {
       // The PVP plugin already times shield release/re-raise around its own
       // attacks. During combat or retreat, a second shield loop would race
@@ -167,7 +175,7 @@ function installMindcraftReflexes (bot, { onEvent = () => {}, shouldDeferShield 
       return false
     }
     if (Date.now() - lastShieldBlockAt < SHIELD_REFLEX_COOLDOWN_MS) {
-      attemptRetaliation(attacker)
+      if (!pauseCombatForShield) attemptRetaliation(attacker)
       return false
     }
     if (!bot.inventory || typeof bot.inventory.items !== 'function' ||
@@ -297,7 +305,13 @@ function installMindcraftReflexes (bot, { onEvent = () => {}, shouldDeferShield 
       activeShieldTarget = null
       activeEvasiveControl = null
       shieldBlockActive = false
-      attemptRetaliation(counterTarget)
+      if (pauseCombatForShield) {
+        emit('reflex_retaliation_deferred_to_combat_resume', {
+          attacker: String(counterTarget && (counterTarget.name || counterTarget.type) || 'hostile')
+        })
+      } else {
+        attemptRetaliation(counterTarget)
+      }
     }
     return blocked
   }

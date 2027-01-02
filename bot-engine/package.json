@@ -12,7 +12,10 @@
     "apply:upstream-patches": "node scripts/apply-upstream-patches.js",
     "test:world": "node scripts/world-smoke.js",
     "test:world:api": "node scripts/world-smoke.js --live-api",
-    "test:world:autonomy:api": "node scripts/world-smoke.js --live-api --autonomous-survival"
+    "test:world:autonomy:api": "node scripts/world-smoke.js --live-api --autonomous-survival",
+    "test:world:script-pvp-30": "node scripts/world-smoke.js --script-pvp-30",
+    "test:world:script-pvp-30-waves": "node scripts/world-smoke.js --script-pvp-30-waves",
+    "test:world:script-pvp-30-solo": "node scripts/world-smoke.js --script-pvp-30-solo"
   },
   "dependencies": {
     "mineflayer": "4.39.1",

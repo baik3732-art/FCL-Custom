@@ -115,6 +115,43 @@ test('damage reflex defers shield input while the local PVP executor owns combat
 })
 
 
+test('damage reflex pauses a different PVP target and shields a flank attacker without a competing retaliation', async () => {
+  const bot = makeBot()
+  const shield = { name: 'shield', type: 442, count: 1 }
+  const primary = { id: 64, name: 'zombie', type: 'hostile', position: new TestVec3(3, 64, 0.5) }
+  const flank = { id: 65, name: 'zombie', type: 'hostile', position: new TestVec3(-2, 64, 0.5) }
+  bot.pvp = {
+    target: primary,
+    forceStop () { this.target = null; bot.pvpPaused = true }
+  }
+  bot.inventory = { items: () => [shield], slots: Array(46).fill(null) }
+  bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
+  bot.equip = async (item, slot) => { bot.inventory.slots[45] = item; bot.equipped = { item, slot } }
+  bot.lookAt = async target => { bot.lookedAt = target }
+  bot.activateItem = offHand => { bot.activatedOffhand = offHand }
+  bot.deactivateItem = () => { bot.deactivated = true }
+  const events = []
+  const reflex = installMindcraftReflexes(bot, {
+    onEvent: event => events.push(event),
+    shouldDeferShield: attacker => {
+      if (bot.pvp.target === attacker) return true
+      if (bot.pvp.target) {
+        bot.pvp.forceStop()
+        return 'pause'
+      }
+      return false
+    }
+  })
+
+  const blocked = await reflex.onDamage({ sourceEntity: flank, sourceName: 'zombie', sourceResolved: true })
+  assert.equal(blocked, true)
+  assert.equal(bot.pvpPaused, true)
+  assert.equal(bot.activatedOffhand, true)
+  assert.equal(bot.attacked, undefined, 'do not start a second attack while the PVP executor is paused for shield defence')
+  assert.equal(events.some(event => event.type === 'reflex_retaliation_deferred_to_combat_resume'), true)
+  reflex.stop()
+})
+
 test('damage reflex defers shield movement while the combat controller owns retreat', async () => {
   const bot = makeBot()
   const shield = { name: 'shield', type: 442, count: 1 }

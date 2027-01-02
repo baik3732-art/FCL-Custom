@@ -4,8 +4,9 @@ const { STATE } = require('./combat-permission')
 
 const HP_ENTER = 10
 const HP_EXIT = 16
-const FIGHT_ENTER = 16
+const FIGHT_ENTER = 6
 const FIGHT_EXIT = 32
+const REFLEX_SCAN_INTERVAL_MS = 100
 const SAFE_DISTANCE = 24
 const NO_HIT_MS = 4000
 const COMBAT_MODES = new Set(['auto', 'aggressive', 'defensive', 'circle', 'kite', 'backstep', 'left', 'right'])
@@ -17,6 +18,22 @@ const HOSTILE_ENTITY_NAMES = new Set([
   'warden', 'witch', 'wither_skeleton', 'zoglin', 'zombie',
   'zombie_villager', 'zombified_piglin'
 ])
+
+function hasOffhandShield (bot) {
+  try {
+    const index = typeof bot.getEquipmentDestSlot === 'function'
+      ? bot.getEquipmentDestSlot('off-hand')
+      : -1
+    const slot = bot.inventory && Array.isArray(bot.inventory.slots) && index >= 0
+      ? bot.inventory.slots[index]
+      : null
+    if (slot && /shield/.test(String(slot.name || ''))) return true
+    const equipment = bot.entity && Array.isArray(bot.entity.equipment) ? bot.entity.equipment : []
+    return equipment.some(item => item && /shield/.test(String(item.name || '')))
+  } catch (_) {
+    return false
+  }
+}
 
 function distanceTo (a, b) {
   if (!a || !b) return Infinity
@@ -44,7 +61,7 @@ class CombatController {
     this.onEvent = onEvent
     this.now = now
     this.state = STATE.IDLE
-    this.strategy = { mode: 'auto', range: 2.8 }
+    this.strategy = { mode: 'defensive', range: 2.6 }
     this.targetName = ''
     this.lastHitAt = 0
     this.escapeStartedAt = 0
@@ -57,6 +74,10 @@ class CombatController {
     this._ownsNavigation = false
     this.navigationDestination = null
     this._ended = false
+    this._nextAutoEngageAt = 0
+    this._lastReflexScanAt = 0
+    this._tickListener = () => this.tick()
+    if (typeof bot.on === 'function') bot.on('physicsTick', this._tickListener)
   }
 
   emit (type, detail = {}) {
@@ -123,6 +144,7 @@ class CombatController {
     const target = this.targetName
     this.targetName = ''
     if (error) {
+      this._nextAutoEngageAt = this.now() + 1500
       this.emit('combat_attack_failed', {
         target,
         message: String(error && error.message || error).slice(0, 240)
@@ -195,6 +217,9 @@ class CombatController {
 
   tick () {
     if (this._ended || !this.bot.entity || !this.bot.entity.position) return
+    const now = this.now()
+    if (now - this._lastReflexScanAt < REFLEX_SCAN_INTERVAL_MS) return
+    this._lastReflexScanAt = now
     const health = Number(this.bot.health)
     const nearestThreat = this.nearestHostile()
     if (this.state !== STATE.LOW_HP_ESCAPE && Number.isFinite(health) &&
@@ -211,10 +236,21 @@ class CombatController {
         this.emit('combat_goto_completed')
       }
     }
-    if (this.state === STATE.IDLE && nearestThreat.entity &&
-        nearestThreat.distance <= FIGHT_ENTER && Number.isFinite(health) && health > HP_ENTER) {
+    const playerPvpActive = Boolean(this.bot.pvp && this.bot.pvp.target &&
+      (this.bot.pvp.target.username || String(this.bot.pvp.target.type || '').toLowerCase() === 'player'))
+    if (!playerPvpActive && this.state === STATE.IDLE && nearestThreat.entity &&
+        nearestThreat.distance <= FIGHT_ENTER && Number.isFinite(health) && health > HP_ENTER &&
+        this.now() >= this._nextAutoEngageAt) {
       const targetName = String(nearestThreat.entity.name || nearestThreat.entity.mobType || '')
         .replace(/^minecraft:/, '')
+      if (targetName === 'creeper' && !hasOffhandShield(this.bot)) {
+        this.emit('combat_auto_engage_deferred', {
+          target: targetName,
+          distance: nearestThreat.distance,
+          reason: 'creeper_requires_offhand_shield'
+        })
+        return
+      }
       if (targetName) {
         this.emit('combat_auto_engage_triggered', {
           target: targetName,
@@ -416,6 +452,10 @@ class CombatController {
 
   stop () {
     this._ended = true
+    if (this._tickListener && typeof this.bot.removeListener === 'function') {
+      this.bot.removeListener('physicsTick', this._tickListener)
+      this._tickListener = null
+    }
     this.stopAttack('controller_stopped')
     this._ownsNavigation = false
     this.navigationDestination = null

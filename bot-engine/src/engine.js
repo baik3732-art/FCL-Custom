@@ -15,7 +15,8 @@ const { RewardTracker } = require('./reward-system')
 const { PermissionGate, STATE: COMBAT_STATE } = require('./combat-permission')
 
 const LOOP_MS = 1000
-const ORE_SCAN_MS = 6500
+// The supervisor ticks every second; avoid a multi-second idle gap between completed veins.
+const ORE_SCAN_MS = 1000
 const EVENT_THROTTLE_MS = 30000
 const AI_DECISION_INTERVAL_MS = 10 * 1000
 const KNOCKBACK_SAMPLE_TICKS = 8
@@ -197,6 +198,38 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   function createCombatController (currentBot) {
     if (combatController) combatController.stop()
+    if (!currentBot.__synCombatTelemetryInstalled) {
+      currentBot.__synCombatTelemetryInstalled = true
+      currentBot.on('attackedTarget', () => {
+        const target = currentBot.pvp && currentBot.pvp.target
+        emit('combat_attack_swing', {
+          target: target ? String(target.name || target.type || 'unknown') : null,
+          targetEntityId: target && target.id != null ? target.id : null
+        })
+      })
+      currentBot.on('entityHurt', (entity, source) => {
+        if (source !== currentBot.entity || !entity) return
+        emit('combat_target_hurt', {
+          target: String(entity.name || entity.type || 'unknown'),
+          targetEntityId: entity.id == null ? null : entity.id
+        })
+      })
+      currentBot.on('death', () => {
+        emit('combat_bot_died', { health: Number(currentBot.health) })
+      })
+      currentBot.on('respawn', () => {
+        emit('combat_bot_respawned', {
+          health: Number(currentBot.health),
+          position: currentBot.entity && currentBot.entity.position
+            ? {
+                x: currentBot.entity.position.x,
+                y: currentBot.entity.position.y,
+                z: currentBot.entity.position.z
+              }
+            : null
+        })
+      })
+    }
     combatController = new CombatController(currentBot, {
       runAttack: (target, signal, strategyProvider) =>
         agentTools.attackMob(
@@ -213,7 +246,21 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         // consume_item is itself counted as an active native step.
         return agentTools.executeAgentStep(currentBot, { tool: 'eat', ...(item ? { item } : {}) })
       },
-      onEvent: event => emit(event.type, event)
+      onEvent: event => {
+        if (event && event.type === 'combat_auto_engage_triggered' && autonomousStepBusy) {
+          // A close-range hostile is a local emergency: stop the current gather/move
+          // action immediately so the combat executor can take the controls.
+          // Preserve the remaining plan. The interrupted step is cancelled,
+          // then queued work may resume after the local fight releases control.
+          interruptAutonomousAction()
+          emit('combat_preempted_autonomous_action', {
+            target: event.target || null,
+            distance: event.distance == null ? null : event.distance,
+            reason: 'close_hostile_reflex'
+          })
+        }
+        emit(event.type, event)
+      }
     })
     return combatController
   }
@@ -631,7 +678,34 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       // Mindcraft-inspired always-on reflexes run on physics ticks and never wait for the LLM.
       reflexController = installMindcraftReflexes(bot, {
         onEvent: event => emit(event.type, event),
-        shouldDeferShield: () => Boolean(combatController && combatController.ownsControls())
+        shouldDeferShield: attacker => {
+          const target = bot.pvp && bot.pvp.target
+          if (!target) return false
+          if (target === attacker) return true
+          if (target.username || String(target.type || '').toLowerCase() === 'player') return true
+          if (combatController && combatController.state === COMBAT_STATE.FIGHT &&
+              bot.pvp && typeof bot.pvp.forceStop === 'function') {
+            let shieldEquipped = false
+            try {
+              const offhand = bot.getEquipmentDestSlot('off-hand')
+              const slotItem = bot.inventory && bot.inventory.slots && offhand >= 0
+                ? bot.inventory.slots[offhand]
+                : null
+              shieldEquipped = Boolean(slotItem && /shield/.test(String(slotItem.name || ''))) ||
+                Boolean(bot.entity && Array.isArray(bot.entity.equipment) &&
+                  bot.entity.equipment.some(item => item && /shield/.test(String(item.name || ''))))
+            } catch (_) {}
+            if (!shieldEquipped) return true
+            try { bot.pvp.forceStop() } catch (_) {}
+            emit('combat_pvp_paused_for_flank_defense', {
+              activeTarget: String(target.name || target.type || 'mob'),
+              incomingAttacker: String(attacker && (attacker.name || attacker.type) || 'hostile'),
+              attackerId: attacker && attacker.id != null ? attacker.id : null
+            })
+            return 'pause'
+          }
+          return true
+        }
       })
       createCombatController(bot)
       bot.pvp.movements = movements
@@ -679,6 +753,26 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       }
       const prompt = policy.extractAddressedPrompt(bot.username, displayName, text)
       if (prompt) {
+        if (policy.isExplicitPvpChallenge(prompt)) {
+          // A direct challenge is explicit in-game consent. Authorize only the
+          // challenger for this live session; never broaden PvP to bystanders.
+          pvpPolicy = {
+            enabled: true,
+            allowedTargets: [...new Set([...pvpPolicy.allowedTargets, username])].slice(-8)
+          }
+          manualPvpTarget = username
+          emit('pvp_challenge_accepted', { player: username, inGame: true, sessionOnly: true })
+          void attackPlayer(username).then(() => {
+            try { bot.chat('接受你的游戏内 PVP。') } catch (_) {}
+          }).catch(error => {
+            emit('pvp_challenge_unavailable', {
+              player: username,
+              message: String(error && error.message || error).slice(0, 180)
+            })
+            try { bot.chat('我接受游戏内 PVP；请靠近到我能看见你。') } catch (_) {}
+          })
+          return
+        }
         const localWoodTask = policy.parseLocalWoodMission(prompt)
         if (localWoodTask) { void handleLocalWoodRequest(username, localWoodTask); return }
         emit('ai_request', { player: username, prompt: prompt.slice(0, 500) })
@@ -858,6 +952,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (player.entity === current.entity) throw new Error('The bot cannot target itself.')
     manualPvpTarget = entry[0]
     await cancelMining()
+    if (combatController && combatController.state === COMBAT_STATE.FIGHT) {
+      combatController.stopAttack('explicit_player_pvp')
+    }
     await current.pvp.attack(player.entity)
     setState('pvp_engaged', { target: name, force: true })
     return { target: name }
@@ -1265,7 +1362,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const before = policy.countWoodItems(bot.inventory.items())
     mining = true; setState('chopping_tree', { base: pendingWoodTree.base, remainingLogs: blocks.length, collected: woodCollectedThisMission, target })
     let failure = null
-    try { await agentTools.withTargetBlocksDigging(pathfinderMovements, blocks, () => bot.collectBlock.collect(blocks)) } catch (error) { failure = String(error && error.message || error).slice(0, 180) } finally { mining = false }
+    try { await agentTools.collectWithTargetPermissions(bot, blocks, pathfinderMovements, false) } catch (error) { failure = String(error && error.message || error).slice(0, 180) } finally { mining = false }
     const gained = Math.max(0, policy.countWoodItems(bot.inventory.items()) - before)
     woodCollectedThisMission += gained
     const remaining = pendingWoodTree.positions.filter(pos => { const block = bot.blockAt(pos); return block && treeSkills.isNaturalLogName(block.name) })
@@ -1319,15 +1416,54 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       prospectForNextOre()
       return
     }
+    const vein = bot.collectBlock && typeof bot.collectBlock.findFromVein === 'function'
+      ? bot.collectBlock.findFromVein(block, 16, 8, 1)
+      : [block]
+    const targets = Array.isArray(vein) && vein.length ? vein : [block]
     mining = true
-    setState('collecting_ore', { block: block.name, position: block.position })
+    setState('collecting_ore', { block: block.name, position: block.position, veinSize: targets.length })
+    const inventoryBefore = bot.inventory.items().reduce((total, item) => total + item.count, 0)
+    let collectionFailure = null
     try {
-      await bot.collectBlock.collect(block)
-      emit('ore_collected', { block: block.name, position: block.position })
+      // Only the selected vein is temporarily mineable. Route digging remains
+      // disabled while adjacent ore blocks are collected in one plugin task.
+      await agentTools.collectWithTargetPermissions(bot, targets, pathfinderMovements, false)
     } catch (error) {
-      emit('action_error', { action: 'mine', block: block.name, message: String(error && error.message || error).slice(0, 200) })
+      collectionFailure = String(error && error.message || error).slice(0, 200)
     } finally {
       mining = false
+    }
+
+    // A resolved collectblock promise is not proof that the server broke the
+    // target or that its drop reached the inventory. Verify both observations
+    // before recording progress, rewards or a successful mining event.
+    const inventoryDelta = Math.max(0,
+      bot.inventory.items().reduce((total, item) => total + item.count, 0) - inventoryBefore)
+    const removedBlocks = targets.filter(target => {
+      const remaining = bot.blockAt(target.position)
+      return !remaining || remaining.type !== target.type
+    }).length
+    const collectedBlocks = Math.min(removedBlocks, inventoryDelta)
+    if (collectedBlocks > 0) {
+      emit('ore_collected', {
+        block: block.name,
+        position: block.position,
+        veinSize: targets.length,
+        collectedBlocks,
+        inventoryDelta
+      })
+    }
+    if (collectionFailure || collectedBlocks < targets.length) {
+      emit('action_error', {
+        action: 'mine',
+        block: block.name,
+        message: collectionFailure || (
+          'Only ' + collectedBlocks + ' of ' + targets.length +
+          ' target ore block(s) were verified by world removal and inventory gain.'
+        ),
+        removedBlocks,
+        inventoryDelta
+      })
     }
   }
 
@@ -1378,7 +1514,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         if (above && ['sand', 'gravel'].includes(above.name)) continue
 
         try {
-          await bot.collectBlock.collect(block)
+          await agentTools.collectWithTargetPermissions(bot, block, pathfinderMovements, false)
           collected += 1
           emit('scaffolding_collected', {
             block: block.name,
@@ -1517,7 +1653,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         return
       }
 
-      const currentThreat = nearestHostile()
+      const currentThreat = manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)
+        ? null
+        : nearestHostile()
       if (!currentThreat) {
         urgentReplanReasons.delete('nearby_hostile_mob')
         urgentReplanReasons.delete('retreat_from_threat')
@@ -1999,10 +2137,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
             state: COMBAT_STATE.IDLE,
             active: false,
             target: null,
-            strategy: { mode: 'auto', range: 2.8 }
+            strategy: { mode: 'defensive', range: 2.6 }
           },
           recentRejections: recentCombatRejections.slice(-12),
           targetActive: Boolean(target),
+          shieldEquipped: Boolean(Array.isArray(current.entity && current.entity.equipment) &&
+            current.entity.equipment.some(item => item && /shield/.test(String(item.name || '')))),
+          shieldActive: Boolean(current.usingHeldItem &&
+            Array.isArray(current.entity && current.entity.equipment) &&
+            current.entity.equipment.some(item => item && /shield/.test(String(item.name || '')))),
           targetEntityId: target && Number.isSafeInteger(Number(target.id)) ? Number(target.id) : null,
           targetName: target ? String(target.name || target.username || target.type || 'unknown') : null,
           targetPosition: target && target.position

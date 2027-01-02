@@ -129,6 +129,17 @@ test('resource hunting maps items to a narrow mob whitelist and validates quotas
   assert.throws(() => policy.normalizeMission({ type: 'hunt', resource: 'ender_pearl', count: 65 }), /1 to 64/)
 })
 
+test('explicit addressed Minecraft PvP challenges are recognized without accepting refusals', () => {
+  assert.equal(policy.isExplicitPvpChallenge('fight me'), true)
+  assert.equal(policy.isExplicitPvpChallenge('Can we PvP?'), true)
+  assert.equal(policy.isExplicitPvpChallenge('PvP with me'), true)
+  assert.equal(policy.isExplicitPvpChallenge('我想跟你PVP'), true)
+  assert.equal(policy.isExplicitPvpChallenge('来和我决斗'), true)
+  assert.equal(policy.isExplicitPvpChallenge("don't fight me"), false)
+  assert.equal(policy.isExplicitPvpChallenge('不要和我PVP'), false)
+  assert.equal(policy.isExplicitPvpChallenge('I saw a PvP match yesterday'), false)
+})
+
 test('PvP requires enabled policy and an exact explicitly approved username', () => {
   assert.equal(policy.isExplicitPlayerTarget('Alex', { enabled: false, allowedTargets: ['Alex'] }), false)
   assert.equal(policy.isExplicitPlayerTarget('Alex', { enabled: true, allowedTargets: ['Alex'] }), true)
