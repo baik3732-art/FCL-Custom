@@ -198,6 +198,23 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
 
   function createCombatController (currentBot) {
     if (combatController) combatController.stop()
+    if (!currentBot.__synCombatTelemetryInstalled) {
+      currentBot.__synCombatTelemetryInstalled = true
+      currentBot.on('attackedTarget', () => {
+        const target = currentBot.pvp && currentBot.pvp.target
+        emit('combat_attack_swing', {
+          target: target ? String(target.name || target.type || 'unknown') : null,
+          targetEntityId: target && target.id != null ? target.id : null
+        })
+      })
+      currentBot.on('entityHurt', (entity, source) => {
+        if (source !== currentBot.entity || !entity) return
+        emit('combat_target_hurt', {
+          target: String(entity.name || entity.type || 'unknown'),
+          targetEntityId: entity.id == null ? null : entity.id
+        })
+      })
+    }
     combatController = new CombatController(currentBot, {
       runAttack: (target, signal, strategyProvider) =>
         agentTools.attackMob(
@@ -2082,6 +2099,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           },
           recentRejections: recentCombatRejections.slice(-12),
           targetActive: Boolean(target),
+          shieldEquipped: Boolean(Array.isArray(current.entity && current.entity.equipment) &&
+            current.entity.equipment.some(item => item && /shield/.test(String(item.name || '')))),
+          shieldActive: Boolean(current.usingHeldItem &&
+            Array.isArray(current.entity && current.entity.equipment) &&
+            current.entity.equipment.some(item => item && /shield/.test(String(item.name || '')))),
           targetEntityId: target && Number.isSafeInteger(Number(target.id)) ? Number(target.id) : null,
           targetName: target ? String(target.name || target.username || target.type || 'unknown') : null,
           targetPosition: target && target.position
