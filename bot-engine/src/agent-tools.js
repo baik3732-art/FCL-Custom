@@ -675,7 +675,7 @@ function releaseCombatControls (bot) {
 // The model chooses whether to attack. While that action is active, the PVP
 // plugin owns target tracking and attack cooldown; this layer adds safe
 // spacing and lateral movement instead of walking straight into the target.
-async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvider) {
+async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvider, isMovementLocked = () => false) {
   if (!target || !target.position ||
       ![target.position.x, target.position.y, target.position.z].every(Number.isFinite) ||
       !bot.entity || !bot.entity.position || typeof bot.setControlState !== 'function' ||
@@ -683,18 +683,37 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
       typeof bot.pathfinder.setGoal !== 'function') return
   const { goals } = require('mineflayer-pathfinder')
   let directMode = false
+  let lastPvpTargetActive = Boolean(bot.pvp && bot.pvp.target === target)
   let side = 1
   let nextSideSwitch = Date.now() + 700
   let lastPosition = bot.entity.position.clone ? bot.entity.position.clone() : null
   let stuckSince = 0
+  const movementLocked = () => {
+    try { return typeof isMovementLocked === 'function' && isMovementLocked() === true } catch (_) { return true }
+  }
   try {
     while (!shouldStop() && !(signal && signal.aborted) &&
       bot.entities && bot.entities[target.id] === target && target.isValid !== false) {
+      if (movementLocked()) {
+        await delay(50, signal)
+        continue
+      }
       const now = Date.now()
       const me = bot.entity.position
-      const distance = Math.hypot(target.position.x - me.x, target.position.z - me.z)
+      const deltaX = target.position.x - me.x
+      const deltaZ = target.position.z - me.z
       const vertical = Math.abs(target.position.y - me.y)
+      // Match PVP's 3D attack-range check; horizontal-only spacing can strand
+      // the bot just outside melee range on stairs or uneven terrain.
+      const distance = Math.hypot(deltaX, target.position.y - me.y, deltaZ)
       if (!Number.isFinite(distance)) break
+      const pvpTargetActive = Boolean(bot.pvp && bot.pvp.target === target)
+      if (directMode && pvpTargetActive && !lastPvpTargetActive) {
+        // A transient PVP stop/restart can reinstall GoalFollow; reclaim the
+        // close-range movement lane before issuing manual strafe controls.
+        bot.pathfinder.setGoal(null)
+      }
+      lastPvpTargetActive = pvpTargetActive
       const strategy = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
       const mode = String(strategy.mode || 'auto').toLowerCase()
       const requestedRange = Number(strategy.range)
@@ -707,16 +726,21 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
 
       // A* handles obstacles and elevation changes while the target is distant.
       if (distance > Math.max(4.0, preferredRange + 1.2) || vertical > 1.25) {
-        releaseCombatControls(bot)
-        if (directMode) bot.pathfinder.setGoal(new goals.GoalFollow(target, 2.6), true)
-        directMode = false
+        // Only release manual controls when handing movement back to A*.
+        // Doing this every loop would fight Pathfinder's own key states.
+        if (directMode) {
+          releaseCombatControls(bot)
+          bot.pathfinder.setGoal(new goals.GoalFollow(target, 2.6), true)
+          directMode = false
+        }
         await delay(80, signal)
         continue
       }
 
       // In melee range, take movement away from GoalFollow. The PVP plugin
-      // remains active and continues to issue its cooldown-aware attack packets.
+      // remains active and continues its cooldown-aware physics-tick attacks.
       if (!directMode) {
+        releaseCombatControls(bot)
         bot.pathfinder.setGoal(null)
         directMode = true
       }
@@ -773,11 +797,13 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   } catch (error) {
     if (!(signal && signal.aborted) && !shouldStop()) throw error
   } finally {
-    releaseCombatControls(bot)
+    // An aborted attack may have been superseded by CombatController's
+    // emergency retreat or another owner. Never clear its new path/keys.
+    if (!(signal && signal.aborted) && !movementLocked()) releaseCombatControls(bot)
   }
 }
 
-async function attackMob (bot, step, signal, strategyProvider) {
+async function attackMob (bot, step, signal, strategyProvider, isMovementLocked = () => false) {
   const targetName = registryName(step.target)
   const target = Object.values(bot.entities || {})
     .filter(entity => isAttackableMobEntity(entity, bot) &&
@@ -790,6 +816,9 @@ async function attackMob (bot, step, signal, strategyProvider) {
   if (targetName === 'creeper' && !hasEquippedOffhandShield(bot)) {
     throw new Error('Melee pursuit of a creeper is disabled unless a shield is equipped in the off-hand; choose a ranged action or retreat.')
   }
+  // Wait for a temporary defensive reflex to release movement/item control.
+  while (isMovementLocked()) await delay(50, signal)
+  if (signal && signal.aborted) throw new Error('Action cancelled.')
   await equipBestMeleeWeapon(bot)
   const startOperation = Promise.resolve(bot.pvp.attack(target.entity)).then(value => {
     // PVP.attack() may be waiting for a previous target to stop. If this
@@ -810,19 +839,37 @@ async function attackMob (bot, step, signal, strategyProvider) {
     throw new Error('PVP plugin did not retain the selected target after starting the attack.')
   }
 
-  // mineflayer-pvp 1.3.2 attack() only installs a GoalFollow and returns;
-  // its actual hits happen on physics ticks. Keep this native action active
-  // until the target disappears, PVP stops pursuing, cancellation occurs or
-  // the bounded combat window expires. Otherwise the next model action can
-  // overwrite the PVP path before a single hit is registered.
-  // The PVP plugin is the sole owner of GoalFollow and pathfinder movement
-  // during this phase. A separate strafing loop that repeatedly clears or
-  // replaces its goal can cancel pursuit before the target is defeated.
-  // Strategy settings are applied to PVP's own follow/attack ranges instead.
+  // mineflayer-pvp 1.3.2 attack() installs a GoalFollow and returns; its
+  // actual attacks happen on physics ticks. Keep this local action active
+  // until the target dies, tracking is lost, cancellation occurs or the
+  // bounded combat window expires. PVP owns attack timing; SYN's spacing
+  // controller exclusively owns movement near the target, then hands it back
+  // to Pathfinder when knockback moves the target out of melee range.
+  // PVP owns attack timing and hit packets on physicsTick. SYN's spacing
+  // loop owns movement only at close range; Pathfinder follows at long range.
   let outcome = null
   let attempts = 0
+  let stopSpacing = false
+  const spacingTask = runMeleeSpacing(
+    bot,
+    target.entity,
+    () => stopSpacing,
+    signal,
+    strategyProvider,
+    isMovementLocked
+  ).catch(() => {
+    // Optional strafe failure must not cancel a valid attack. Fall back to
+    // the PVP plugin's ordinary follow goal if the target is still present.
+    if (!(signal && signal.aborted) && bot.entities && bot.entities[target.entity.id] === target.entity) {
+      try {
+        const { goals } = require('mineflayer-pathfinder')
+        bot.pathfinder.setGoal(new goals.GoalFollow(target.entity, 2.6), true)
+      } catch (_) {}
+    }
+  })
   const combatDeadline = Date.now() + 60000
-  while (!(signal && signal.aborted) && Date.now() < combatDeadline) {
+  try {
+    while (!(signal && signal.aborted) && Date.now() < combatDeadline) {
     if (bot.entities && bot.entities[target.entity.id] !== target.entity) {
       outcome = 'target_lost'
       break
@@ -882,9 +929,18 @@ async function attackMob (bot, step, signal, strategyProvider) {
     // Recover transient pathfinder/PVP stops without asking the model to
     // resend attack_mob. Re-engage only while the same live target is tracked.
     await new Promise(resolve => setTimeout(resolve, 180))
+    }
+  } finally {
+    stopSpacing = true
+    await spacingTask
   }
-  try { if (bot.pathfinder) bot.pathfinder.setGoal(null) } catch (_) {}
-  try { releaseCombatControls(bot) } catch (_) {}
+  // Cancellation means a higher-priority controller may already own the
+  // path (for example, low-health retreat). Only clean up our own controls
+  // after a natural completion, never after an abort handoff.
+  if (!(signal && signal.aborted)) {
+    try { if (bot.pathfinder) bot.pathfinder.setGoal(null) } catch (_) {}
+    try { releaseCombatControls(bot) } catch (_) {}
+  }
   if (outcome !== 'target_killed') {
     throw new Error('Attack pursuit ended without a confirmed target death (' + String(outcome || 'timeout') +
       '); automatic pursuit restarts=' + attempts + '. Reassess the visible target and choose another tactic.')

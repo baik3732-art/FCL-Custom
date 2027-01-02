@@ -93,6 +93,53 @@ test('damage reflex equips an available shield and briefly blocks a hostile hit'
 })
 
 
+test('damage reflex defers shield input while the local PVP executor owns combat', async () => {
+  const bot = makeBot()
+  const shield = { name: 'shield', type: 442, count: 1 }
+  const zombie = { id: 61, name: 'zombie', type: 'hostile', kind: 'Hostile mobs', position: new TestVec3(2, 64, 0.5) }
+  bot.entities[61] = zombie
+  bot.pvp = { target: zombie }
+  bot.inventory = { items: () => [shield], slots: Array(46).fill(null) }
+  bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
+  bot.equip = async () => { throw new Error('shield must not be swapped during PVP ownership') }
+  bot.activateItem = () => { bot.activated = true }
+  bot.deactivateItem = () => {}
+  const events = []
+  const reflex = installMindcraftReflexes(bot, { onEvent: event => events.push(event) })
+
+  const result = await reflex.onDamage({ sourceEntity: zombie, sourceName: 'zombie', sourceResolved: true })
+  assert.equal(result, false)
+  assert.equal(bot.activated, undefined)
+  assert.equal(events.some(event => event.type === 'reflex_shield_deferred_to_combat_owner'), true)
+  reflex.stop()
+})
+
+
+test('damage reflex defers shield movement while the combat controller owns retreat', async () => {
+  const bot = makeBot()
+  const shield = { name: 'shield', type: 442, count: 1 }
+  const zombie = { id: 62, name: 'zombie', type: 'hostile', kind: 'Hostile mobs', position: new TestVec3(2, 64, 0.5) }
+  bot.entities[62] = zombie
+  bot.inventory = { items: () => [shield], slots: Array(46).fill(null) }
+  bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
+  bot.equip = async () => { throw new Error('shield must not be swapped during retreat ownership') }
+  bot.activateItem = () => { bot.activated = true }
+  bot.deactivateItem = () => {}
+  const events = []
+  const reflex = installMindcraftReflexes(bot, {
+    onEvent: event => events.push(event),
+    shouldDeferShield: () => true
+  })
+
+  const result = await reflex.onDamage({ sourceEntity: zombie, sourceName: 'zombie', sourceResolved: true })
+  assert.equal(result, false)
+  assert.equal(bot.activated, undefined)
+  assert.equal(events.some(event => event.type === 'reflex_shield_deferred_to_combat_owner'), true)
+  assert.equal(reflex.isMovementLocked(), false)
+  reflex.stop()
+})
+
+
 test('damage reflex resolves an unlinked hostile packet to the nearest zombie', async () => {
   const bot = makeBot()
   const shield = { name: 'shield', type: 442, count: 1 }
