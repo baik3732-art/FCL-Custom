@@ -77,6 +77,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   // One tracker per live bot engine session. It survives mission changes and
   // feeds verified progress back through status() to every subsequent planner turn.
   const rewardTracker = new RewardTracker()
+  // Last server-confirmed hit by this bot, keyed by target entity ID. A death
+  // shortly after that hit can then be attributed to the weapon that landed it.
+  const recentCombatHits = new Map()
   const nativeToolStallGuard = new NativeToolStallGuard()
   const urgentReplanReasons = new Set()
   let lastWoodScan = 0
@@ -221,15 +224,50 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       })
       currentBot.on('entityHurt', (entity, source) => {
         if (source !== currentBot.entity || !entity) return
+        const weapon = currentBot.heldItem && currentBot.heldItem.name
+        if (weapon && Number.isSafeInteger(Number(entity.id))) {
+          const now = Date.now()
+          for (const [id, hit] of recentCombatHits) {
+            if (now - hit.at > 3000) recentCombatHits.delete(id)
+          }
+          recentCombatHits.set(Number(entity.id), { weapon: String(weapon), at: now })
+          const eventCount = rewardTracker.events.length
+          const reward = rewardTracker.observeWeaponUse({ weapon, hitConfirmed: true })
+          if (rewardTracker.events.length > eventCount) {
+            emit('reward_updated', { reward, source: 'confirmed_combat_hit', weapon, targetEntityId: Number(entity.id) })
+          }
+        }
         const velocity = currentBot.entity && currentBot.entity.velocity
         const controls = currentBot.controlState || {}
         emit('combat_target_hurt', {
           target: String(entity.name || entity.type || 'unknown'),
           targetEntityId: entity.id == null ? null : entity.id,
+          weapon: weapon ? String(weapon) : null,
           attackerOnGround: Boolean(currentBot.entity && currentBot.entity.onGround),
           attackerVerticalVelocity: velocity && Number.isFinite(velocity.y) ? Number(velocity.y.toFixed(3)) : null,
           attackerSprinting: Boolean(controls.sprint),
           attackerInWater: Boolean(currentBot.entity && currentBot.entity.isInWater)
+        })
+      })
+      currentBot.on('entityDead', entity => {
+        if (!entity || !Number.isSafeInteger(Number(entity.id))) return
+        const id = Number(entity.id)
+        const hit = recentCombatHits.get(id)
+        recentCombatHits.delete(id)
+        // entityDead is a server-observed death. Attribute it only when the
+        // bot's own confirmed damage event was recent; disappearance alone
+        // never earns a kill reward.
+        if (!hit || Date.now() - hit.at > 3000) return
+        const eventCount = rewardTracker.events.length
+        const reward = rewardTracker.observeWeaponUse({ weapon: hit.weapon, killConfirmed: true })
+        if (rewardTracker.events.length > eventCount) {
+          emit('reward_updated', { reward, source: 'recent_confirmed_hit_then_death', weapon: hit.weapon, targetEntityId: id })
+        }
+        emit('combat_target_killed', {
+          target: String(entity.name || entity.type || 'unknown'),
+          targetEntityId: id,
+          weapon: hit.weapon,
+          killAttributed: true
         })
       })
       currentBot.on('death', () => {
