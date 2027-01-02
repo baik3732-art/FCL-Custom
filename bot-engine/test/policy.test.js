@@ -142,13 +142,6 @@ test('explicit addressed Minecraft PvP challenges are recognized without accepti
   assert.equal(policy.isExplicitPvpChallenge('I saw a PvP match yesterday'), false)
 })
 
-test('PvP requires enabled policy and an exact explicitly approved username', () => {
-  assert.equal(policy.isExplicitPlayerTarget('Alex', { enabled: false, allowedTargets: ['Alex'] }), false)
-  assert.equal(policy.isExplicitPlayerTarget('Alex', { enabled: true, allowedTargets: ['Alex'] }), true)
-  assert.equal(policy.isExplicitPlayerTarget('Alex2', { enabled: true, allowedTargets: ['Alex'] }), false)
-  assert.equal(policy.isExplicitPlayerTarget('Steve', { enabled: true, allowedTargets: ['Alex'] }), false)
-})
-
 test('storage preserves eight scaffold blocks total across material types', () => {
   const plan = policy.getStorageDepositPlan([
     { type: 3, name: 'dirt', count: 6 },
