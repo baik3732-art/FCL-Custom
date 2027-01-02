@@ -184,7 +184,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     combatController = new CombatController(currentBot, {
       runAttack: (target, signal, strategyProvider) =>
         agentTools.attackMob(currentBot, { target }, signal, strategyProvider),
-      consumeFood: () => agentTools.executeAgentStep(currentBot, { tool: 'eat' }),
+      consumeFood: item => agentTools.executeAgentStep(currentBot, { tool: 'eat', ...(item ? { item } : {}) }),
       onEvent: event => {
         if (event.type === 'combat_attack_started') lastCombatReviewAt = Date.now()
         emit(event.type, event)
@@ -1882,6 +1882,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (responseId !== latestPlannerRequestId) return { finished: false, stale: true }
     if (nativeToolRunRequestId === responseId) {
       nativeToolRunActive = false
+      if (combatController && combatController.state !== COMBAT_STATE.IDLE) {
+        lastCombatReviewAt = Date.now()
+      }
       if (nativeToolRunHadAction) {
         autonomousGoal = ''
         if (mission.type === 'idle' && !autonomousStepBusy) {
