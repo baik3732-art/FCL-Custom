@@ -599,8 +599,56 @@ class SynMinecraftBotService : Service() {
             val recent = learning.optJSONArray("recent")
             if (recent != null) {
                 val selected = JSONArray()
-                for (index in maxOf(0, recent.length() - 3) until recent.length()) {
-                    selected.put(recent.opt(index))
+                // experience-memory ranks matching records from most to least relevant.
+                // Keep the best two, not the array tail, and avoid duplicating full world snapshots.
+                for (index in 0 until minOf(recent.length(), 2)) {
+                    val entry = recent.optJSONObject(index) ?: continue
+                    val compactEntry = JSONObject()
+                    for (key in listOf("goal", "mode", "outcome", "error", "at")) {
+                        if (entry.has(key)) {
+                            val value = entry.opt(key)
+                            if (value is String) compactEntry.put(key, value.take(if (key == "error") 160 else 140))
+                            else compactEntry.put(key, value)
+                        }
+                    }
+                    val step = entry.optJSONObject("step")
+                    if (step != null) {
+                        val compactStep = JSONObject()
+                        for (key in listOf(
+                            "tool", "item", "slot", "count", "target", "x", "y", "z",
+                            "radius", "allowDigging", "durationMs"
+                        )) {
+                            if (step.has(key)) compactStep.put(key, step.opt(key))
+                        }
+                        val blocks = step.optJSONArray("blocks")
+                        if (blocks != null) {
+                            val selectedBlocks = JSONArray()
+                            for (blockIndex in 0 until minOf(blocks.length(), 4)) {
+                                selectedBlocks.put(blocks.opt(blockIndex))
+                            }
+                            compactStep.put("blocks", selectedBlocks)
+                        }
+                        compactEntry.put("step", compactStep)
+                    }
+                    val resultValue = entry.opt("result")
+                    if (resultValue is JSONObject) {
+                        val compactResult = JSONObject()
+                        for (key in listOf(
+                            "status", "ok", "success", "message", "error", "count",
+                            "collected", "collectedCount", "requested", "item", "target",
+                            "position", "reason", "tool"
+                        )) {
+                            if (resultValue.has(key)) {
+                                val value = resultValue.opt(key)
+                                if (value is String) compactResult.put(key, value.take(180))
+                                else compactResult.put(key, value)
+                            }
+                        }
+                        compactEntry.put("result", compactResult)
+                    } else if (resultValue is String) {
+                        compactEntry.put("result", resultValue.take(280))
+                    }
+                    selected.put(compactEntry)
                 }
                 compactLearning.put("recent", selected)
             }
@@ -629,7 +677,49 @@ class SynMinecraftBotService : Service() {
         }
 
         val combatKnowledge = source.optJSONObject("combatKnowledge")
-        if (combatKnowledge != null) result.put("combatKnowledge", combatKnowledge)
+        if (combatKnowledge != null) {
+            val compactCombatKnowledge = JSONObject()
+            for (key in listOf("version", "active")) {
+                if (combatKnowledge.has(key)) compactCombatKnowledge.put(key, combatKnowledge.opt(key))
+            }
+            val signals = combatKnowledge.optJSONArray("signals")
+            if (signals != null) {
+                val selectedSignals = JSONArray()
+                for (index in 0 until minOf(signals.length(), 6)) {
+                    selectedSignals.put(signals.opt(index))
+                }
+                compactCombatKnowledge.put("signals", selectedSignals)
+            }
+            val entries = combatKnowledge.optJSONArray("entries")
+            if (entries != null) {
+                val selectedEntries = JSONArray()
+                for (index in 0 until minOf(entries.length(), 6)) {
+                    val entry = entries.optJSONObject(index) ?: continue
+                    val compactEntry = JSONObject()
+                    for (key in listOf("id", "topic", "title", "source")) {
+                        if (entry.has(key)) {
+                            val value = entry.opt(key)
+                            if (value is String) compactEntry.put(key, value.take(120))
+                            else compactEntry.put(key, value)
+                        }
+                    }
+                    if (entry.has("guidance")) {
+                        compactEntry.put("guidance", entry.optString("guidance").take(420))
+                    }
+                    val matchedSignals = entry.optJSONArray("matchedSignals")
+                    if (matchedSignals != null) {
+                        val selectedMatches = JSONArray()
+                        for (matchIndex in 0 until minOf(matchedSignals.length(), 4)) {
+                            selectedMatches.put(matchedSignals.opt(matchIndex))
+                        }
+                        compactEntry.put("matchedSignals", selectedMatches)
+                    }
+                    selectedEntries.put(compactEntry)
+                }
+                compactCombatKnowledge.put("entries", selectedEntries)
+            }
+            result.put("combatKnowledge", compactCombatKnowledge)
+        }
         return result
     }
 
