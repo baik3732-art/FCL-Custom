@@ -259,6 +259,13 @@ function extractAddressedPrompt (username, displayName, message) {
   return null
 }
 
+function isActiveChatFollowUp (activePlayer, expiresAt, player, now = Date.now()) {
+  const active = String(activePlayer || '').trim().toLowerCase()
+  const sender = String(player || '').trim().toLowerCase()
+  const expiry = Number(expiresAt)
+  return Boolean(active && sender && active === sender && Number.isFinite(expiry) && now < expiry)
+}
+
 function isExplicitPvpChallenge (prompt) {
   const text = String(prompt || '').trim()
   if (!text) return false
@@ -408,7 +415,7 @@ function survivalPriority ({ health, food, emptySlots, creeperDistance, hostileD
 module.exports = {
   DEFAULT_ORES, FOOD_ITEMS, STORABLE_ITEMS, TARGET_VERSION, RESOURCE_HUNT_TARGETS,
   SCAFFOLDING_ITEMS, SCAFFOLDING_RESERVE_COUNT, SCAFFOLDING_SOURCE_BLOCKS,
-  canAcceptPlayerMission, configureScaffolding, countScaffoldingItems, countWoodItems, extractAddressedPrompt,
+  canAcceptPlayerMission, configureScaffolding, countScaffoldingItems, countWoodItems, extractAddressedPrompt, isActiveChatFollowUp,
   getStorageDepositPlan, isExplicitPvpChallenge, isMobEntity, isHostileMob, isMobThreat, isResourceHuntTarget,
   isScaffoldingItem, isStorableItem, isWoodItemName, normalizeMission, parseLocalWoodMission, prospectingTarget, summarizeKnockback, survivalPriority, validateConnection
 }
