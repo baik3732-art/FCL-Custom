@@ -797,7 +797,9 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   } catch (error) {
     if (!(signal && signal.aborted) && !shouldStop()) throw error
   } finally {
-    if (!movementLocked()) releaseCombatControls(bot)
+    // An aborted attack may have been superseded by CombatController's
+    // emergency retreat or another owner. Never clear its new path/keys.
+    if (!(signal && signal.aborted) && !movementLocked()) releaseCombatControls(bot)
   }
 }
 
@@ -932,8 +934,13 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
     stopSpacing = true
     await spacingTask
   }
-  try { if (bot.pathfinder) bot.pathfinder.setGoal(null) } catch (_) {}
-  try { releaseCombatControls(bot) } catch (_) {}
+  // Cancellation means a higher-priority controller may already own the
+  // path (for example, low-health retreat). Only clean up our own controls
+  // after a natural completion, never after an abort handoff.
+  if (!(signal && signal.aborted)) {
+    try { if (bot.pathfinder) bot.pathfinder.setGoal(null) } catch (_) {}
+    try { releaseCombatControls(bot) } catch (_) {}
+  }
   if (outcome !== 'target_killed') {
     throw new Error('Attack pursuit ended without a confirmed target death (' + String(outcome || 'timeout') +
       '); automatic pursuit restarts=' + attempts + '. Reassess the visible target and choose another tactic.')
