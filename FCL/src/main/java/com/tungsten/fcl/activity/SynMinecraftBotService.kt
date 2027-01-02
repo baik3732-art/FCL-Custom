@@ -313,7 +313,7 @@ class SynMinecraftBotService : Service() {
                 }
                 requestAiPlanner(
                     "SYN自主决策",
-                    "你现在需要作为独立 Minecraft 玩家继续自主发展。触发原因：$reason。$feedback $rewardFeedback 请基于真实状态决定当前最值得做的目标。奖励只用于帮助你判断哪些有效进展值得继续，不是强制任务，也不能凌驾于生存和合理决策之上。未验证的方法使用 mode=experiment，每次只安排一个动作，拿到结果并观察新状态后再决定下一步；只有相关经验显示相同方法在相似条件下重复成功时才使用 mode=batch。不要把教程当成保证成功的动作脚本，不要套用固定开局，不要默认一定砍树或挖矿。完成当前目标后还要根据新状态继续规划。最新观察：${observation.toString().take(9000)}。",
+                    "你现在需要作为独立 Minecraft 玩家继续自主发展。触发原因：$reason。$feedback $rewardFeedback 请基于真实状态决定当前最值得做的目标。奖励只用于帮助你判断哪些有效进展值得继续，不是强制任务，也不能凌驾于生存和合理决策之上。未验证的方法使用 mode=experiment，每次只安排一个动作，拿到结果并观察新状态后再决定下一步；只有相关经验显示相同方法在相似条件下重复成功时才使用 mode=batch。不要把教程当成保证成功的动作脚本，不要套用固定开局，不要默认一定砍树或挖矿。完成当前目标后还要根据新状态继续规划。",
                     config,
                     periodicReview = reason == "periodic_world_review"
                 )
@@ -420,7 +420,7 @@ class SynMinecraftBotService : Service() {
                 if (stopRequested) return@launch
             val status = runCatching { node.request("status", JSONObject().put("query", prompt)) }
                 .getOrElse { throw IllegalStateException("无法读取 Minecraft 实时世界状态，本轮决策已取消：" + (it.message ?: "未知错误"), it) }
-            val recent = recentChat(this@SynMinecraftBotService, 4).optJSONArray("messages") ?: JSONArray()
+            val recent = recentChat(this@SynMinecraftBotService, 1).optJSONArray("messages") ?: JSONArray()
             val compactHistory = JSONArray()
             for (index in 0 until recent.length()) {
                 val item = recent.optJSONObject(index) ?: continue
