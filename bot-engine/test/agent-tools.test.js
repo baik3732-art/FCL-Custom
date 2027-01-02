@@ -38,7 +38,7 @@ function finishAttackOnEntityGone (bot, entity) {
 }
 
 
-test('attack tool leaves pursuit movement to the PVP pathfinder instead of racing it with direct controls', async () => {
+test('attack tool uses exclusive local melee spacing while PVP owns attack timing', async () => {
   class Position {
     constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
     offset (x, y, z) { return new Position(this.x + x, this.y + y, this.z + z) }
@@ -81,13 +81,18 @@ test('attack tool leaves pursuit movement to the PVP pathfinder instead of racin
 
   const result = await executeAgentStep(bot, { tool: 'attack', target: 'zombie' })
   assert.equal(result.outcome, 'target_killed')
-  assert.equal(bot.controlHistory.length, 0,
-    'the combat tool must not fight the PVP plugin for per-tick movement ownership')
+  assert.ok(bot.controlHistory.length > 0,
+    'the local spacing controller should take ownership of close-range movement')
+  assert.equal(bot.lastGoal, null,
+    'the spacing controller must clear GoalFollow before issuing direct strafe controls')
+  assert.equal(bot.pvp.target, undefined,
+    'the local movement controller must not leave the PVP target active after completion')
   assert.equal(bot.controls.forward, false)
   assert.equal(bot.controls.back, false)
   assert.equal(bot.controls.left, false)
   assert.equal(bot.controls.right, false)
   assert.equal(bot.controls.jump, false)
+  assert.equal(bot.controls.sprint, false)
 })
 
 test('attack tool never targets a player entity even when its name matches the plan', async () => {
