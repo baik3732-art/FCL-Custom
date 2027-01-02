@@ -153,7 +153,8 @@ class CombatController {
       source: String(damage && damage.sourceName || attacker && attacker.name || 'unknown'),
       sourceResolved: Boolean(damage && damage.sourceResolved)
     })
-    if (this.state === STATE.FIGHT && Number.isFinite(this.bot.health) && this.bot.health <= HP_ENTER) {
+    if (Number.isFinite(this.bot.health) && this.bot.health <= HP_ENTER &&
+        this.state !== STATE.LOW_HP_ESCAPE) {
       this.enterLowHealthEscape('critical_health')
     }
   }
