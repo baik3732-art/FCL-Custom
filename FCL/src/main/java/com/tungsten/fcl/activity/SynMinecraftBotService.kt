@@ -475,7 +475,7 @@ class SynMinecraftBotService : Service() {
                 玩家明确发起游戏内 PvP 挑战时由 SYN 本地处理，仅限该挑战者和本次会话；模型没有主动攻击玩家的工具。
             """.trimIndent()
             val tools = JSONArray()
-                .put(JSONObject("""{"type":"function","function":{"name":"load_tool_group","description":"按需加载 Minecraft 原生工具组，可一次加载多个组：world=观察与导航，gathering=采集/拾取/钓鱼，crafting=制作/装备/放置，combat=怪物战斗/战术/撤退，survival=进食，storage=容器存取。只加载当前决策需要的能力。","parameters":{"type":"object","properties":{"groups":{"type":"array","minItems":1,"maxItems":6,"uniqueItems":true,"items":{"type":"string","enum":["world","gathering","crafting","combat","survival","storage"]}}},"required":["groups"],"additionalProperties":false}}}"""))
+                .put(JSONObject("""{"type":"function","function":{"name":"load_tool_group","description":"按需加载 Minecraft 原生工具组，可一次加载多个组：world=观察与导航，gathering=采集/拾取/钓鱼，crafting=制作/装备/放置，combat=怪物战斗/战术/撤退，survival=进食，storage=容器存取。只加载当前决策需要的能力。","parameters":{"type":"object","properties":{"groups":{"type":"array","minItems":1,"maxItems":3,"uniqueItems":true,"items":{"type":"string","enum":["world","gathering","crafting","combat","survival","storage"]}}},"required":["groups"],"additionalProperties":false}}}"""))
                 .put(JSONObject("""{"type":"function","function":{"name":"minecraft_knowledge_search","description":"搜索 Minecraft Java 版或当前模组版本的机制、配方、物品用途和实体行为。只有实时观察与已有知识不足时才调用。","parameters":{"type":"object","properties":{"query":{"type":"string","minLength":3,"maxLength":500}},"required":["query"],"additionalProperties":false}}}"""))
             val messages = JSONArray()
                 .put(JSONObject().put("role", "system").put("content", systemPrompt + "\n\n" + nativeToolProtocol))
@@ -880,7 +880,7 @@ class SynMinecraftBotService : Service() {
                             "load_tool_group" -> {
                                 val groups = parsed.optJSONArray("groups")
                                 val allowedGroups = setOf("world", "gathering", "crafting", "combat", "survival", "storage")
-                                if (groups == null || groups.length() !in 1..6) {
+                                if (groups == null || groups.length() !in 1..3) {
                                     JSONObject().put("status", "failed").put("error", "groups 必须包含 1 到 6 个工具组。")
                                 } else {
                                     val loaded = JSONArray()
