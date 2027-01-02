@@ -11,6 +11,7 @@ const nativeTools = require('./native-tools')
 const { attachCombatPacketListeners } = require('./combat-network')
 const { NativeToolStallGuard } = require('./native-tool-stall-guard')
 const { CombatController } = require('./combat-controller')
+const { selectFightStyle } = require('./pvp-tactics')
 const { RewardTracker } = require('./reward-system')
 const { PermissionGate, STATE: COMBAT_STATE } = require('./combat-permission')
 
@@ -226,6 +227,39 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         // not wait on autonomousStepBusy here because a model-requested
         // consume_item is itself counted as an active native step.
         return agentTools.executeAgentStep(currentBot, { tool: 'eat', ...(item ? { item } : {}) })
+      },
+      getCombatState: targetEntity => {
+        const entity = currentBot && currentBot.entity
+        const position = entity && entity.position
+        const targetPosition = targetEntity && targetEntity.position
+        if (!currentBot || !entity || !position || !targetEntity) return {}
+        const distance = targetPosition ? targetPosition.distanceTo(position) : Infinity
+        const state = {
+          health: currentBot.health,
+          food: currentBot.food,
+          heldItem: currentBot.heldItem && currentBot.heldItem.name,
+          equipment: Array.isArray(entity.equipment) ? entity.equipment.map(item => item ? item.name : null) : [],
+          inventory: currentBot.inventory ? { items: currentBot.inventory.items().map(item => ({ name: item.name, count: item.count })) } : null,
+          pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
+          selfPosition: { x: position.x, y: position.y, z: position.z },
+          targetEntity: {
+            id: targetEntity.id,
+            name: targetEntity.name,
+            username: targetEntity.username,
+            type: targetEntity.type,
+            position: targetPosition ? { x: targetPosition.x, y: targetPosition.y, z: targetPosition.z } : null,
+            velocity: targetEntity.velocity ? { x: targetEntity.velocity.x, y: targetEntity.velocity.y, z: targetEntity.velocity.z } : null,
+            onGround: targetEntity.onGround,
+            heldItem: targetEntity.heldItem || null,
+            equipment: Array.isArray(targetEntity.equipment) ? targetEntity.equipment.map(item => item ? { name: item.name } : null) : []
+          },
+          nearbyEntities: [{
+            name: String(targetEntity.username || targetEntity.name || 'player'),
+            type: 'player',
+            distance: Number.isFinite(distance) ? distance : 999
+          }]
+        }
+        return state
       },
       onEvent: event => {
         emit(event.type, event)
