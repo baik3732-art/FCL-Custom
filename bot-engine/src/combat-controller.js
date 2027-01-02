@@ -80,6 +80,11 @@ class CombatController {
     return this._tacticalActionDepth > 0
   }
 
+  isTargetActive (entity) {
+    return Boolean(this._runPromise && entity && this._activeTargetEntity &&
+      Number(entity.id) === Number(this._activeTargetEntity.id))
+  }
+
   async withTacticalAction (name, operation) {
     if (typeof operation !== 'function') throw new Error('A tactical action callback is required.')
     if (this.state !== STATE.FIGHT) return operation()
@@ -120,6 +125,9 @@ class CombatController {
       state: this.state,
       active: Boolean(this._runPromise),
       target: this.targetName || null,
+      targetType: this._activeTargetEntity ? 'player' : (this.targetName ? 'mob' : null),
+      targetEntityId: this._activeTargetEntity && Number.isSafeInteger(Number(this._activeTargetEntity.id)) ? Number(this._activeTargetEntity.id) : null,
+      tacticalActionActive: this.isTacticalActionActive(),
       strategy: { ...this.strategy },
       lastHitAt: this.lastHitAt || null,
       escapeDestination: this.escapeDestination
@@ -164,15 +172,19 @@ class CombatController {
     this._runPromise = null
     this._abortController = null
     const target = this.targetName
+    const targetEntity = this._activeTargetEntity
+    const targetType = targetEntity ? 'player' : (target ? 'mob' : null)
     this.targetName = ''
     this._activeTargetEntity = null
     if (error) {
       this.emit('combat_attack_failed', {
         target,
+        targetType,
+        targetEntityId: targetEntity && targetEntity.id != null ? Number(targetEntity.id) : null,
         message: String(error && error.message || error).slice(0, 240)
       })
     } else {
-      this.emit('combat_attack_finished', { target, result })
+      this.emit('combat_attack_finished', { target, targetType, targetEntityId: targetEntity && targetEntity.id != null ? Number(targetEntity.id) : null, result })
     }
     if (this.state === STATE.FIGHT) this.setState(STATE.IDLE, { target })
   }
@@ -444,9 +456,10 @@ class CombatController {
     this._abortController = null
     this._runPromise = null
     this.targetName = ''
+    this._activeTargetEntity = null
     try {
       const target = this.bot.pvp && this.bot.pvp.target
-      if (target && target.type !== 'player' && !target.username && this.bot.pvp.forceStop) this.bot.pvp.forceStop()
+      if (target && this.bot.pvp.forceStop) this.bot.pvp.forceStop()
     } catch (_) {}
     try { if (this.bot.pathfinder) this.bot.pathfinder.setGoal(null) } catch (_) {}
     try {
