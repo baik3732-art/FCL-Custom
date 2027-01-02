@@ -9,6 +9,8 @@ test('calling the bot by name works without @ and filters incidental mentions', 
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '小铁你在干嘛？'), '你在干嘛？')
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '小铁'), '有人呼唤了我的名字，请自然回应。')
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '@小铁 你好'), '你好')
+  assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '小铁+来帮我'), '来帮我')
+  assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '@小铁>看这里'), '看这里')
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '大家好，小铁你在吗？'), '大家好，你在吗？')
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '小铁猫 你好'), null)
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '我昨天见到小铁了'), null)
