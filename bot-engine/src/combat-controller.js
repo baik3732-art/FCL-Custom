@@ -6,7 +6,7 @@ const HP_ENTER = 6
 const HP_EXIT = 12
 const SAFE_DISTANCE = 24
 const NO_HIT_MS = 4000
-const COMBAT_MODES = new Set(['auto', 'aggressive', 'defensive', 'circle', 'kite'])
+const COMBAT_MODES = new Set(['auto', 'aggressive', 'defensive', 'circle', 'kite', 'backstep', 'left', 'right'])
 
 function distanceTo (a, b) {
   if (!a || !b) return Infinity
@@ -142,6 +142,10 @@ class CombatController {
     const normalized = String(mode || 'circle').trim().toLowerCase()
     if (!['circle', 'backstep', 'left', 'right', 'kite'].includes(normalized)) {
       throw new Error('Unsupported reposition mode.')
+    }
+    if (this.state === STATE.LOW_HP_ESCAPE) {
+      const escape = this.startRetreat(12)
+      return { reposition: normalized, state: this.state, escape }
     }
     this.applyStrategy({ mode: normalized })
     return { reposition: normalized, state: this.state }
