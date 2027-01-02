@@ -124,7 +124,7 @@ class SynMinecraftBotService : Service() {
                 startAsForeground("正在记录机器人基地位置…")
                 dispatchNodeAction("home")
             }
-remove service PvP actions            ACTION_DISCONNECT -> {
+            ACTION_DISCONNECT -> {
                 startAsForeground("正在停止 SYN Minecraft 机器人…")
                 stopRequested = true
                 preferences().edit().putBoolean(KEY_ACTIVE, false).apply()
