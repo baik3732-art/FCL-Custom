@@ -2,7 +2,7 @@
 
 const policy = require('./policy')
 const navigation = require('./navigation')
-const { orbitControls, predictProjectileDodge, relativeOrbitStep, wrapAngle } = require('./pvp-tactics')
+const { orbitControls, predictProjectileDodge, relativeOrbitStep, selectMultiThreatStep, wrapAngle } = require('./pvp-tactics')
 
 const DANGEROUS_BLOCKS = new Set([
   'air', 'cave_air', 'void_air', 'structure_void', 'barrier', 'bedrock',
@@ -933,6 +933,7 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   let projectileEvasionUntil = 0
   let projectileEvasionDirection = null
   let lastProjectileDodgeAt = 0
+  let lastMultiThreatTacticAt = 0
 
   const movementLocked = () => {
     try { return typeof isMovementLocked === 'function' && isMovementLocked() === true } catch (_) { return true }
@@ -1139,6 +1140,49 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
           strafeRight = orbitKey.right && canStep(right, 0.45)
         } else if (canStep(reverse, 0.7)) {
           back = true
+        }
+      }
+
+      // When two or more hostiles are close, the ordinary close-range
+      // backstep branch can pin the bot into a straight retreat. Pick a safe
+      // lateral opening against the whole pack while preserving melee reach
+      // to the selected target. Attacking remains owned by mineflayer-pvp.
+      const nearbyHostiles = Object.values(bot.entities || {}).filter(entity =>
+        entity && entity !== target && entity.position &&
+        (String(entity.type || '').toLowerCase() === 'mob' ||
+          String(entity.type || '').toLowerCase() === 'hostile' ||
+          String(entity.kind || '') === 'Hostile mobs') &&
+        Math.hypot(entity.position.x - me.x, entity.position.z - me.z) <= 8
+      )
+      if (nearbyHostiles.length + 1 >= 2) {
+        const multiStep = selectMultiThreatStep({
+          self: me,
+          target: target.position,
+          hostiles: [target, ...nearbyHostiles],
+          safeStep: canStep,
+          preferredRange,
+          stepDistance: 0.85
+        })
+        if (multiStep) {
+          const multiKeys = orbitControls({ direction: multiStep.direction, yaw })
+          forward = multiKeys.forward
+          back = multiKeys.back
+          left = multiKeys.left
+          strafeRight = multiKeys.right
+          sprint = allowSprint && forward
+          if (now - lastMultiThreatTacticAt >= 500) {
+            lastMultiThreatTacticAt = now
+            emitTactic({
+              tactic: 'multi_threat_orbit',
+              threatCount: multiStep.threatCount,
+              nearestClearance: Number(multiStep.nearestClearance.toFixed(2)),
+              targetRange: Number(multiStep.nextTargetRange.toFixed(2)),
+              direction: {
+                x: Number(multiStep.direction.x.toFixed(2)),
+                z: Number(multiStep.direction.z.toFixed(2))
+              }
+            })
+          }
         }
       }
 
