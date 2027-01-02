@@ -755,6 +755,91 @@ class SynMinecraftBotService : Service() {
         return result
     }
 
+    private fun compactNativeToolValue(value: Any?, depth: Int = 0): Any? {
+        return when (value) {
+            is String -> value.take(320)
+            is JSONObject -> {
+                if (depth >= 2) {
+                    value.toString().take(700)
+                } else {
+                    val compact = JSONObject()
+                    val keys = value.keys()
+                    var count = 0
+                    while (keys.hasNext() && count < 20) {
+                        val key = keys.next()
+                        compact.put(key, compactNativeToolValue(value.opt(key), depth + 1))
+                        count++
+                    }
+                    compact
+                }
+            }
+            is JSONArray -> {
+                val compact = JSONArray()
+                for (index in 0 until minOf(value.length(), 8)) {
+                    compact.put(compactNativeToolValue(value.opt(index), depth + 1))
+                }
+                compact
+            }
+            else -> value
+        }
+    }
+
+    /**
+     * Tool responses used to repeat full before/after snapshots plus the latest
+     * observation. Keep one compact pre-action snapshot and the authoritative
+     * post-action observation; preserve the action-specific result and errors.
+     */
+    private fun compactNativeToolResult(source: JSONObject): JSONObject {
+        val compact = JSONObject()
+        for (key in listOf(
+            "status", "name", "action", "error", "warning", "permission",
+            "combatState", "previousError", "query", "goal"
+        )) {
+            if (source.has(key)) {
+                compact.put(key, compactNativeToolValue(source.opt(key)))
+            }
+        }
+
+        for (key in listOf("groups", "removedGroups", "toolsAdded", "errors")) {
+            val value = source.optJSONArray(key) ?: continue
+            compact.put(key, compactNativeToolValue(value))
+        }
+
+        if (source.has("result")) {
+            compact.put("result", compactNativeToolValue(source.opt("result")))
+        }
+
+        val before = source.optJSONObject("before")
+        if (before != null) {
+            val compactBefore = JSONObject()
+            for (key in listOf(
+                "health", "food", "position", "dimension", "timeOfDay", "heldItem"
+            )) {
+                if (before.has(key)) compactBefore.put(key, compactNativeToolValue(before.opt(key)))
+            }
+            val inventory = before.optJSONArray("inventory")
+            if (inventory != null) {
+                val selectedItems = JSONArray()
+                for (index in 0 until minOf(inventory.length(), 24)) {
+                    val item = inventory.optJSONObject(index) ?: continue
+                    val compactItem = JSONObject()
+                    for (key in listOf("name", "count")) {
+                        if (item.has(key)) compactItem.put(key, item.opt(key))
+                    }
+                    selectedItems.put(compactItem)
+                }
+                compactBefore.put("inventory", selectedItems)
+            }
+            compact.put("before", compactBefore)
+        }
+
+        val observation = source.optJSONObject("observation")
+        if (observation != null) {
+            compact.put("observation", compactPlannerObservation(observation))
+        }
+        return compact
+    }
+
     /**
      * Keep the initial system/user context and only the latest complete tool round.
      * Assistant tool_calls and their tool results always stay paired.
@@ -1172,7 +1257,7 @@ class SynMinecraftBotService : Service() {
                         .put("role", "tool")
                         .put("tool_call_id", callId)
                         .put("name", toolName)
-                        .put("content", toolResult.toString().take(6_000))
+                        .put("content", compactNativeToolResult(toolResult).toString().take(6_000))
                 )
                 compactNativeToolMessages(messages, initialMessageCount)
                 val returnedState = toolResult.optJSONObject("observation")
