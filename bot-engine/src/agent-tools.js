@@ -621,11 +621,14 @@ function chooseCombatWeapon (bot, target, mode = 'auto') {
   }
   const items = bot.inventory.items().filter(item => meleeWeaponScore(item.name) > 0)
   if (!items.length) return null
+  // Count nearby hostiles across a wider engagement radius. A one-at-a-time
+  // wave rewards a high-impact single-target axe; clustered enemies favor the
+  // sword's faster cadence and sweep damage.
   const nearby = Object.values(bot.entities || {}).filter(entity =>
     entity && entity !== bot.entity && entity.position && entity.isValid !== false &&
     (entity.type === 'hostile' || entity.kind === 'Hostile mobs' ||
       /zombie|skeleton|spider|creeper|witch|pillager|vindicator|ravager|piglin|warden|slime|phantom|enderman/i.test(String(entity.name || ''))) &&
-    entity.position.distanceTo(position) <= 3.8
+    entity.position.distanceTo(position) <= 8
   )
   const clustered = nearby.length >= 2
   const distance = target.position.distanceTo(position)
@@ -633,8 +636,7 @@ function chooseCombatWeapon (bot, target, mode = 'auto') {
   const shieldOpponent = Boolean(target && (target.username || target.type === 'player') &&
     (target.usingHeldItem || target.isBlocking || target.blocking))
   const preferSword = clustered
-  const preferAxe = shieldOpponent || mode === 'kite' || mode === 'backstep' ||
-    (!clustered && Number.isFinite(distance) && distance > 2.7)
+  const preferAxe = shieldOpponent || mode === 'kite' || mode === 'backstep' || !clustered
   const score = item => {
     const name = String(item.name || '').toLowerCase()
     const axe = name.endsWith('_axe')
@@ -862,11 +864,13 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
           Promise.resolve(bot.equip(desired, 'hand')).then(() => {
             try { bot.emit('combat_weapon_selected', {
               weapon: desired.name,
-              reason: mode === 'kite' || mode === 'backstep' ? 'spacing_tactic' : 'live_battle_assessment',
+              reason: mode === 'kite' || mode === 'backstep'
+                ? 'spacing_tactic'
+                : desired.name.endsWith('_axe') ? 'isolated_single_target_burst' : 'clustered_target_sweep',
               nearbyHostiles: Object.values(bot.entities || {}).filter(entity =>
                 entity && entity !== bot.entity && entity.position && entity.isValid !== false &&
                 (entity.type === 'hostile' || entity.kind === 'Hostile mobs') &&
-                entity.position.distanceTo(bot.entity.position) <= 3.8
+                entity.position.distanceTo(bot.entity.position) <= 8
               ).length
             }) } catch (_) {}
           }).catch(() => {}).finally(() => { weaponSwitchPending = false })
@@ -1368,4 +1372,4 @@ async function waitFor (step, signal) {
   return { tool: 'wait', seconds: step.seconds }
 }
 
-module.exports = { attackMob, collectWithTargetPermissions, executeAgentStep, equipBestMeleeWeapon, equipMeleeWeapon, runMeleeSpacing, withTargetBlocksDigging }
+module.exports = { attackMob, chooseCombatWeapon, collectWithTargetPermissions, executeAgentStep, equipBestMeleeWeapon, equipMeleeWeapon, runMeleeSpacing, withTargetBlocksDigging }
