@@ -2,7 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { orbitControls, relativeOrbitStep, selectFightStyle, wrapAngle } = require('../src/pvp-tactics')
+const { orbitControls, relativeOrbitStep, createFightStyleDirector, selectFightStyle, wrapAngle } = require('../src/pvp-tactics')
 
 test('orbit step follows a target-relative tangent and reports the actual polar angle', () => {
   const step = relativeOrbitStep({
@@ -90,4 +90,98 @@ test('unapproved nearby players never trigger specialized player PvP styles', ()
   })
   assert.equal(result.style, 'ANSTURM')
   assert.match(result.reason, /尚未授权/)
+})
+
+function directorState (equipment = [{ name: 'bow' }], targetY = 64, velocity = { x: 0, y: 0, z: 0 }) {
+  const target = {
+    id: 42,
+    username: 'Alex',
+    name: undefined,
+    type: 'player',
+    position: { x: 0, y: targetY, z: 5 },
+    velocity,
+    equipment
+  }
+  return {
+    health: 20,
+    food: 20,
+    heldItem: 'iron_sword',
+    equipment: [{ name: 'shield' }],
+    inventory: { items: [
+      { name: 'iron_sword' },
+      { name: 'iron_axe' },
+      { name: 'shield' },
+      { name: 'bow' },
+      { name: 'arrow' }
+    ] },
+    pvp: { enabled: true, allowedTargets: ['Alex'] },
+    selfPosition: { x: 0, y: 64, z: 0 },
+    targetEntity: target,
+    nearbyEntities: [{ name: 'Alex', type: 'player', distance: 5 }]
+  }
+}
+
+test('fight style director waits for repeated evidence and a 160-tick hold before switching', () => {
+  const director = createFightStyleDirector()
+  let now = 1000
+  const state = directorState([{ name: 'bow' }])
+  const initial = director.begin(state, now)
+  assert.equal(initial.style, 'SCHUETZE')
+
+  let latest
+  for (let i = 1; i <= 31; i++) {
+    now = 1000 + i * 250
+    latest = director.observe(state, now)
+  }
+  assert.equal(latest.style, 'SCHUETZE')
+  assert.equal(latest.changed, false)
+
+  now = 9000
+  latest = director.observe(state, now)
+  assert.equal(latest.style, 'KONTER')
+  assert.equal(latest.changed, true)
+  assert.equal(latest.switches, 1)
+  assert.equal(latest.previousStyle, 'SCHUETZE')
+})
+
+test('fight style director remembers opponent patterns and never switches more than twice', () => {
+  const director = createFightStyleDirector()
+  let now = 1000
+  let state = directorState([{ name: 'bow' }])
+  director.begin(state, now)
+
+  for (let i = 1; i <= 32; i++) {
+    now = 1000 + i * 250
+    director.observe(state, now)
+  }
+  assert.equal(director.active.style, 'KONTER')
+
+  state = directorState([], 67)
+  for (let i = 1; i <= 32; i++) {
+    now = 9000 + i * 250
+    director.observe(state, now)
+  }
+  assert.equal(director.active.style, 'SCHUETZE')
+  assert.equal(director.active.switches, 2)
+
+  state = directorState([{ name: 'shield' }], 64)
+  for (let i = 1; i <= 32; i++) {
+    now = 17000 + i * 250
+    director.observe(state, now)
+  }
+  assert.equal(director.active.style, 'SCHUETZE')
+  assert.equal(director.active.switches, 2)
+  assert.ok(director.active.rememberedPatterns.some(pattern => pattern.name === 'opponent_ranged_weapon'))
+})
+
+test('opponent movement and high ground are identified from observed positions and velocity', () => {
+  const high = directorState([], 67)
+  const highSignals = require('../src/pvp-tactics').inferOpponentCounter(high, 'ANSTURM')
+  assert.ok(highSignals.signals.includes('opponent_high_ground'))
+  assert.equal(highSignals.style, 'SCHUETZE')
+
+  const retreating = directorState([], 64, { x: 0, y: 0, z: 0.1 })
+  const retreatSignals = require('../src/pvp-tactics').inferOpponentCounter(retreating, 'ANSTURM')
+  assert.ok(retreatSignals.signals.includes('opponent_retreating'))
+  assert.equal(retreatSignals.style, 'SCHUETZE')
 })
