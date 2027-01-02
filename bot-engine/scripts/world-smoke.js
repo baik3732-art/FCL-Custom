@@ -611,6 +611,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
 
   // Keep the encounter reproducible: the iron sword, shield and full iron armor are equipped before the model starts.
   rcon('kill', '@e[type=minecraft:zombie]')
+  rcon('gamerule', 'doMobSpawning', 'false')
   rcon('difficulty', 'hard')
   rcon('time', 'set', 'midnight')
   // Remove any effect left by another test process before measuring survival.
@@ -923,9 +924,15 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   return result
 }
 
-function readZombieHealth () {
+function readZombieHealth (referencePosition = { x: 0, y: 64, z: 0 }) {
   try {
-    const output = rcon('data', 'get', 'entity', '@e[type=minecraft:zombie,limit=1,sort=nearest]', 'Health')
+    // RCON has no player execution position. Anchor nearest-entity sampling to
+    // the seeded arena rather than a random zombie near world origin.
+    const x = Number(referencePosition.x)
+    const y = Number(referencePosition.y)
+    const z = Number(referencePosition.z)
+    const output = rcon('execute', 'positioned', x, y, z, 'run', 'data', 'get',
+      'entity', '@e[type=minecraft:zombie,limit=1,sort=nearest]', 'Health')
     const match = output.match(/(-?\d+(?:\.\d+)?)\s*f?\s*$/i)
     return match ? Number(match[1]) : null
   } catch (_) {
@@ -937,6 +944,7 @@ async function runCombatBenchmark (engine, events = []) {
   const clean = engine.status()
   assert.ok(clean.position, 'The bot must have a live position before the active combat benchmark.')
   rcon('kill', '@e[type=minecraft:zombie]')
+  rcon('gamerule', 'doMobSpawning', 'false')
   rcon('difficulty', 'normal')
   rcon('time', 'set', 'midnight')
 
@@ -982,7 +990,7 @@ async function runCombatBenchmark (engine, events = []) {
       target: status.combat && status.combat.targetName ? status.combat.targetName : null
     }
     if (sample.at - lastHealthReadAt >= 750) {
-      sample.targetHealth = readZombieHealth()
+      sample.targetHealth = readZombieHealth(zombiePosition)
       lastHealthReadAt = sample.at
     }
     samples.push(sample)
@@ -1115,6 +1123,7 @@ async function runPressureCombatBenchmark (engine, events = []) {
   let before = engine.status()
   assert.ok(before.position, 'The bot must have a live position before the pressure combat benchmark.')
   rcon('kill', '@e[type=minecraft:zombie]')
+  rcon('gamerule', 'doMobSpawning', 'false')
   rcon('difficulty', 'hard')
   rcon('time', 'set', 'midnight')
   await prepareCombatArena(engine, before.position, 'pressure combat')
