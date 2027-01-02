@@ -217,7 +217,7 @@ function normalizeMission (input) {
 }
 
 const ADDRESS_CONTINUATION_STARTS = new Set(Array.from('你我他在干吗嘛呢会能可怎为帮请去来回看听跟挖砍伐打做找吃拿给问说有没想要别快这那'))
-const ADDRESS_SEPARATORS = /^[\s，,:：、。！？!?；;]+/u
+const ADDRESS_SEPARATORS = /^[\s，,:：、。！？!?；;+~*>\-]+/u
 const ADDRESS_TRAILING_SEPARATORS = /[\s，,:：、。！？!?；;]+$/u
 
 /**
