@@ -257,6 +257,43 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   async function runAutonomousStep () {
     if (!bot || !bot.entity || autonomousPaused || autonomousStepBusy || autonomousSteps.length === 0) return false
     const step = autonomousSteps.shift()
+    const toolNameByStep = {
+      collect: 'collect_blocks', craft: 'craft_item', smelt: 'smelt_item',
+      equip: 'equip_item', use: 'use_item', use_on_block: 'use_item_on_block',
+      move: 'move_to', place: 'place_block', attack: 'attack_mob',
+      combat_mode: 'set_combat_mode', reposition: 'reposition',
+      retreat: 'retreat', consume: 'consume_item', switch_weapon: 'switch_weapon',
+      goto: 'goto', interact: 'interact_block', deposit: 'deposit_items',
+      withdraw: 'withdraw_item', pickup: 'pickup_drops', fish: 'fish_for_food',
+      eat: 'eat_food', look: 'look_at', wait: 'wait_seconds'
+    }
+    const authority = permissionGate.check(toolNameByStep[step.tool] || step.tool,
+      combatController ? combatController.state : COMBAT_STATE.IDLE)
+    if (!authority.ok) {
+      const failure = authority.message
+      emit('combat_permission_denied', {
+        tool: toolNameByStep[step.tool] || step.tool,
+        state: combatController ? combatController.state : COMBAT_STATE.IDLE,
+        reason: authority.reason,
+        source: 'autonomous_plan'
+      })
+      emit('autonomous_step_failed', {
+        goal: autonomousGoal,
+        index: autonomousStepIndex + 1,
+        step,
+        message: failure
+      })
+      autonomousSteps = []
+      autonomousGoal = ''
+      setState('idle', { lastActionFailed: true, permissionDenied: true, force: true })
+      lastAiDecisionAt = Date.now()
+      emit('ai_decision_request', {
+        reason: 'combat_permission_denied',
+        failure,
+        observation: status()
+      })
+      return false
+    }
     const beforeObservation = learningSnapshot()
     const index = ++autonomousStepIndex
     const controller = new AbortController()
@@ -416,7 +453,21 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           sourcePosition: damage.sourcePosition
         }
         combatNetworkStats.lastDamagePacket = packetSummary
-        if (combatController) combatController.onDamage(damage)
+        if (combatController) {
+          const previousCombatState = combatController.state
+          combatController.onDamage(damage)
+          // Emergency retreat may interrupt a model-started harvest/craft action,
+          // while preserving the retreat goal owned by CombatController.
+          if (previousCombatState !== COMBAT_STATE.LOW_HP_ESCAPE &&
+              combatController.state === COMBAT_STATE.LOW_HP_ESCAPE &&
+              autonomousStepBusy) {
+            interruptAutonomousAction()
+            emit('combat_preempted_autonomous_action', {
+              reason: 'low_health_escape',
+              previousState: previousCombatState
+            })
+          }
+        }
         if (reflexController && typeof reflexController.onDamage === 'function') {
           void reflexController.onDamage(damage).catch(error => emit('combat_reflex_error', {
             message: String(error && error.message || error).slice(0, 160)
