@@ -38,7 +38,7 @@ function finishAttackOnEntityGone (bot, entity) {
 }
 
 
-test('attack tool uses safe lateral movement while the PVP plugin owns attack timing', async () => {
+test('attack tool leaves pursuit movement to the PVP pathfinder instead of racing it with direct controls', async () => {
   class Position {
     constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
     offset (x, y, z) { return new Position(this.x + x, this.y + y, this.z + z) }
@@ -81,8 +81,8 @@ test('attack tool uses safe lateral movement while the PVP plugin owns attack ti
 
   const result = await executeAgentStep(bot, { tool: 'attack', target: 'zombie' })
   assert.equal(result.outcome, 'target_killed')
-  assert.ok(bot.controlHistory.includes('right') || bot.controlHistory.includes('left'),
-    'close combat should include a safe lateral step')
+  assert.equal(bot.controlHistory.length, 0,
+    'the combat tool must not fight the PVP plugin for per-tick movement ownership')
   assert.equal(bot.controls.forward, false)
   assert.equal(bot.controls.back, false)
   assert.equal(bot.controls.left, false)
@@ -282,7 +282,7 @@ test('attack tool does not count entity disappearance without a death event as a
   await assert.rejects(pending, /without a confirmed target death.*target_lost/i)
 })
 
-test('attack tool reports pursuit stop as failure while the target remains in the world', async () => {
+test('attack tool retries transient pursuit stops but fails after the bounded retry budget', async () => {
   const mob = {
     id: 27,
     type: 'hostile',
@@ -292,11 +292,19 @@ test('attack tool reports pursuit stop as failure while the target remains in th
     isValid: true
   }
   const bot = createAttackBot(mob)
+  let attempts = 0
+  bot.pvp.attack = async entity => {
+    attempts++
+    bot.pvp.target = entity
+    setTimeout(() => {
+      if (bot.pvp.target !== entity) return
+      bot.pvp.target = undefined
+      bot.emit('stoppedAttacking')
+    }, 10)
+  }
   const pending = executeAgentStep(bot, { tool: 'attack', target: 'zombie' })
-  await new Promise(resolve => setTimeout(resolve, 10))
-  bot.pvp.target = undefined
-  bot.emit('stoppedAttacking')
-  await assert.rejects(pending, /without a confirmed target death/i)
+  await assert.rejects(pending, /without a confirmed target death.*automatic pursuit restarts=4/i)
+  assert.equal(attempts, 5, 'one initial attempt plus four automatic restarts')
   assert.equal(bot.entities[mob.id], mob)
 })
 
