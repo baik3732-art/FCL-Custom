@@ -24,6 +24,7 @@ const LIVE_API = process.argv.includes('--live-api')
 const AUTONOMOUS_SURVIVAL = process.argv.includes('--autonomous-survival')
 const SCRIPT_PVP_30 = process.argv.includes('--script-pvp-30')
 const SCRIPT_PVP_30_WAVES = process.argv.includes('--script-pvp-30-waves')
+const SCRIPT_PVP_30_SOLO = process.argv.includes('--script-pvp-30-solo')
 const API_USAGE = []
 
 function sleep (ms) {
@@ -2031,10 +2032,10 @@ async function main () {
       return false
     }, 'the SYN bot to join Minecraft Java ' + VERSION, 60000)
 
-    if (SCRIPT_PVP_30 || SCRIPT_PVP_30_WAVES) {
+    if (SCRIPT_PVP_30 || SCRIPT_PVP_30_WAVES || SCRIPT_PVP_30_SOLO) {
       assert.equal(LIVE_API, false, 'Script-only PvP must not use a model API.')
       assert.equal(API_USAGE.length, 0)
-      const result = await runScriptOnlyThirtyZombieSiege(engine, events, SCRIPT_PVP_30_WAVES ? 5 : 30)
+      const result = await runScriptOnlyThirtyZombieSiege(engine, events, SCRIPT_PVP_30_SOLO ? 1 : (SCRIPT_PVP_30_WAVES ? 5 : 30))
       assert.equal(result.modelApiCalls, 0)
       assert.equal(result.outcome, 'WIN',
         'The script-only local combat reflex did not defeat all 30 zombies: ' + JSON.stringify(result))
