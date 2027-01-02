@@ -610,8 +610,8 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   assert.ok(startingStatus.position, 'The bot must have a live position before the model-driven combat test.')
 
   // Keep the encounter reproducible: the iron sword, shield and full iron armor are equipped before the model starts.
-  rcon('kill', '@e[type=minecraft:zombie]')
   rcon('gamerule', 'doMobSpawning', 'false')
+  rcon('kill', '@e[type=minecraft:zombie]')
   rcon('difficulty', 'hard')
   rcon('time', 'set', 'midnight')
   // Remove any effect left by another test process before measuring survival.
@@ -924,15 +924,16 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   return result
 }
 
-function readZombieHealth (referencePosition = { x: 0, y: 64, z: 0 }) {
+function countTaggedCombatTargets () {
+  const output = rcon('execute', 'if', 'entity', '@e[type=minecraft:zombie,tag=syn_active_target,limit=1]')
+  return /successfully executed/i.test(output) ? 1 : 0
+}
+
+function readZombieHealth () {
   try {
-    // RCON has no player execution position. Anchor nearest-entity sampling to
-    // the seeded arena rather than a random zombie near world origin.
-    const x = Number(referencePosition.x)
-    const y = Number(referencePosition.y)
-    const z = Number(referencePosition.z)
-    const output = rcon('execute', 'positioned', x, y, z, 'run', 'data', 'get',
-      'entity', '@e[type=minecraft:zombie,limit=1,sort=nearest]', 'Health')
+    // Use a unique tag so the health samples cannot track a different zombie.
+    const output = rcon('data', 'get', 'entity',
+      '@e[type=minecraft:zombie,tag=syn_active_target,limit=1]', 'Health')
     const match = output.match(/(-?\d+(?:\.\d+)?)\s*f?\s*$/i)
     return match ? Number(match[1]) : null
   } catch (_) {
@@ -943,8 +944,8 @@ function readZombieHealth (referencePosition = { x: 0, y: 64, z: 0 }) {
 async function runCombatBenchmark (engine, events = []) {
   const clean = engine.status()
   assert.ok(clean.position, 'The bot must have a live position before the active combat benchmark.')
-  rcon('kill', '@e[type=minecraft:zombie]')
   rcon('gamerule', 'doMobSpawning', 'false')
+  rcon('kill', '@e[type=minecraft:zombie]')
   rcon('difficulty', 'normal')
   rcon('time', 'set', 'midnight')
 
@@ -955,9 +956,11 @@ async function runCombatBenchmark (engine, events = []) {
     z: Math.floor(position.z) + 0.5
   }
   const startedAt = Date.now()
-  rcon('summon', 'minecraft:zombie', zombiePosition.x, zombiePosition.y, zombiePosition.z, '{PersistenceRequired:1b}')
+  rcon('summon', 'minecraft:zombie', zombiePosition.x, zombiePosition.y, zombiePosition.z,
+    '{Tags:["syn_active_target"],PersistenceRequired:1b}')
   await waitUntil(
-    () => engine.status().nearbyEntities.some(entity => entity.name === 'zombie'),
+    () => countTaggedCombatTargets() === 1 &&
+      engine.status().nearbyEntities.some(entity => entity.name === 'zombie'),
     'an active hostile zombie for the survival combat benchmark',
     15000
   )
@@ -990,7 +993,7 @@ async function runCombatBenchmark (engine, events = []) {
       target: status.combat && status.combat.targetName ? status.combat.targetName : null
     }
     if (sample.at - lastHealthReadAt >= 750) {
-      sample.targetHealth = readZombieHealth(zombiePosition)
+      sample.targetHealth = readZombieHealth()
       lastHealthReadAt = sample.at
     }
     samples.push(sample)
@@ -1016,7 +1019,7 @@ async function runCombatBenchmark (engine, events = []) {
       takeSample()
       const status = engine.status()
       const controller = status.combat && status.combat.controller
-      if (!countServerZombies()) break
+      if (!countTaggedCombatTargets()) break
       if (Number(status.health) <= 0) break
       if (controller && controller.state === 'idle' && !controller.active) break
       await sleep(250)
@@ -1037,7 +1040,8 @@ async function runCombatBenchmark (engine, events = []) {
   const damagePacketsAfter = Number((after.combatNetwork || {}).damageEventCount || 0)
   const incomingEvents = events.filter(event => event.type === 'damage_packet_received' && event.at >= startedAt)
   const durationMs = Date.now() - startedAt
-  const defeated = countServerZombies() === 0
+  const remainingTargetCount = countTaggedCombatTargets()
+  const defeated = remainingTargetCount === 0
   const alive = Number(after.health) > 0
   const healthLost = Math.max(0, healthAtStart - minimumHealth)
   const controlsObserved = Object.entries(controlTicks)
@@ -1087,6 +1091,8 @@ async function runCombatBenchmark (engine, events = []) {
       })),
     controllerAfter: after.combat && after.combat.controller ? after.combat.controller : null,
     defeated,
+    remainingTargetCount,
+    serverZombieCountAfter: countServerZombies(),
     alive
   }
   result.survivalGrade = !defeated || !alive
@@ -1122,8 +1128,8 @@ function countNearbyZombies (engine) {
 async function runPressureCombatBenchmark (engine, events = []) {
   let before = engine.status()
   assert.ok(before.position, 'The bot must have a live position before the pressure combat benchmark.')
-  rcon('kill', '@e[type=minecraft:zombie]')
   rcon('gamerule', 'doMobSpawning', 'false')
+  rcon('kill', '@e[type=minecraft:zombie]')
   rcon('difficulty', 'hard')
   rcon('time', 'set', 'midnight')
   await prepareCombatArena(engine, before.position, 'pressure combat')
