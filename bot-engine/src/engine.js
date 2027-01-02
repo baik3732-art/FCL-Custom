@@ -728,6 +728,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         detachCombatPacketListeners()
         detachCombatPacketListeners = null
       }
+      if (detachCombatTacticListener) {
+        detachCombatTacticListener()
+        detachCombatTacticListener = null
+      }
       stopLoop()
       if (stuckMonitor) {
         stuckMonitor.stop()
@@ -1628,6 +1632,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (detachCombatPacketListeners) {
         detachCombatPacketListeners()
         detachCombatPacketListeners = null
+      }
+      if (detachCombatTacticListener) {
+        detachCombatTacticListener()
+        detachCombatTacticListener = null
       }
       const current = bot
       bot = null
