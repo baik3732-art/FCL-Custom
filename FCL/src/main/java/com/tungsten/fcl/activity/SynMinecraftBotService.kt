@@ -516,9 +516,31 @@ class SynMinecraftBotService : Service() {
         var executedToolCalls = 0
         var knowledgeSearchCalls = 0
         var legacyPlanCorrections = 0
+        var combatReviewActive = false
+        var lastModelRequestAt = 0L
 
         repeat(maxTurns) {
             if (requestId != plannerRequestSequence.get() || stopRequested) return ""
+            if (combatReviewActive && lastModelRequestAt > 0L) {
+                val remaining = (2_500L - (System.currentTimeMillis() - lastModelRequestAt)).coerceAtLeast(0L)
+                if (remaining > 0L) delay(remaining)
+                if (requestId != plannerRequestSequence.get() || stopRequested) return ""
+                val liveObservation = runCatching {
+                    node.request("status", JSONObject(), 3_000L)
+                }.getOrNull()
+                if (liveObservation != null) {
+                    messages.put(
+                        JSONObject()
+                            .put("role", "user")
+                            .put("content", "战斗节流窗口结束后的最新服务器观察（以此为准）： " + liveObservation.toString())
+                    )
+                    val state = liveObservation.optJSONObject("combat")
+                        ?.optJSONObject("controller")
+                        ?.optString("state", "")
+                    combatReviewActive = state == "fight" || state == "low_hp_escape"
+                }
+            }
+            lastModelRequestAt = System.currentTimeMillis()
             val connection = URL(ApiKeyStore.BASE_URL.trimEnd('/') + "/chat/completions")
                 .openConnection() as HttpURLConnection
             connection.requestMethod = "POST"
@@ -727,6 +749,13 @@ class SynMinecraftBotService : Service() {
                         .put("name", toolName)
                         .put("content", toolResult.toString().take(36_000))
                 )
+                val returnedState = toolResult.optJSONObject("observation")
+                    ?.optJSONObject("combat")
+                    ?.optJSONObject("controller")
+                    ?.optString("state", "")
+                if (returnedState.isNotBlank()) {
+                    combatReviewActive = returnedState == "fight" || returnedState == "low_hp_escape"
+                }
                 if (requestId != plannerRequestSequence.get() || stopRequested) return ""
             }
         }
