@@ -59,7 +59,7 @@ function deriveCombatSignals (state = {}, now = Date.now()) {
   const explicitHunt = Boolean(state.mission && state.mission.type === 'hunt' && conditionalMobs.length > 0)
   if (recentKnockback) signals.add('knockback')
   if (physics.inLava === true || physics.onFire === true || state.inLava === true || state.onFire === true) signals.add('hazard')
-  if (state.health != null && Number.isFinite(Number(state.health)) && Number(state.health) <= 8) signals.add('critical_health')
+  if (state.health != null && Number.isFinite(Number(state.health)) && Number(state.health) < 6) signals.add('critical_health')
   if (state.food != null && Number.isFinite(Number(state.food)) && Number(state.food) <= 6) signals.add('critical_food')
   if (hasMeleeWeapon) signals.add('melee_weapon_available')
   if (hasAnyCombatWeapon) signals.add('weapon_available')
