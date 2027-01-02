@@ -18,6 +18,22 @@ const HOSTILE_ENTITY_NAMES = new Set([
   'zombie_villager', 'zombified_piglin'
 ])
 
+function hasOffhandShield (bot) {
+  try {
+    const index = typeof bot.getEquipmentDestSlot === 'function'
+      ? bot.getEquipmentDestSlot('off-hand')
+      : -1
+    const slot = bot.inventory && Array.isArray(bot.inventory.slots) && index >= 0
+      ? bot.inventory.slots[index]
+      : null
+    if (slot && /shield/.test(String(slot.name || ''))) return true
+    const equipment = bot.entity && Array.isArray(bot.entity.equipment) ? bot.entity.equipment : []
+    return equipment.some(item => item && /shield/.test(String(item.name || '')))
+  } catch (_) {
+    return false
+  }
+}
+
 function distanceTo (a, b) {
   if (!a || !b) return Infinity
   const value = typeof a.distanceTo === 'function'
@@ -57,6 +73,7 @@ class CombatController {
     this._ownsNavigation = false
     this.navigationDestination = null
     this._ended = false
+    this._nextAutoEngageAt = 0
     this._tickListener = () => this.tick()
     if (typeof bot.on === 'function') bot.on('physicsTick', this._tickListener)
   }
@@ -125,6 +142,7 @@ class CombatController {
     const target = this.targetName
     this.targetName = ''
     if (error) {
+      this._nextAutoEngageAt = this.now() + 1500
       this.emit('combat_attack_failed', {
         target,
         message: String(error && error.message || error).slice(0, 240)
@@ -214,9 +232,18 @@ class CombatController {
       }
     }
     if (this.state === STATE.IDLE && nearestThreat.entity &&
-        nearestThreat.distance <= FIGHT_ENTER && Number.isFinite(health) && health > HP_ENTER) {
+        nearestThreat.distance <= FIGHT_ENTER && Number.isFinite(health) && health > HP_ENTER &&
+        this.now() >= this._nextAutoEngageAt) {
       const targetName = String(nearestThreat.entity.name || nearestThreat.entity.mobType || '')
         .replace(/^minecraft:/, '')
+      if (targetName === 'creeper' && !hasOffhandShield(this.bot)) {
+        this.emit('combat_auto_engage_deferred', {
+          target: targetName,
+          distance: nearestThreat.distance,
+          reason: 'creeper_requires_offhand_shield'
+        })
+        return
+      }
       if (targetName) {
         this.emit('combat_auto_engage_triggered', {
           target: targetName,
