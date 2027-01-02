@@ -872,7 +872,15 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
         forward = false
         sprint = false
       } else if (sprintResetUntil && now <= sprintResetUntil + 220) {
-        if (forward && distance > 2.35 && canStep(ahead, 0.8)) sprint = true
+        // A W-Tap must re-press forward as well as sprint. This short, safe
+        // re-entry also works when the normal spacing choice was a strafe.
+        if (distance > 2.2 && canStep(ahead, 0.6)) {
+          forward = true
+          back = false
+          left = false
+          strafeRight = false
+          sprint = true
+        }
         sprintResetUntil = 0
       } else if (sprintResetUntil) sprintResetUntil = 0
 
