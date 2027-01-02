@@ -1,8 +1,9 @@
 'use strict'
 
 const { STATE } = require('./combat-permission')
+const { createFightStyleDirector, FIGHT_STYLE_MODE } = require('./pvp-tactics')
 
-const HP_ENTER = 10
+const HP_ENTER = 6
 const HP_EXIT = 16
 const FIGHT_ENTER = 16
 const FIGHT_EXIT = 32
@@ -35,16 +36,21 @@ function isHostile (entity) {
 }
 
 class CombatController {
-  constructor (bot, { runAttack, consumeFood, onEvent = () => {}, now = () => Date.now() } = {}) {
+  constructor (bot, { runAttack, consumeFood, getCombatState, opponentHistory = [], onEvent = () => {}, now = () => Date.now() } = {}) {
     if (!bot) throw new Error('A Mineflayer bot is required.')
     if (typeof runAttack !== 'function') throw new Error('A combat attack executor is required.')
     this.bot = bot
     this.runAttack = runAttack
     this.consumeFood = typeof consumeFood === 'function' ? consumeFood : null
+    this.getCombatState = typeof getCombatState === 'function' ? getCombatState : null
+    this.fightStyleDirector = createFightStyleDirector()
+    this.restoredOpponentProfiles = this.fightStyleDirector.restore(opponentHistory)
+    this.fightStyle = null
+    this._fightStyleApplied = false
     this.onEvent = onEvent
     this.now = now
     this.state = STATE.IDLE
-    this.strategy = { mode: 'auto', range: 2.8 }
+    this.strategy = { mode: 'auto', range: 2.8, style: null }
     this.targetName = ''
     this.lastHitAt = 0
     this.escapeStartedAt = 0
@@ -54,6 +60,8 @@ class CombatController {
     this._runPromise = null
     this._eating = false
     this._eatPromise = null
+    this._tacticalActionDepth = 0
+    this._tacticalActionName = ''
     this._ownsNavigation = false
     this.navigationDestination = null
     this._ended = false
@@ -74,25 +82,75 @@ class CombatController {
     return this.state === STATE.FIGHT || this.state === STATE.LOW_HP_ESCAPE || this._ownsNavigation
   }
 
+  isTacticalActionActive () {
+    return this._tacticalActionDepth > 0
+  }
+
+  isTargetActive (entity) {
+    return Boolean(this._runPromise && entity && this._activeTargetEntity &&
+      Number(entity.id) === Number(this._activeTargetEntity.id))
+  }
+
+  async withTacticalAction (name, operation) {
+    if (typeof operation !== 'function') throw new Error('A tactical action callback is required.')
+    if (this.state !== STATE.FIGHT) return operation()
+    const actionName = String(name || 'combat_item_action').slice(0, 64)
+    const first = this._tacticalActionDepth === 0
+    this._tacticalActionDepth++
+    this._tacticalActionName = actionName
+    if (first) {
+      this.emit('combat_tactical_action_started', { action: actionName })
+      // Release the low-level PVP follow loop while the selected item action
+      // owns the hand or navigation controls. attackMob will re-engage the
+      // same still-live target after this lock is released.
+      try {
+        if (this.bot.pvp && this.bot.pvp.target && this.bot.pvp.forceStop) this.bot.pvp.forceStop()
+      } catch (_) {}
+    }
+    try {
+      const result = await operation()
+      this.emit('combat_tactical_action_finished', { action: actionName })
+      return result
+    } catch (error) {
+      this.emit('combat_tactical_action_failed', {
+        action: actionName,
+        message: String(error && error.message || error).slice(0, 180)
+      })
+      throw error
+    } finally {
+      this._tacticalActionDepth = Math.max(0, this._tacticalActionDepth - 1)
+      if (this._tacticalActionDepth === 0) {
+        this._tacticalActionName = ''
+        this.emit('combat_tactical_action_released', { action: actionName })
+      }
+    }
+  }
+
   snapshot () {
     return {
       state: this.state,
       active: Boolean(this._runPromise),
       target: this.targetName || null,
+      targetType: this._activeTargetEntity ? 'player' : (this.targetName ? 'mob' : null),
+      targetEntityId: this._activeTargetEntity && Number.isSafeInteger(Number(this._activeTargetEntity.id)) ? Number(this._activeTargetEntity.id) : null,
+      tacticalActionActive: this.isTacticalActionActive(),
       strategy: { ...this.strategy },
+      fightStyle: this.fightStyle,
+      styleMemory: this.fightStyleDirector.active,
       lastHitAt: this.lastHitAt || null,
       escapeDestination: this.escapeDestination
     }
   }
 
-  async engage (targetName) {
+  async engage (targetName, targetEntity = null) {
     const name = String(targetName || '').trim().toLowerCase().replace(/^minecraft:/, '')
     if (!/^[a-z0-9_.-]{1,64}$/.test(name)) throw new Error('Combat target name is invalid.')
     if (this._ended) throw new Error('Combat controller has stopped.')
     if (this.state === STATE.LOW_HP_ESCAPE) {
       throw new Error('Attack request rejected while low-health escape is active.')
     }
-    if (this._runPromise && this.targetName === name) {
+    if (this._runPromise && this.targetName === name &&
+        (!targetEntity || !this._activeTargetEntity || this._activeTargetEntity.id === targetEntity.id)) {
       return { started: true, alreadyActive: true, target: name, strategy: { ...this.strategy }, executorOwned: true }
     }
     if (this._runPromise) this.stopAttack('retarget')
@@ -100,12 +158,30 @@ class CombatController {
     this._ownsNavigation = false
     this.navigationDestination = null
     this.targetName = name
-    this.setState(STATE.FIGHT, { target: name })
+    this._activeTargetEntity = targetEntity || null
+    this.fightStyle = null
+    this._fightStyleApplied = false
+    if (targetEntity && this.getCombatState) {
+      try {
+        const styleState = this.getCombatState(targetEntity)
+        const style = this.fightStyleDirector.begin(styleState, this.now())
+        if (style) {
+          this.fightStyle = style.style
+          this.strategy.style = style.style
+          this.strategy.mode = FIGHT_STYLE_MODE[style.style] || 'auto'
+          this._fightStyleApplied = true
+          this.emit('combat_style_selected', { ...style, mode: this.strategy.mode })
+        }
+      } catch (error) {
+        this.emit('combat_style_selection_failed', { message: String(error && error.message || error).slice(0, 160) })
+      }
+    }
+    this.setState(STATE.FIGHT, { target: name, targetType: targetEntity ? 'player' : 'mob', fightStyle: this.fightStyle })
     const sequence = ++this._sequence
     const abortController = new AbortController()
     this._abortController = abortController
     const run = Promise.resolve().then(() =>
-      this.runAttack(name, abortController.signal, () => ({ ...this.strategy }))
+      this.runAttack(name, abortController.signal, () => ({ ...this.strategy }), targetEntity)
     )
     this._runPromise = run
     run.then(
@@ -121,19 +197,37 @@ class CombatController {
     this._runPromise = null
     this._abortController = null
     const target = this.targetName
+    const targetEntity = this._activeTargetEntity
+    const targetType = targetEntity ? 'player' : (target ? 'mob' : null)
     this.targetName = ''
+    this._activeTargetEntity = null
+    this.fightStyle = null
+    this._fightStyleApplied = false
+    if (targetType === 'player') {
+      this.strategy.style = null
+      this.strategy.mode = 'auto'
+    }
     if (error) {
       this.emit('combat_attack_failed', {
         target,
+        targetType,
+        targetEntityId: targetEntity && targetEntity.id != null ? Number(targetEntity.id) : null,
         message: String(error && error.message || error).slice(0, 240)
       })
     } else {
-      this.emit('combat_attack_finished', { target, result })
+      this.emit('combat_attack_finished', { target, targetType, targetEntityId: targetEntity && targetEntity.id != null ? Number(targetEntity.id) : null, result })
     }
     if (this.state === STATE.FIGHT) this.setState(STATE.IDLE, { target })
   }
 
-  applyStrategy ({ mode, range } = {}) {
+  applyStrategy ({ mode, range, style } = {}) {
+    if (style != null) {
+      const normalizedStyle = String(style).trim().toUpperCase()
+      if (!FIGHT_STYLE_MODE[normalizedStyle]) throw new Error('Unsupported PvP fight style.')
+      this.fightStyle = normalizedStyle
+      this.strategy.style = normalizedStyle
+      if (mode == null) mode = FIGHT_STYLE_MODE[normalizedStyle]
+    }
     if (mode != null) {
       const normalized = String(mode).trim().toLowerCase()
       if (!COMBAT_MODES.has(normalized)) throw new Error('Unsupported combat mode.')
@@ -156,7 +250,7 @@ class CombatController {
           : Math.max(1.6, preferredRange - 0.6)
       this.bot.pvp.attackRange = Math.min(4.2, Math.max(2.7, preferredRange + 0.2))
       const target = this.bot.pvp.target
-      if (target && this.bot.pathfinder && typeof this.bot.pathfinder.setGoal === 'function') {
+      if (target && !this._runPromise && this.bot.pathfinder && typeof this.bot.pathfinder.setGoal === 'function') {
         try {
           const { goals } = require('mineflayer-pathfinder')
           this.bot.pathfinder.setGoal(new goals.GoalFollow(target, this.bot.pvp.followRange), true)
@@ -187,7 +281,7 @@ class CombatController {
       source: String(damage && damage.sourceName || attacker && attacker.name || 'unknown'),
       sourceResolved: Boolean(damage && damage.sourceResolved)
     })
-    if (Number.isFinite(this.bot.health) && this.bot.health <= HP_ENTER &&
+    if (Number.isFinite(this.bot.health) && this.bot.health < HP_ENTER &&
         this.state !== STATE.LOW_HP_ESCAPE) {
       this.enterLowHealthEscape('critical_health')
     }
@@ -198,7 +292,7 @@ class CombatController {
     const health = Number(this.bot.health)
     const nearestThreat = this.nearestHostile()
     if (this.state !== STATE.LOW_HP_ESCAPE && Number.isFinite(health) &&
-        health <= HP_ENTER &&
+        health < HP_ENTER &&
         (this.state === STATE.FIGHT || nearestThreat.distance <= SAFE_DISTANCE)) {
       this.enterLowHealthEscape('critical_health')
       return
@@ -210,6 +304,9 @@ class CombatController {
         this.navigationDestination = null
         this.emit('combat_goto_completed')
       }
+    }
+    if (this.state === STATE.FIGHT && this._activeTargetEntity && this.getCombatState) {
+      this.updateFightStyle()
     }
     if (this.state === STATE.IDLE && nearestThreat.entity &&
         nearestThreat.distance <= FIGHT_ENTER && Number.isFinite(health) && health > HP_ENTER) {
@@ -241,6 +338,38 @@ class CombatController {
       this.escapeDestination = null
       this.setState(STATE.IDLE, { reason: 'safe_recovered', health, nearestDistance: nearest.distance })
       this.emit('combat_escape_completed', { health, nearestDistance: nearest.distance })
+    }
+  }
+
+  updateFightStyle () {
+    if (!this._activeTargetEntity || !this.getCombatState || this.state !== STATE.FIGHT) return null
+    try {
+      const state = this.getCombatState(this._activeTargetEntity)
+      const decision = this.fightStyleDirector.observe(state, this.now())
+      if (!decision) return null
+      if (!this._fightStyleApplied) {
+        this._fightStyleApplied = true
+        this.fightStyle = decision.style
+        this.strategy.style = decision.style
+        const mode = FIGHT_STYLE_MODE[decision.style] || 'auto'
+        this.applyStrategy({ mode })
+        this.emit('combat_style_selected', { ...decision, mode })
+      } else if (decision.changed) {
+        this.fightStyle = decision.style
+        this.strategy.style = decision.style
+        const mode = FIGHT_STYLE_MODE[decision.style] || 'auto'
+        this.applyStrategy({ mode })
+        this.emit('combat_style_changed', {
+          ...decision,
+          mode,
+          reason: 'repeated_opponent_pattern',
+          maximumSwitches: 2
+        })
+      }
+      return decision
+    } catch (error) {
+      this.emit('combat_style_observation_failed', { message: String(error && error.message || error).slice(0, 160) })
+      return null
     }
   }
 
@@ -284,47 +413,87 @@ class CombatController {
     if (!position || !bot.pathfinder || typeof bot.pathfinder.setGoal !== 'function') {
       return { started: false, reason: 'pathfinder_unavailable' }
     }
+
     const nearby = Object.values(bot.entities || {}).filter(entity =>
       isHostile(entity) && entity.position && entity.isValid !== false &&
       distanceTo(entity.position, position) <= 64
     )
-    let awayX = 0, awayZ = 0
-    if (nearby.length) {
-      for (const entity of nearby) {
-        const dx = position.x - entity.position.x
-        const dz = position.z - entity.position.z
-        const length = Math.hypot(dx, dz) || 1
-        awayX += dx / length
-        awayZ += dz / length
-      }
-    } else {
-      const yaw = Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0
-      awayX = Math.sin(yaw)
-      awayZ = Math.cos(yaw)
-    }
-    let length = Math.hypot(awayX, awayZ)
-    if (length < 0.01) {
-      const yaw = Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0
-      awayX = Math.sin(yaw)
-      awayZ = Math.cos(yaw)
-      length = 1
-    }
-    awayX /= length
-    awayZ /= length
+    const safeCandidates = []
+    const baseDistance = Math.max(8, Math.min(32, Number(distance) || 12))
 
-    const candidates = [distance, distance + 4, distance + 8].map(step => ({
-      x: Math.floor(position.x + awayX * step),
-      y: Math.floor(position.y),
-      z: Math.floor(position.z + awayZ * step)
-    }))
-    const safe = candidates.find(candidate => this.safeStandAt(candidate))
-    const destination = safe || candidates[candidates.length - 1]
+    // Score a full ring instead of summing flee vectors. When enemies surround
+    // the bot symmetrically, vector sums cancel and can select an arbitrary
+    // direction directly toward one of them. Maximize the nearest-enemy
+    // clearance first, then the total clearance, while rejecting unsafe feet.
+    for (let sector = 0; sector < 16; sector++) {
+      const angle = sector * Math.PI * 2 / 16
+      const direction = { x: Math.cos(angle), z: Math.sin(angle) }
+      for (const radius of [baseDistance, baseDistance + 4, baseDistance + 8]) {
+        const candidate = {
+          x: Math.floor(position.x + direction.x * radius),
+          y: Math.floor(position.y),
+          z: Math.floor(position.z + direction.z * radius)
+        }
+        if (!this.safeStandAt(candidate)) continue
+        const clearances = nearby.map(entity => distanceTo(entity.position, candidate))
+        const nearestClearance = clearances.length ? Math.min(...clearances) : 64
+        const totalClearance = clearances.reduce((sum, value) => sum + value, 0)
+        const score = nearestClearance * 100 + totalClearance
+        safeCandidates.push({ candidate, score, nearestClearance, totalClearance, radius, angle })
+      }
+    }
+
+    safeCandidates.sort((a, b) => b.score - a.score)
+    let selected = safeCandidates[0] || null
+    if (!selected) {
+      // No known safe landing cell: use the best direction opposite the
+      // nearest threat as a fallback and let Pathfinder resolve obstacles.
+      let nearest = null
+      for (const entity of nearby) {
+        const d = distanceTo(entity.position, position)
+        if (!nearest || d < nearest.distance) nearest = { entity, distance: d }
+      }
+      let angle
+      if (nearest && nearest.entity.position) {
+        angle = Math.atan2(position.z - nearest.entity.position.z, position.x - nearest.entity.position.x)
+      } else {
+        angle = (Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0) + Math.PI / 2
+      }
+      selected = {
+        candidate: {
+          x: Math.floor(position.x + Math.cos(angle) * (baseDistance + 8)),
+          y: Math.floor(position.y),
+          z: Math.floor(position.z + Math.sin(angle) * (baseDistance + 8))
+        },
+        score: null,
+        nearestClearance: null,
+        totalClearance: null,
+        radius: baseDistance + 8,
+        angle,
+        safeStand: false
+      }
+    }
+
+    const destination = selected.candidate
     try {
       const { goals } = require('mineflayer-pathfinder')
       bot.pathfinder.setGoal(new goals.GoalNear(destination.x, destination.y, destination.z, 2), true)
       this.escapeDestination = destination
-      this.emit('combat_escape_path_started', { destination, hostileCount: nearby.length })
-      return { started: true, destination, hostileCount: nearby.length }
+      this.emit('combat_escape_path_started', {
+        destination,
+        hostileCount: nearby.length,
+        safeStand: selected.safeStand !== false,
+        nearestClearance: selected.nearestClearance,
+        totalClearance: selected.totalClearance,
+        directionRadians: Number(selected.angle.toFixed(3))
+      })
+      return {
+        started: true,
+        destination,
+        hostileCount: nearby.length,
+        nearestClearance: selected.nearestClearance,
+        safeStand: selected.safeStand !== false
+      }
     } catch (error) {
       this.emit('combat_escape_path_failed', {
         message: String(error && error.message || error).slice(0, 180)
@@ -399,10 +568,18 @@ class CombatController {
     if (this._abortController) this._abortController.abort()
     this._abortController = null
     this._runPromise = null
+    const stoppedPlayerTarget = Boolean(this._activeTargetEntity)
     this.targetName = ''
+    this._activeTargetEntity = null
+    if (stoppedPlayerTarget) {
+      this.fightStyle = null
+      this._fightStyleApplied = false
+      this.strategy.style = null
+      this.strategy.mode = 'auto'
+    }
     try {
       const target = this.bot.pvp && this.bot.pvp.target
-      if (target && target.type !== 'player' && !target.username && this.bot.pvp.forceStop) this.bot.pvp.forceStop()
+      if (target && this.bot.pvp.forceStop) this.bot.pvp.forceStop()
     } catch (_) {}
     try { if (this.bot.pathfinder) this.bot.pathfinder.setGoal(null) } catch (_) {}
     try {

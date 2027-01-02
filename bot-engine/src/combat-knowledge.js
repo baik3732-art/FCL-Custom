@@ -1,6 +1,7 @@
 'use strict'
 
 const catalog = require('./combat-knowledge-data.json')
+const { selectFightStyle } = require('./pvp-tactics')
 
 const MAX_CONTEXT_ENTRIES = 6
 const KNOCKBACK_MEMORY_MS = 120000
@@ -38,7 +39,7 @@ function deriveCombatSignals (state = {}, now = Date.now()) {
   const names = itemNames(state)
   const hasMeleeWeapon = [...names].some(name => /(?:^|_)(?:sword|axe)$/.test(name))
   const hasAnyCombatWeapon = [...names].some(name => /(?:sword|axe|bow|crossbow|trident)$/.test(name))
-  const hasRangedWeapon = [...names].some(name => /(?:bow|crossbow|trident)$/.test(name))
+  const hasRangedWeapon = [...names].some(name => /(?:bow|crossbow|trident|spear)$/.test(name))
   const hasShield = [...names].some(name => name.includes('shield'))
   const physics = state.physics || {}
   const knockback = state.lastKnockback
@@ -59,12 +60,16 @@ function deriveCombatSignals (state = {}, now = Date.now()) {
   const explicitHunt = Boolean(state.mission && state.mission.type === 'hunt' && conditionalMobs.length > 0)
   if (recentKnockback) signals.add('knockback')
   if (physics.inLava === true || physics.onFire === true || state.inLava === true || state.onFire === true) signals.add('hazard')
-  if (state.health != null && Number.isFinite(Number(state.health)) && Number(state.health) <= 8) signals.add('critical_health')
+  if (state.health != null && Number.isFinite(Number(state.health)) && Number(state.health) < 6) signals.add('critical_health')
   if (state.food != null && Number.isFinite(Number(state.food)) && Number(state.food) <= 6) signals.add('critical_food')
   if (hasMeleeWeapon) signals.add('melee_weapon_available')
   if (hasAnyCombatWeapon) signals.add('weapon_available')
   if (hasRangedWeapon) signals.add('ranged_weapon_available')
   if (hasShield) signals.add('shield_available')
+  if ([...names].some(name => /_axe$/.test(name))) signals.add('axe_available')
+  if (names.has('mace') && names.has('wind_charge') || names.has('elytra')) signals.add('mobility_kit_available')
+  if (['cobweb', 'lava_bucket', 'water_bucket'].some(name => names.has(name))) signals.add('terrain_control_items_available')
+  if (['golden_apple', 'enchanted_golden_apple', 'potion', 'splash_potion'].some(name => names.has(name))) signals.add('healing_items_available')
   if (!hasAnyCombatWeapon) signals.add('no_weapon_available')
   if (authorizedPlayerNearby) signals.add('authorized_player_pvp')
 
@@ -105,7 +110,19 @@ function retrieveCombatKnowledge (state = {}, options = {}) {
       source: entry.source
     }))
 
-  return { version: catalog.version, active: true, signals, entries: selected }
+  const selectedStyle = selectFightStyle(state)
+  return {
+    version: catalog.version,
+    active: true,
+    signals,
+    selectedStyle: {
+      ...selectedStyle,
+      targetType: signals.includes('authorized_player_pvp') ? 'authorized_player_pvp' : 'mob_pve',
+      styleSwitchLimit: 2,
+      switchOnlyWhenEvidenceShowsDisadvantage: true
+    },
+    entries: selected
+  }
 }
 
 module.exports = { MAX_CONTEXT_ENTRIES, deriveCombatSignals, retrieveCombatKnowledge }

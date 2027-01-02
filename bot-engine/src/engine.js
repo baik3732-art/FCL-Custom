@@ -11,6 +11,7 @@ const nativeTools = require('./native-tools')
 const { attachCombatPacketListeners } = require('./combat-network')
 const { NativeToolStallGuard } = require('./native-tool-stall-guard')
 const { CombatController } = require('./combat-controller')
+const { selectFightStyle } = require('./pvp-tactics')
 const { RewardTracker } = require('./reward-system')
 const { PermissionGate, STATE: COMBAT_STATE } = require('./combat-permission')
 
@@ -69,6 +70,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let deferredCombatDecision = false
   let reflexController = null
   let combatController = null
+  let detachCombatTacticListener = null
   let recentCombatRejections = []
   const permissionGate = new PermissionGate()
   // One tracker per live bot engine session. It survives mission changes and
@@ -196,15 +198,33 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   }
 
   function createCombatController (currentBot) {
+    if (detachCombatTacticListener) {
+      try { detachCombatTacticListener() } catch (_) {}
+      detachCombatTacticListener = null
+    }
     if (combatController) combatController.stop()
+    if (currentBot && typeof currentBot.on === 'function') {
+      const onTactic = event => emit('combat_tactic', event || {})
+      currentBot.on('synCombatTactic', onTactic)
+      detachCombatTacticListener = () => {
+        if (typeof currentBot.off === 'function') currentBot.off('synCombatTactic', onTactic)
+        else if (typeof currentBot.removeListener === 'function') currentBot.removeListener('synCombatTactic', onTactic)
+      }
+    }
+    const persistedOpponentHistory = experienceMemory.context('PvP opponent tactical memory', 10).recent
     combatController = new CombatController(currentBot, {
-      runAttack: (target, signal, strategyProvider) =>
+      opponentHistory: persistedOpponentHistory,
+      runAttack: (target, signal, strategyProvider, targetEntity) =>
         agentTools.attackMob(
           currentBot,
-          { target },
+          { target, ...(targetEntity ? { targetEntity } : {}) },
           signal,
           strategyProvider,
-          () => Boolean(reflexController && reflexController.isMovementLocked && reflexController.isMovementLocked())
+          () => Boolean(reflexController && reflexController.isMovementLocked && reflexController.isMovementLocked()),
+          () => Boolean(combatController && combatController.isTacticalActionActive && combatController.isTacticalActionActive()),
+          (name, operation) => combatController && typeof combatController.withTacticalAction === 'function'
+            ? combatController.withTacticalAction(name, operation)
+            : operation()
         ),
       consumeFood: item => {
         // Food consumption does not own navigation. Low-health escape has
@@ -213,7 +233,68 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         // consume_item is itself counted as an active native step.
         return agentTools.executeAgentStep(currentBot, { tool: 'eat', ...(item ? { item } : {}) })
       },
-      onEvent: event => emit(event.type, event)
+      getCombatState: targetEntity => {
+        const entity = currentBot && currentBot.entity
+        const position = entity && entity.position
+        const targetPosition = targetEntity && targetEntity.position
+        if (!currentBot || !entity || !position || !targetEntity) return {}
+        const distance = targetPosition ? targetPosition.distanceTo(position) : Infinity
+        const state = {
+          health: currentBot.health,
+          food: currentBot.food,
+          heldItem: currentBot.heldItem && currentBot.heldItem.name,
+          equipment: Array.isArray(entity.equipment) ? entity.equipment.map(item => item ? item.name : null) : [],
+          inventory: currentBot.inventory ? { items: currentBot.inventory.items().map(item => ({ name: item.name, count: item.count })) } : null,
+          pvp: { enabled: pvpPolicy.enabled, allowedTargets: [...pvpPolicy.allowedTargets] },
+          selfPosition: { x: position.x, y: position.y, z: position.z },
+          targetEntity: {
+            id: targetEntity.id,
+            name: targetEntity.name,
+            username: targetEntity.username,
+            type: targetEntity.type,
+            position: targetPosition ? { x: targetPosition.x, y: targetPosition.y, z: targetPosition.z } : null,
+            velocity: targetEntity.velocity ? { x: targetEntity.velocity.x, y: targetEntity.velocity.y, z: targetEntity.velocity.z } : null,
+            onGround: targetEntity.onGround,
+            heldItem: targetEntity.heldItem || null,
+            equipment: Array.isArray(targetEntity.equipment) ? targetEntity.equipment.map(item => item ? { name: item.name } : null) : []
+          },
+          nearbyEntities: [{
+            name: String(targetEntity.username || targetEntity.name || 'player'),
+            type: 'player',
+            distance: Number.isFinite(distance) ? distance : 999
+          }]
+        }
+        return state
+      },
+      onEvent: event => {
+        emit(event.type, event)
+        if (event && (
+          event.type === 'combat_style_changed' ||
+          event.type === 'combat_style_selected' ||
+          ['combat_attack_finished', 'combat_attack_failed'].includes(event.type)
+        )) {
+          const profile = combatController && combatController.fightStyleDirector &&
+            combatController.fightStyleDirector.active
+          if (profile && profile.opponent &&
+              Array.isArray(profile.rememberedPatterns) && profile.rememberedPatterns.length) {
+            experienceMemory.record({
+              goal: 'PvP opponent tactical memory',
+              mode: 'experiment',
+              step: { tool: 'combat_style_memory', item: profile.opponent },
+              outcome: 'interrupted',
+              result: {
+                opponent: profile.opponent,
+                rememberedPatterns: profile.rememberedPatterns
+              }
+            })
+          }
+        }
+        if (event && ['combat_attack_finished', 'combat_attack_failed'].includes(event.type) &&
+            event.targetType === 'player' &&
+            String(manualPvpTarget).toLowerCase() === String(event.target || '').toLowerCase()) {
+          manualPvpTarget = ''
+        }
+      }
     })
     return combatController
   }
@@ -291,8 +372,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       withdraw: 'withdraw_item', pickup: 'pickup_drops', fish: 'fish_for_food',
       eat: 'eat_food', look: 'look_at', wait: 'wait_seconds'
     }
+    const currentPosition = bot && bot.entity && bot.entity.position
     const authority = permissionGate.check(toolNameByStep[step.tool] || step.tool,
-      combatController ? combatController.state : COMBAT_STATE.IDLE)
+      combatController ? combatController.state : COMBAT_STATE.IDLE,
+      step,
+      { position: currentPosition ? { x: currentPosition.x, y: currentPosition.y, z: currentPosition.z } : null })
     if (!authority.ok) {
       const failure = authority.message
       recordCombatRejection({
@@ -511,7 +595,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         // The following supervisor tick must not replace this hit-specific
         // decision with a duplicate generic nearby-hostile request.
         urgentReplanReasons.add('nearby_hostile_mob')
-        if (Number.isFinite(bot.health) && bot.health <= 8) urgentReplanReasons.add('critical_health')
+        if (Number.isFinite(bot.health) && bot.health < 6) urgentReplanReasons.add('critical_health')
         emit('damage_packet_received', packetSummary)
         emit('threat_detected', {
           target: damage.sourceName,
@@ -715,6 +799,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         detachCombatPacketListeners()
         detachCombatPacketListeners = null
       }
+      if (detachCombatTacticListener) {
+        detachCombatTacticListener()
+        detachCombatTacticListener = null
+      }
       stopLoop()
       if (stuckMonitor) {
         stuckMonitor.stop()
@@ -858,9 +946,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (player.entity === current.entity) throw new Error('The bot cannot target itself.')
     manualPvpTarget = entry[0]
     await cancelMining()
-    await current.pvp.attack(player.entity)
-    setState('pvp_engaged', { target: name, force: true })
-    return { target: name }
+    if (!combatController) throw new Error('The local combat controller is unavailable.')
+    const result = await combatController.engage(entry[0], player.entity)
+    setState('pvp_engaged', { target: entry[0], executorOwned: true, force: true })
+    return { target: entry[0], ...result }
   }
 
   function nearestHostile () {
@@ -1013,7 +1102,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       attackers: assessment.attackers.slice(),
       latestDamageReceivedAt: assessment.latestDamageReceivedAt,
       latestDamagePacket: assessment.latestDamagePacket,
-      damagePacketReceivedAt: assessment.damagePacketReceivedAt,
+      damagePacketReceivedAt: assessment.latestDamageReceivedAt || assessment.damagePacketReceivedAt,
       velocityPacketsDuringSample: Math.max(0, combatNetworkStats.velocityPacketCount - assessment.velocityPacketCountAtStart),
       velocityPacketAtHit: assessment.velocityPacketAtHit,
       latestVelocityPacket: combatNetworkStats.lastVelocityPacket,
@@ -1457,8 +1546,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     explorationGoal = null
     await cancelMining()
     await stopCombat()
-    bot.pathfinder.setGoal(null)
-    await bot.pvp.attack(target.entity)
+    if (!combatController) throw new Error('The local combat controller is unavailable.')
+    await combatController.engage(target.entity.name || target.entity.mobType)
     setState('hunting_resource', {
       resource: task.resource,
       target: target.entity.name,
@@ -1474,7 +1563,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       // Retaliation to a verified mob damage source takes priority over normal work.
       if (combatController) combatController.tick()
       if (await observeConfirmedDamageSource()) return
-      const criticalHealth = Number.isFinite(bot.health) && bot.health <= 8
+      const criticalHealth = Number.isFinite(bot.health) && bot.health < 6
       const criticalFood = Number.isFinite(bot.food) && bot.food <= 12
       if (!criticalHealth) urgentReplanReasons.delete('critical_health')
       if (!criticalFood) urgentReplanReasons.delete('food_critical')
@@ -1532,17 +1621,18 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         return
       }
 
-      // Player PvP remains an explicit SYN-authorized order. Mineflayer PVP
-      // executes the approved target; no local jump/strafe policy is installed.
+      // Player PvP remains an explicit SYN-authorized order. The shared local
+      // combat controller owns pursuit, spacing, hit confirmation and cleanup.
       if (manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)) {
         const entry = Object.entries(bot.players).find(([name]) => name.toLowerCase() === manualPvpTarget.toLowerCase())
         const player = entry && entry[1]
         if (player && player.entity) {
-          if (bot.pvp.target !== player.entity) {
+          if (!combatController) throw new Error('The local combat controller is unavailable.')
+          if (!combatController.isTargetActive(player.entity)) {
             await cancelMining()
-            await bot.pvp.attack(player.entity)
+            await combatController.engage(entry[0], player.entity)
           }
-          setState('pvp_engaged', { target: entry[0] })
+          setState('pvp_engaged', { target: entry[0], executorOwned: true })
           return
         }
         if (bot.pvp.target && bot.pvp.target.type === 'player') await stopCombat()
@@ -1615,6 +1705,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (detachCombatPacketListeners) {
         detachCombatPacketListeners()
         detachCombatPacketListeners = null
+      }
+      if (detachCombatTacticListener) {
+        detachCombatTacticListener()
+        detachCombatTacticListener = null
       }
       const current = bot
       bot = null
@@ -1767,8 +1861,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (responseId !== latestPlannerRequestId) {
       throw new Error('This native tool call is stale and was not executed.')
     }
+    const step = nativeTools.normalizeNativeToolCall(name, args)
     const combatState = combatController ? combatController.state : COMBAT_STATE.IDLE
-    const authority = permissionGate.check(name, combatState)
+    const currentPosition = bot && bot.entity && bot.entity.position
+    const authority = permissionGate.check(name, combatState, step, {
+      position: currentPosition ? { x: currentPosition.x, y: currentPosition.y, z: currentPosition.z } : null
+    })
     if (!authority.ok) {
       recordCombatRejection({
         requestId: responseId,
@@ -1786,7 +1884,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         observation: status(goal)
       }
     }
-    const step = nativeTools.normalizeNativeToolCall(name, args)
     requireBot()
 
     if (autonomousStepBusy) {

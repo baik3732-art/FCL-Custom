@@ -2,6 +2,7 @@
 
 const policy = require('./policy')
 const navigation = require('./navigation')
+const { orbitControls, predictProjectileDodge, relativeOrbitStep, selectMultiThreatStep, wrapAngle } = require('./pvp-tactics')
 
 const DANGEROUS_BLOCKS = new Set([
   'air', 'cave_air', 'void_air', 'structure_void', 'barrier', 'bedrock',
@@ -178,6 +179,14 @@ function itemInfo (bot, name) {
   return found
 }
 
+function withCombatTacticalControl (options, action, operation) {
+  const controller = options && options.combatController
+  if (controller && typeof controller.withTacticalAction === 'function') {
+    return controller.withTacticalAction(action, operation)
+  }
+  return operation()
+}
+
 function executeAgentStep (bot, step, options = {}) {
   const signal = options.signal
   const home = options.home || null
@@ -192,15 +201,15 @@ function executeAgentStep (bot, step, options = {}) {
     case 'smelt':
       return smeltItem(bot, step, signal)
     case 'equip':
-      return equipItem(bot, step, signal)
+      return withCombatTacticalControl(options, 'equip_item', () => equipItem(bot, step, signal))
     case 'use':
-      return useItem(bot, step, signal)
+      return withCombatTacticalControl(options, 'use_item', () => useItem(bot, step, signal))
     case 'use_on_block':
-      return useItemOnBlock(bot, step, signal)
+      return withCombatTacticalControl(options, 'use_item_on_block', () => useItemOnBlock(bot, step, signal))
     case 'move':
-      return moveTo(bot, step, signal, options.movements)
+      return withCombatTacticalControl(options, 'move_to', () => moveTo(bot, step, signal, options.movements))
     case 'place':
-      return placeBlock(bot, step, signal)
+      return withCombatTacticalControl(options, 'place_block', () => placeBlock(bot, step, signal))
     case 'attack':
       return options.combatController
         ? options.combatController.engage(step.target)
@@ -219,7 +228,7 @@ function executeAgentStep (bot, step, options = {}) {
         ? options.combatController.consumeAvailableFood(step.item)
         : eatFood(bot, step, signal)
     case 'switch_weapon':
-      return equipMeleeWeapon(bot, step.item)
+      return withCombatTacticalControl(options, 'switch_weapon', () => equipMeleeWeapon(bot, step.item))
     case 'goto':
       if (!options.combatController) throw new Error('Combat controller is unavailable.')
       return options.combatController.goto(step)
@@ -539,21 +548,33 @@ const WEAPON_TIER = Object.freeze({
 })
 
 function meleeWeaponScore (name) {
-  const match = String(name || '').toLowerCase().match(/^(wooden|gold|stone|iron|diamond|netherite)_(sword|axe)$/)
-  if (!match) return 0
-  const tier = WEAPON_TIER[match[1]] || 0
-  // Prefer swords for sustained combat; use an axe when no sword is available.
-  return tier * 10 + (match[2] === 'sword' ? 2 : 1)
+  const normalized = String(name || '').toLowerCase()
+  const match = normalized.match(/^(wooden|gold|golden|stone|iron|diamond|netherite)_(sword|axe)$/)
+  if (match) {
+    const tier = match[1] === 'golden' ? WEAPON_TIER.gold : (WEAPON_TIER[match[1]] || 0)
+    return tier * 10 + (match[2] === 'sword' ? 2 : 1)
+  }
+  if (normalized === 'mace') return 38
+  if (normalized === 'trident') return 36
+  if (normalized === 'spear') return 35
+  return 0
 }
 
-async function equipBestMeleeWeapon (bot) {
+function targetHasShield (target) {
+  const equipment = Array.isArray(target && target.equipment) ? target.equipment : []
+  return equipment.some(item => item && String(item.name || '').toLowerCase().includes('shield'))
+}
+
+async function equipBestMeleeWeapon (bot, target = null) {
   if (!bot || !bot.inventory) return null
   const items = bot.inventory.items()
-  const best = items
-    .filter(item => meleeWeaponScore(item.name) > 0)
-    .sort((a, b) => meleeWeaponScore(b.name) - meleeWeaponScore(a.name))[0]
+  const shieldedTarget = targetHasShield(target)
+  const candidates = items.filter(item => meleeWeaponScore(item.name) > 0)
+  const axes = shieldedTarget ? candidates.filter(item => /_axe$/.test(item.name)) : []
+  const pool = axes.length ? axes : candidates
+  const best = pool.sort((a, b) => meleeWeaponScore(b.name) - meleeWeaponScore(a.name))[0]
   if (!best) return null
-  if (bot.heldItem && meleeWeaponScore(bot.heldItem.name) >= meleeWeaponScore(best.name)) {
+  if (bot.heldItem && (!shieldedTarget || /_axe$/.test(bot.heldItem.name)) && meleeWeaponScore(bot.heldItem.name) >= meleeWeaponScore(best.name)) {
     return bot.heldItem.name
   }
   await bot.equip(best, 'hand')
@@ -675,7 +696,218 @@ function releaseCombatControls (bot) {
 // The model chooses whether to attack. While that action is active, the PVP
 // plugin owns target tracking and attack cooldown; this layer adds safe
 // spacing and lateral movement instead of walking straight into the target.
-async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvider, isMovementLocked = () => false) {
+function selectRangedWeapon (bot) {
+  if (!bot || !bot.inventory || typeof bot.inventory.items !== 'function') return null
+  const items = bot.inventory.items()
+  const hasArrow = items.some(item => ['arrow', 'spectral_arrow', 'tipped_arrow'].includes(String(item.name || '').toLowerCase()))
+  const hasRocket = items.some(item => String(item.name || '').toLowerCase() === 'firework_rocket')
+  const crossbow = items.find(item => String(item.name || '').toLowerCase() === 'crossbow')
+  const bow = items.find(item => String(item.name || '').toLowerCase() === 'bow')
+  const trident = items.find(item => String(item.name || '').toLowerCase() === 'trident')
+  const spear = items.find(item => String(item.name || '').toLowerCase() === 'spear')
+  if (crossbow && (hasArrow || hasRocket)) return { kind: 'crossbow', item: crossbow }
+  if (bow && hasArrow) return { kind: 'bow', item: bow }
+  if (trident) return { kind: 'trident', item: trident }
+  if (spear) return { kind: 'spear', item: spear }
+  return null
+}
+
+function crossbowItemKey (item) {
+  return String(item && (item.slot != null ? item.slot : item.type != null ? item.type : item.name))
+}
+
+function isCrossbowLoaded (item) {
+  try {
+    const data = JSON.stringify(item && (item.nbt || item.components) || {})
+    return /charged_projectiles/i.test(data) ||
+      /["']Charged["']\s*:\s*(?:1|true)/i.test(data)
+  } catch (_) {
+    return false
+  }
+}
+
+async function waitForRangedWindow (durationMs, signal, isTacticalActionActive) {
+  const deadline = Date.now() + durationMs
+  while (Date.now() < deadline) {
+    if (signal && signal.aborted) throw new Error('Action cancelled.')
+    if (isTacticalActionActive()) return false
+    await delay(Math.min(50, Math.max(1, deadline - Date.now())), signal)
+  }
+  return !isTacticalActionActive()
+}
+
+async function runRangedTactics (bot, target, shouldStop, signal, strategyProvider, isTacticalActionActive = () => false) {
+  if (!target || !(target.type === 'player' || target.username) ||
+      !bot.inventory || typeof bot.equip !== 'function' ||
+      typeof bot.activateItem !== 'function' || typeof bot.deactivateItem !== 'function') return
+  const crossbowStates = new Map()
+  let nextShotAt = 0
+  let lastNoAmmoNoticeAt = 0
+  let lastStyle = null
+
+  while (!shouldStop() && !(signal && signal.aborted) &&
+      bot.entities && bot.entities[target.id] === target && target.isValid !== false) {
+    if (isTacticalActionActive()) {
+      await delay(50, signal)
+      continue
+    }
+    const strategy = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
+    const style = String(strategy.style || '').toUpperCase()
+    if (lastStyle === 'SCHUETZE' && style !== 'SCHUETZE') {
+      await equipBestMeleeWeapon(bot, target)
+    }
+    lastStyle = style
+    const distance = target.position
+      ? Math.hypot(target.position.x - bot.entity.position.x,
+        target.position.y - bot.entity.position.y,
+        target.position.z - bot.entity.position.z)
+      : Infinity
+    const rangedEnabled = style === 'SCHUETZE' && distance >= 4.8 && distance <= 32
+    if (!rangedEnabled) {
+      if (style === 'SCHUETZE' && distance < 4.8 && distance >= 2.8) {
+        await equipBestMeleeWeapon(bot, target)
+      }
+      await delay(120, signal)
+      continue
+    }
+
+    const selected = selectRangedWeapon(bot)
+    if (!selected) {
+      const now = Date.now()
+      if (now - lastNoAmmoNoticeAt > 3000) {
+        lastNoAmmoNoticeAt = now
+        try {
+          bot.emit('synCombatTactic', {
+            target: String(target.username || target.name || 'player'),
+            targetId: target.id,
+            tactic: 'ranged_fallback',
+            reason: 'no_ranged_weapon_or_ammunition'
+          })
+        } catch (_) {}
+      }
+      await delay(350, signal)
+      continue
+    }
+    if (Date.now() < nextShotAt) {
+      await delay(Math.min(120, nextShotAt - Date.now()), signal)
+      continue
+    }
+
+    await bot.equip(selected.item, 'hand')
+    if (signal && signal.aborted) throw new Error('Action cancelled.')
+    await bot.lookAt(target.position.offset(0, (Number(target.height) || 1.8) * 0.82, 0), true)
+    if (selected.kind === 'crossbow') {
+      const key = crossbowItemKey(selected.item)
+      const loaded = crossbowStates.has(key)
+        ? crossbowStates.get(key)
+        : isCrossbowLoaded(selected.item)
+      await bot.activateItem()
+      let completed = false
+      try {
+        // A charged crossbow fires on activation; an uncharged one must be
+        // held long enough to complete its loading animation.
+        completed = await waitForRangedWindow(loaded ? 100 : 1400, signal, isTacticalActionActive)
+      } finally {
+        try { bot.deactivateItem() } catch (_) {}
+      }
+      if (!completed) continue
+      crossbowStates.set(key, !loaded)
+      nextShotAt = Date.now() + (loaded ? 900 : 350)
+      try {
+        bot.emit('synCombatTactic', {
+          target: String(target.username || target.name || 'player'),
+          targetId: target.id,
+          tactic: loaded ? 'crossbow_fired' : 'crossbow_loaded'
+        })
+      } catch (_) {}
+    } else {
+      await bot.activateItem()
+      let completed = false
+      try {
+        completed = await waitForRangedWindow(selected.kind === 'bow' ? 1050 : 700, signal, isTacticalActionActive)
+        if (completed && target.position && bot.entities[target.id] === target) {
+          await bot.lookAt(target.position.offset(0, (Number(target.height) || 1.8) * 0.82, 0), true)
+        }
+      } finally {
+        try { bot.deactivateItem() } catch (_) {}
+      }
+      if (!completed) continue
+      nextShotAt = Date.now() + (selected.kind === 'bow' ? 1250 : 1800)
+      try {
+        bot.emit('synCombatTactic', {
+          target: String(target.username || target.name || 'player'),
+          targetId: target.id,
+          tactic: selected.kind === 'bow' ? 'bow_shot' : selected.kind + '_thrown'
+        })
+      } catch (_) {}
+    }
+  }
+}
+
+async function runTerrainTactics (bot, target, shouldStop, signal, strategyProvider, withTacticalAction = null) {
+  if (!target || !(target.type === 'player' || target.username) ||
+      !bot.inventory || typeof bot.inventory.items !== 'function') return
+  let lastWebAt = 0
+  let lastFailureAt = 0
+  while (!shouldStop() && !(signal && signal.aborted) &&
+      bot.entities && bot.entities[target.id] === target && target.isValid !== false) {
+    const strategy = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
+    const style = String(strategy.style || '').toUpperCase()
+    const items = bot.inventory.items()
+    const web = items.find(item => String(item.name || '').toLowerCase() === 'cobweb')
+    if (style === 'TUEFTLER' && web && target.position && bot.entity && bot.entity.position) {
+      const distance = target.position.distanceTo(bot.entity.position)
+      const now = Date.now()
+      if (distance >= 2.2 && distance <= 4.8 && now - lastWebAt >= 2200) {
+        lastWebAt = now
+        const step = {
+          item: 'cobweb',
+          x: Math.floor(target.position.x),
+          y: Math.floor(target.position.y),
+          z: Math.floor(target.position.z)
+        }
+        const action = async () => {
+          const result = await placeBlock(bot, step, signal)
+          // placeBlock equips the cobweb in the main hand. Restore a real
+          // melee weapon before releasing the lock so re-engagement never
+          // swings the trap item at the opponent.
+          await equipBestMeleeWeapon(bot, target)
+          return result
+        }
+        try {
+          if (typeof withTacticalAction === 'function') {
+            await withTacticalAction('place_block', action)
+          } else {
+            await action()
+          }
+          try {
+            bot.emit('synCombatTactic', {
+              target: String(target.username || target.name || 'player'),
+              targetId: target.id,
+              tactic: 'cobweb_trap_placed',
+              position: { x: step.x, y: step.y, z: step.z }
+            })
+          } catch (_) {}
+        } catch (error) {
+          if (now - lastFailureAt > 2500) {
+            lastFailureAt = now
+            try {
+              bot.emit('synCombatTactic', {
+                target: String(target.username || target.name || 'player'),
+                targetId: target.id,
+                tactic: 'terrain_trap_failed',
+                reason: String(error && error.message || error).slice(0, 120)
+              })
+            } catch (_) {}
+          }
+        }
+      }
+    }
+    await delay(180, signal)
+  }
+}
+
+async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvider, isMovementLocked = () => false, isTacticalActionActive = () => false) {
   if (!target || !target.position ||
       ![target.position.x, target.position.y, target.position.z].every(Number.isFinite) ||
       !bot.entity || !bot.entity.position || typeof bot.setControlState !== 'function' ||
@@ -683,17 +915,92 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
       typeof bot.pathfinder.setGoal !== 'function') return
   const { goals } = require('mineflayer-pathfinder')
   let directMode = false
+  let lastFollowRange = null
   let lastPvpTargetActive = Boolean(bot.pvp && bot.pvp.target === target)
-  let side = 1
-  let nextSideSwitch = Date.now() + 700
+  let tacticalLockWasActive = false
+  let orbitSide = 1
+  let previousOrbitAngle = null
+  let lastOrbitProgressAt = Date.now()
   let lastPosition = bot.entity.position.clone ? bot.entity.position.clone() : null
   let stuckSince = 0
+  let lastSprintCommand = false
+  let lastSprintCommandAt = 0
+  let lastConfirmedHitAt = 0
+  let confirmedHitCount = 0
+  let wTapReleaseUntil = 0
+  let wTapResumeUntil = 0
+  let wTapCooldownUntil = 0
+  let projectileEvasionUntil = 0
+  let projectileEvasionDirection = null
+  let lastProjectileDodgeAt = 0
+  let lastMultiThreatTacticAt = 0
+
   const movementLocked = () => {
     try { return typeof isMovementLocked === 'function' && isMovementLocked() === true } catch (_) { return true }
   }
+  const emitTactic = detail => {
+    try {
+      if (typeof bot.emit === 'function') bot.emit('synCombatTactic', {
+        target: String(target.username || target.name || target.type || 'unknown'),
+        targetId: target.id == null ? null : target.id,
+        ...detail
+      })
+    } catch (_) {}
+  }
+  const protocolClient = bot._client && typeof bot._client.on === 'function' ? bot._client : null
+  // Java 26.1 damage_event stores entity IDs directly as VarInts.
+  // -1 is the protocol sentinel for an absent source, not an offset.
+  const decodeEntityId = value => {
+    const entityId = Number(value)
+    return Number.isSafeInteger(entityId) && entityId >= 0 ? entityId : null
+  }
+  const onTargetDamage = packet => {
+    if (!packet || Number(packet.entityId) !== Number(target.id)) return
+    const localId = Number(bot.entity && bot.entity.id)
+    if (!Number.isSafeInteger(localId)) return
+    const causeId = decodeEntityId(packet.sourceCauseId)
+    const directId = decodeEntityId(packet.sourceDirectId)
+    if (causeId !== localId && directId !== localId) return
+
+    const now = Date.now()
+    if (now - lastConfirmedHitAt < 90) return
+    lastConfirmedHitAt = now
+    confirmedHitCount++
+    emitTactic({ tactic: 'confirmed_hit', confirmedHitCount, source: 'server_damage_event' })
+
+    // Only a confirmed melee hit can trigger W-Tap. Projectile damage can
+    // also report the bot as its owner, but resetting sprint after a bow shot
+    // would be unrelated and can fight the ranged movement controller.
+    const currentStyle = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
+    const isRangedStyle = String(currentStyle.style || '').toUpperCase() === 'SCHUETZE'
+    if (!isRangedStyle && lastSprintCommand &&
+        now - lastSprintCommandAt <= 350 && now >= wTapCooldownUntil) {
+      wTapReleaseUntil = now + 70
+      wTapResumeUntil = now + 230
+      wTapCooldownUntil = now + 320
+      emitTactic({
+        tactic: 'w_tap',
+        phase: 'release_then_reaccelerate',
+        confirmedHitCount,
+        releaseMs: 70,
+        resumeMs: 160
+      })
+    }
+  }
+  if (protocolClient) protocolClient.on('damage_event', onTargetDamage)
+
   try {
     while (!shouldStop() && !(signal && signal.aborted) &&
       bot.entities && bot.entities[target.id] === target && target.isValid !== false) {
+      if (isTacticalActionActive()) {
+        // Release direct-combat keys once; do not repeatedly clear controls
+        // while Pathfinder is executing a bounded high-ground reposition.
+        if (!tacticalLockWasActive) releaseCombatControls(bot)
+        tacticalLockWasActive = true
+        await delay(50, signal)
+        continue
+      }
+      tacticalLockWasActive = false
       if (movementLocked()) {
         await delay(50, signal)
         continue
@@ -710,7 +1017,7 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
       const pvpTargetActive = Boolean(bot.pvp && bot.pvp.target === target)
       if (directMode && pvpTargetActive && !lastPvpTargetActive) {
         // A transient PVP stop/restart can reinstall GoalFollow; reclaim the
-        // close-range movement lane before issuing manual strafe controls.
+        // close-range movement lane before issuing manual movement controls.
         bot.pathfinder.setGoal(null)
       }
       lastPvpTargetActive = pvpTargetActive
@@ -718,9 +1025,20 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
       const mode = String(strategy.mode || 'auto').toLowerCase()
       const requestedRange = Number(strategy.range)
       const baseRange = Number.isFinite(requestedRange) ? Math.max(2, Math.min(4.2, requestedRange)) : 2.8
-      const preferredRange = mode === 'aggressive'
+      const rangedMode = Boolean((target.type === 'player' || target.username) &&
+        String(strategy.style || '').toUpperCase() === 'SCHUETZE' && selectRangedWeapon(bot))
+      const preferredRange = rangedMode ? 8 : (mode === 'aggressive'
         ? Math.min(baseRange, 2.65)
-        : (mode === 'defensive' || mode === 'kite' ? Math.max(baseRange, 3.2) : baseRange)
+        : (mode === 'defensive' || mode === 'kite' ? Math.max(baseRange, 3.2) : baseRange))
+      const followRange = rangedMode ? 7 : (mode === 'aggressive'
+        ? Math.max(1.2, preferredRange - 1.1)
+        : mode === 'defensive' || mode === 'kite'
+          ? Math.min(3.6, preferredRange - 0.2)
+          : Math.max(1.6, preferredRange - 0.6))
+      if (bot.pvp) {
+        bot.pvp.followRange = followRange
+        bot.pvp.attackRange = rangedMode ? 0.5 : 3.0
+      }
       const farRange = preferredRange + 0.25
       const closeRange = preferredRange - 0.35
 
@@ -730,31 +1048,41 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
         // Doing this every loop would fight Pathfinder's own key states.
         if (directMode) {
           releaseCombatControls(bot)
-          bot.pathfinder.setGoal(new goals.GoalFollow(target, 2.6), true)
+          bot.pathfinder.setGoal(new goals.GoalFollow(target, followRange), true)
+          lastFollowRange = followRange
           directMode = false
+        } else if (lastFollowRange == null || Math.abs(lastFollowRange - followRange) > 0.15) {
+          bot.pathfinder.setGoal(new goals.GoalFollow(target, followRange), true)
+          lastFollowRange = followRange
         }
         await delay(80, signal)
         continue
       }
 
       // In melee range, take movement away from GoalFollow. The PVP plugin
-      // remains active and continues its cooldown-aware physics-tick attacks.
+      // remains authoritative for cooldown-aware attacks; SYN controls only
+      // safe positioning and confirmed-hit sprint resets.
       if (!directMode) {
         releaseCombatControls(bot)
         bot.pathfinder.setGoal(null)
+        lastFollowRange = null
         directMode = true
       }
       await bot.lookAt(target.position.offset(0, (Number(target.height) || 1.8) * 0.8, 0), true)
       const yaw = Number(bot.entity.yaw) || 0
       const ahead = { x: -Math.sin(yaw), z: -Math.cos(yaw) }
+      const reverse = { x: -ahead.x, z: -ahead.z }
       const right = { x: -ahead.z, z: ahead.x }
+      const leftVector = { x: -right.x, z: -right.z }
       const makePosition = (x, z) => new me.constructor(x, me.y, z)
       const canStep = (direction, amount) => safeCombatStand(bot,
         makePosition(me.x + direction.x * amount, me.z + direction.z * amount))
       let forward = false, back = false, left = false, strafeRight = false, sprint = false, jump = false
 
-      const reverse = { x: -ahead.x, z: -ahead.z }
-      const leftVector = { x: -right.x, z: -right.z }
+      const allowSprint = mode !== 'defensive' && mode !== 'kite' &&
+        (!Number.isFinite(Number(bot.health)) || Number(bot.health) >= 6) &&
+        (!Number.isFinite(Number(bot.food)) || Number(bot.food) >= 8)
+
       if (mode === 'left' && canStep(leftVector, 0.75)) {
         left = true
       } else if (mode === 'right' && canStep(right, 0.75)) {
@@ -763,26 +1091,187 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
         back = true
       } else if (distance > farRange) {
         forward = canStep(ahead, 0.8)
-        sprint = mode === 'aggressive' && distance > 3.65 && forward
-      } else if (distance < closeRange) {
-        if (canStep(reverse, 0.7) && canStep(reverse, 1.35)) back = true
-        else if (canStep(right, 0.7)) strafeRight = true
-        else if (canStep(leftVector, 0.7)) left = true
+        sprint = allowSprint && forward
+      } else if (distance < closeRange && canStep(reverse, 0.7) && canStep(reverse, 1.35)) {
+        back = true
       } else {
-        if (now >= nextSideSwitch) {
-          side *= -1
-          nextSideSwitch = now + (mode === 'aggressive' ? 450 : mode === 'defensive' || mode === 'kite' ? 520 : 650)
+        const orbitAngle = Math.atan2(me.z - target.position.z, me.x - target.position.x)
+        if (previousOrbitAngle != null) {
+          const angleDelta = wrapAngle(orbitAngle - previousOrbitAngle)
+          if (Math.abs(angleDelta) > 0.002 && angleDelta * orbitSide > 0) {
+            lastOrbitProgressAt = now
+          }
         }
-        if (side > 0 && canStep(right, 0.75)) strafeRight = true
-        else if (side < 0 && canStep(leftVector, 0.75)) left = true
-        else if (canStep(reverse, 0.7)) back = true
+        previousOrbitAngle = orbitAngle
+
+        // Switch sides only when measured angular progress stalls. This is
+        // target-relative orbiting, not a timer that blindly alternates keys.
+        if (now - lastOrbitProgressAt >= 850) {
+          orbitSide *= -1
+          lastOrbitProgressAt = now
+          emitTactic({ tactic: 'orbit_direction_changed', side: orbitSide, reason: 'no_measured_angular_progress' })
+        }
+
+        let orbit = relativeOrbitStep({
+          self: me,
+          target: target.position,
+          side: orbitSide,
+          preferredRange
+        })
+        let orbitKey = orbit && orbitControls({ direction: orbit.direction, yaw })
+        let orbitSafe = Boolean(orbit && canStep(orbit.direction, 0.75))
+        if (!orbitSafe) {
+          orbitSide *= -1
+          lastOrbitProgressAt = now
+          orbit = relativeOrbitStep({
+            self: me,
+            target: target.position,
+            side: orbitSide,
+            preferredRange
+          })
+          orbitKey = orbit && orbitControls({ direction: orbit.direction, yaw })
+          orbitSafe = Boolean(orbit && canStep(orbit.direction, 0.75))
+          emitTactic({ tactic: 'orbit_direction_changed', side: orbitSide, reason: 'blocked_step' })
+        }
+        if (orbitSafe && orbitKey) {
+          forward = orbitKey.forward && canStep(ahead, 0.45)
+          back = orbitKey.back && canStep(reverse, 0.45)
+          left = orbitKey.left && canStep(leftVector, 0.45)
+          strafeRight = orbitKey.right && canStep(right, 0.45)
+        } else if (canStep(reverse, 0.7)) {
+          back = true
+        }
+      }
+
+      // When two or more hostiles are close, the ordinary close-range
+      // backstep branch can pin the bot into a straight retreat. Pick a safe
+      // lateral opening against the whole pack while preserving melee reach
+      // to the selected target. Attacking remains owned by mineflayer-pvp.
+      const nearbyHostiles = Object.values(bot.entities || {}).filter(entity =>
+        entity && entity !== target && entity.position &&
+        (String(entity.type || '').toLowerCase() === 'mob' ||
+          String(entity.type || '').toLowerCase() === 'hostile' ||
+          String(entity.kind || '') === 'Hostile mobs') &&
+        Math.hypot(entity.position.x - me.x, entity.position.z - me.z) <= 8
+      )
+      if (nearbyHostiles.length + 1 >= 2) {
+        const multiStep = selectMultiThreatStep({
+          self: me,
+          target: target.position,
+          hostiles: [target, ...nearbyHostiles],
+          safeStep: canStep,
+          preferredRange,
+          stepDistance: 0.85
+        })
+        if (multiStep) {
+          const multiKeys = orbitControls({ direction: multiStep.direction, yaw })
+          forward = multiKeys.forward
+          back = multiKeys.back
+          left = multiKeys.left
+          strafeRight = multiKeys.right
+          sprint = allowSprint && forward
+          if (now - lastMultiThreatTacticAt >= 500) {
+            lastMultiThreatTacticAt = now
+            emitTactic({
+              tactic: 'multi_threat_orbit',
+              threatCount: multiStep.threatCount,
+              nearestClearance: Number(multiStep.nearestClearance.toFixed(2)),
+              targetRange: Number(multiStep.nextTargetRange.toFixed(2)),
+              direction: {
+                x: Number(multiStep.direction.x.toFixed(2)),
+                z: Number(multiStep.direction.z.toFixed(2))
+              }
+            })
+          }
+        }
+      }
+
+      // A confirmed hit briefly releases forward+sprint, then accelerates
+      // toward the displaced target again. This override is deliberately
+      // local to the active attack and never survives an abort/higher owner.
+      if (now < wTapReleaseUntil) {
+        forward = false
+        sprint = false
+        back = false
+        left = false
+        strafeRight = false
+      } else if (now < wTapResumeUntil && distance > 1.8) {
+        forward = canStep(ahead, 0.7)
+        back = false
+        left = false
+        strafeRight = false
+        sprint = allowSprint && forward
+      }
+
+      // Predict whether a nearby arrow/trident/fireball is on a collision
+      // course with the bot. Dodge only when the projected miss distance is
+      // inside the player's hit radius; do not zig-zag for distant projectiles.
+      const projectileNames = new Set([
+        'arrow', 'spectral_arrow', 'trident', 'fireball', 'small_fireball',
+        'snowball', 'egg', 'shulker_bullet', 'wind_charge', 'dragon_fireball'
+      ])
+      let incoming = null
+      if (now - lastProjectileDodgeAt >= 120) {
+        for (const projectile of Object.values(bot.entities || {})) {
+          if (!projectile || !projectile.position || !projectile.velocity ||
+              !projectileNames.has(String(projectile.name || '').toLowerCase())) continue
+          const prediction = predictProjectileDodge({
+            botPosition: me,
+            projectilePosition: projectile.position,
+            velocity: projectile.velocity,
+            maxTicks: 7,
+            hitRadius: 0.95
+          })
+          if (!prediction) continue
+          incoming = { projectile, prediction }
+          break
+        }
+      }
+      if (incoming) {
+        const directions = [
+          incoming.prediction.direction,
+          incoming.prediction.oppositeDirection
+        ]
+        const targetAway = {
+          x: me.x - target.position.x,
+          z: me.z - target.position.z
+        }
+        let selected = null
+        for (const direction of directions) {
+          if (!canStep(direction, 0.9)) continue
+          const score = direction.x * targetAway.x + direction.z * targetAway.z
+          if (!selected || score > selected.score) selected = { direction, score }
+        }
+        if (selected) {
+          projectileEvasionDirection = selected.direction
+          projectileEvasionUntil = now + 220
+          lastProjectileDodgeAt = now
+          emitTactic({
+            tactic: 'projectile_dodge',
+            projectile: String(incoming.projectile.name),
+            projectileId: incoming.projectile.id == null ? null : incoming.projectile.id,
+            timeToImpactTicks: Number(incoming.prediction.timeTicks.toFixed(2)),
+            predictedMissDistance: Number(incoming.prediction.closestDistance.toFixed(2))
+          })
+        }
+      }
+      if (projectileEvasionDirection && now < projectileEvasionUntil) {
+        const dodgeKeys = orbitControls({ direction: projectileEvasionDirection, yaw })
+        forward = dodgeKeys.forward
+        back = dodgeKeys.back
+        left = dodgeKeys.left
+        strafeRight = dodgeKeys.right
+        sprint = false
+        jump = false
+      } else {
+        projectileEvasionDirection = null
       }
 
       const moved = lastPosition &&
         Math.hypot(me.x - lastPosition.x, me.z - lastPosition.z) > 0.06
-      if (forward && !moved) {
+      if ((forward || left || strafeRight) && !moved) {
         if (!stuckSince) stuckSince = now
-        jump = Boolean(bot.entity.onGround && now - stuckSince > 300)
+        jump = Boolean(bot.entity.onGround && now - stuckSince > 300 && forward)
       } else stuckSince = 0
 
       bot.setControlState('forward', forward)
@@ -791,35 +1280,54 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
       bot.setControlState('right', strafeRight)
       bot.setControlState('sprint', sprint)
       bot.setControlState('jump', jump)
+      lastSprintCommand = Boolean(sprint && forward)
+      if (lastSprintCommand) lastSprintCommandAt = now
       if (me.clone) lastPosition = me.clone()
       await delay(50, signal)
     }
   } catch (error) {
     if (!(signal && signal.aborted) && !shouldStop()) throw error
   } finally {
+    if (protocolClient) {
+      try { protocolClient.removeListener('damage_event', onTargetDamage) } catch (_) {}
+    }
     // An aborted attack may have been superseded by CombatController's
     // emergency retreat or another owner. Never clear its new path/keys.
-    if (!(signal && signal.aborted) && !movementLocked()) releaseCombatControls(bot)
+    if (!(signal && signal.aborted) && !movementLocked() && !isTacticalActionActive()) releaseCombatControls(bot)
   }
 }
 
-async function attackMob (bot, step, signal, strategyProvider, isMovementLocked = () => false) {
-  const targetName = registryName(step.target)
-  const target = Object.values(bot.entities || {})
-    .filter(entity => isAttackableMobEntity(entity, bot) &&
-      registryName(entity.name) === registryName(targetName) &&
-      entity.position && entity.isValid !== false)
-    .map(entity => ({ entity, distance: entity.position.distanceTo(bot.entity.position) }))
-    .filter(value => Number.isFinite(value.distance) && value.distance <= 48)
-    .sort((a, b) => a.distance - b.distance)[0]
-  if (!target) throw new Error('No matching mob is currently visible: ' + targetName)
-  if (targetName === 'creeper' && !hasEquippedOffhandShield(bot)) {
+async function attackMob (bot, step, signal, strategyProvider, isMovementLocked = () => false, isTacticalActionActive = () => false, withTacticalAction = null) {
+  const explicitEntity = step && step.targetEntity
+  const requestedName = step && step.target
+    ? step.target
+    : (explicitEntity && (explicitEntity.username || explicitEntity.name))
+  const targetName = registryName(requestedName)
+  const target = explicitEntity
+    ? (explicitEntity.position && explicitEntity.isValid !== false &&
+      bot.entities && bot.entities[explicitEntity.id] === explicitEntity
+        ? { entity: explicitEntity, distance: explicitEntity.position.distanceTo(bot.entity.position) }
+        : null)
+    : Object.values(bot.entities || {})
+      .filter(entity => isAttackableMobEntity(entity, bot) &&
+        registryName(entity.name) === registryName(targetName) &&
+        entity.position && entity.isValid !== false)
+      .map(entity => ({ entity, distance: entity.position.distanceTo(bot.entity.position) }))
+      .filter(value => Number.isFinite(value.distance) && value.distance <= 48)
+      .sort((a, b) => a.distance - b.distance)[0]
+  if (!target) throw new Error('No matching mob is currently visible or the explicitly selected player is no longer tracked: ' + targetName)
+  const isPlayerTarget = explicitEntity && (explicitEntity.type === 'player' || Boolean(explicitEntity.username))
+  if (isPlayerTarget && !explicitEntity.username) throw new Error('An explicit player target must include a verified username.')
+  if (!isPlayerTarget && targetName === 'creeper' && !hasEquippedOffhandShield(bot)) {
     throw new Error('Melee pursuit of a creeper is disabled unless a shield is equipped in the off-hand; choose a ranged action or retreat.')
   }
-  // Wait for a temporary defensive reflex to release movement/item control.
-  while (isMovementLocked()) await delay(50, signal)
+  // A bounded tactical item action may start at the same time as a fight.
+  // Do not begin/restart pursuit until it has released item and movement control.
+  while (isMovementLocked() || isTacticalActionActive()) await delay(50, signal)
   if (signal && signal.aborted) throw new Error('Action cancelled.')
-  await equipBestMeleeWeapon(bot)
+  await equipBestMeleeWeapon(bot, target.entity)
+  while (isTacticalActionActive()) await delay(50, signal)
+  if (signal && signal.aborted) throw new Error('Action cancelled.')
   const startOperation = Promise.resolve(bot.pvp.attack(target.entity)).then(value => {
     // PVP.attack() may be waiting for a previous target to stop. If this
     // action was cancelled during that wait, do not let its late completion
@@ -850,13 +1358,31 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
   let outcome = null
   let attempts = 0
   let stopSpacing = false
+  let stopRanged = false
+  const rangedTask = runRangedTactics(
+    bot,
+    target.entity,
+    () => stopRanged || stopSpacing,
+    signal,
+    strategyProvider,
+    isTacticalActionActive
+  ).catch(() => {})
+  const terrainTask = runTerrainTactics(
+    bot,
+    target.entity,
+    () => stopRanged || stopSpacing,
+    signal,
+    strategyProvider,
+    withTacticalAction
+  ).catch(() => {})
   const spacingTask = runMeleeSpacing(
     bot,
     target.entity,
     () => stopSpacing,
     signal,
     strategyProvider,
-    isMovementLocked
+    isMovementLocked,
+    isTacticalActionActive
   ).catch(() => {
     // Optional strafe failure must not cancel a valid attack. Fall back to
     // the PVP plugin's ordinary follow goal if the target is still present.
@@ -870,6 +1396,10 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
   const combatDeadline = Date.now() + 60000
   try {
     while (!(signal && signal.aborted) && Date.now() < combatDeadline) {
+    if (isTacticalActionActive()) {
+      await delay(50, signal)
+      continue
+    }
     if (bot.entities && bot.entities[target.entity.id] !== target.entity) {
       outcome = 'target_lost'
       break
@@ -932,7 +1462,8 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
     }
   } finally {
     stopSpacing = true
-    await spacingTask
+    stopRanged = true
+    await Promise.all([spacingTask, rangedTask, terrainTask])
   }
   // Cancellation means a higher-priority controller may already own the
   // path (for example, low-health retreat). Only clean up our own controls
@@ -1179,4 +1710,4 @@ async function waitFor (step, signal) {
   return { tool: 'wait', seconds: step.seconds }
 }
 
-module.exports = { attackMob, executeAgentStep, equipBestMeleeWeapon, equipMeleeWeapon, withTargetBlocksDigging }
+module.exports = { attackMob, executeAgentStep, equipBestMeleeWeapon, equipMeleeWeapon, runRangedTactics, runTerrainTactics, selectRangedWeapon, withTargetBlocksDigging }

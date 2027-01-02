@@ -1655,10 +1655,24 @@ async function runKnockbackProbe (engine, events = []) {
   )
   assert.ok(events.some(event => event.type === 'damage_packet_received'),
     'The raw damage packet did not reach the engine event stream.')
-  assert.ok(events.some(event => event.type === 'ai_decision_request' && event.reason === 'knockback_decision'),
-    'The confirmed hit did not trigger an AI knockback decision request.')
+  const decisionRequested = events.some(event =>
+    event.type === 'ai_decision_request' && event.reason === 'knockback_decision'
+  )
+  const decisionDeferred = events.some(event =>
+    event.type === 'combat_decision_deferred' && event.reason === 'knockback_decision'
+  )
+  const decisionPreserved = events.some(event =>
+    event.type === 'combat_action_preserved_after_hit'
+  )
+  assert.ok(decisionRequested || decisionDeferred,
+    'The confirmed hit neither requested nor deferred an AI knockback decision.')
+  if (decisionDeferred) {
+    assert.ok(decisionPreserved,
+      'A deferred knockback decision must preserve the current combat action rather than interrupt it.')
+  }
 
   const result = {
+    decisionDisposition: decisionRequested ? 'requested_immediately' : 'deferred_until_combat_releases_controls',
     damagePackets: Number(after.combatNetwork.damageEventCount || 0) - beforeDamagePackets,
     velocityPackets: Number(after.combatNetwork.velocityPacketCount || 0) - beforeVelocityPackets,
     source: after.combatNetwork.lastDamagePacket,

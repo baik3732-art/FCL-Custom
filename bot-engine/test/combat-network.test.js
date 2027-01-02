@@ -26,8 +26,8 @@ test('damage_event maps protocol entity IDs and retains both responsible and dir
   const result = normalizeDamagePacket({
     entityId: 1,
     sourceTypeId: 31,
-    sourceCauseId: 8,
-    sourceDirectId: 10
+    sourceCauseId: 7,
+    sourceDirectId: 9
   }, bot)
 
   assert.ok(result)
@@ -46,14 +46,14 @@ test('damage_event is retained even when the cause and direct source are not loa
     entityId: 1,
     sourceTypeId: 4,
     sourceCauseId: 501,
-    sourceDirectId: 0
+    sourceDirectId: -1
   }, bot)
 
   assert.ok(result)
   assert.equal(result.sourceEntity, null)
-  assert.equal(result.sourceEntityId, 500)
+  assert.equal(result.sourceEntityId, 501)
   assert.equal(result.sourceResolved, false)
-  assert.equal(result.sourceName, 'entity #500')
+  assert.equal(result.sourceName, 'entity #501')
 })
 
 test('source-less damage events still identify damage to the local player', () => {
@@ -61,8 +61,8 @@ test('source-less damage events still identify damage to the local player', () =
   const result = normalizeDamagePacket({
     entityId: 1,
     sourceTypeId: 2,
-    sourceCauseId: 0,
-    sourceDirectId: 0
+    sourceCauseId: -1,
+    sourceDirectId: -1
   }, bot)
 
   assert.ok(result)
@@ -274,7 +274,7 @@ test('packet listeners deliver only local damage and velocity events and can be 
     onVelocity: value => velocity.push(value)
   })
 
-  bot._client.emit('damage_event', { entityId: 1, sourceTypeId: 31, sourceCauseId: 8, sourceDirectId: 8 })
+  bot._client.emit('damage_event', { entityId: 1, sourceTypeId: 31, sourceCauseId: 7, sourceDirectId: 7 })
   bot._client.emit('damage_event', { entityId: 7, sourceTypeId: 31, sourceCauseId: 8, sourceDirectId: 8 })
   bot._client.emit('entity_velocity', { entityId: 1, velocity: { x: 3200, y: 1600, z: 0 } })
 
@@ -286,4 +286,20 @@ test('packet listeners deliver only local damage and velocity events and can be 
   bot._client.emit('entity_velocity', { entityId: 1, velocity: { x: 0, y: 0, z: 0 } })
   assert.equal(damage.length, 1)
   assert.equal(velocity.length, 1)
+})
+
+test('Java 26.1 damage sources use raw IDs and reserve -1 as the missing-source sentinel', () => {
+  const bot = makeBot()
+  const result = normalizeDamagePacket({
+    entityId: 1,
+    sourceTypeId: 31,
+    sourceCauseId: 7,
+    sourceDirectId: 9
+  }, bot)
+  assert.equal(result.sourceCauseEntityId, 7)
+  assert.equal(result.sourceDirectEntityId, 9)
+  assert.equal(result.sourceEntity, bot.entities[7])
+  assert.equal(normalizeDamagePacket({
+    entityId: 1, sourceTypeId: 2, sourceCauseId: -1, sourceDirectId: -1
+  }, bot).sourceEntityId, null)
 })
