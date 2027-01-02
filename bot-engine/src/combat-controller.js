@@ -162,7 +162,10 @@ class CombatController {
   tick () {
     if (this._ended || !this.bot.entity || !this.bot.entity.position) return
     const health = Number(this.bot.health)
-    if (this.state === STATE.FIGHT && Number.isFinite(health) && health <= HP_ENTER) {
+    const nearestThreat = this.nearestHostile()
+    if (this.state !== STATE.LOW_HP_ESCAPE && Number.isFinite(health) &&
+        health <= HP_ENTER &&
+        (this.state === STATE.FIGHT || nearestThreat.distance <= SAFE_DISTANCE)) {
       this.enterLowHealthEscape('critical_health')
       return
     }
