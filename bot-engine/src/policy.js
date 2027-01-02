@@ -259,6 +259,13 @@ function extractAddressedPrompt (username, displayName, message) {
   return null
 }
 
+function isExplicitPvpChallenge (prompt) {
+  const text = String(prompt || '').trim()
+  if (!text) return false
+  if (/(?:\\b(?:don't|do not|not|no|stop|cancel|avoid)\\b|不要|别|不想|停止|取消)/i.test(text)) return false
+  return /(?:\\b(?:fight me|duel me|pvp me|let'?s pvp|can we pvp|want to pvp|challenge me)\\b|\\bchallenge\\b.{0,24}\\bpvp\\b|(?:和我(?:打|pvp|决斗)|跟我(?:打|pvp|决斗)|我想(?:跟你|和你)(?:打|pvp|决斗)|来(?:和我)?(?:打|pvp|决斗)))/i.test(text)
+}
+
 function parseLocalWoodMission (prompt) {
   const original = String(prompt || '').trim().replace(/[，,。！？!?；;]+/g, ' ').replace(/\s+/g, ' ')
   if (!original || original.length > 120) return null
@@ -408,6 +415,6 @@ module.exports = {
   DEFAULT_ORES, FOOD_ITEMS, STORABLE_ITEMS, TARGET_VERSION, RESOURCE_HUNT_TARGETS,
   SCAFFOLDING_ITEMS, SCAFFOLDING_RESERVE_COUNT, SCAFFOLDING_SOURCE_BLOCKS,
   canAcceptPlayerMission, configureScaffolding, countScaffoldingItems, countWoodItems, extractAddressedPrompt,
-  getStorageDepositPlan, isExplicitPlayerTarget, isMobEntity, isHostileMob, isMobThreat, isResourceHuntTarget,
+  getStorageDepositPlan, isExplicitPlayerTarget, isExplicitPvpChallenge, isMobEntity, isHostileMob, isMobThreat, isResourceHuntTarget,
   isScaffoldingItem, isStorableItem, isWoodItemName, normalizeMission, parseLocalWoodMission, prospectingTarget, summarizeKnockback, survivalPriority, validateConnection
 }
