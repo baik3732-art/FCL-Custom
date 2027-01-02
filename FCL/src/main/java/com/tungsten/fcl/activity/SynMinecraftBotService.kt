@@ -636,6 +636,7 @@ class SynMinecraftBotService : Service() {
 
         val rounds = mutableListOf<JSONArray>()
         var current: JSONArray? = null
+        var latestStandaloneUserMessage: JSONObject? = null
         var expectedToolResults = 0
         var receivedToolResults = 0
         for (index in initialMessageCount until messages.length()) {
@@ -657,12 +658,16 @@ class SynMinecraftBotService : Service() {
                         receivedToolResults = 0
                     }
                 }
+            } else if (role == "user") {
+                // Keep the newest live observation or correction outside a tool round.
+                latestStandaloneUserMessage = item
             }
         }
         if (current != null) rounds.add(current)
 
         val compacted = JSONArray()
         for (index in 0 until prefix.length()) compacted.put(prefix.opt(index))
+        latestStandaloneUserMessage?.let { compacted.put(it) }
         for (round in rounds.takeLast(1)) {
             for (index in 0 until round.length()) compacted.put(round.opt(index))
         }
