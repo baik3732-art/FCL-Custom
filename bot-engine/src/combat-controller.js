@@ -412,47 +412,87 @@ class CombatController {
     if (!position || !bot.pathfinder || typeof bot.pathfinder.setGoal !== 'function') {
       return { started: false, reason: 'pathfinder_unavailable' }
     }
+
     const nearby = Object.values(bot.entities || {}).filter(entity =>
       isHostile(entity) && entity.position && entity.isValid !== false &&
       distanceTo(entity.position, position) <= 64
     )
-    let awayX = 0, awayZ = 0
-    if (nearby.length) {
-      for (const entity of nearby) {
-        const dx = position.x - entity.position.x
-        const dz = position.z - entity.position.z
-        const length = Math.hypot(dx, dz) || 1
-        awayX += dx / length
-        awayZ += dz / length
-      }
-    } else {
-      const yaw = Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0
-      awayX = Math.sin(yaw)
-      awayZ = Math.cos(yaw)
-    }
-    let length = Math.hypot(awayX, awayZ)
-    if (length < 0.01) {
-      const yaw = Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0
-      awayX = Math.sin(yaw)
-      awayZ = Math.cos(yaw)
-      length = 1
-    }
-    awayX /= length
-    awayZ /= length
+    const safeCandidates = []
+    const baseDistance = Math.max(8, Math.min(32, Number(distance) || 12))
 
-    const candidates = [distance, distance + 4, distance + 8].map(step => ({
-      x: Math.floor(position.x + awayX * step),
-      y: Math.floor(position.y),
-      z: Math.floor(position.z + awayZ * step)
-    }))
-    const safe = candidates.find(candidate => this.safeStandAt(candidate))
-    const destination = safe || candidates[candidates.length - 1]
+    // Score a full ring instead of summing flee vectors. When enemies surround
+    // the bot symmetrically, vector sums cancel and can select an arbitrary
+    // direction directly toward one of them. Maximize the nearest-enemy
+    // clearance first, then the total clearance, while rejecting unsafe feet.
+    for (let sector = 0; sector < 16; sector++) {
+      const angle = sector * Math.PI * 2 / 16
+      const direction = { x: Math.cos(angle), z: Math.sin(angle) }
+      for (const radius of [baseDistance, baseDistance + 4, baseDistance + 8]) {
+        const candidate = {
+          x: Math.floor(position.x + direction.x * radius),
+          y: Math.floor(position.y),
+          z: Math.floor(position.z + direction.z * radius)
+        }
+        if (!this.safeStandAt(candidate)) continue
+        const clearances = nearby.map(entity => distanceTo(entity.position, candidate))
+        const nearestClearance = clearances.length ? Math.min(...clearances) : 64
+        const totalClearance = clearances.reduce((sum, value) => sum + value, 0)
+        const score = nearestClearance * 100 + totalClearance
+        safeCandidates.push({ candidate, score, nearestClearance, totalClearance, radius, angle })
+      }
+    }
+
+    safeCandidates.sort((a, b) => b.score - a.score)
+    let selected = safeCandidates[0] || null
+    if (!selected) {
+      // No known safe landing cell: use the best direction opposite the
+      // nearest threat as a fallback and let Pathfinder resolve obstacles.
+      let nearest = null
+      for (const entity of nearby) {
+        const d = distanceTo(entity.position, position)
+        if (!nearest || d < nearest.distance) nearest = { entity, distance: d }
+      }
+      let angle
+      if (nearest && nearest.entity.position) {
+        angle = Math.atan2(position.z - nearest.entity.position.z, position.x - nearest.entity.position.x)
+      } else {
+        angle = (Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0) + Math.PI / 2
+      }
+      selected = {
+        candidate: {
+          x: Math.floor(position.x + Math.cos(angle) * (baseDistance + 8)),
+          y: Math.floor(position.y),
+          z: Math.floor(position.z + Math.sin(angle) * (baseDistance + 8))
+        },
+        score: null,
+        nearestClearance: null,
+        totalClearance: null,
+        radius: baseDistance + 8,
+        angle,
+        safeStand: false
+      }
+    }
+
+    const destination = selected.candidate
     try {
       const { goals } = require('mineflayer-pathfinder')
       bot.pathfinder.setGoal(new goals.GoalNear(destination.x, destination.y, destination.z, 2), true)
       this.escapeDestination = destination
-      this.emit('combat_escape_path_started', { destination, hostileCount: nearby.length })
-      return { started: true, destination, hostileCount: nearby.length }
+      this.emit('combat_escape_path_started', {
+        destination,
+        hostileCount: nearby.length,
+        safeStand: selected.safeStand !== false,
+        nearestClearance: selected.nearestClearance,
+        totalClearance: selected.totalClearance,
+        directionRadians: Number(selected.angle.toFixed(3))
+      })
+      return {
+        started: true,
+        destination,
+        hostileCount: nearby.length,
+        nearestClearance: selected.nearestClearance,
+        safeStand: selected.safeStand !== false
+      }
     } catch (error) {
       this.emit('combat_escape_path_failed', {
         message: String(error && error.message || error).slice(0, 180)
