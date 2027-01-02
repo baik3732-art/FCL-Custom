@@ -2,7 +2,7 @@
 
 const catalog = require('./combat-knowledge-data.json')
 
-const MAX_CONTEXT_ENTRIES = 6
+const MAX_CONTEXT_ENTRIES = 10
 const KNOCKBACK_MEMORY_MS = 120000
 
 const HOSTILE_MOBS = new Set([
