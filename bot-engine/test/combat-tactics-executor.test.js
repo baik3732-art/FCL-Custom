@@ -3,7 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
-const { attackMob, equipBestMeleeWeapon } = require('../src/agent-tools')
+const { attackMob, equipBestMeleeWeapon, selectRangedWeapon } = require('../src/agent-tools')
 
 class Position {
   constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
@@ -143,4 +143,17 @@ test('axe is equipped when a directly targeted player visibly carries a shield',
   const selected = await equipBestMeleeWeapon(bot, shieldedPlayer)
   assert.equal(selected, 'iron_axe')
   assert.deepEqual(equipped, ['iron_axe'])
+})
+
+test('ranged loadout selection requires real ammunition and prefers loaded weapon classes', () => {
+  const createInventoryBot = items => ({ inventory: { items: () => items } })
+  assert.equal(selectRangedWeapon(createInventoryBot([{ name: 'bow' } ])), null)
+  assert.equal(selectRangedWeapon(createInventoryBot([
+    { name: 'bow' }, { name: 'arrow', count: 8 }
+  ])).kind, 'bow')
+  assert.equal(selectRangedWeapon(createInventoryBot([
+    { name: 'bow' }, { name: 'arrow', count: 8 },
+    { name: 'crossbow' }, { name: 'firework_rocket', count: 4 }
+  ])).kind, 'crossbow')
+  assert.equal(selectRangedWeapon(createInventoryBot([{ name: 'trident' }])).kind, 'trident')
 })
