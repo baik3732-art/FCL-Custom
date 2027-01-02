@@ -1,0 +1,111 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { EventEmitter } = require('node:events')
+const { CombatController } = require('../src/combat-controller')
+const { STATE } = require('../src/combat-permission')
+
+function createBot () {
+  const bot = new EventEmitter()
+  bot.health = 20
+  bot.entity = {
+    position: {
+      x: 0, y: 64, z: 0,
+      distanceTo (other) {
+        return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z)
+      }
+    },
+    yaw: 0
+  }
+  bot.entities = {}
+  bot.pvp = {
+    target: null,
+    forceStop () { this.target = null }
+  }
+  bot.controls = {}
+  bot.setControlState = (key, value) => { bot.controls[key] = value }
+  bot.pathfinder = { setGoal: goal => { bot.goal = goal } }
+  return bot
+}
+
+test('attack requests start executor-owned combat in the background and return immediately', async () => {
+  const bot = createBot()
+  let finish
+  let strategyProvider
+  const controller = new CombatController(bot, {
+    runAttack: (target, signal, getStrategy) => {
+      strategyProvider = getStrategy
+      return new Promise(resolve => { finish = resolve })
+    }
+  })
+  const response = await controller.engage('minecraft:zombie')
+  assert.deepEqual(response.started, true)
+  assert.equal(response.target, 'zombie')
+  assert.equal(controller.state, STATE.FIGHT)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(typeof finish, 'function')
+
+  controller.applyStrategy({ mode: 'circle', range: 3.2 })
+  assert.deepEqual(strategyProvider(), { mode: 'circle', range: 3.2 })
+  finish({ outcome: 'target_killed' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(controller.state, STATE.IDLE)
+  assert.equal(controller.snapshot().active, false)
+})
+
+test('low-health damage preempts the background attack and automatically requests retreat and food', async () => {
+  const bot = createBot()
+  let aborted = false
+  let foodCalls = 0
+  const controller = new CombatController(bot, {
+    runAttack: (target, signal) => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => {
+        aborted = true
+        reject(new Error('Action cancelled.'))
+      }, { once: true })
+    }),
+    consumeFood: () => { foodCalls++; return { ate: true } }
+  })
+  await controller.engage('zombie')
+  await new Promise(resolve => setImmediate(resolve))
+  bot.health = 5
+  controller.onDamage({ sourceName: 'zombie', sourceResolved: true })
+  assert.equal(controller.state, STATE.LOW_HP_ESCAPE)
+  assert.equal(aborted, true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(foodCalls, 1)
+})
+
+test('low-health escape uses hysteresis and never exits merely because a timer elapsed', async () => {
+  const bot = createBot()
+  let now = 1000
+  const hostile = {
+    id: 1,
+    type: 'hostile',
+    kind: 'Hostile mobs',
+    position: { x: 10, y: 64, z: 0, distanceTo (other) {
+      return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z)
+    } }
+  }
+  bot.entities[1] = hostile
+  bot.health = 5
+  const controller = new CombatController(bot, {
+    runAttack: async () => ({ outcome: 'done' }),
+    now: () => now
+  })
+  await controller.engage('zombie')
+  controller.onDamage({ sourceName: 'zombie' })
+  assert.equal(controller.state, STATE.LOW_HP_ESCAPE)
+
+  now = 100000
+  bot.health = 15
+  controller.tick()
+  assert.equal(controller.state, STATE.LOW_HP_ESCAPE,
+    'a distant timeout must not release escape while a hostile is still close')
+
+  hostile.position.x = 30
+  controller.tick()
+  assert.equal(controller.state, STATE.IDLE,
+    'escape exits only after healing, a no-hit window and safe distance')
+})
