@@ -685,6 +685,17 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           if (target.username || String(target.type || '').toLowerCase() === 'player') return true
           if (combatController && combatController.state === COMBAT_STATE.FIGHT &&
               bot.pvp && typeof bot.pvp.forceStop === 'function') {
+            let shieldEquipped = false
+            try {
+              const offhand = bot.getEquipmentDestSlot('off-hand')
+              const slotItem = bot.inventory && bot.inventory.slots && offhand >= 0
+                ? bot.inventory.slots[offhand]
+                : null
+              shieldEquipped = Boolean(slotItem && /shield/.test(String(slotItem.name || ''))) ||
+                Boolean(bot.entity && Array.isArray(bot.entity.equipment) &&
+                  bot.entity.equipment.some(item => item && /shield/.test(String(item.name || ''))))
+            } catch (_) {}
+            if (!shieldEquipped) return true
             try { bot.pvp.forceStop() } catch (_) {}
             emit('combat_pvp_paused_for_flank_defense', {
               activeTarget: String(target.name || target.type || 'mob'),
