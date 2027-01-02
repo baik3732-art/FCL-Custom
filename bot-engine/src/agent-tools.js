@@ -846,10 +846,31 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
   // during this phase. A separate strafing loop that repeatedly clears or
   // replaces its goal can cancel pursuit before the target is defeated.
   // Strategy settings are applied to PVP's own follow/attack ranges instead.
+  // PVP owns attack timing and hit packets on physicsTick. SYN's spacing
+  // loop owns movement only at close range; Pathfinder follows at long range.
   let outcome = null
   let attempts = 0
+  let stopSpacing = false
+  const spacingTask = runMeleeSpacing(
+    bot,
+    target.entity,
+    () => stopSpacing,
+    signal,
+    strategyProvider,
+    isMovementLocked
+  ).catch(() => {
+    // Optional strafe failure must not cancel a valid attack. Fall back to
+    // the PVP plugin's ordinary follow goal if the target is still present.
+    if (!(signal && signal.aborted) && bot.entities && bot.entities[target.entity.id] === target.entity) {
+      try {
+        const { goals } = require('mineflayer-pathfinder')
+        bot.pathfinder.setGoal(new goals.GoalFollow(target.entity, 2.6), true)
+      } catch (_) {}
+    }
+  })
   const combatDeadline = Date.now() + 60000
-  while (!(signal && signal.aborted) && Date.now() < combatDeadline) {
+  try {
+    while (!(signal && signal.aborted) && Date.now() < combatDeadline) {
     if (bot.entities && bot.entities[target.entity.id] !== target.entity) {
       outcome = 'target_lost'
       break
@@ -909,6 +930,10 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
     // Recover transient pathfinder/PVP stops without asking the model to
     // resend attack_mob. Re-engage only while the same live target is tracked.
     await new Promise(resolve => setTimeout(resolve, 180))
+    }
+  } finally {
+    stopSpacing = true
+    await spacingTask
   }
   try { if (bot.pathfinder) bot.pathfinder.setGoal(null) } catch (_) {}
   try { releaseCombatControls(bot) } catch (_) {}
