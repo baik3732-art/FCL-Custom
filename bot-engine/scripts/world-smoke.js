@@ -1762,9 +1762,11 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 3
   }
 
   const deadline = Date.now() + 360000
+  const deathObserved = () => events.some(event => event.type === 'combat_bot_died' && event.at >= startedAt)
+  const respawnObserved = () => events.some(event => event.type === 'combat_bot_respawned' && event.at >= startedAt)
   let outcome = 'WIN'
   let waveNumber = 0
-  while (totalKills < 30 && Date.now() < deadline && Number(engine.status().health) > 0) {
+  while (totalKills < 30 && Date.now() < deadline && Number(engine.status().health) > 0 && !deathObserved()) {
     waveNumber++
     const spawnCount = Math.min(waveSize, 30 - totalKills)
     const position = engine.status().position || origin
@@ -1793,7 +1795,7 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 3
     let lastProgressAt = Date.now()
     const waveStartedAt = Date.now()
     takeSample(waveNumber, remaining)
-    while (Date.now() < deadline && Number(engine.status().health) > 0) {
+    while (Date.now() < deadline && Number(engine.status().health) > 0 && !deathObserved()) {
       remaining = countTaggedCombatTargets()
       if (remaining === 0) break
       if (remaining < previousRemaining) {
@@ -1812,11 +1814,7 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 3
       }
       takeSample(waveNumber, remaining)
       await sleep(250)
-      if (Date.now() - lastProgressAt > 90000 &&
-          (!engine.status().combat || !engine.status().combat.controller ||
-           engine.status().combat.controller.state === 'idle')) {
-        break
-      }
+      if (Date.now() - lastProgressAt > 60000) break
     }
     // Count kills that happened between the last poll and wave completion.
     remaining = countTaggedCombatTargets()
@@ -1836,10 +1834,10 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 3
       durationMs: Date.now() - waveStartedAt,
       healthAtEnd: Number(engine.status().health),
       foodAtEnd: Number(engine.status().food),
-      outcome: remaining === 0 ? 'CLEARED' : 'NOT_CLEARED'
+      outcome: remaining === 0 ? 'CLEARED' : (deathObserved() ? 'BOT_DIED' : 'NOT_CLEARED')
     })
-    if (remaining > 0 || Number(engine.status().health) <= 0) {
-      outcome = Number(engine.status().health) <= 0 ? 'DEATH' : 'INCOMPLETE'
+    if (remaining > 0 || Number(engine.status().health) <= 0 || deathObserved()) {
+      outcome = deathObserved() || Number(engine.status().health) <= 0 ? 'DEATH' : 'INCOMPLETE'
       break
     }
     if (totalKills >= 30) break
@@ -1850,7 +1848,7 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 3
 
   const after = engine.status()
   const remaining = Math.max(0, 30 - totalKills)
-  const alive = Number(after.health) > 0
+  const alive = Number(after.health) > 0 && !deathObserved()
   if (totalKills >= 30 && alive) outcome = 'WIN'
   else if (!alive) outcome = 'DEATH'
   else outcome = 'INCOMPLETE'
@@ -1886,6 +1884,8 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 3
     healthAtStart: Number(before.health),
     minimumHealth,
     healthAtEnd: Number(after.health),
+    deathObserved: deathObserved(),
+    respawnObserved: respawnObserved(),
     foodAtStart: Number(before.food),
     foodAtEnd: Number(after.food),
     startingEquipment: before.equipment || [],
@@ -1897,6 +1897,9 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 3
     techniquesObserved,
     controlSamples: controlsObserved,
     shieldActiveSamples: lastShieldActiveSamples,
+    shieldReflexBlockCount: combatEvents.filter(event => event.type === 'reflex_shield_block_started').length,
+    shieldDeferredCount: combatEvents.filter(event => event.type === 'reflex_shield_deferred_to_combat_owner').length,
+    flankShieldPauseCount: combatEvents.filter(event => event.type === 'combat_pvp_paused_for_flank_defense').length,
     localAutoEngageCount: combatEvents.filter(event => event.type === 'combat_auto_engage_triggered').length,
     attackStartCount: combatEvents.filter(event => event.type === 'combat_attack_started').length,
     attackFinishCount: combatEvents.filter(event => event.type === 'combat_attack_finished').length,
