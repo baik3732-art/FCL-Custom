@@ -815,28 +815,68 @@ async function attackMob (bot, step, signal, strategyProvider) {
   // until the target disappears, PVP stops pursuing, cancellation occurs or
   // the bounded combat window expires. Otherwise the next model action can
   // overwrite the PVP path before a single hit is registered.
-  const completion = waitForPvpTargetEnd(bot, target.entity)
-  let fightFinished = false
-  const spacing = runMeleeSpacing(bot, target.entity, () => fightFinished, signal, strategyProvider)
-  let outcome
-  try {
-    outcome = await bounded(completion.promise, 60000, cancelAndWait(
-      completion.promise,
-      () => {
-        fightFinished = true
-        releaseCombatControls(bot)
-        completion.cancel()
-        try { bot.pvp.forceStop() } catch (_) {}
-        try { bot.pathfinder.setGoal(null) } catch (_) {}
-      }
-    ), signal)
-  } finally {
-    fightFinished = true
-    releaseCombatControls(bot)
-    await spacing.catch(() => {})
+  // The PVP plugin is the sole owner of GoalFollow and pathfinder movement
+  // during this phase. A separate strafing loop that repeatedly clears or
+  // replaces its goal can cancel pursuit before the target is defeated.
+  // Strategy settings are applied to PVP's own follow/attack ranges instead.
+  let outcome = null
+  let attempts = 0
+  const combatDeadline = Date.now() + 60000
+  while (!(signal && signal.aborted) && Date.now() < combatDeadline) {
+    if (bot.entities && bot.entities[target.entity.id] !== target.entity) {
+      outcome = 'target_lost'
+      break
+    }
+    if (!bot.pvp.target) {
+      const strategy = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
+      const mode = String(strategy.mode || 'auto').toLowerCase()
+      const preferredRange = Number.isFinite(Number(strategy.range))
+        ? Math.max(2, Math.min(4.2, Number(strategy.range)))
+        : 2.8
+      bot.pvp.followRange = mode === 'aggressive'
+        ? Math.max(1.2, preferredRange - 1.1)
+        : mode === 'defensive' || mode === 'kite'
+          ? Math.min(3.6, preferredRange - 0.2)
+          : Math.max(1.6, preferredRange - 0.6)
+      bot.pvp.attackRange = Math.min(4.2, Math.max(2.7, preferredRange + 0.2))
+      await bounded(Promise.resolve(bot.pvp.attack(target.entity)), 10000,
+        cancelAndWait(Promise.resolve(), () => {
+          try { bot.pvp.forceStop() } catch (_) {}
+        }), signal)
+    }
+    const completion = waitForPvpTargetEnd(bot, target.entity)
+    try {
+      outcome = await bounded(
+        completion.promise,
+        Math.max(1000, combatDeadline - Date.now()),
+        cancelAndWait(completion.promise, () => {
+          completion.cancel()
+          try { bot.pvp.forceStop() } catch (_) {}
+        }),
+        signal
+      )
+    } catch (error) {
+      if (signal && signal.aborted) throw error
+      if (Date.now() >= combatDeadline) throw error
+      throw error
+    }
+    if (outcome === 'target_killed') break
+    const targetStillTracked = Boolean(
+      target.entity.isValid !== false &&
+      bot.entities &&
+      bot.entities[target.entity.id] === target.entity
+    )
+    if (!targetStillTracked || attempts >= 4) break
+    attempts++
+    // Recover transient pathfinder/PVP stops without asking the model to
+    // resend attack_mob. Re-engage only while the same live target is tracked.
+    await new Promise(resolve => setTimeout(resolve, 180))
   }
+  try { if (bot.pathfinder) bot.pathfinder.setGoal(null) } catch (_) {}
+  try { releaseCombatControls(bot) } catch (_) {}
   if (outcome !== 'target_killed') {
-    throw new Error('Attack pursuit ended without a confirmed target death (' + outcome + '). The target may have moved out of view; reassess and choose another tactic.')
+    throw new Error('Attack pursuit ended without a confirmed target death (' + String(outcome || 'timeout') +
+      '); automatic pursuit restarts=' + attempts + '. Reassess the visible target and choose another tactic.')
   }
 
   return {
