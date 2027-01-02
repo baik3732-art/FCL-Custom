@@ -447,7 +447,7 @@ class SynMinecraftBotService : Service() {
             val compactStatus = compactPlannerObservation(status)
             val context = JSONObject()
                 .put("player", player.take(48))
-                .put("message", prompt.take(2_000))
+                .put("message", prompt.take(8_000))
                 .put("bot_status", compactStatus)
                 .put("recent_chat", compactHistory)
                 .put("display_name", currentDisplayName())
