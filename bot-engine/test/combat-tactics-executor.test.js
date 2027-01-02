@@ -192,7 +192,10 @@ test('TUEFTLER places a cobweb near an opponent under a serialized tactical acti
   let tacticalLock = false
   bot.equip = async item => { bot.heldItem = item }
   bot.placeBlock = async () => { placed = true }
-  bot.inventory.items = () => [{ name: 'cobweb', type: 30, count: 2 }]
+  bot.inventory.items = () => [
+    { name: 'cobweb', type: 30, count: 2 },
+    { name: 'iron_sword', type: 1, count: 1 }
+  ]
   const events = []
   bot.on('synCombatTactic', event => events.push(event))
   const controller = async (name, operation) => {
@@ -210,6 +213,7 @@ test('TUEFTLER places a cobweb near an opponent under a serialized tactical acti
     controller
   )
   assert.equal(placed, true)
+  assert.equal(bot.heldItem.name, 'iron_sword', 'the bot must restore a melee weapon before releasing combat control')
   assert.equal(tacticalLock, false)
   assert.ok(events.some(event => event.tactic === 'cobweb_trap_placed'))
 })
