@@ -612,9 +612,15 @@ function meleeWeaponScore (name) {
 
 function chooseCombatWeapon (bot, target, mode = 'auto') {
   if (!bot || !bot.inventory) return null
+  const position = bot.entity && bot.entity.position
+  // Do not impose a default weapon when there is no concrete combat context.
+  // Keep the currently held weapon; the next target-aware decision may switch it.
+  if (!target || !target.position || !position) {
+    const held = bot.heldItem
+    return held && meleeWeaponScore(held.name) > 0 ? held : null
+  }
   const items = bot.inventory.items().filter(item => meleeWeaponScore(item.name) > 0)
   if (!items.length) return null
-  const position = bot.entity && bot.entity.position
   const nearby = Object.values(bot.entities || {}).filter(entity =>
     entity && entity !== bot.entity && entity.position && entity.isValid !== false &&
     (entity.type === 'hostile' || entity.kind === 'Hostile mobs' ||
@@ -622,9 +628,7 @@ function chooseCombatWeapon (bot, target, mode = 'auto') {
     entity.position.distanceTo(position) <= 3.8
   )
   const clustered = nearby.length >= 2
-  const distance = target && target.position && position
-    ? target.position.distanceTo(position)
-    : Infinity
+  const distance = target.position.distanceTo(position)
   const targetName = String(target && (target.name || target.username) || '').toLowerCase()
   const shieldOpponent = Boolean(target && (target.username || target.type === 'player') &&
     (target.usingHeldItem || target.isBlocking || target.blocking))
