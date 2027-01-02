@@ -1103,16 +1103,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     return home
   }
 
-  function setPvpPolicy () {
-    // Legacy IPC compatibility only. A global checkbox or allowlist never grants PvP.
-    const sessionPolicy = {
-      active: Boolean(manualPvpTarget),
-      target: manualPvpTarget || null
-    }
-    emit('pvp_policy_ignored', { ...sessionPolicy })
-    return sessionPolicy
-  }
-
   async function attackPlayer (username) {
     const name = String(username || '').trim()
     if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) {
@@ -2402,7 +2392,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     // Knowledge is reference material; observed attempts are supplied separately as experience.
     return { combatKnowledge: retrievedCombatKnowledge, learning, ...snapshot }
   }
-  return { applyPlannerResponse, attackPlayer, beginPlannerRequest, connect, disconnect, executeNativeTool, finishNativeToolRun, getNativeTools, sendChat, setDisplayName, setHome, setMission, setPvpPolicy, status, validatePlannerResponse }
+  return { applyPlannerResponse, beginPlannerRequest, connect, disconnect, executeNativeTool, finishNativeToolRun, getNativeTools, sendChat, setDisplayName, setHome, setMission, status, validatePlannerResponse }
 }
 
 module.exports = { createMinecraftBotEngine }
