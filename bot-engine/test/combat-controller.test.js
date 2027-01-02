@@ -248,3 +248,42 @@ test('nearby hostile proximity starts one executor-owned attack before the model
   assert.equal(starts, 1, 'model acknowledgement must not create a duplicate attack loop')
   controller.stop()
 })
+
+test('tactical item actions take exclusive control and release it after completion', async () => {
+  const bot = createBot()
+  const controller = new CombatController(bot, {
+    runAttack: () => new Promise(() => {})
+  })
+  await controller.engage('zombie')
+  await new Promise(resolve => setImmediate(resolve))
+  bot.pvp.target = { id: 9 }
+
+  const result = await controller.withTacticalAction('use_item', async () => {
+    assert.equal(controller.state, STATE.FIGHT)
+    assert.equal(controller.isTacticalActionActive(), true)
+    assert.equal(bot.pvp.target, null, 'the active PVP pursuit should stop while the item action owns controls')
+    return { used: true }
+  })
+
+  assert.deepEqual(result, { used: true })
+  assert.equal(controller.isTacticalActionActive(), false)
+  assert.equal(controller.state, STATE.FIGHT, 'a tactical item action must not end the fight')
+  controller.stop()
+})
+
+test('nested tactical actions retain one movement lock until the outer action releases', async () => {
+  const bot = createBot()
+  const controller = new CombatController(bot, { runAttack: () => new Promise(() => {}) })
+  await controller.engage('zombie')
+  await new Promise(resolve => setImmediate(resolve))
+
+  await controller.withTacticalAction('outer', async () => {
+    assert.equal(controller.isTacticalActionActive(), true)
+    await controller.withTacticalAction('inner', async () => {
+      assert.equal(controller.isTacticalActionActive(), true)
+    })
+    assert.equal(controller.isTacticalActionActive(), true)
+  })
+  assert.equal(controller.isTacticalActionActive(), false)
+  controller.stop()
+})
