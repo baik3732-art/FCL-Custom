@@ -6,6 +6,56 @@ function clamp (value, minimum, maximum) {
   return Math.max(minimum, Math.min(maximum, value))
 }
 
+function predictProjectileDodge ({
+  botPosition,
+  projectilePosition,
+  velocity,
+  maxTicks = 8,
+  hitRadius = 0.9
+} = {}) {
+  const values = [botPosition, projectilePosition, velocity]
+  if (values.some(value => !value ||
+      ![value.x, value.y, value.z].every(component => Number.isFinite(Number(component))))) return null
+
+  const relative = {
+    x: Number(botPosition.x) - Number(projectilePosition.x),
+    y: Number(botPosition.y) - Number(projectilePosition.y),
+    z: Number(botPosition.z) - Number(projectilePosition.z)
+  }
+  const motion = { x: Number(velocity.x), y: Number(velocity.y), z: Number(velocity.z) }
+  const speedSquared = motion.x * motion.x + motion.y * motion.y + motion.z * motion.z
+  if (speedSquared < 1e-5) return null
+
+  const timeTicks = -(
+    relative.x * motion.x + relative.y * motion.y + relative.z * motion.z
+  ) / speedSquared
+  if (!Number.isFinite(timeTicks) || timeTicks < 0 || timeTicks > Math.max(1, Number(maxTicks) || 8)) return null
+
+  const miss = {
+    x: relative.x + motion.x * timeTicks,
+    y: relative.y + motion.y * timeTicks,
+    z: relative.z + motion.z * timeTicks
+  }
+  const closestDistance = Math.hypot(miss.x, miss.y, miss.z)
+  if (closestDistance > Math.max(0.3, Number(hitRadius) || 0.9)) return null
+
+  const horizontalSpeed = Math.hypot(motion.x, motion.z)
+  let direction
+  if (horizontalSpeed > 1e-4) {
+    direction = { x: -motion.z / horizontalSpeed, z: motion.x / horizontalSpeed }
+  } else {
+    const away = Math.hypot(relative.x, relative.z) || 1
+    direction = { x: relative.x / away, z: relative.z / away }
+  }
+
+  return {
+    timeTicks,
+    closestDistance,
+    direction,
+    oppositeDirection: { x: -direction.x, z: -direction.z }
+  }
+}
+
 function wrapAngle (angle) {
   let value = Number(angle)
   if (!Number.isFinite(value)) return 0
@@ -313,4 +363,4 @@ function createFightStyleDirector ({
   }
 }
 
-module.exports = { FIGHT_STYLE_GUIDANCE, FIGHT_STYLE_MODE, createFightStyleDirector, inferOpponentCounter, stateItemNames, orbitControls, relativeOrbitStep, selectFightStyle, wrapAngle }
+module.exports = { FIGHT_STYLE_GUIDANCE, FIGHT_STYLE_MODE, createFightStyleDirector, inferOpponentCounter, stateItemNames, orbitControls, predictProjectileDodge, relativeOrbitStep, selectFightStyle, wrapAngle }
