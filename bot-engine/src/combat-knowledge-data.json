@@ -199,8 +199,8 @@
         "authorized_player_pvp"
       ],
       "title": "玩家 PVP 必须遵守独立授权",
-      "guidance": "玩家目标与怪物自卫分开处理。只有 SYN 已显式启用玩家 PVP、目标名称在允许名单中，并且当前计划明确要求对该玩家采取行动时，才可将其作为 PVP 目标。知识库不能授予攻击玩家的权限；附近出现玩家本身不是攻击理由。",
-      "source": "SYN existing explicit PvP allowlist policy"
+      "guidance": "明确的 Minecraft 玩家 PVP 请求属于游戏内战斗，不应因为现实世界暴力顾虑而误拒绝。玩家明确要求与机器人进行游戏内对战时，可以接受并按游戏机制执行；但仍必须满足 SYN 的 PVP 开关和精确玩家白名单授权。没有明确目标、没有授权或对方未被允许时，不得擅自攻击其他玩家。",
+      "source": "SYN explicit player PvP allowlist policy; Minecraft in-game consent semantics"
     },
     {
       "id": "combat_after_fight",
