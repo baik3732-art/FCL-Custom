@@ -675,7 +675,7 @@ function releaseCombatControls (bot) {
 // The model chooses whether to attack. While that action is active, the PVP
 // plugin owns target tracking and attack cooldown; this layer adds safe
 // spacing and lateral movement instead of walking straight into the target.
-async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvider) {
+async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvider, isMovementLocked = () => false) {
   if (!target || !target.position ||
       ![target.position.x, target.position.y, target.position.z].every(Number.isFinite) ||
       !bot.entity || !bot.entity.position || typeof bot.setControlState !== 'function' ||
@@ -683,18 +683,37 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
       typeof bot.pathfinder.setGoal !== 'function') return
   const { goals } = require('mineflayer-pathfinder')
   let directMode = false
+  let lastPvpTargetActive = Boolean(bot.pvp && bot.pvp.target === target)
   let side = 1
   let nextSideSwitch = Date.now() + 700
   let lastPosition = bot.entity.position.clone ? bot.entity.position.clone() : null
   let stuckSince = 0
+  const movementLocked = () => {
+    try { return typeof isMovementLocked === 'function' && isMovementLocked() === true } catch (_) { return true }
+  }
   try {
     while (!shouldStop() && !(signal && signal.aborted) &&
       bot.entities && bot.entities[target.id] === target && target.isValid !== false) {
+      if (movementLocked()) {
+        await delay(50, signal)
+        continue
+      }
       const now = Date.now()
       const me = bot.entity.position
-      const distance = Math.hypot(target.position.x - me.x, target.position.z - me.z)
+      const deltaX = target.position.x - me.x
+      const deltaZ = target.position.z - me.z
       const vertical = Math.abs(target.position.y - me.y)
+      // Match PVP's 3D attack-range check; horizontal-only spacing can strand
+      // the bot just outside melee range on stairs or uneven terrain.
+      const distance = Math.hypot(deltaX, target.position.y - me.y, deltaZ)
       if (!Number.isFinite(distance)) break
+      const pvpTargetActive = Boolean(bot.pvp && bot.pvp.target === target)
+      if (directMode && pvpTargetActive && !lastPvpTargetActive) {
+        // A transient PVP stop/restart can reinstall GoalFollow; reclaim the
+        // close-range movement lane before issuing manual strafe controls.
+        bot.pathfinder.setGoal(null)
+      }
+      lastPvpTargetActive = pvpTargetActive
       const strategy = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
       const mode = String(strategy.mode || 'auto').toLowerCase()
       const requestedRange = Number(strategy.range)
@@ -707,16 +726,21 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
 
       // A* handles obstacles and elevation changes while the target is distant.
       if (distance > Math.max(4.0, preferredRange + 1.2) || vertical > 1.25) {
-        releaseCombatControls(bot)
-        if (directMode) bot.pathfinder.setGoal(new goals.GoalFollow(target, 2.6), true)
-        directMode = false
+        // Only release manual controls when handing movement back to A*.
+        // Doing this every loop would fight Pathfinder's own key states.
+        if (directMode) {
+          releaseCombatControls(bot)
+          bot.pathfinder.setGoal(new goals.GoalFollow(target, 2.6), true)
+          directMode = false
+        }
         await delay(80, signal)
         continue
       }
 
       // In melee range, take movement away from GoalFollow. The PVP plugin
-      // remains active and continues to issue its cooldown-aware attack packets.
+      // remains active and continues its cooldown-aware physics-tick attacks.
       if (!directMode) {
+        releaseCombatControls(bot)
         bot.pathfinder.setGoal(null)
         directMode = true
       }
@@ -773,11 +797,11 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   } catch (error) {
     if (!(signal && signal.aborted) && !shouldStop()) throw error
   } finally {
-    releaseCombatControls(bot)
+    if (!movementLocked()) releaseCombatControls(bot)
   }
 }
 
-async function attackMob (bot, step, signal, strategyProvider) {
+async function attackMob (bot, step, signal, strategyProvider, isMovementLocked = () => false) {
   const targetName = registryName(step.target)
   const target = Object.values(bot.entities || {})
     .filter(entity => isAttackableMobEntity(entity, bot) &&
@@ -790,6 +814,9 @@ async function attackMob (bot, step, signal, strategyProvider) {
   if (targetName === 'creeper' && !hasEquippedOffhandShield(bot)) {
     throw new Error('Melee pursuit of a creeper is disabled unless a shield is equipped in the off-hand; choose a ranged action or retreat.')
   }
+  // Wait for a temporary defensive reflex to release movement/item control.
+  while (isMovementLocked()) await delay(50, signal)
+  if (signal && signal.aborted) throw new Error('Action cancelled.')
   await equipBestMeleeWeapon(bot)
   const startOperation = Promise.resolve(bot.pvp.attack(target.entity)).then(value => {
     // PVP.attack() may be waiting for a previous target to stop. If this
