@@ -324,12 +324,6 @@ function isResourceHuntTarget (resource, entityName) {
   return Boolean(targets && targets.entities.includes(String(entityName || '').toLowerCase()))
 }
 
-function isExplicitPlayerTarget (playerName, pvpPolicy) {
-  if (!pvpPolicy || pvpPolicy.enabled !== true || !Array.isArray(pvpPolicy.allowedTargets)) return false
-  const wanted = String(playerName || '').toLowerCase()
-  return wanted !== '' && pvpPolicy.allowedTargets.some(name => String(name).toLowerCase() === wanted)
-}
-
 // The player is independent, not owned by a particular server user. It may accept
 // work while doing its own routine, but will not silently abandon an explicitly
 // accepted ongoing task. Resource hunts are bounded and resume that task.
@@ -415,6 +409,6 @@ module.exports = {
   DEFAULT_ORES, FOOD_ITEMS, STORABLE_ITEMS, TARGET_VERSION, RESOURCE_HUNT_TARGETS,
   SCAFFOLDING_ITEMS, SCAFFOLDING_RESERVE_COUNT, SCAFFOLDING_SOURCE_BLOCKS,
   canAcceptPlayerMission, configureScaffolding, countScaffoldingItems, countWoodItems, extractAddressedPrompt,
-  getStorageDepositPlan, isExplicitPlayerTarget, isExplicitPvpChallenge, isMobEntity, isHostileMob, isMobThreat, isResourceHuntTarget,
+  getStorageDepositPlan, isExplicitPvpChallenge, isMobEntity, isHostileMob, isMobThreat, isResourceHuntTarget,
   isScaffoldingItem, isStorableItem, isWoodItemName, normalizeMission, parseLocalWoodMission, prospectingTarget, summarizeKnockback, survivalPriority, validateConnection
 }
