@@ -726,6 +726,16 @@ function isCrossbowLoaded (item) {
   }
 }
 
+async function waitForRangedWindow (durationMs, signal, isTacticalActionActive) {
+  const deadline = Date.now() + durationMs
+  while (Date.now() < deadline) {
+    if (signal && signal.aborted) throw new Error('Action cancelled.')
+    if (isTacticalActionActive()) return false
+    await delay(Math.min(50, Math.max(1, deadline - Date.now())), signal)
+  }
+  return !isTacticalActionActive()
+}
+
 async function runRangedTactics (bot, target, shouldStop, signal, strategyProvider, isTacticalActionActive = () => false) {
   if (!target || !(target.type === 'player' || target.username) ||
       !bot.inventory || typeof bot.equip !== 'function' ||
@@ -749,6 +759,9 @@ async function runRangedTactics (bot, target, shouldStop, signal, strategyProvid
       : Infinity
     const rangedEnabled = style === 'SCHUETZE' && distance >= 4.8 && distance <= 32
     if (!rangedEnabled) {
+      if (style === 'SCHUETZE' && distance < 4.8 && distance >= 2.8) {
+        await equipBestMeleeWeapon(bot, target)
+      }
       await delay(120, signal)
       continue
     }
@@ -784,13 +797,15 @@ async function runRangedTactics (bot, target, shouldStop, signal, strategyProvid
         ? crossbowStates.get(key)
         : isCrossbowLoaded(selected.item)
       await bot.activateItem()
+      let completed = false
       try {
         // A charged crossbow fires on activation; an uncharged one must be
         // held long enough to complete its loading animation.
-        await delay(loaded ? 100 : 1400, signal)
+        completed = await waitForRangedWindow(loaded ? 100 : 1400, signal, isTacticalActionActive)
       } finally {
         try { bot.deactivateItem() } catch (_) {}
       }
+      if (!completed) continue
       crossbowStates.set(key, !loaded)
       nextShotAt = Date.now() + (loaded ? 900 : 350)
       try {
@@ -802,14 +817,16 @@ async function runRangedTactics (bot, target, shouldStop, signal, strategyProvid
       } catch (_) {}
     } else {
       await bot.activateItem()
+      let completed = false
       try {
-        await delay(selected.kind === 'bow' ? 1050 : 700, signal)
-        if (target.position && bot.entities[target.id] === target) {
+        completed = await waitForRangedWindow(selected.kind === 'bow' ? 1050 : 700, signal, isTacticalActionActive)
+        if (completed && target.position && bot.entities[target.id] === target) {
           await bot.lookAt(target.position.offset(0, (Number(target.height) || 1.8) * 0.82, 0), true)
         }
       } finally {
         try { bot.deactivateItem() } catch (_) {}
       }
+      if (!completed) continue
       nextShotAt = Date.now() + (selected.kind === 'bow' ? 1250 : 1800)
       try {
         bot.emit('synCombatTactic', {
