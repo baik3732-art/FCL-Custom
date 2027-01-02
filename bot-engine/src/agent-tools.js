@@ -968,7 +968,7 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
       .map(entity => ({ entity, distance: entity.position.distanceTo(bot.entity.position) }))
       .filter(value => Number.isFinite(value.distance) && value.distance <= 48)
       .sort((a, b) => a.distance - b.distance)[0]
-  if (!target) throw new Error('No matching visible target is currently available: ' + targetName)
+  if (!target) throw new Error('No matching mob is currently visible or the explicitly selected player is no longer tracked: ' + targetName)
   const isPlayerTarget = explicitEntity && (explicitEntity.type === 'player' || Boolean(explicitEntity.username))
   if (isPlayerTarget && !explicitEntity.username) throw new Error('An explicit player target must include a verified username.')
   if (!isPlayerTarget && targetName === 'creeper' && !hasEquippedOffhandShield(bot)) {
