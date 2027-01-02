@@ -192,3 +192,17 @@ test('nearest hostile recognizes raw Mineflayer mob entities but excludes passiv
   assert.equal(nearest.entity, zombie)
   assert.equal(nearest.distance, 6)
 })
+
+test('critical-health reflex starts at the safer ten-point threshold during nearby combat', async () => {
+  const bot = createBot()
+  bot.health = 9
+  bot.entities[8] = {
+    id: 8, type: 'mob', name: 'zombie',
+    position: { x: 8, y: 64, z: 0, distanceTo (other) {
+      return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z)
+    } }
+  }
+  const controller = new CombatController(bot, { runAttack: () => new Promise(() => {}) })
+  controller.tick()
+  assert.equal(controller.state, STATE.LOW_HP_ESCAPE)
+})
