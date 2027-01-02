@@ -27,8 +27,17 @@ test('autonomous prompt describes all six capability groups and the optional kno
 })
 
 test('autonomous prompt preserves autonomy, live-state validation and session-scoped PvP boundaries', () => {
-  assert.match(prompt, /Do not wait for a player to assign the first task/)
-  assert.match(prompt, /no hard-coded rule that the first action must be chopping trees/)
-  assert.match(prompt, /SYN handles an explicit in-game challenge locally/)
+  assert.match(prompt, /Decide what to do from spawn onward/)
+  assert.match(prompt, /no mandatory opening sequence or fixed gather\/craft\/mine script/)
+  assert.match(prompt, /SYN accepts an explicit in-game challenge locally/)
   assert.match(prompt, /Do not invent items, blocks, entities, recipes/)
+})
+
+test('autonomous planner prompt stays compact without dropping core player behavior', () => {
+  assert.ok(prompt.length < 13_000, 'planner prompt should remain below 13k characters')
+  assert.match(prompt, /continue developing without waiting for new player prompts/i)
+  assert.match(prompt, /persistent records of your own attempts/)
+  assert.match(prompt, /Never execute or copy its JavaScript/)
+  assert.match(prompt, /health or hunger/i)
+  assert.match(prompt, /Knockback/)
 })
