@@ -15,7 +15,8 @@ const { RewardTracker } = require('./reward-system')
 const { PermissionGate, STATE: COMBAT_STATE } = require('./combat-permission')
 
 const LOOP_MS = 1000
-const ORE_SCAN_MS = 6500
+// The supervisor ticks every second; avoid a multi-second idle gap between completed veins.
+const ORE_SCAN_MS = 1000
 const EVENT_THROTTLE_MS = 30000
 const AI_DECISION_INTERVAL_MS = 10 * 1000
 const KNOCKBACK_SAMPLE_TICKS = 8
@@ -1265,7 +1266,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const before = policy.countWoodItems(bot.inventory.items())
     mining = true; setState('chopping_tree', { base: pendingWoodTree.base, remainingLogs: blocks.length, collected: woodCollectedThisMission, target })
     let failure = null
-    try { await agentTools.withTargetBlocksDigging(pathfinderMovements, blocks, () => bot.collectBlock.collect(blocks)) } catch (error) { failure = String(error && error.message || error).slice(0, 180) } finally { mining = false }
+    try { await agentTools.collectWithTargetPermissions(bot, blocks, pathfinderMovements, false) } catch (error) { failure = String(error && error.message || error).slice(0, 180) } finally { mining = false }
     const gained = Math.max(0, policy.countWoodItems(bot.inventory.items()) - before)
     woodCollectedThisMission += gained
     const remaining = pendingWoodTree.positions.filter(pos => { const block = bot.blockAt(pos); return block && treeSkills.isNaturalLogName(block.name) })
@@ -1319,11 +1320,17 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       prospectForNextOre()
       return
     }
+    const vein = bot.collectBlock && typeof bot.collectBlock.findFromVein === 'function'
+      ? bot.collectBlock.findFromVein(block, 16, 8, 1)
+      : [block]
+    const targets = Array.isArray(vein) && vein.length ? vein : [block]
     mining = true
-    setState('collecting_ore', { block: block.name, position: block.position })
+    setState('collecting_ore', { block: block.name, position: block.position, veinSize: targets.length })
     try {
-      await bot.collectBlock.collect(block)
-      emit('ore_collected', { block: block.name, position: block.position })
+      // Only the selected vein is temporarily mineable. Route digging remains
+      // disabled while adjacent ore blocks are collected in one plugin task.
+      await agentTools.collectWithTargetPermissions(bot, targets, pathfinderMovements, false)
+      emit('ore_collected', { block: block.name, position: block.position, veinSize: targets.length })
     } catch (error) {
       emit('action_error', { action: 'mine', block: block.name, message: String(error && error.message || error).slice(0, 200) })
     } finally {
@@ -1378,7 +1385,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         if (above && ['sand', 'gravel'].includes(above.name)) continue
 
         try {
-          await bot.collectBlock.collect(block)
+          await agentTools.collectWithTargetPermissions(bot, block, pathfinderMovements, false)
           collected += 1
           emit('scaffolding_collected', {
             block: block.name,
