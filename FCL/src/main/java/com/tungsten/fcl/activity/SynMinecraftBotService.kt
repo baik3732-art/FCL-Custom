@@ -881,64 +881,90 @@ class SynMinecraftBotService : Service() {
                                 val groups = parsed.optJSONArray("groups")
                                 val allowedGroups = setOf("world", "gathering", "crafting", "combat", "survival", "storage")
                                 if (groups == null || groups.length() !in 1..3) {
-                                    JSONObject().put("status", "failed").put("error", "groups 必须包含 1 到 6 个工具组。")
+                                    JSONObject().put("status", "failed").put("error", "groups 必须包含 1 到 3 个工具组。")
                                 } else {
-                                    val loaded = JSONArray()
-                                    val added = JSONArray()
+                                    val desiredGroups = linkedSetOf<String>()
                                     val errors = JSONArray()
-                                    val seen = mutableSetOf<String>()
-                                    val existingNames = mutableSetOf<String>()
-                                    for (toolIndex in 0 until tools.length()) {
-                                        val item = tools.optJSONObject(toolIndex)
-                                        val functionItem = item?.optJSONObject("function")
-                                        val name = functionItem?.optString("name", "").orEmpty()
-                                        if (name.isNotBlank()) existingNames.add(name)
-                                    }
                                     for (groupIndex in 0 until groups.length()) {
                                         val group = groups.optString(groupIndex, "").trim()
-                                        if (group !in allowedGroups) {
-                                            errors.put("未知工具组：" + group)
-                                            continue
-                                        }
-                                        if (!seen.add(group)) continue
-                                        if (group in loadedToolGroups) {
-                                            loaded.put(group)
-                                            continue
-                                        }
-                                        val groupResponse = try {
-                                            node.request(
-                                                "native_tools",
-                                                JSONObject().put("group", group),
-                                                5_000L
-                                            )
-                                        } catch (cancelled: CancellationException) {
-                                            throw cancelled
-                                        } catch (error: Throwable) {
-                                            errors.put(group + "：" + (error.message ?: "读取工具定义失败"))
-                                            null
-                                        }
-                                        val groupTools = groupResponse?.optJSONArray("tools")
-                                        if (groupTools == null || groupTools.length() == 0) {
-                                            if (groupResponse != null) errors.put(group + "：工具组为空")
-                                            continue
-                                        }
-                                        for (groupToolIndex in 0 until groupTools.length()) {
-                                            val definition = groupTools.optJSONObject(groupToolIndex) ?: continue
+                                        if (group !in allowedGroups) errors.put("未知工具组：" + group)
+                                        else desiredGroups.add(group)
+                                    }
+                                    if (desiredGroups.isEmpty()) {
+                                        JSONObject().put("status", "failed").put("error", "没有有效的工具组。")
+                                            .put("errors", errors)
+                                    } else {
+                                        val baseTools = JSONArray()
+                                        val nextTools = JSONArray()
+                                        val added = JSONArray()
+                                        val existingNames = mutableSetOf<String>()
+                                        for (toolIndex in 0 until tools.length()) {
+                                            val definition = tools.optJSONObject(toolIndex) ?: continue
                                             val functionDefinition = definition.optJSONObject("function")
                                             val name = functionDefinition?.optString("name", "").orEmpty()
-                                            if (name.isNotBlank() && existingNames.add(name)) {
-                                                tools.put(definition)
-                                                added.put(name)
+                                            if (name == "load_tool_group" || name == "minecraft_knowledge_search") {
+                                                baseTools.put(definition)
+                                                nextTools.put(definition)
+                                                existingNames.add(name)
                                             }
                                         }
-                                        loadedToolGroups.add(group)
-                                        loaded.put(group)
+                                        val successfulGroups = linkedSetOf<String>()
+                                        for (group in desiredGroups) {
+                                            val groupResponse = try {
+                                                node.request(
+                                                    "native_tools",
+                                                    JSONObject().put("group", group),
+                                                    5_000L
+                                                )
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (error: Throwable) {
+                                                errors.put(group + "：" + (error.message ?: "读取工具定义失败"))
+                                                null
+                                            }
+                                            val groupTools = groupResponse?.optJSONArray("tools")
+                                            if (groupTools == null || groupTools.length() == 0) {
+                                                if (groupResponse != null) errors.put(group + "：工具组为空")
+                                                continue
+                                            }
+                                            for (groupToolIndex in 0 until groupTools.length()) {
+                                                val definition = groupTools.optJSONObject(groupToolIndex) ?: continue
+                                                val functionDefinition = definition.optJSONObject("function")
+                                                val name = functionDefinition?.optString("name", "").orEmpty()
+                                                if (name.isNotBlank() && existingNames.add(name)) {
+                                                    nextTools.put(definition)
+                                                    added.put(name)
+                                                }
+                                            }
+                                            successfulGroups.add(group)
+                                        }
+                                        val previousGroups = loadedToolGroups.toList()
+                                        if (successfulGroups.isNotEmpty()) {
+                                            while (tools.length() > 0) tools.remove(0)
+                                            for (toolIndex in 0 until nextTools.length()) {
+                                                tools.put(nextTools.opt(toolIndex))
+                                            }
+                                            loadedToolGroups.clear()
+                                            loadedToolGroups.addAll(successfulGroups)
+                                        }
+                                        val removed = JSONArray()
+                                        previousGroups.filterNot { it in successfulGroups }.forEach { removed.put(it) }
+                                        JSONObject()
+                                            .put(
+                                                "status",
+                                                when {
+                                                    errors.length() == 0 -> "loaded"
+                                                    successfulGroups.isNotEmpty() -> "partial"
+                                                    else -> "failed"
+                                                }
+                                            )
+                                            .put("groups", JSONArray().apply {
+                                                successfulGroups.forEach { put(it) }
+                                            })
+                                            .put("removedGroups", removed)
+                                            .put("toolsAdded", added)
+                                            .put("errors", errors)
                                     }
-                                    JSONObject()
-                                        .put("status", if (errors.length() == 0) "loaded" else "partial")
-                                        .put("groups", loaded)
-                                        .put("toolsAdded", added)
-                                        .put("errors", errors)
                                 }
                             }
                             "minecraft_knowledge_search" -> {
