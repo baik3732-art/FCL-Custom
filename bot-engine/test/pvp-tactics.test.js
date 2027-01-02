@@ -38,7 +38,7 @@ test('orbit geometry corrects range without replacing lateral movement', () => {
 
 test('orbit direction decomposes into valid movement controls', () => {
   const step = relativeOrbitStep({ self: { x: 3, z: 0 }, target: { x: 0, z: 0 }, side: 1 })
-  const controls = orbitControls({ direction: step.direction, yaw: 0 })
+  const controls = orbitControls({ direction: step.direction, yaw: Math.PI / 2 })
   assert.equal(controls.forward, false)
   assert.equal(controls.back, false)
   assert.equal(controls.left || controls.right, true)
