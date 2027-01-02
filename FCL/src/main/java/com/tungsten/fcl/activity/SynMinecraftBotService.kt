@@ -451,6 +451,8 @@ class SynMinecraftBotService : Service() {
                 原生工具调用协议（优先级高于本提示中的旧 JSON 计划格式）：
                 你可以调用 SYN 提供的 Minecraft function tools。需要观察或执行游戏动作时，必须使用真实工具调用，不要只输出 action=plan JSON，也不要声称自己已经执行。
                 每条模型回复最多调用一个 Minecraft 动作工具。工具执行后，SYN 会返回真实执行结果和刷新后的世界状态；读取它们后再决定下一步。动作失败时分析错误并改变目标、位置、装备或方法，禁止原样重复失败动作。
+                战斗权限规则：attack、aim、shoot、sprintHit、crit 等逐帧攻击原语不提供给模型，攻击节奏和每帧控制由本地 CombatController 独占。attack_mob 是高层攻击请求：它会立即返回已启动状态，之后本地执行器持续负责追击、攻击冷却和安全走位；不要重复调用 attack_mob 来控制每一击。
+                战斗中你仍然可以继续分析新观察并调用 set_combat_mode、reposition、retreat、consume_item、switch_weapon、goto。set_combat_mode 改变攻击执行器的策略参数；reposition 改变侧移/环绕方式。低血量撤退状态下 attack_mob 会被权限门拒绝，只能调用撤退、位置、进食或换装备等逃生脚本。请读取工具返回的 permission/status 字段并据此调整方案。
                 由你决定目标、策略、动作顺序和是否继续发展。不要把砍树、挖矿、制作或战斗写成固定开局脚本。面对未知情况先观察；不确定时每次只试一个有意义的动作。
                 可以采集、移动、制作、熔炼、装备、使用物品、放置、交互、扫描区域、攻击可见怪物、存取箱子、拾取掉落物、钓鱼、进食、转向和等待。只能攻击怪物；没有针对玩家的攻击工具，PvP 仍由 SYN 单独授权。
                 不存在任意 JavaScript、Shell、服务器命令、OP、数据包或任意文件操作工具。不要要求或声称绕过这些边界。
