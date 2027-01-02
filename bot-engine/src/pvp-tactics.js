@@ -137,4 +137,175 @@ function selectFightStyle (state = {}) {
   }
 }
 
-module.exports = { FIGHT_STYLE_GUIDANCE, orbitControls, relativeOrbitStep, selectFightStyle, wrapAngle }
+
+const FIGHT_STYLE_MODE = Object.freeze({
+  ANSTURM: 'aggressive',
+  SCHUETZE: 'kite',
+  KONTER: 'defensive',
+  TUEFTLER: 'circle',
+  AKROBAT: 'aggressive'
+})
+
+function entityItemNames (entity) {
+  const names = new Set()
+  if (!entity) return names
+  if (entity.heldItem && entity.heldItem.name) names.add(String(entity.heldItem.name).toLowerCase().replace(/^minecraft:/, ''))
+  for (const item of Array.isArray(entity.equipment) ? entity.equipment : []) {
+    if (item && item.name) names.add(String(item.name).toLowerCase().replace(/^minecraft:/, ''))
+  }
+  return names
+}
+
+function inferOpponentCounter (state = {}, baselineStyle = 'ANSTURM') {
+  const target = state.targetEntity || null
+  if (!target) return { style: baselineStyle, signals: [] }
+
+  const ownItems = itemNames(state)
+  const enemyItems = entityItemNames(target)
+  const self = state.selfPosition || null
+  const enemyPosition = target.position || null
+  const signals = []
+  const ownHasShield = [...ownItems].some(name => name.includes('shield'))
+  const ownHasAxe = [...ownItems].some(name => /_axe$/.test(name))
+  const ownHasRanged = [...ownItems].some(name => /(?:bow|crossbow|trident|spear)$/.test(name))
+  const ownHasMaceWind = ownItems.has('mace') && ownItems.has('wind_charge')
+  const enemyShield = [...enemyItems].some(name => name.includes('shield'))
+  const enemyRanged = [...enemyItems].some(name => /(?:bow|crossbow|trident|spear)$/.test(name))
+  if (enemyShield) signals.push('opponent_shield')
+  if (enemyRanged) signals.push('opponent_ranged_weapon')
+
+  let highGround = false
+  if (self && enemyPosition && Number.isFinite(Number(self.y)) && Number.isFinite(Number(enemyPosition.y))) {
+    highGround = Number(enemyPosition.y) - Number(self.y) >= 2
+  }
+  if (highGround) signals.push('opponent_high_ground')
+
+  let retreating = false
+  if (self && enemyPosition && target.velocity &&
+      [target.velocity.x, target.velocity.z].every(value => Number.isFinite(Number(value)))) {
+    const dx = Number(enemyPosition.x) - Number(self.x)
+    const dz = Number(enemyPosition.z) - Number(self.z)
+    const distance = Math.hypot(dx, dz)
+    if (distance > 0.01) {
+      retreating = (Number(target.velocity.x) * dx + Number(target.velocity.z) * dz) / distance > 0.035
+    }
+  }
+  if (retreating) signals.push('opponent_retreating')
+  const airborne = target.onGround === false ||
+    (target.velocity && Number(target.velocity.y) > 0.12)
+  if (airborne) signals.push('opponent_airborne')
+
+  if (highGround && ownHasMaceWind) return { style: 'AKROBAT', signals }
+  if (highGround && ownHasRanged) return { style: 'SCHUETZE', signals }
+  if (enemyRanged && ownHasShield) return { style: 'KONTER', signals }
+  if (enemyShield && ownHasAxe) return { style: 'ANSTURM', signals }
+  if (retreating && ownHasRanged) return { style: 'SCHUETZE', signals }
+  return { style: baselineStyle, signals }
+}
+
+/**
+ * Per-opponent, bounded style adaptation. It observes public equipment,
+ * relative elevation and movement vectors. It never decides to attack or
+ * performs controls itself; the CombatController applies the selected mode.
+ */
+function createFightStyleDirector ({
+  sampleIntervalMs = 250,
+  observationWindowMs = 10000,
+  minimumStyleHoldMs = 8000,
+  minimumEvidence = 3,
+  maximumSwitches = 2,
+  maximumProfiles = 64
+} = {}) {
+  const profiles = new Map()
+  let active = null
+
+  function targetKey (state) {
+    const target = state && state.targetEntity
+    if (!target) return ''
+    const name = String(target.username || target.name || '').toLowerCase()
+    return name || (target.id == null ? '' : 'entity:' + String(target.id))
+  }
+
+  function snapshot (profile, candidateStyle = null, candidateCount = 0, signals = []) {
+    if (!profile) return null
+    const rememberedPatterns = Object.entries(profile.memory)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([name, count]) => ({ name, count }))
+    return {
+      opponent: profile.key,
+      style: profile.style,
+      baselineStyle: profile.baselineStyle,
+      candidateStyle,
+      candidateEvidence: candidateCount,
+      switches: profile.switches,
+      switchLimit: maximumSwitches,
+      observations: profile.samples.length,
+      signals,
+      rememberedPatterns
+    }
+  }
+
+  function begin (state = {}, now = Date.now()) {
+    const key = targetKey(state)
+    if (!key) {
+      active = null
+      return null
+    }
+    const baseline = selectFightStyle(state).style
+    const previous = profiles.get(key)
+    active = {
+      key,
+      style: baseline,
+      baselineStyle: baseline,
+      styleSince: now,
+      lastObservedAt: -Infinity,
+      switches: 0,
+      samples: [],
+      memory: previous ? previous.memory : Object.create(null)
+    }
+    profiles.set(key, active)
+    while (profiles.size > maximumProfiles) profiles.delete(profiles.keys().next().value)
+    return snapshot(active)
+  }
+
+  function observe (state = {}, now = Date.now()) {
+    const key = targetKey(state)
+    if (!key) return null
+    if (!active || active.key !== key) begin(state, now)
+    const profile = active
+    const inferred = inferOpponentCounter(state, profile.baselineStyle)
+    if (now - profile.lastObservedAt < sampleIntervalMs) return snapshot(profile, inferred.style, 0, inferred.signals)
+    profile.lastObservedAt = now
+
+    for (const signal of inferred.signals) {
+      profile.memory[signal] = Math.min(1000, (profile.memory[signal] || 0) + 1)
+    }
+    profile.samples.push({ at: now, style: inferred.style, signals: inferred.signals })
+    profile.samples = profile.samples.filter(sample => now - sample.at <= observationWindowMs)
+
+    const candidateCount = profile.samples.filter(sample => sample.style === inferred.style).length
+    let changed = false
+    let previousStyle = profile.style
+    if (inferred.style !== profile.style &&
+        candidateCount >= minimumEvidence &&
+        now - profile.styleSince >= minimumStyleHoldMs &&
+        profile.switches < maximumSwitches) {
+      profile.style = inferred.style
+      profile.styleSince = now
+      profile.switches++
+      changed = true
+    }
+    const result = snapshot(profile, inferred.style, candidateCount, inferred.signals)
+    return { ...result, changed, previousStyle: changed ? previousStyle : null, reason: changed ? 'repeated_opponent_pattern' : null }
+  }
+
+  return {
+    begin,
+    observe,
+    get active () { return active ? snapshot(active) : null },
+    get profileCount () { return profiles.size }
+  }
+}
+
+module.exports = { FIGHT_STYLE_GUIDANCE, FIGHT_STYLE_MODE, createFightStyleDirector, inferOpponentCounter, orbitControls, relativeOrbitStep, selectFightStyle, wrapAngle }
