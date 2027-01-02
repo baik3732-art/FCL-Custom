@@ -79,4 +79,60 @@ function orbitControls ({ direction, yaw = 0, threshold = 0.34 } = {}) {
   }
 }
 
-module.exports = { orbitControls, relativeOrbitStep, wrapAngle }
+const FIGHT_STYLE_GUIDANCE = Object.freeze({
+  ANSTURM: '近战压迫：利用安全接近、服务器确认命中后的 W-Tap 和目标相对绕侧；不要直线追入熔岩、悬崖或多人包围。',
+  SCHUETZE: '远程压制：只有背包真实拥有弓、弩、三叉戟或长矛时才保持射程并使用对应武器；侧移躲避弹道，利用掩体，不要假装拥有弹药。',
+  KONTER: '稳健反击：优先保持盾牌可用、处理食物与生命值，以安全站位和反击为主；低于 6 HP 时交由本地紧急撤退控制器接管。',
+  TUEFTLER: '地形战术：只有确实携带蜘蛛网、水桶或熔岩桶且场地安全时才做区域控制；末地水晶、重生锚和 TNT 矿车只允许在明确授权的决斗/测试场景使用。',
+  AKROBAT: '机动高低差：只有实际携带锤、风弹或鞘翅等装备，并确认头顶空间与落点安全时，才使用腾空下落攻击；不要为了空中招式跳入危险地形。'
+})
+
+function selectFightStyle (state = {}) {
+  const inventory = new Set()
+  const addName = value => {
+    const name = String(value || '').toLowerCase().replace(/^minecraft:/, '')
+    if (name) inventory.add(name)
+  }
+  addName(state.heldItem)
+  for (const item of Array.isArray(state.equipment) ? state.equipment : []) {
+    addName(typeof item === 'string' ? item : item && item.name)
+  }
+  const items = state.inventory && Array.isArray(state.inventory.items) ? state.inventory.items : []
+  for (const item of items) if (item && item.name) addName(item.name)
+
+  const players = Array.isArray(state.nearbyEntities)
+    ? state.nearbyEntities.filter(entity => entity && String(entity.type || '').toLowerCase() === 'player')
+    : []
+  const allowed = new Set((state.pvp && Array.isArray(state.pvp.allowedTargets) ? state.pvp.allowedTargets : [])
+    .map(name => String(name).toLowerCase()))
+  const authorized = Boolean(state.pvp && state.pvp.enabled === true &&
+    players.some(player => allowed.has(String(player.name || '').toLowerCase())))
+  const health = Number(state.health)
+  const food = Number(state.food)
+  const nearbyThreats = (Array.isArray(state.nearbyEntities) ? state.nearbyEntities : [])
+    .filter(entity => entity && Number.isFinite(Number(entity.distance)) && Number(entity.distance) <= 10).length
+  const hasShield = [...inventory].some(name => name.includes('shield'))
+  const hasRanged = [...inventory].some(name => /(?:bow|crossbow|trident|spear)$/.test(name))
+  const hasMobility = inventory.has('mace') && inventory.has('wind_charge') || inventory.has('elytra')
+  const hasTrap = ['cobweb', 'lava_bucket', 'water_bucket'].some(name => inventory.has(name))
+
+  if (authorized && (Number.isFinite(health) && health < 10 || Number.isFinite(food) && food < 8 || nearbyThreats >= 3) && hasShield) {
+    return { style: 'KONTER', reason: '低资源或多威胁下优先盾牌与低风险反击', guidance: FIGHT_STYLE_GUIDANCE.KONTER }
+  }
+  if (authorized && hasMobility) {
+    return { style: 'AKROBAT', reason: '库存包含机动攻击装备', guidance: FIGHT_STYLE_GUIDANCE.AKROBAT }
+  }
+  if (authorized && hasTrap) {
+    return { style: 'TUEFTLER', reason: '库存包含可用于控制地形的物品', guidance: FIGHT_STYLE_GUIDANCE.TUEFTLER }
+  }
+  if (authorized && hasRanged) {
+    return { style: 'SCHUETZE', reason: '库存存在远程武器', guidance: FIGHT_STYLE_GUIDANCE.SCHUETZE }
+  }
+  return {
+    style: 'ANSTURM',
+    reason: authorized ? '没有检测到可用的专用远程/地形/机动套装' : '普通怪物近战或尚未授权玩家 PvP',
+    guidance: FIGHT_STYLE_GUIDANCE.ANSTURM
+  }
+}
+
+module.exports = { FIGHT_STYLE_GUIDANCE, orbitControls, relativeOrbitStep, selectFightStyle, wrapAngle }
