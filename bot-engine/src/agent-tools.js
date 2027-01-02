@@ -753,7 +753,10 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   let lastTargetHitAt = 0
   let sprintResetUntil = 0
   const onTargetHurt = (entity, source) => {
-    if (entity !== target || (source && source !== bot.entity)) return
+    if (entity !== target || source !== bot.entity) return
+    let locked = false
+    try { locked = typeof isMovementLocked === 'function' && isMovementLocked() === true } catch (_) { locked = true }
+    if (locked) return
     const at = Date.now()
     if (at - lastTargetHitAt < 180) return
     lastTargetHitAt = at
