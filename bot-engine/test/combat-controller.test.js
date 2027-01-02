@@ -109,3 +109,41 @@ test('low-health escape uses hysteresis and never exits merely because a timer e
   assert.equal(controller.state, STATE.IDLE,
     'escape exits only after healing, a no-hit window and safe distance')
 })
+
+test('automatic and model-requested food actions share one in-flight consumption promise', async () => {
+  const bot = createBot()
+  let calls = 0
+  let finish
+  const controller = new CombatController(bot, {
+    runAttack: () => new Promise(() => {}),
+    consumeFood: item => {
+      calls++
+      assert.equal(item, 'golden_carrot')
+      return new Promise(resolve => { finish = resolve })
+    }
+  })
+  const automatic = controller.consumeAvailableFood()
+  const model = controller.consumeAvailableFood('golden_carrot')
+  assert.equal(calls, 0, 'food execution starts asynchronously')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(calls, 1, 'only one food action may be active')
+  finish({ consumed: true, item: 'golden_carrot' })
+  const [a, b] = await Promise.all([automatic, model])
+  assert.deepEqual(a, { consumed: true, item: 'golden_carrot' })
+  assert.deepEqual(b, a)
+  assert.equal(calls, 1)
+})
+
+test('environmental critical health plus a nearby hostile also activates escape', async () => {
+  const bot = createBot()
+  bot.health = 5
+  bot.entities[1] = {
+    id: 1, type: 'hostile', kind: 'Hostile mobs',
+    position: { x: 8, y: 64, z: 0, distanceTo (other) {
+      return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z)
+    } }
+  }
+  const controller = new CombatController(bot, { runAttack: () => new Promise(() => {}) })
+  controller.tick()
+  assert.equal(controller.state, STATE.LOW_HP_ESCAPE)
+})
