@@ -217,7 +217,9 @@ test('physics ticks trigger defensive local combat only inside close range', asy
   }
   bot.entities[21] = zombie
   let starts = 0
+  let now = 1000
   const controller = new CombatController(bot, {
+    now: () => now,
     runAttack: () => { starts++; return new Promise(() => {}) }
   })
   assert.equal(controller.snapshot().strategy.mode, 'defensive')
@@ -225,6 +227,7 @@ test('physics ticks trigger defensive local combat only inside close range', asy
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(starts, 0, 'distant threats are left for model-level tactical decisions')
   zombie.position.x = 5.5
+  now += 101
   bot.emit('physicsTick')
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(starts, 1, 'close threats start local combat without waiting for a model turn')
