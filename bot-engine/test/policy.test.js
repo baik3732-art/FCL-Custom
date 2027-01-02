@@ -132,6 +132,7 @@ test('resource hunting maps items to a narrow mob whitelist and validates quotas
 test('explicit addressed Minecraft PvP challenges are recognized without accepting refusals', () => {
   assert.equal(policy.isExplicitPvpChallenge('fight me'), true)
   assert.equal(policy.isExplicitPvpChallenge('Can we PvP?'), true)
+  assert.equal(policy.isExplicitPvpChallenge('PvP with me'), true)
   assert.equal(policy.isExplicitPvpChallenge('我想跟你PVP'), true)
   assert.equal(policy.isExplicitPvpChallenge('来和我决斗'), true)
   assert.equal(policy.isExplicitPvpChallenge("don't fight me"), false)
