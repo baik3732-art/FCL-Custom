@@ -23,6 +23,7 @@ const VERSION = '26.1'
 const LIVE_API = process.argv.includes('--live-api')
 const AUTONOMOUS_SURVIVAL = process.argv.includes('--autonomous-survival')
 const SCRIPT_PVP_30 = process.argv.includes('--script-pvp-30')
+const SCRIPT_PVP_30_WAVES = process.argv.includes('--script-pvp-30-waves')
 const API_USAGE = []
 
 function sleep (ms) {
@@ -1687,12 +1688,12 @@ async function runPressureCombatBenchmark (engine, events = []) {
   return result
 }
 
-async function runScriptOnlyThirtyZombieSiege (engine, events = []) {
+async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 30) {
   assert.equal(LIVE_API, false, 'The script-only PvP benchmark must never run with --live-api.')
   assert.ok(engine.status().position, 'The bot needs a live position before the script-only PvP benchmark.')
+  assert.ok(Number.isInteger(waveSize) && waveSize >= 1 && waveSize <= 30, 'Invalid zombie wave size.')
 
-  // This is deliberately a combat-only test: no preparation model, no model
-  // request loop, no native tool calls and no free food or healing.
+  // No model, planner loop, manual attack tool, extra food or healing.
   rcon('gamerule', 'spawn_mobs', 'false')
   rcon('gamerule', 'spawn_monsters', 'false')
   rcon('kill', '@e[type=minecraft:zombie]')
@@ -1719,35 +1720,18 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = []) {
   const before = engine.status()
   const origin = before.position
   const startedAt = Date.now()
-  const spawns = Array.from({ length: 30 }, (_, index) => {
-    const angle = (Math.PI * 2 * index) / 30
-    return {
-      x: Number((origin.x + Math.cos(angle) * 9.5).toFixed(2)),
-      y: Number(origin.y.toFixed(2)),
-      z: Number((origin.z + Math.sin(angle) * 9.5).toFixed(2))
-    }
-  })
-  for (const spawn of spawns) {
-    rcon('summon', 'minecraft:zombie', spawn.x, spawn.y, spawn.z,
-      '{Tags:["syn_active_target"],PersistenceRequired:1b,CanPickUpLoot:0b}')
-  }
-  await waitUntil(
-    () => countTaggedCombatTargets() === 30 &&
-      engine.status().nearbyEntities.some(entity => entity.name === 'zombie'),
-    'all 30 tagged zombies to spawn around the bot',
-    20000
-  )
-
-  const healthAtStart = Number(engine.status().health)
   const samples = []
   const killTimeline = []
+  const waveResults = []
   const controlTicks = { forward: 0, back: 0, left: 0, right: 0, jump: 0, sprint: 0, sneak: 0 }
   let pathLength = 0
   let lastPosition = engine.status().position
-  let lastRemaining = 30
+  let minimumHealth = Number(before.health)
+  let totalKills = 0
   let lastCountAt = 0
-  let minimumHealth = healthAtStart
-  const takeSample = () => {
+  let lastShieldActiveSamples = 0
+
+  const takeSample = (currentWave = 0, remainingInWave = 0) => {
     const status = engine.status()
     const position = status.position
     if (position && lastPosition) {
@@ -1761,51 +1745,72 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = []) {
     minimumHealth = Math.min(minimumHealth, Number(status.health))
     const controls = status.combat && status.combat.controls ? status.combat.controls : {}
     for (const key of Object.keys(controlTicks)) if (controls[key]) controlTicks[key]++
+    if (status.combat && status.combat.shieldActive) lastShieldActiveSamples++
     const elapsedMs = Date.now() - startedAt
-    const sample = {
+    samples.push({
       elapsedSeconds: Number((elapsedMs / 1000).toFixed(1)),
+      wave: currentWave,
+      remainingInWave,
       health: Number(status.health),
       food: Number(status.food),
+      shieldActive: Boolean(status.combat && status.combat.shieldActive),
       position,
       controller: status.combat && status.combat.controller ? status.combat.controller : null,
       activeTarget: status.combat && status.combat.targetName ? status.combat.targetName : null,
       nearbyZombies: (status.nearbyEntities || []).filter(entity => entity.name === 'zombie').length
-    }
-    samples.push(sample)
-    if (Date.now() - lastCountAt >= 1000) {
-      const remaining = countTaggedCombatTargets()
-      if (remaining < lastRemaining) {
-        killTimeline.push({
-          elapsedSeconds: Number((elapsedMs / 1000).toFixed(1)),
-          kills: 30 - remaining,
-          remaining,
-          health: Number(status.health),
-          position,
-          activeTarget: sample.activeTarget
-        })
-      }
-      lastRemaining = remaining
-      lastCountAt = Date.now()
-    }
-    return sample
+    })
   }
 
-  takeSample()
-  const sampler = setInterval(takeSample, 250)
   const deadline = Date.now() + 360000
-  let lastProgressAt = Date.now()
-  let previousRemaining = 30
-  try {
+  let outcome = 'WIN'
+  let waveNumber = 0
+  while (totalKills < 30 && Date.now() < deadline && Number(engine.status().health) > 0) {
+    waveNumber++
+    const spawnCount = Math.min(waveSize, 30 - totalKills)
+    const position = engine.status().position || origin
+    const spawns = Array.from({ length: spawnCount }, (_, index) => {
+      const angle = (Math.PI * 2 * index) / spawnCount
+      const radius = spawnCount === 1 ? 5.5 : 8.5
+      return {
+        x: Number((position.x + Math.cos(angle) * radius).toFixed(2)),
+        y: Number(position.y.toFixed(2)),
+        z: Number((position.z + Math.sin(angle) * radius).toFixed(2))
+      }
+    })
+    for (const spawn of spawns) {
+      rcon('summon', 'minecraft:zombie', spawn.x, spawn.y, spawn.z,
+        '{Tags:["syn_active_target"],PersistenceRequired:1b,CanPickUpLoot:0b}')
+    }
+    await waitUntil(
+      () => countTaggedCombatTargets() === spawnCount &&
+        engine.status().nearbyEntities.some(entity => entity.name === 'zombie'),
+      'wave ' + waveNumber + ': ' + spawnCount + ' active zombies',
+      20000
+    )
+
+    let remaining = spawnCount
+    let previousRemaining = spawnCount
+    let lastProgressAt = Date.now()
+    const waveStartedAt = Date.now()
+    takeSample(waveNumber, remaining)
     while (Date.now() < deadline && Number(engine.status().health) > 0) {
-      const remaining = countTaggedCombatTargets()
+      remaining = countTaggedCombatTargets()
       if (remaining === 0) break
       if (remaining < previousRemaining) {
+        const killedThisWave = previousRemaining - remaining
+        totalKills += killedThisWave
         previousRemaining = remaining
         lastProgressAt = Date.now()
+        killTimeline.push({
+          elapsedSeconds: Number(((Date.now() - startedAt) / 1000).toFixed(1)),
+          wave: waveNumber,
+          kills: totalKills,
+          remainingInWave: remaining,
+          health: Number(engine.status().health),
+          position: engine.status().position || null
+        })
       }
-      // Give the zombies time to path toward the player. If the reflex
-      // controller is idle with no nearby targets, keep observing rather
-      // than injecting an attack command or asking a model for help.
+      takeSample(waveNumber, remaining)
       await sleep(250)
       if (Date.now() - lastProgressAt > 90000 &&
           (!engine.status().combat || !engine.status().combat.controller ||
@@ -1813,15 +1818,43 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = []) {
         break
       }
     }
-  } finally {
-    clearInterval(sampler)
-    takeSample()
+    // Count kills that happened between the last poll and wave completion.
+    remaining = countTaggedCombatTargets()
+    const waveKills = spawnCount - remaining
+    if (waveKills > totalKills - waveResults.reduce((sum, item) => sum + item.kills, 0)) {
+      // The loop already adds observed decrements; this guard only reconciles
+      // any final count change that landed between the final samples.
+      const reconciled = waveKills - (totalKills - waveResults.reduce((sum, item) => sum + item.kills, 0))
+      totalKills += Math.max(0, reconciled)
+    }
+    const killedThisWave = spawnCount - remaining
+    waveResults.push({
+      wave: waveNumber,
+      spawned: spawnCount,
+      kills: killedThisWave,
+      remaining,
+      durationMs: Date.now() - waveStartedAt,
+      healthAtEnd: Number(engine.status().health),
+      foodAtEnd: Number(engine.status().food),
+      outcome: remaining === 0 ? 'CLEARED' : 'NOT_CLEARED'
+    })
+    if (remaining > 0 || Number(engine.status().health) <= 0) {
+      outcome = Number(engine.status().health) <= 0 ? 'DEATH' : 'INCOMPLETE'
+      break
+    }
+    if (totalKills >= 30) break
+    // Allow ordinary natural regeneration between waves; no items or effects
+    // are granted. This is still one continuous bot session and loadout.
+    await sleep(5000)
   }
 
   const after = engine.status()
-  const remaining = countTaggedCombatTargets()
+  const remaining = Math.max(0, 30 - totalKills)
   const alive = Number(after.health) > 0
-  const defeated = remaining === 0
+  if (totalKills >= 30 && alive) outcome = 'WIN'
+  else if (!alive) outcome = 'DEATH'
+  else outcome = 'INCOMPLETE'
+
   const combatEvents = events.filter(event => event.at >= startedAt && (
     /^(combat_|reflex_)/.test(String(event.type || '')) ||
     event.type === 'damage_packet_received'
@@ -1838,17 +1871,19 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = []) {
     shieldEquipped: (before.equipment || []).includes('shield')
   }
   const result = {
-    outcome: defeated && alive ? 'WIN' : (!alive ? 'DEATH' : 'INCOMPLETE'),
-    mode: 'script-only-local-combat-reflex',
+    outcome,
+    mode: waveSize === 30 ? 'script-only-local-combat-reflex-simultaneous' : 'script-only-local-combat-reflex-waves',
     modelApiCalls: 0,
     modelPlannerLoopStarted: false,
     manualAttackToolCalls: 0,
     difficulty: 'hard',
     enemiesSpawned: 30,
-    enemiesDefeated: 30 - remaining,
+    waveSize,
+    wavesCompleted: waveResults.filter(wave => wave.outcome === 'CLEARED').length,
+    enemiesDefeated: totalKills,
     enemiesRemaining: remaining,
     durationMs: Date.now() - startedAt,
-    healthAtStart,
+    healthAtStart: Number(before.health),
     minimumHealth,
     healthAtEnd: Number(after.health),
     foodAtStart: Number(before.food),
@@ -1858,17 +1893,21 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = []) {
     fullRequestedLoadoutVerified: requiredEquipment.every(item => (before.equipment || []).includes(item)),
     pathLengthBlocks: Number(pathLength.toFixed(2)),
     killTimeline,
+    waveResults,
     techniquesObserved,
     controlSamples: controlsObserved,
+    shieldActiveSamples: lastShieldActiveSamples,
     localAutoEngageCount: combatEvents.filter(event => event.type === 'combat_auto_engage_triggered').length,
     attackStartCount: combatEvents.filter(event => event.type === 'combat_attack_started').length,
     attackFinishCount: combatEvents.filter(event => event.type === 'combat_attack_finished').length,
+    attackSwingCount: combatEvents.filter(event => event.type === 'combat_attack_swing').length,
+    targetHurtCount: combatEvents.filter(event => event.type === 'combat_target_hurt').length,
     damagePacketCount: combatEvents.filter(event => event.type === 'damage_packet_received').length,
-    reflexEvents: combatEvents.filter(event => String(event.type || '').startsWith('reflex_')).slice(-100),
-    combatEvents: combatEvents.slice(-180),
+    reflexEvents: combatEvents.filter(event => String(event.type || '').startsWith('reflex_')).slice(-120),
+    combatEvents: combatEvents.slice(-220),
     finalController: after.combat && after.combat.controller ? after.combat.controller : null,
     samples: samples.filter((_, index) => index % 4 === 0),
-    survivalGrade: !alive || !defeated ? 'F'
+    survivalGrade: !alive || totalKills < 30 ? 'F'
       : minimumHealth >= 16 ? 'A'
         : minimumHealth >= 10 ? 'B'
           : minimumHealth >= 5 ? 'C' : 'D',
@@ -1880,7 +1919,7 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = []) {
   try { rcon('difficulty', 'normal') } catch (_) {}
   process.stdout.write(JSON.stringify({ scriptOnlyThirtyZombieSiege: result }, null, 2) + '\n')
   if (process.env.SYN_AUTONOMY_REPORT) {
-    fs.writeFileSync(process.env.SYN_AUTONOMY_REPORT, JSON.stringify(result, null, 2) + '\\n', 'utf8')
+    fs.writeFileSync(process.env.SYN_AUTONOMY_REPORT, JSON.stringify(result, null, 2) + '\n', 'utf8')
   }
   return result
 }
@@ -1989,10 +2028,10 @@ async function main () {
       return false
     }, 'the SYN bot to join Minecraft Java ' + VERSION, 60000)
 
-    if (SCRIPT_PVP_30) {
+    if (SCRIPT_PVP_30 || SCRIPT_PVP_30_WAVES) {
       assert.equal(LIVE_API, false, 'Script-only PvP must not use a model API.')
       assert.equal(API_USAGE.length, 0)
-      const result = await runScriptOnlyThirtyZombieSiege(engine, events)
+      const result = await runScriptOnlyThirtyZombieSiege(engine, events, SCRIPT_PVP_30_WAVES ? 5 : 30)
       assert.equal(result.modelApiCalls, 0)
       assert.equal(result.outcome, 'WIN',
         'The script-only local combat reflex did not defeat all 30 zombies: ' + JSON.stringify(result))
