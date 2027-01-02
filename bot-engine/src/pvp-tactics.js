@@ -361,15 +361,19 @@ function createFightStyleDirector ({
     }
     const baseline = selectFightStyle(state).style
     const previous = profiles.get(key)
+    const memory = previous ? previous.memory : (rememberedMemory.get(key) || Object.create(null))
+    const learnedCounter = inferOpponentCounter(state, baseline)
+    const hasRepeatedKnownPattern = learnedCounter.signals.some(signal => Number(memory[signal]) >= minimumEvidence)
+    const openingStyle = hasRepeatedKnownPattern ? learnedCounter.style : baseline
     active = {
       key,
-      style: baseline,
+      style: openingStyle,
       baselineStyle: baseline,
       styleSince: now,
       lastObservedAt: -Infinity,
       switches: 0,
       samples: [],
-      memory: previous ? previous.memory : (rememberedMemory.get(key) || Object.create(null))
+      memory
     }
     profiles.set(key, active)
     while (profiles.size > maximumProfiles) profiles.delete(profiles.keys().next().value)
