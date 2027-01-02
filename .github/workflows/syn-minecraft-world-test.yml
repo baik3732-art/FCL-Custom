@@ -89,7 +89,7 @@ jobs:
         run: npm run test:world
 
       - name: Run one live-model tool-calling and autonomous combat test (once, to limit API usage)
-        if: matrix.trial == 1 && env.SYN_API_KEY != '' && ((github.event_name == 'workflow_dispatch' && inputs.live_api) || github.event_name == 'pull_request')
+        if: matrix.trial == 1 && env.SYN_API_KEY != '' && github.event_name == 'workflow_dispatch' && inputs.live_api
         working-directory: bot-engine
         env:
           NODE_OPTIONS: --dns-result-order=ipv4first
