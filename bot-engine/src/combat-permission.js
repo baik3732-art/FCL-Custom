@@ -14,7 +14,7 @@ const EXECUTOR_OWNED = new Set([
 ])
 
 const COMBAT_SCRIPTS = new Set([
-  'equip_item', 'use_item', 'use_item_on_block', 'place_block',
+  'equip_item', 'use_item', 'use_item_on_block', 'place_block', 'move_to',
   'attack_mob',
   'set_combat_mode',
   'reposition',
@@ -68,7 +68,7 @@ function safeItemAction (name, step, current) {
 }
 
 class PermissionGate {
-  check (toolName, state = STATE.IDLE, step = null) {
+  check (toolName, state = STATE.IDLE, step = null, context = {}) {
     const name = String(toolName || '').trim()
     const current = Object.values(STATE).includes(state) ? state : STATE.IDLE
 
@@ -116,6 +116,31 @@ class PermissionGate {
           mode: 'denied',
           reason: 'unsafe_combat_item',
           message: '该装备或道具不在安全战术白名单中；爆炸物、熔岩桶和未验证物品默认禁止。'
+        }
+      }
+      if (name === 'move_to' || name === 'goto') {
+        const position = context && context.position
+        const coordinates = step && [step.x, step.y, step.z].map(Number)
+        if (!position || !coordinates || !coordinates.every(Number.isFinite)) {
+          return {
+            ok: false,
+            mode: 'denied',
+            reason: 'combat_move_requires_position',
+            message: '战斗中的移动必须提供当前坐标并限制在近距离安全站位范围内。'
+          }
+        }
+        const distance = Math.hypot(
+          coordinates[0] - Number(position.x),
+          coordinates[1] - Number(position.y),
+          coordinates[2] - Number(position.z)
+        )
+        if (!Number.isFinite(distance) || distance > 8) {
+          return {
+            ok: false,
+            mode: 'denied',
+            reason: 'combat_move_out_of_range',
+            message: '战斗中的独立移动仅允许在当前位置 8 格内重新站位；远距离移动必须先结束战斗。'
+          }
         }
       }
       return {
