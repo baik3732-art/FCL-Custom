@@ -917,7 +917,8 @@ test('W-Tap resets sprint only after a confirmed hit and re-engages on a safe ap
     clone () { return new Position(this.x, this.y, this.z) }
   }
   const bot = new EventEmitter()
-  bot.entity = { position: new Position(0.5, 64, 0.5), yaw: 0, onGround: true }
+  bot._client = new EventEmitter()
+  bot.entity = { id: 7, position: new Position(0.5, 64, 0.5), yaw: 0, onGround: true }
   const target = { id: 91, type: 'hostile', kind: 'Hostile mobs', name: 'zombie', position: new Position(3.1, 64, 0.5), height: 1.95, isValid: true }
   bot.entities = { 91: target }
   bot.inventory = { items: () => [] }
@@ -935,7 +936,7 @@ test('W-Tap resets sprint only after a confirmed hit and re-engages on a safe ap
     target: undefined,
     attack: async entity => {
       bot.pvp.target = entity
-      setTimeout(() => { hitAt = Date.now(); bot.emit('entityHurt', entity, bot.entity) }, 100)
+      setTimeout(() => { hitAt = Date.now(); bot._client.emit('damage_event', { entityId: entity.id, sourceCauseId: bot.entity.id, sourceDirectId: bot.entity.id }) }, 100)
       setTimeout(() => {
         delete bot.entities[entity.id]
         bot.pvp.target = undefined
@@ -959,6 +960,7 @@ test('W-Tap resets sprint only after a confirmed hit and re-engages on a safe ap
     'W-Tap should re-press forward after the reset window, even from a strafe')
   assert.ok(afterHit.some(entry => entry.key === 'sprint' && entry.value === true),
     'W-Tap should re-engage sprint after the reset window')
+  assert.equal(bot._client.listenerCount('damage_event'), 0, 'packet listener must be removed after the fight')
 })
 
 
