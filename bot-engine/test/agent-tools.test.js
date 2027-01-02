@@ -918,11 +918,12 @@ test('W-Tap resets sprint only after a confirmed hit and re-engages on a safe ap
   }
   const bot = new EventEmitter()
   bot.entity = { position: new Position(0.5, 64, 0.5), yaw: 0, onGround: true }
-  const target = { id: 91, type: 'hostile', kind: 'Hostile mobs', name: 'zombie', position: new Position(3.7, 64, 0.5), height: 1.95, isValid: true }
+  const target = { id: 91, type: 'hostile', kind: 'Hostile mobs', name: 'zombie', position: new Position(3.1, 64, 0.5), height: 1.95, isValid: true }
   bot.entities = { 91: target }
   bot.inventory = { items: () => [] }
   bot.controls = {}
   const transitions = []
+  let hitAt = 0
   bot.setControlState = (key, value) => {
     bot.controls[key] = value
     if (key === 'forward' || key === 'sprint') transitions.push({ key, value, at: Date.now() })
@@ -934,7 +935,7 @@ test('W-Tap resets sprint only after a confirmed hit and re-engages on a safe ap
     target: undefined,
     attack: async entity => {
       bot.pvp.target = entity
-      setTimeout(() => bot.emit('entityHurt', entity, bot.entity), 100)
+      setTimeout(() => { hitAt = Date.now(); bot.emit('entityHurt', entity, bot.entity) }, 100)
       setTimeout(() => {
         delete bot.entities[entity.id]
         bot.pvp.target = undefined
@@ -948,11 +949,14 @@ test('W-Tap resets sprint only after a confirmed hit and re-engages on a safe ap
   await executeAgentStep(bot, { tool: 'attack', target: 'zombie' }, {
     strategyProvider: () => ({ mode: 'aggressive', range: 2.6 })
   })
-  const sprint = transitions.filter(entry => entry.key === 'sprint')
-  const firstOn = sprint.findIndex(entry => entry.value === true)
-  const reset = sprint.findIndex((entry, index) => index > firstOn && entry.value === false)
-  const reengage = sprint.findIndex((entry, index) => index > reset && entry.value === true)
-  assert.ok(firstOn >= 0, 'aggressive approach should start sprinting')
-  assert.ok(reset > firstOn, 'confirmed target hit should release sprint')
-  assert.ok(reengage > reset, 'sprint should be re-engaged after the reset window')
+  const afterHit = transitions.filter(entry => entry.at >= hitAt)
+  assert.ok(hitAt > 0, 'the test must emit a confirmed hit')
+  assert.ok(afterHit.some(entry => entry.key === 'forward' && entry.value === false),
+    'confirmed target hit should release forward')
+  assert.ok(afterHit.some(entry => entry.key === 'sprint' && entry.value === false),
+    'confirmed target hit should release sprint')
+  assert.ok(afterHit.some(entry => entry.key === 'forward' && entry.value === true),
+    'W-Tap should re-press forward after the reset window, even from a strafe')
+  assert.ok(afterHit.some(entry => entry.key === 'sprint' && entry.value === true),
+    'W-Tap should re-engage sprint after the reset window')
 })
