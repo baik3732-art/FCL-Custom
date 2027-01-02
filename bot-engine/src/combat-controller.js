@@ -61,7 +61,7 @@ class CombatController {
     this.onEvent = onEvent
     this.now = now
     this.state = STATE.IDLE
-    this.strategy = { mode: 'defensive', range: 3.2 }
+    this.strategy = { mode: 'defensive', range: 2.6 }
     this.targetName = ''
     this.lastHitAt = 0
     this.escapeStartedAt = 0
