@@ -4,7 +4,7 @@ const { STATE } = require('./combat-permission')
 
 const HP_ENTER = 10
 const HP_EXIT = 16
-const FIGHT_ENTER = 16
+const FIGHT_ENTER = 6
 const FIGHT_EXIT = 32
 const SAFE_DISTANCE = 24
 const NO_HIT_MS = 4000
@@ -44,7 +44,7 @@ class CombatController {
     this.onEvent = onEvent
     this.now = now
     this.state = STATE.IDLE
-    this.strategy = { mode: 'auto', range: 2.8 }
+    this.strategy = { mode: 'defensive', range: 3.2 }
     this.targetName = ''
     this.lastHitAt = 0
     this.escapeStartedAt = 0
@@ -57,6 +57,8 @@ class CombatController {
     this._ownsNavigation = false
     this.navigationDestination = null
     this._ended = false
+    this._tickListener = () => this.tick()
+    if (typeof bot.on === 'function') bot.on('physicsTick', this._tickListener)
   }
 
   emit (type, detail = {}) {
@@ -416,6 +418,10 @@ class CombatController {
 
   stop () {
     this._ended = true
+    if (this._tickListener && typeof this.bot.removeListener === 'function') {
+      this.bot.removeListener('physicsTick', this._tickListener)
+      this._tickListener = null
+    }
     this.stopAttack('controller_stopped')
     this._ownsNavigation = false
     this.navigationDestination = null
