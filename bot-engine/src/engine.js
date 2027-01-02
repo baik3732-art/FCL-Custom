@@ -1486,8 +1486,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     explorationGoal = null
     await cancelMining()
     await stopCombat()
-    bot.pathfinder.setGoal(null)
-    await bot.pvp.attack(target.entity)
+    if (!combatController) throw new Error('The local combat controller is unavailable.')
+    await combatController.engage(target.entity.name || target.entity.mobType)
     setState('hunting_resource', {
       resource: task.resource,
       target: target.entity.name,
