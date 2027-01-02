@@ -10,6 +10,13 @@ const MINERAL_ITEMS = new Set([
 ])
 const CRAFT_REWARD = 10
 const EQUIP_REWARD = 8
+const WEAPON_HIT_REWARD = 5
+const WEAPON_KILL_REWARD = 5
+const REWARDABLE_WEAPONS = new Set([
+  'wooden_sword', 'stone_sword', 'iron_sword', 'golden_sword', 'diamond_sword', 'netherite_sword',
+  'wooden_axe', 'stone_axe', 'iron_axe', 'golden_axe', 'diamond_axe', 'netherite_axe',
+  'bow', 'crossbow', 'trident'
+])
 const MAX_SCORE = 100
 
 function inventoryMap (status) {
@@ -31,6 +38,8 @@ class RewardTracker {
     this.rewardedMinerals = new Set()
     this.rewardedCrafts = new Set()
     this.rewardedEquipment = new Set()
+    this.rewardedWeaponHits = new Set()
+    this.rewardedWeaponKills = new Set()
     this.lastPosition = null
     this.explorationBands = new Set()
   }
@@ -41,6 +50,22 @@ class RewardTracker {
     this.score += granted
     this.events.push({ kind, points: granted, ...details })
     return granted
+  }
+
+  // Call only from combat telemetry that confirms a real damage event / attributed kill.
+  // Merely selecting, equipping, swinging, or claiming to use a weapon earns nothing.
+  observeWeaponUse ({ weapon, hitConfirmed = false, killConfirmed = false } = {}) {
+    const name = String(weapon || '').toLowerCase().replace(/^minecraft:/, '')
+    if (!REWARDABLE_WEAPONS.has(name)) return this.snapshot()
+    if (hitConfirmed && !this.rewardedWeaponHits.has(name)) {
+      this.rewardedWeaponHits.add(name)
+      this.award('weapon_first_effective_hit', WEAPON_HIT_REWARD, { weapon: name })
+    }
+    if (killConfirmed && !this.rewardedWeaponKills.has(name)) {
+      this.rewardedWeaponKills.add(name)
+      this.award('weapon_first_confirmed_kill', WEAPON_KILL_REWARD, { weapon: name })
+    }
+    return this.snapshot()
   }
 
   observeAction ({ action, before, after }) {
