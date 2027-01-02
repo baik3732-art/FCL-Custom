@@ -198,14 +198,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     combatController = new CombatController(currentBot, {
       runAttack: (target, signal, strategyProvider) =>
         agentTools.attackMob(currentBot, { target }, signal, strategyProvider),
-      consumeFood: async item => {
-        const deadline = Date.now() + 8000
-        while (autonomousStepBusy && Date.now() < deadline) {
-          await new Promise(resolve => setTimeout(resolve, 40))
-        }
-        if (autonomousStepBusy) {
-          throw new Error('The interrupted Minecraft action has not released controls; food use was deferred.')
-        }
+      consumeFood: item => {
+        // Food consumption does not own navigation. Low-health escape has
+        // already cancelled attack/work and installed its retreat path; do
+        // not wait on autonomousStepBusy here because a model-requested
+        // consume_item is itself counted as an active native step.
         return agentTools.executeAgentStep(currentBot, { tool: 'eat', ...(item ? { item } : {}) })
       },
       onEvent: event => {
