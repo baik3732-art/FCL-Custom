@@ -20,6 +20,7 @@ const PORT = Number(process.env.MC_PORT || 25565)
 const USERNAME = process.env.MC_USERNAME || 'SynWorldBot'
 const VERSION = '26.1'
 const LIVE_API = process.argv.includes('--live-api')
+const AUTONOMOUS_SURVIVAL = process.argv.includes('--autonomous-survival')
 const API_USAGE = []
 
 function sleep (ms) {
@@ -752,7 +753,6 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
   } finally {
     clearInterval(sampler)
     sample()
-    try { engine.finishNativeToolRun(523) } catch (_) {}
   }
 
   const after = engine.status()
@@ -1673,6 +1673,16 @@ async function main () {
       if (error) throw new Error('Minecraft connection failed: ' + (error.message || error.reason || JSON.stringify(error)))
       return false
     }, 'the SYN bot to join Minecraft Java ' + VERSION, 60000)
+
+    if (AUTONOMOUS_SURVIVAL) {
+      assert.ok(LIVE_API, 'The no-task autonomous survival benchmark requires the live model API.')
+      const result = await runAutonomousSurvivalBenchmark(engine, events)
+      assert.notEqual(result.outcome, 'API_ERROR_ALIVE',
+        'The autonomous survival benchmark could not complete its live API decisions: ' + JSON.stringify(result))
+      assert.equal(result.outcome, 'SURVIVED',
+        'The autonomous survival bot did not survive the two-minute world test: ' + JSON.stringify(result))
+      return
+    }
 
     const fixture = createFixture(engine)
     const treeFixture = createNaturalTreeFixture(engine)
