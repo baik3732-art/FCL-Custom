@@ -908,7 +908,8 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
 
   // Preserve the exact inventory and equipment produced by the preparation phase.
   // No sword, shield, armor, food or healing is granted for this encounter.
-  rcon('gamerule', 'doMobSpawning', 'false')
+  rcon('gamerule', 'spawn_mobs', 'false')
+  rcon('gamerule', 'spawn_monsters', 'false')
   rcon('kill', '@e[type=minecraft:zombie]')
   rcon('difficulty', 'hard')
   rcon('time', 'set', 'midnight')
