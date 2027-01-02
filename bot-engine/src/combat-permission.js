@@ -25,7 +25,7 @@ const COMBAT_SCRIPTS = new Set([
 ])
 
 const LOW_HP_SCRIPTS = new Set([
-  'use_item',
+  'equip_item', 'use_item',
   'retreat',
   'reposition',
   'consume_item',
@@ -35,14 +35,13 @@ const LOW_HP_SCRIPTS = new Set([
 
 const SAFE_COMBAT_EQUIPMENT = /^(?:wooden|stone|iron|golden|diamond|netherite)_(?:sword|axe|helmet|chestplate|leggings|boots)$|^(?:bow|crossbow|shield|trident|spear|mace|elytra|totem_of_undying)$/
 const SAFE_COMBAT_USE_ITEMS = new Set([
-  'bow', 'crossbow', 'shield', 'trident', 'spear', 'mace',
+  'bow', 'crossbow', 'shield', 'trident', 'spear',
   'ender_pearl', 'chorus_fruit', 'wind_charge',
-  'golden_apple', 'enchanted_golden_apple',
-  'totem_of_undying'
+  'golden_apple', 'enchanted_golden_apple'
 ])
 const SAFE_ESCAPE_USE_ITEMS = new Set([
   'ender_pearl', 'chorus_fruit', 'golden_apple',
-  'enchanted_golden_apple', 'totem_of_undying'
+  'enchanted_golden_apple'
 ])
 const SAFE_TACTICAL_BLOCKS = new Set([
   'cobweb', 'cobblestone', 'stone', 'deepslate', 'cobbled_deepslate',
@@ -58,7 +57,13 @@ function itemName (step) {
 
 function safeItemAction (name, step, current) {
   const item = itemName(step)
-  if (name === 'equip_item') return SAFE_COMBAT_EQUIPMENT.test(item)
+  if (name === 'equip_item') {
+    if (current === STATE.LOW_HP_ESCAPE) {
+      return item === 'totem_of_undying' && String(step && step.slot || '').toLowerCase() === 'off-hand' ||
+        item === 'shield' && String(step && step.slot || '').toLowerCase() === 'off-hand'
+    }
+    return SAFE_COMBAT_EQUIPMENT.test(item)
+  }
   if (name === 'use_item') {
     return (current === STATE.LOW_HP_ESCAPE ? SAFE_ESCAPE_USE_ITEMS : SAFE_COMBAT_USE_ITEMS).has(item)
   }
