@@ -1123,8 +1123,27 @@ async function runCombatBenchmark (engine, events = []) {
     'The active-zombie fight evaluates the native Mineflayer combat executor; the deterministic CI policy does not represent LLM tactical decisions.'
   ]
 
-  try { rcon('kill', '@e[type=minecraft:zombie]') } catch (_) {}
+  await resetCombatFixture(engine, 'after active combat benchmark')
   return result
+}
+
+async function resetCombatFixture (engine, label) {
+  rcon('gamerule', 'doMobSpawning', 'false')
+  rcon('kill', '@e[type=minecraft:zombie]')
+  rcon('effect', 'clear', USERNAME)
+  rcon('effect', 'give', USERNAME, 'minecraft:instant_health', '1', '4', 'true')
+  const deadline = Date.now() + 12000
+  while (Date.now() < deadline) {
+    const status = engine.status()
+    const controller = status.combat && status.combat.controller
+    if (Number(status.health) >= 16 && controller &&
+        controller.state === 'idle' && !controller.active) return status
+    await sleep(100)
+  }
+  const status = engine.status()
+  const controller = status.combat && status.combat.controller
+  throw new Error(label + ' could not restore a neutral combat state: ' +
+    JSON.stringify({ health: status.health, controller }))
 }
 
 function countNearbyZombies (engine) {
@@ -1132,6 +1151,7 @@ function countNearbyZombies (engine) {
 }
 
 async function runPressureCombatBenchmark (engine, events = []) {
+  await resetCombatFixture(engine, 'before pressure combat')
   let before = engine.status()
   assert.ok(before.position, 'The bot must have a live position before the pressure combat benchmark.')
   rcon('gamerule', 'doMobSpawning', 'false')
