@@ -275,3 +275,28 @@ test('damage reflex never activates a shield for player damage', async () => {
   assert.equal(bot.activated, undefined)
   reflex.stop()
 })
+
+test('damage reflex finds an equipped shield at a protocol-specific equipment index', async () => {
+  const bot = makeBot()
+  const zombie = {
+    id: 48, name: 'zombie', type: 'hostile', kind: 'Hostile mobs',
+    position: new TestVec3(2.4, 64, 0.5), height: 1.95
+  }
+  bot.entities[48] = zombie
+  bot.heldItem = { name: 'iron_sword' }
+  bot.entity.equipment = [{ name: 'iron_sword' }, null, null, null, null, { name: 'shield' }]
+  bot.inventory = { slots: Array(46).fill(null), items: () => [] }
+  bot.getEquipmentDestSlot = slot => slot === 'off-hand' ? 45 : 36
+  bot.equip = async () => { throw new Error('entity equipment already contains the off-hand shield') }
+  bot.lookAt = async () => {}
+  bot.activateItem = offhand => { bot.activatedOffhand = offhand }
+  bot.deactivateItem = () => { bot.deactivated = true }
+  bot.pvp = { target: null }
+  const events = []
+  const reflex = installMindcraftReflexes(bot, { onEvent: event => events.push(event) })
+  const blocked = await reflex.onDamage({ sourceEntity: zombie, sourceName: 'zombie', sourceResolved: true })
+  assert.equal(blocked, true)
+  assert.equal(bot.activatedOffhand, true)
+  assert.equal(events.some(event => event.type === 'reflex_shield_unavailable'), false)
+  reflex.stop()
+})
