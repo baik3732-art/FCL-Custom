@@ -172,14 +172,21 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
       return false
     }
     const slots = bot.inventory.slots || []
-    const entityOffhand = bot.entity && Array.isArray(bot.entity.equipment) ? bot.entity.equipment[1] : null
-    let shield = entityOffhand && String(entityOffhand.name || '').includes('shield')
-      ? entityOffhand
-      : (Number.isInteger(offhandIndex) && offhandIndex >= 0 && offhandIndex < slots.length
-          ? slots[offhandIndex]
-          : null)
-    const alreadyEquipped = Boolean(entityOffhand && String(entityOffhand.name || '').includes('shield')) ||
-      Boolean(shield && String(shield.name || '').includes('shield'))
+    // Mineflayer entity equipment arrays vary by protocol generation and may
+    // include the off-hand at a different index. The authoritative inventory
+    // destination slot is checked first; then scan all observed equipment.
+    const offhandItem = Number.isInteger(offhandIndex) && offhandIndex >= 0 && offhandIndex < slots.length
+      ? slots[offhandIndex]
+      : null
+    const observedShield = bot.entity && Array.isArray(bot.entity.equipment)
+      ? bot.entity.equipment.find(item => item && String(item.name || '').includes('shield'))
+      : null
+    let shield = offhandItem && String(offhandItem.name || '').includes('shield')
+      ? offhandItem
+      : (observedShield || null)
+    const alreadyEquipped = Boolean(
+      (offhandItem && String(offhandItem.name || '').includes('shield')) || observedShield
+    )
     if (!shield || !String(shield.name || '').includes('shield')) {
       shield = bot.inventory.items().find(item => String(item.name || '').includes('shield'))
     }

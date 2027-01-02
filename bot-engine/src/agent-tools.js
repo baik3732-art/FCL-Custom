@@ -202,7 +202,27 @@ function executeAgentStep (bot, step, options = {}) {
     case 'place':
       return placeBlock(bot, step, signal)
     case 'attack':
-      return attackMob(bot, step, signal)
+      return options.combatController
+        ? options.combatController.engage(step.target)
+        : attackMob(bot, step, signal, options.strategyProvider)
+    case 'combat_mode':
+      if (!options.combatController) throw new Error('Combat controller is unavailable.')
+      return options.combatController.applyStrategy(step)
+    case 'reposition':
+      if (!options.combatController) throw new Error('Combat controller is unavailable.')
+      return options.combatController.reposition(step.mode)
+    case 'retreat':
+      if (!options.combatController) throw new Error('Combat controller is unavailable.')
+      return options.combatController.retreat(step.distance)
+    case 'consume':
+      return options.combatController
+        ? options.combatController.consumeAvailableFood(step.item)
+        : eatFood(bot, step, signal)
+    case 'switch_weapon':
+      return equipMeleeWeapon(bot, step.item)
+    case 'goto':
+      if (!options.combatController) throw new Error('Combat controller is unavailable.')
+      return options.combatController.goto(step)
     case 'interact':
       return interactBlock(bot, step, signal)
     case 'deposit':
@@ -540,6 +560,23 @@ async function equipBestMeleeWeapon (bot) {
   return best.name
 }
 
+async function equipMeleeWeapon (bot, requestedItem) {
+  if (requestedItem == null || String(requestedItem).trim() === '') {
+    const equipped = await equipBestMeleeWeapon(bot)
+    if (!equipped) throw new Error('No usable melee weapon is available.')
+    return { tool: 'switch_weapon', item: equipped }
+  }
+  const requested = registryName(requestedItem)
+  const item = bot && bot.inventory && bot.inventory.items()
+    .find(entry => registryName(entry.name) === requested)
+  if (!item) throw new Error('Requested weapon is not in inventory: ' + requested)
+  if (meleeWeaponScore(item.name) <= 0) throw new Error('Requested item is not a supported melee weapon.')
+  if (!bot.heldItem || registryName(bot.heldItem.name) !== registryName(item.name)) {
+    await bot.equip(item, 'hand')
+  }
+  return { tool: 'switch_weapon', item: item.name }
+}
+
 function isAttackableMobEntity (entity, bot) {
   if (!entity || entity === (bot && bot.entity)) return false
   if (entity.type === 'player' || entity.username) return false
@@ -638,7 +675,7 @@ function releaseCombatControls (bot) {
 // The model chooses whether to attack. While that action is active, the PVP
 // plugin owns target tracking and attack cooldown; this layer adds safe
 // spacing and lateral movement instead of walking straight into the target.
-async function runMeleeSpacing (bot, target, shouldStop, signal) {
+async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvider) {
   if (!target || !target.position ||
       ![target.position.x, target.position.y, target.position.z].every(Number.isFinite) ||
       !bot.entity || !bot.entity.position || typeof bot.setControlState !== 'function' ||
@@ -658,9 +695,18 @@ async function runMeleeSpacing (bot, target, shouldStop, signal) {
       const distance = Math.hypot(target.position.x - me.x, target.position.z - me.z)
       const vertical = Math.abs(target.position.y - me.y)
       if (!Number.isFinite(distance)) break
+      const strategy = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
+      const mode = String(strategy.mode || 'auto').toLowerCase()
+      const requestedRange = Number(strategy.range)
+      const baseRange = Number.isFinite(requestedRange) ? Math.max(2, Math.min(4.2, requestedRange)) : 2.8
+      const preferredRange = mode === 'aggressive'
+        ? Math.min(baseRange, 2.65)
+        : (mode === 'defensive' || mode === 'kite' ? Math.max(baseRange, 3.2) : baseRange)
+      const farRange = preferredRange + 0.25
+      const closeRange = preferredRange - 0.35
 
       // A* handles obstacles and elevation changes while the target is distant.
-      if (distance > 4.0 || vertical > 1.25) {
+      if (distance > Math.max(4.0, preferredRange + 1.2) || vertical > 1.25) {
         releaseCombatControls(bot)
         if (directMode) bot.pathfinder.setGoal(new goals.GoalFollow(target, 2.6), true)
         directMode = false
@@ -683,22 +729,29 @@ async function runMeleeSpacing (bot, target, shouldStop, signal) {
         makePosition(me.x + direction.x * amount, me.z + direction.z * amount))
       let forward = false, back = false, left = false, strafeRight = false, sprint = false, jump = false
 
-      if (distance > 3.05) {
+      const reverse = { x: -ahead.x, z: -ahead.z }
+      const leftVector = { x: -right.x, z: -right.z }
+      if (mode === 'left' && canStep(leftVector, 0.75)) {
+        left = true
+      } else if (mode === 'right' && canStep(right, 0.75)) {
+        strafeRight = true
+      } else if (mode === 'backstep' && distance < 4.6 && canStep(reverse, 0.7)) {
+        back = true
+      } else if (distance > farRange) {
         forward = canStep(ahead, 0.8)
-        sprint = distance > 3.65 && forward
-      } else if (distance < 2.35) {
-        const reverse = { x: -ahead.x, z: -ahead.z }
+        sprint = mode === 'aggressive' && distance > 3.65 && forward
+      } else if (distance < closeRange) {
         if (canStep(reverse, 0.7) && canStep(reverse, 1.35)) back = true
         else if (canStep(right, 0.7)) strafeRight = true
-        else if (canStep({ x: -right.x, z: -right.z }, 0.7)) left = true
+        else if (canStep(leftVector, 0.7)) left = true
       } else {
         if (now >= nextSideSwitch) {
           side *= -1
-          nextSideSwitch = now + 650
+          nextSideSwitch = now + (mode === 'aggressive' ? 450 : mode === 'defensive' || mode === 'kite' ? 520 : 650)
         }
         if (side > 0 && canStep(right, 0.75)) strafeRight = true
-        else if (side < 0 && canStep({ x: -right.x, z: -right.z }, 0.75)) left = true
-        else if (canStep({ x: -ahead.x, z: -ahead.z }, 0.7)) back = true
+        else if (side < 0 && canStep(leftVector, 0.75)) left = true
+        else if (canStep(reverse, 0.7)) back = true
       }
 
       const moved = lastPosition &&
@@ -724,7 +777,7 @@ async function runMeleeSpacing (bot, target, shouldStop, signal) {
   }
 }
 
-async function attackMob (bot, step, signal) {
+async function attackMob (bot, step, signal, strategyProvider) {
   const targetName = registryName(step.target)
   const target = Object.values(bot.entities || {})
     .filter(entity => isAttackableMobEntity(entity, bot) &&
@@ -762,28 +815,79 @@ async function attackMob (bot, step, signal) {
   // until the target disappears, PVP stops pursuing, cancellation occurs or
   // the bounded combat window expires. Otherwise the next model action can
   // overwrite the PVP path before a single hit is registered.
-  const completion = waitForPvpTargetEnd(bot, target.entity)
-  let fightFinished = false
-  const spacing = runMeleeSpacing(bot, target.entity, () => fightFinished, signal)
-  let outcome
-  try {
-    outcome = await bounded(completion.promise, 60000, cancelAndWait(
-      completion.promise,
-      () => {
-        fightFinished = true
-        releaseCombatControls(bot)
-        completion.cancel()
+  // The PVP plugin is the sole owner of GoalFollow and pathfinder movement
+  // during this phase. A separate strafing loop that repeatedly clears or
+  // replaces its goal can cancel pursuit before the target is defeated.
+  // Strategy settings are applied to PVP's own follow/attack ranges instead.
+  let outcome = null
+  let attempts = 0
+  const combatDeadline = Date.now() + 60000
+  while (!(signal && signal.aborted) && Date.now() < combatDeadline) {
+    if (bot.entities && bot.entities[target.entity.id] !== target.entity) {
+      outcome = 'target_lost'
+      break
+    }
+    if (!bot.pvp.target) {
+      const strategy = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
+      const mode = String(strategy.mode || 'auto').toLowerCase()
+      const preferredRange = Number.isFinite(Number(strategy.range))
+        ? Math.max(2, Math.min(4.2, Number(strategy.range)))
+        : 2.8
+      bot.pvp.followRange = mode === 'aggressive'
+        ? Math.max(1.2, preferredRange - 1.1)
+        : mode === 'defensive' || mode === 'kite'
+          ? Math.min(3.6, preferredRange - 0.2)
+          : Math.max(1.6, preferredRange - 0.6)
+      bot.pvp.attackRange = Math.min(4.2, Math.max(2.7, preferredRange + 0.2))
+      const startOperation = Promise.resolve(bot.pvp.attack(target.entity)).then(value => {
+        // Prevent a late pathfinder start from resurrecting pursuit after an
+        // emergency retreat or a newer planner request has cancelled this run.
+        if (signal && signal.aborted) {
+          try { bot.pvp.forceStop() } catch (_) {}
+          throw new Error('Action cancelled.')
+        }
+        return value
+      })
+      await bounded(startOperation, 10000, cancelAndWait(startOperation, () => {
         try { bot.pvp.forceStop() } catch (_) {}
-        try { bot.pathfinder.setGoal(null) } catch (_) {}
+      }), signal)
+      if (bot.pvp.target !== target.entity) {
+        throw new Error('PVP plugin did not retain the selected target after starting the attack.')
       }
-    ), signal)
-  } finally {
-    fightFinished = true
-    releaseCombatControls(bot)
-    await spacing.catch(() => {})
+    }
+    const completion = waitForPvpTargetEnd(bot, target.entity)
+    try {
+      outcome = await bounded(
+        completion.promise,
+        Math.max(1000, combatDeadline - Date.now()),
+        cancelAndWait(completion.promise, () => {
+          completion.cancel()
+          try { bot.pvp.forceStop() } catch (_) {}
+        }),
+        signal
+      )
+    } catch (error) {
+      if (signal && signal.aborted) throw error
+      if (Date.now() >= combatDeadline) throw error
+      throw error
+    }
+    if (outcome === 'target_killed') break
+    const targetStillTracked = Boolean(
+      target.entity.isValid !== false &&
+      bot.entities &&
+      bot.entities[target.entity.id] === target.entity
+    )
+    if (!targetStillTracked || attempts >= 4) break
+    attempts++
+    // Recover transient pathfinder/PVP stops without asking the model to
+    // resend attack_mob. Re-engage only while the same live target is tracked.
+    await new Promise(resolve => setTimeout(resolve, 180))
   }
+  try { if (bot.pathfinder) bot.pathfinder.setGoal(null) } catch (_) {}
+  try { releaseCombatControls(bot) } catch (_) {}
   if (outcome !== 'target_killed') {
-    throw new Error('Attack pursuit ended without a confirmed target death (' + outcome + '). The target may have moved out of view; reassess and choose another tactic.')
+    throw new Error('Attack pursuit ended without a confirmed target death (' + String(outcome || 'timeout') +
+      '); automatic pursuit restarts=' + attempts + '. Reassess the visible target and choose another tactic.')
   }
 
   return {
@@ -1019,4 +1123,4 @@ async function waitFor (step, signal) {
   return { tool: 'wait', seconds: step.seconds }
 }
 
-module.exports = { executeAgentStep, equipBestMeleeWeapon, withTargetBlocksDigging }
+module.exports = { attackMob, executeAgentStep, equipBestMeleeWeapon, equipMeleeWeapon, withTargetBlocksDigging }

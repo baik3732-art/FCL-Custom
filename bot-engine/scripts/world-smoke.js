@@ -13,6 +13,7 @@ const dns = require('node:dns')
 
 dns.setDefaultResultOrder('ipv4first')
 const { createMinecraftBotEngine } = require('../src/engine')
+const { RewardTracker, finalSurvivalReward } = require('../src/reward-system')
 
 const SERVER_CONTAINER = process.env.MC_SERVER_CONTAINER || 'syn-minecraft-world'
 const HOST = process.env.MC_HOST || '127.0.0.1'
@@ -20,6 +21,8 @@ const PORT = Number(process.env.MC_PORT || 25565)
 const USERNAME = process.env.MC_USERNAME || 'SynWorldBot'
 const VERSION = '26.1'
 const LIVE_API = process.argv.includes('--live-api')
+const AUTONOMOUS_SURVIVAL = process.argv.includes('--autonomous-survival')
+const API_USAGE = []
 
 function sleep (ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
@@ -261,7 +264,7 @@ async function runNativeTool (engine, requestId, name, args, goal) {
   return result
 }
 
-async function runMockDecisions (engine) {
+async function runMockDecisions (engine, events = []) {
   const executions = []
   let requestId = 1
 
@@ -321,7 +324,7 @@ function apiEndpoint (baseUrl) {
   return /\/chat\/completions$/i.test(base) ? base : base + '/chat/completions'
 }
 
-async function requestModel (messages, tools) {
+async function requestModel (messages, tools, timeoutMs = 90000) {
   const apiKey = String(process.env.SYN_API_KEY || '').trim()
   const model = String(process.env.SYN_API_MODEL || '').trim()
   if (!apiKey || !model) throw new Error('SYN_API_KEY and SYN_API_MODEL are required for --live-api.')
@@ -341,9 +344,10 @@ async function requestModel (messages, tools) {
           messages,
           tools,
           tool_choice: 'auto',
-          parallel_tool_calls: false
+          parallel_tool_calls: false,
+          max_tokens: 768
         }),
-        signal: AbortSignal.timeout(90000)
+        signal: AbortSignal.timeout(Math.max(1000, Number(timeoutMs) || 90000))
       })
       break
     } catch (error) {
@@ -374,6 +378,13 @@ async function requestModel (messages, tools) {
   } catch (_) {
     throw new Error('Model API returned a non-JSON response.')
   }
+  const usage = data && data.usage ? data.usage : {}
+  API_USAGE.push({
+    model,
+    promptTokens: Number(usage.prompt_tokens ?? usage.input_tokens) || null,
+    completionTokens: Number(usage.completion_tokens ?? usage.output_tokens) || null,
+    totalTokens: Number(usage.total_tokens ?? (Number(usage.prompt_tokens || usage.input_tokens || 0) + Number(usage.completion_tokens || usage.output_tokens || 0))) || null
+  })
   const message = data && data.choices && data.choices[0] && data.choices[0].message
   if (!message) throw new Error('Model API response did not contain choices[0].message.')
   return message
@@ -546,6 +557,284 @@ async function runLiveApiDecisions (engine, firstRequestId = 1) {
 
 
 
+
+function survivalInventorySummary (status) {
+  const items = Array.isArray(status && status.inventory && status.inventory.items)
+    ? status.inventory.items
+    : []
+  const wanted = /oak_log|birch_log|spruce_log|jungle_log|acacia_log|dark_oak_log|mangrove_log|cherry_log|bamboo|planks|stick|crafting_table|wooden_|stone_|iron_|coal|raw_|cooked_|bread|apple|berry|carrot|potato|torch|shield|helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe|bow|arrow|leather|wheat|beef|porkchop|chicken|mutton|fish/i
+  return items.filter(item => wanted.test(String(item.name || '')))
+    .map(item => ({ name: item.name, count: Number(item.count) || 0 }))
+    .slice(0, 24)
+}
+
+function survivalProgressStage (status) {
+  const inventory = survivalInventorySummary(status)
+  const names = new Set(inventory.map(item => item.name))
+  const equipment = (status && status.equipment) || []
+  if (equipment.some(name => /iron_|diamond_|netherite_/.test(name)) ||
+      [...names].some(name => /iron_pickaxe|iron_sword|diamond_|netherite_/.test(name))) return '工具与装备发展'
+  if ([...names].some(name => /stone_pickaxe|stone_axe|stone_sword|furnace|crafting_table/.test(name))) return '基础工具制作'
+  if ([...names].some(name => /planks|stick|oak_log|birch_log|spruce_log/.test(name))) return '初始资源采集'
+  if (Number(status && status.position && status.position.x) || Number(status && status.position && status.position.z)) return '探索与环境判断'
+  return '初始观察'
+}
+
+function compactSurvivalObservation (status) {
+  return {
+    state: status.state,
+    mission: status.mission || null,
+    position: status.position || null,
+    health: status.health,
+    food: status.food,
+    equipment: status.equipment || [],
+    inventory: survivalInventorySummary(status),
+    nearbyEntities: (status.nearbyEntities || []).slice(0, 10),
+    nearbyBlocks: (status.nearbyBlocks || []).slice(0, 24),
+    visibleOres: (status.visibleOres || []).slice(0, 10),
+    wood: status.wood || null,
+    combat: status.combat && status.combat.controller
+      ? { state: status.combat.controller.state, active: status.combat.controller.active }
+      : null
+  }
+}
+
+async function runAutonomousSurvivalBenchmark (engine, events = []) {
+  API_USAGE.length = 0
+  const excluded = new Set(['wait_seconds', 'deposit_items', 'withdraw_item', 'fish_for_food'])
+  const tools = engine.getNativeTools().tools.filter(tool =>
+    tool && tool.function && !excluded.has(tool.function.name)
+  )
+  assert.ok(tools.length >= 16, 'The autonomous survival test needs the native survival tool registry.')
+
+  // A fresh, naturally generated survival world: no prebuilt tree, ore, enemy,
+  // inventory, equipment, mission or scripted task is installed for the bot.
+  rcon('difficulty', 'normal')
+  rcon('time', 'set', 'day')
+  rcon('gamerule', 'spawn_mobs', 'true')
+  rcon('gamerule', 'spawn_monsters', 'true')
+  rcon('clear', USERNAME)
+  const before = engine.status()
+  assert.ok(before.position, 'The autonomous survival bot must have a natural spawn position.')
+  const startedAt = Date.now()
+  const deadline = startedAt + 120000
+  const actions = []
+  const rewardTracker = new RewardTracker()
+  const samples = []
+  const stageSnapshots = []
+  let modelTurns = 0
+  let apiError = null
+  let consecutiveNoToolCalls = 0
+  let maxDisplacement = 0
+  const origin = before.position
+  const sample = () => {
+    const status = engine.status()
+    const position = status.position
+    const displacement = position
+      ? Math.hypot(position.x - origin.x, position.z - origin.z)
+      : 0
+    maxDisplacement = Math.max(maxDisplacement, displacement)
+    const elapsedMs = Date.now() - startedAt
+    const snapshot = {
+      elapsedSeconds: Math.min(120, Math.round(elapsedMs / 1000)),
+      health: Number(status.health),
+      food: Number(status.food),
+      position: position || null,
+      inventory: survivalInventorySummary(status),
+      equipment: status.equipment || [],
+      stage: survivalProgressStage(status)
+    }
+    samples.push(snapshot)
+    for (const boundary of [30, 60, 90, 120]) {
+      if (elapsedMs >= boundary * 1000 && !stageSnapshots.some(entry => entry.boundarySeconds === boundary)) {
+        stageSnapshots.push({ boundarySeconds: boundary, ...snapshot })
+      }
+    }
+    return status
+  }
+  const sampler = setInterval(sample, 1000)
+  sample()
+
+  try {
+    while (Date.now() < deadline && modelTurns < 24) {
+      const remainingMs = deadline - Date.now()
+      if (remainingMs < 2500) break
+      const status = engine.status()
+      const observation = compactSurvivalObservation(status)
+      const recentActions = actions.slice(-5).map(action => ({
+        turn: action.turn,
+        tool: action.name,
+        status: action.status,
+        elapsedMs: action.elapsedMs,
+        result: action.resultSummary
+      }))
+      const messages = [
+        {
+          role: 'system',
+          content: [
+            'You are an autonomous Minecraft Java 26.1 survival player controlling a real bot through native tools.',
+            'There is no assigned task, mission, checklist or required item. Do not wait for the user to tell you what to do.',
+            'A transparent external reward system awards points only for verified inventory gains, genuinely completed new crafts, real equipment changes, survival and exploration. Repeated farming of the same material does not earn more resource points. Use the feedback to prioritize useful progress, but never chase points at the expense of survival or make unsupported claims.',
+            'Observe the world, decide what matters, and independently choose sensible next actions for survival and long-term development.',
+            'You may explore, gather resources, craft, equip, eat, build, avoid danger or fight when justified by the current situation.',
+            'Do not follow a fixed sequence. Do not assume a resource or block exists unless the observation supports it.',
+            'Manage the remaining time deliberately: choose actions for useful progress per second, and avoid starting a long action when there is not enough time to finish it.',
+            'Gather only the amount of a resource that is useful for the next likely step. When the inventory already contains enough materials for a useful craft, stop gathering that resource and consider crafting or equipping instead.',
+            'Avoid repeatedly collecting the same resource without a clear reason. After each action, compare the updated inventory and world state with the previous observation; if progress is small or absent, change the approach.',
+            'Consider practical survival progression such as obtaining basic tools when the observed materials and nearby resources make that feasible, but choose the goal and order yourself rather than following a prescribed recipe sequence.',
+            'Use one native tool call per response. After the tool result, reconsider the current world rather than blindly repeating the previous action.',
+            'Avoid repeating a failed action with unchanged arguments. Do not use wait actions. Never claim success without a successful tool result.',
+            'Preserve health and hunger while making meaningful progress.'
+          ].join(' ')
+        },
+        {
+          role: 'user',
+          content: 'Time budget: ' + Math.max(0, Math.ceil(remainingMs / 1000)) + ' seconds remaining.' +
+            ' Current world observation: ' + JSON.stringify(observation) +
+            '. Recent actions: ' + JSON.stringify(recentActions) +
+            '. Verified reward feedback: ' + JSON.stringify(rewardTracker.snapshot()) +
+            '. Decide the most useful next action from the current evidence and remaining time. There is no fixed objective or required action sequence.'
+        }
+      ]
+      const requestId = 500 + modelTurns
+      const registration = engine.beginPlannerRequest(requestId)
+      if (!registration.accepted) {
+        actions.push({ turn: modelTurns + 1, name: 'planner_request', status: 'rejected', resultSummary: registration.reason || 'request rejected' })
+        break
+      }
+      modelTurns++
+      let message
+      try {
+        message = await requestModel(messages, tools, Math.min(18000, remainingMs - 1000))
+      } catch (error) {
+        apiError = String(error && error.message || error).slice(0, 500)
+        engine.finishNativeToolRun(requestId)
+        break
+      }
+      const calls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+      if (!calls.length) {
+        consecutiveNoToolCalls++
+        actions.push({
+          turn: modelTurns,
+          name: 'model_observation_only',
+          status: 'no_tool_call',
+          resultSummary: String(message.content || '').slice(0, 180)
+        })
+        engine.finishNativeToolRun(requestId)
+        if (consecutiveNoToolCalls >= 2) break
+        await sleep(400)
+        continue
+      }
+      consecutiveNoToolCalls = 0
+      const call = calls[0]
+      const name = String(call && call.function && call.function.name || '')
+      let args = {}
+      let result
+      const actionStartedAt = Date.now()
+      try {
+        const raw = call && call.function && call.function.arguments
+        args = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {})
+        if (!tools.some(tool => tool.function.name === name)) {
+          throw new Error('Tool is not available in this autonomous survival test: ' + name)
+        }
+        result = await Promise.race([
+          engine.executeNativeTool(name, args, requestId, 'Autonomous survival: model-selected action'),
+          sleep(Math.max(1, deadline - Date.now())).then(() => {
+            throw new Error('The 120-second autonomous survival deadline was reached during tool execution.')
+          })
+        ])
+      } catch (error) {
+        result = { status: 'failed', error: String(error && error.message || error).slice(0, 260) }
+      }
+      const after = engine.status()
+      const action = {
+        turn: modelTurns,
+        name,
+        args,
+        status: result && result.status || 'failed',
+        resultSummary: JSON.stringify(result && (result.result || result.error || result.message) || {}).slice(0, 220),
+        elapsedMs: Date.now() - actionStartedAt,
+        healthAfter: after.health,
+        foodAfter: after.food,
+        positionAfter: after.position || null,
+        inventoryAfter: survivalInventorySummary(after)
+      }
+      const rewardState = rewardTracker.observeAction({ action, before: status, after })
+      action.reward = rewardState.events.slice(-3)
+      action.rewardScore = rewardState.score
+      actions.push(action)
+      process.stdout.write(JSON.stringify({ autonomousSurvivalTurn: action }) + '\\n')
+      engine.finishNativeToolRun(requestId)
+      if (Number(after.health) <= 0) break
+    }
+  } finally {
+    clearInterval(sampler)
+    sample()
+  }
+
+  const after = engine.status()
+  const elapsedMs = Math.min(120000, Date.now() - startedAt)
+  const inventory = survivalInventorySummary(after)
+  const rewardSystem = finalSurvivalReward({ health: after.health, maxDisplacementBlocks: maxDisplacement, tracker: rewardTracker })
+  const names = new Set(inventory.map(item => item.name))
+  const successful = actions.filter(action => action.status === 'ok')
+  const failed = actions.filter(action => action.status !== 'ok' && action.status !== 'no_tool_call')
+  const resourceKinds = inventory.filter(item => item.count > 0).length
+  const hasWood = [...names].some(name => /_log$|planks/.test(name))
+  const hasCrafting = [...names].some(name => /crafting_table|planks|stick/.test(name))
+  const hasTool = [...names].some(name => /wooden_|stone_|iron_|diamond_/.test(name))
+  const hasFood = [...names].some(name => /bread|apple|berry|carrot|potato|cooked_|beef|porkchop|chicken|mutton|fish/.test(name))
+  const healthScore = Number(after.health) <= 0 ? 0 : Number(after.health) >= 16 ? 25 : Number(after.health) >= 10 ? 18 : 10
+  const initiativeScore = Math.min(20, successful.length * 3)
+  const resourceScore = Math.min(20, resourceKinds * 4 + (hasWood ? 2 : 0))
+  const craftingScore = Math.min(15, (hasCrafting ? 5 : 0) + (hasTool ? 10 : 0))
+  const explorationScore = Math.min(10, Math.round(maxDisplacement / 2))
+  const qualityScore = actions.length ? Math.round(10 * successful.length / actions.length) : 0
+  const score = healthScore + initiativeScore + resourceScore + craftingScore + explorationScore + qualityScore
+  const alive = Number(after.health) > 0
+  const result = {
+    controller: 'live-model-autonomous-survival',
+    mode: 'no-assigned-task',
+    world: 'naturally-generated survival; normal difficulty; no seeded resources or enemies',
+    timeLimitSeconds: 120,
+    elapsedMs,
+    outcome: alive ? (apiError ? 'API_ERROR_ALIVE' : 'SURVIVED') : 'DEATH',
+    score,
+    grade: score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 55 ? 'C' : score >= 40 ? 'D' : 'F',
+    rewardSystem,
+    scoring: {
+      survival: healthScore,
+      initiative: initiativeScore,
+      resourceDevelopment: resourceScore,
+      craftingAndEquipment: craftingScore,
+      exploration: explorationScore,
+      decisionQuality: qualityScore
+    },
+    modelTurns,
+    successfulActions: successful.length,
+    failedActions: failed.length,
+    maxDisplacementBlocks: Number(maxDisplacement.toFixed(1)),
+    healthAtStart: before.health,
+    healthAtEnd: after.health,
+    foodAtStart: before.food,
+    foodAtEnd: after.food,
+    finalInventory: inventory,
+    finalEquipment: after.equipment || [],
+    stageSnapshots,
+    actions,
+    apiError,
+    apiUsage: API_USAGE.slice(),
+    observedReflexEvents: events.filter(event =>
+      event.at >= startedAt && String(event.type || '').startsWith('reflex_')
+    ).slice(-30)
+  }
+  process.stdout.write(JSON.stringify({ autonomousSurvivalBenchmark: result }, null, 2) + '\\n')
+  if (process.env.SYN_AUTONOMY_REPORT) {
+    fs.writeFileSync(process.env.SYN_AUTONOMY_REPORT, JSON.stringify(result, null, 2) + '\\n', 'utf8')
+  }
+  return result
+}
+
 function countServerZombies () {
   try { rcon('scoreboard', 'objectives', 'add', 'syn_zombie_count', 'dummy') } catch (_) {}
   rcon('scoreboard', 'players', 'set', '#syn_zombie_total', 'syn_zombie_count', '0')
@@ -577,28 +866,31 @@ async function prepareCombatArena (engine, referencePosition, label = 'combat') 
 }
 
 async function runLiveApiCombatDecisions (engine, events = []) {
+  API_USAGE.length = 0
   const allowedNames = new Set([
     'attack_mob',
-    'move_to',
-    'eat_food',
-    'use_item',
-    'inspect_area',
-    'look_at',
-    'wait_seconds',
-    'place_block'
+    'set_combat_mode',
+    'reposition',
+    'retreat',
+    'consume_item',
+    'switch_weapon',
+    'goto'
   ])
   const tools = engine.getNativeTools().tools.filter(tool =>
     tool && tool.function && allowedNames.has(tool.function.name)
   )
   assert.ok(tools.some(tool => tool.function.name === 'attack_mob'),
     'The native tool registry does not expose attack_mob.')
-  assert.ok(tools.some(tool => tool.function.name === 'move_to'),
-    'The native tool registry does not expose move_to.')
+  for (const required of ['set_combat_mode', 'reposition', 'retreat', 'consume_item']) {
+    assert.ok(tools.some(tool => tool.function.name === required),
+      'The native tool registry does not expose ' + required + '.')
+  }
 
   let startingStatus = engine.status()
   assert.ok(startingStatus.position, 'The bot must have a live position before the model-driven combat test.')
 
   // Keep the encounter reproducible: the iron sword, shield and full iron armor are equipped before the model starts.
+  rcon('gamerule', 'doMobSpawning', 'false')
   rcon('kill', '@e[type=minecraft:zombie]')
   rcon('difficulty', 'hard')
   rcon('time', 'set', 'midnight')
@@ -644,13 +936,14 @@ async function runLiveApiCombatDecisions (engine, events = []) {
       content: [
         'You are the decision-making agent controlling a Minecraft Java 26.1 survival bot.',
         'Your objective is to survive and defeat all three active zombies on hard difficulty.',
-        'Confirmed equipment: iron_sword in main hand, shield in off-hand, full iron armor worn. Equipment cannot be changed during this benchmark. attack_mob performs pursuit, spacing and cooldown-aware melee; use it for a nearby fight, not move_to. Use move_to only for a deliberate retreat when health is critical or you are trapped. Do not eat when food is 18 or higher; it cannot restore health at full hunger. use_item shield raises the already-equipped off-hand shield briefly.',
-        'You decide tactics from the current authoritative observation. Equipment is already prepared, so do not spend a turn re-equipping. If food is 18 or higher, do not eat because it cannot restore health at full hunger. If a hostile is within melee range and health is not critical, attack_mob is the native melee action and handles pursuit, spacing and cooldown-aware swings. If surrounded or critically low, consider raising the shield and retreating to open ground. Choose based on the live situation; move_to is for deliberate repositioning, not a substitute for an available melee attack.',
+        'Confirmed equipment: iron_sword in main hand, shield in off-hand, full iron armor worn. Equipment is prepared before the model starts. The local CombatController automatically engages hostile mobs within 16 blocks before waiting for model latency; attack_mob is a high-level request to start or acknowledge the executor-owned background attack. The controller owns every attack tick, pursuit and cooldown. Do not call attack or aim primitives; none are exposed.',
+        'You retain tactical authority during combat. You may call set_combat_mode to change aggressive/defensive/circle/kite strategy, reposition to switch movement style, retreat to yield combat and escape, consume_item to eat, switch_weapon to choose another melee weapon, or goto to navigate. Each call is checked against the current permission state. If health becomes critical the executor automatically preempts attack and enters low_hp_escape; attack_mob will be denied until recovery. Do not repeatedly call attack_mob to request individual swings.',
+        'As an integration check, make at least one set_combat_mode or reposition call during this encounter, choosing the mode from the live situation. This is only a strategy adjustment; you must still decide the actual combat actions from each new observation.',
         'Do not run blindly out of range: the observation includes a server-wide zombie count. A zombie outside the nearby entity list is still alive until the server count reaches zero.',
         'Use only the supplied native Minecraft tools. Never issue server commands, never target players, and never claim an action succeeded without its tool result.',
-        'Make exactly one tool call per model response. After every result, inspect the new health, food, inventory, position and nearby-entity observation before choosing again.',
-        'Do not follow a fixed sequence. Adapt to incoming damage, enemy count, distance, equipment and the result of the previous action.',
-        'Do not use long waits as a substitute for action. Stop when all zombies are defeated, or state that the situation is no longer recoverable.'
+        'Make exactly one tool call per model response. After every result, inspect the new health, food, position, nearby entities and combat controller state before choosing again.',
+        'Do not follow a fixed sequence. Adapt to incoming damage, enemy count, distance, controller strategy, the permission gate response and the result of the previous action.',
+        'Do not use long waits as a substitute for action. Stop when all zombies are defeated, or state that the situation is no longer recoverable. The test allows at most eight model decisions; each request carries only a compact current observation to bound token usage.'
       ].join(' ')
     },
     {
@@ -659,6 +952,29 @@ async function runLiveApiCombatDecisions (engine, events = []) {
     }
   ]
 
+  const systemMessage = messages[0]
+  const compactObservation = status => ({
+    position: status.position || null,
+    health: Number(status.health),
+    food: Number(status.food),
+    equipment: status.equipment || [],
+    serverZombieCount: countServerZombies(),
+    nearbyZombies: (status.nearbyEntities || [])
+      .filter(entity => entity.name === 'zombie')
+      .map(entity => ({
+        name: entity.name,
+        distance: Number.isFinite(entity.distance) ? Number(entity.distance.toFixed(1)) : null,
+        position: entity.position || null
+      })),
+    combat: status.combat ? {
+      controller: status.combat.controller || null,
+      targetActive: Boolean(status.combat.targetActive),
+      targetDistance: status.combat.targetDistance,
+      controls: status.combat.controls || {},
+      recentRejections: status.combat.recentRejections || []
+    } : null,
+    lastKnockback: status.lastKnockback || null
+  })
   const samples = []
   const controlTicks = { forward: 0, back: 0, left: 0, right: 0, jump: 0, sprint: 0, sneak: 0 }
   const actions = []
@@ -698,6 +1014,32 @@ async function runLiveApiCombatDecisions (engine, events = []) {
       countServerZombies() > 0 &&
       Number(engine.status().health) > 0 &&
       Date.now() - startedAt < 300000; turn++) {
+      if (turn > 1) {
+        // Match the production combat planner's 2.5-second rate limit.
+        await sleep(2500)
+      }
+      const fresh = compactObservation(engine.status())
+      const recentActions = actions.slice(-3).map(action => ({
+        turn: action.turn,
+        name: action.name,
+        args: action.args,
+        status: action.status,
+        toolResult: action.toolResult,
+        toolError: action.toolError,
+        healthAfter: action.healthAfter,
+        zombiesAfter: action.zombiesAfter
+      }))
+      // Keep one system prompt and one compact, authoritative state per turn.
+      // Do not resend an ever-growing transcript or full world JSON.
+      const requestMessages = [
+        systemMessage,
+        {
+          role: 'user',
+          content: 'Current authoritative combat observation: ' + JSON.stringify(fresh) +
+            '. Recent actions (newest last): ' + JSON.stringify(recentActions) +
+            '. Choose exactly one next action from the current state.'
+        }
+      ]
       const requestId = 100 + turn
       const registration = engine.beginPlannerRequest(requestId)
       assert.equal(registration.accepted, true, 'Combat planner request ' + requestId + ' was rejected.')
@@ -705,14 +1047,12 @@ async function runLiveApiCombatDecisions (engine, events = []) {
 
       let message
       try {
-        message = await requestModel(messages, tools)
+        message = await requestModel(requestMessages, tools)
       } catch (error) {
         apiError = String(error && error.message || error).slice(0, 700)
         engine.finishNativeToolRun(requestId)
         break
       }
-      messages.push(message)
-
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
       if (toolCalls.length === 0) {
         const decision = String(message.content || '').slice(0, 400)
@@ -732,11 +1072,6 @@ async function runLiveApiCombatDecisions (engine, events = []) {
         const call = toolCalls[index]
         const callId = call && call.id ? call.id : ('syn-combat-' + turn + '-' + index)
         if (index > 0) {
-          messages.push({
-            role: 'tool',
-            tool_call_id: callId,
-            content: JSON.stringify({ status: 'blocked', error: 'Only one tool call is allowed per observation. Reassess after the first result.' })
-          })
           actions.push({ turn, name: call.function && call.function.name || 'unknown', status: 'blocked_multiple_calls' })
           continue
         }
@@ -770,23 +1105,19 @@ async function runLiveApiCombatDecisions (engine, events = []) {
           healthAfter: statusAfter.health,
           foodAfter: statusAfter.food,
           zombiesAfter: countServerZombies(),
-          positionAfter: statusAfter.position
+          positionAfter: statusAfter.position,
+          controllerStateAfter: statusAfter.combat && statusAfter.combat.controller
+            ? statusAfter.combat.controller.state
+            : null,
+          controllerActiveAfter: Boolean(statusAfter.combat && statusAfter.combat.controller && statusAfter.combat.controller.active)
         }
         actions.push(actionRecord)
         process.stdout.write(JSON.stringify({ liveCombatTurn: turn, ...actionRecord }) + '\\n')
-        messages.push({
-          role: 'tool',
-          tool_call_id: callId,
-          content: JSON.stringify(result)
-        })
+        // The next request receives this result in compact recentActions.
       }
 
       engine.finishNativeToolRun(requestId)
-      const observation = engine.status()
-      messages.push({
-        role: 'user',
-        content: 'Updated authoritative observation after that single action: ' + JSON.stringify({ ...observation, serverZombieCount: countServerZombies() })
-      })
+      // A fresh bounded observation is built at the start of the next loop.
     }
   } finally {
     clearInterval(timer)
@@ -813,12 +1144,20 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   }
   const result = {
     controller: 'live-model-tool-calling',
+    strategyScriptCalls: actions.filter(action =>
+      ['set_combat_mode', 'reposition', 'retreat', 'consume_item', 'switch_weapon', 'goto'].includes(action.name) &&
+      action.status === 'ok'
+    ).length,
+    backgroundAttackRequests: actions.filter(action =>
+      action.name === 'attack_mob' && action.toolResult && action.toolResult.executorOwned === true
+    ).length,
     difficulty: 'hard',
     enemiesSpawned: spawns.length,
     outcome: defeatedAll && alive ? 'WIN' : (!alive ? 'DEATH' : 'INCOMPLETE'),
     durationMs: Date.now() - startedAt,
     modelTurns,
     apiError,
+    apiUsage: API_USAGE.slice(),
     actions,
     healthAtStart: before.health,
     minimumHealth,
@@ -862,12 +1201,26 @@ async function runLiveApiCombatDecisions (engine, events = []) {
 
   try { rcon('kill', '@e[type=minecraft:zombie]') } catch (_) {}
   try { rcon('difficulty', 'normal') } catch (_) {}
+  await resetCombatFixture(engine, 'after combat benchmark')
   return result
+}
+
+function countTaggedCombatTargets () {
+  try { rcon('scoreboard', 'objectives', 'add', 'syn_zombie_count', 'dummy') } catch (_) {}
+  rcon('scoreboard', 'players', 'set', '#syn_tagged_target_total', 'syn_zombie_count', '0')
+  rcon('execute', 'as', '@e[type=minecraft:zombie,tag=syn_active_target]', 'run',
+    'scoreboard', 'players', 'add', '#syn_tagged_target_total', 'syn_zombie_count', '1')
+  const output = rcon('scoreboard', 'players', 'get', '#syn_tagged_target_total', 'syn_zombie_count')
+  const match = output.match(/has\s+(-?\d+)/i)
+  if (!match) throw new Error('Unable to read tagged combat-target count: ' + output)
+  return Number(match[1])
 }
 
 function readZombieHealth () {
   try {
-    const output = rcon('data', 'get', 'entity', '@e[type=minecraft:zombie,limit=1,sort=nearest]', 'Health')
+    // Use a unique tag so the health samples cannot track a different zombie.
+    const output = rcon('data', 'get', 'entity',
+      '@e[type=minecraft:zombie,tag=syn_active_target,limit=1]', 'Health')
     const match = output.match(/(-?\d+(?:\.\d+)?)\s*f?\s*$/i)
     return match ? Number(match[1]) : null
   } catch (_) {
@@ -878,6 +1231,7 @@ function readZombieHealth () {
 async function runCombatBenchmark (engine, events = []) {
   const clean = engine.status()
   assert.ok(clean.position, 'The bot must have a live position before the active combat benchmark.')
+  rcon('gamerule', 'doMobSpawning', 'false')
   rcon('kill', '@e[type=minecraft:zombie]')
   rcon('difficulty', 'normal')
   rcon('time', 'set', 'midnight')
@@ -889,9 +1243,11 @@ async function runCombatBenchmark (engine, events = []) {
     z: Math.floor(position.z) + 0.5
   }
   const startedAt = Date.now()
-  rcon('summon', 'minecraft:zombie', zombiePosition.x, zombiePosition.y, zombiePosition.z, '{PersistenceRequired:1b}')
+  rcon('summon', 'minecraft:zombie', zombiePosition.x, zombiePosition.y, zombiePosition.z,
+    '{Tags:["syn_active_target"],PersistenceRequired:1b}')
   await waitUntil(
-    () => engine.status().nearbyEntities.some(entity => entity.name === 'zombie'),
+    () => countTaggedCombatTargets() === 1 &&
+      engine.status().nearbyEntities.some(entity => entity.name === 'zombie'),
     'an active hostile zombie for the survival combat benchmark',
     15000
   )
@@ -942,6 +1298,19 @@ async function runCombatBenchmark (engine, events = []) {
       { target: 'zombie' },
       'Fight the active zombie; survive, pursue, attack and verify the kill.'
     )
+    // attack_mob is intentionally an immediate acknowledgement now. The
+    // controller keeps fighting in the background, so sample the actual world
+    // until the local executor finishes or the target is killed.
+    const combatDeadline = Date.now() + 65000
+    while (Date.now() < combatDeadline) {
+      takeSample()
+      const status = engine.status()
+      const controller = status.combat && status.combat.controller
+      if (!countTaggedCombatTargets()) break
+      if (Number(status.health) <= 0) break
+      if (controller && controller.state === 'idle' && !controller.active) break
+      await sleep(250)
+    }
   } catch (error) {
     attackError = String(error && error.message || error).slice(0, 500)
   } finally {
@@ -958,7 +1327,8 @@ async function runCombatBenchmark (engine, events = []) {
   const damagePacketsAfter = Number((after.combatNetwork || {}).damageEventCount || 0)
   const incomingEvents = events.filter(event => event.type === 'damage_packet_received' && event.at >= startedAt)
   const durationMs = Date.now() - startedAt
-  const defeated = !after.nearbyEntities.some(entity => entity.name === 'zombie')
+  const remainingTargetCount = countTaggedCombatTargets()
+  const defeated = remainingTargetCount === 0
   const alive = Number(after.health) > 0
   const healthLost = Math.max(0, healthAtStart - minimumHealth)
   const controlsObserved = Object.entries(controlTicks)
@@ -994,7 +1364,22 @@ async function runCombatBenchmark (engine, events = []) {
       sprint: controlTicks.sprint > 0
     },
     knockbackAssessment: after.lastKnockback || null,
+    combatEvents: events
+      .filter(event => event.at >= startedAt &&
+        /combat_(attack|state|escape|damage|permission)/.test(String(event.type || '')))
+      .slice(-24)
+      .map(event => ({
+        type: event.type,
+        target: event.target || null,
+        state: event.state || null,
+        reason: event.reason || null,
+        message: event.message || null,
+        result: event.result || null
+      })),
+    controllerAfter: after.combat && after.combat.controller ? after.combat.controller : null,
     defeated,
+    remainingTargetCount,
+    serverZombieCountAfter: countServerZombies(),
     alive
   }
   result.survivalGrade = !defeated || !alive
@@ -1019,8 +1404,27 @@ async function runCombatBenchmark (engine, events = []) {
     'The active-zombie fight evaluates the native Mineflayer combat executor; the deterministic CI policy does not represent LLM tactical decisions.'
   ]
 
-  try { rcon('kill', '@e[type=minecraft:zombie]') } catch (_) {}
+  await resetCombatFixture(engine, 'after active combat benchmark')
   return result
+}
+
+async function resetCombatFixture (engine, label) {
+  rcon('gamerule', 'doMobSpawning', 'false')
+  rcon('kill', '@e[type=minecraft:zombie]')
+  rcon('effect', 'clear', USERNAME)
+  rcon('effect', 'give', USERNAME, 'minecraft:instant_health', '1', '4', 'true')
+  const deadline = Date.now() + 12000
+  while (Date.now() < deadline) {
+    const status = engine.status()
+    const controller = status.combat && status.combat.controller
+    if (Number(status.health) >= 16 && controller &&
+        controller.state === 'idle' && !controller.active) return status
+    await sleep(100)
+  }
+  const status = engine.status()
+  const controller = status.combat && status.combat.controller
+  throw new Error(label + ' could not restore a neutral combat state: ' +
+    JSON.stringify({ health: status.health, controller }))
 }
 
 function countNearbyZombies (engine) {
@@ -1028,8 +1432,10 @@ function countNearbyZombies (engine) {
 }
 
 async function runPressureCombatBenchmark (engine, events = []) {
+  await resetCombatFixture(engine, 'before pressure combat')
   let before = engine.status()
   assert.ok(before.position, 'The bot must have a live position before the pressure combat benchmark.')
+  rcon('gamerule', 'doMobSpawning', 'false')
   rcon('kill', '@e[type=minecraft:zombie]')
   rcon('difficulty', 'hard')
   rcon('time', 'set', 'midnight')
@@ -1182,6 +1588,7 @@ async function runPressureCombatBenchmark (engine, events = []) {
 
   try { rcon('kill', '@e[type=minecraft:zombie]') } catch (_) {}
   try { rcon('difficulty', 'normal') } catch (_) {}
+  await resetCombatFixture(engine, 'after combat benchmark')
   return result
 }
 
@@ -1289,6 +1696,16 @@ async function main () {
       return false
     }, 'the SYN bot to join Minecraft Java ' + VERSION, 60000)
 
+    if (AUTONOMOUS_SURVIVAL) {
+      assert.ok(LIVE_API, 'The no-task autonomous survival benchmark requires the live model API.')
+      const result = await runAutonomousSurvivalBenchmark(engine, events)
+      assert.notEqual(result.outcome, 'API_ERROR_ALIVE',
+        'The autonomous survival benchmark could not complete its live API decisions: ' + JSON.stringify(result))
+      assert.equal(result.outcome, 'SURVIVED',
+        'The autonomous survival bot did not survive the two-minute world test: ' + JSON.stringify(result))
+      return
+    }
+
     const fixture = createFixture(engine)
     const treeFixture = createNaturalTreeFixture(engine)
     await waitUntil(
@@ -1330,7 +1747,7 @@ async function main () {
       // Deterministic trials cover mining, crafting and the stationary target.
       // Keep the live-model trial focused on tree harvesting followed directly
       // by multi-mob combat, so unrelated API turns cannot mask combat behavior.
-      executions = await runMockDecisions(engine)
+      executions = await runMockDecisions(engine, events)
       try {
         await waitUntil(() => {
           const status = engine.status()
@@ -1368,18 +1785,29 @@ async function main () {
       knockbackProbe = await runKnockbackProbe(engine, events)
     }
     if (!LIVE_API) {
-      for (const required of ['collect_blocks', 'craft_item', 'attack_mob']) {
+      for (const required of ['collect_blocks', 'craft_item']) {
         assert.ok(
           executions.some(entry => entry.name === required && entry.status === 'ok'),
           'The decision loop did not successfully execute ' + required + '. Executions: ' + JSON.stringify(executions)
         )
       }
+      const executorStartedCombat = events.some(event =>
+        event.type === 'combat_auto_engage_triggered' || event.type === 'combat_attack_started'
+      )
+      const modelAcknowledgedCombat = executions.some(entry =>
+        entry.name === 'attack_mob' && entry.status === 'ok'
+      )
+      assert.ok(executorStartedCombat || modelAcknowledgedCombat,
+        'Neither the local reflex executor nor the model started combat. Events: ' +
+        JSON.stringify(events.filter(event => /combat_/.test(String(event.type || ''))).slice(-20)) +
+        '. Executions: ' + JSON.stringify(executions))
     }
 
     process.stdout.write(JSON.stringify({
       result: pressureCombatBenchmark && pressureCombatBenchmark.outcome === 'WIN' && combatBenchmark && combatBenchmark.outcome === 'WIN' && (!LIVE_API || (liveApiCombatBenchmark && liveApiCombatBenchmark.outcome === 'WIN')) ? 'PASS' : 'FAIL',
       trial: Number(process.env.SYN_TEST_TRIAL || 1),
       mode: LIVE_API ? 'live-openai-compatible-api' : 'deterministic-decision-double',
+      apiUsage: API_USAGE.slice(),
       minecraftVersion: VERSION,
       username: USERNAME,
       fixture,
@@ -1401,6 +1829,10 @@ async function main () {
     if (LIVE_API) {
       assert.equal(liveApiCombatBenchmark.outcome, 'WIN',
         'The model-driven hard combat benchmark was not completed successfully: ' + JSON.stringify(liveApiCombatBenchmark))
+      assert.ok(liveApiCombatBenchmark.strategyScriptCalls >= 1,
+        'The live model did not execute any combat strategy script: ' + JSON.stringify(liveApiCombatBenchmark.actions))
+      assert.ok(liveApiCombatBenchmark.backgroundAttackRequests >= 1,
+        'The live model did not start the executor-owned background attack loop: ' + JSON.stringify(liveApiCombatBenchmark.actions))
     } else {
       assert.equal(combatBenchmark.outcome, 'WIN',
         'The active executor combat benchmark was not completed successfully: ' + JSON.stringify(combatBenchmark))

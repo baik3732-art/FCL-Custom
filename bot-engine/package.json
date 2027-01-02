@@ -11,7 +11,8 @@
     "test": "node --test",
     "apply:upstream-patches": "node scripts/apply-upstream-patches.js",
     "test:world": "node scripts/world-smoke.js",
-    "test:world:api": "node scripts/world-smoke.js --live-api"
+    "test:world:api": "node scripts/world-smoke.js --live-api",
+    "test:world:autonomy:api": "node scripts/world-smoke.js --live-api --autonomous-survival"
   },
   "dependencies": {
     "mineflayer": "4.39.1",

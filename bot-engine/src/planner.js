@@ -112,6 +112,46 @@ function normalizePlanStep (input) {
   } else if (tool === 'attack') {
     exactKeys(input, ['tool', 'target'], ['target'])
     out.target = identifier(input.target, 'entity')
+  } else if (tool === 'combat_mode') {
+    exactKeys(input, ['tool', 'mode', 'range'], ['mode'])
+    out.mode = String(input.mode).trim().toLowerCase()
+    if (!['auto', 'aggressive', 'defensive', 'circle', 'kite'].includes(out.mode)) {
+      throw new Error('combat_mode.mode is not supported.')
+    }
+    if (input.range != null) {
+      out.range = Number(input.range)
+      if (!Number.isFinite(out.range) || out.range < 2 || out.range > 4.2) {
+        throw new Error('combat_mode.range must be from 2 to 4.2 blocks.')
+      }
+    }
+  } else if (tool === 'reposition') {
+    exactKeys(input, ['tool', 'mode'], ['mode'])
+    out.mode = String(input.mode).trim().toLowerCase()
+    if (!['circle', 'backstep', 'left', 'right', 'kite'].includes(out.mode)) {
+      throw new Error('reposition.mode is not supported.')
+    }
+  } else if (tool === 'retreat') {
+    exactKeys(input, ['tool', 'distance'], [])
+    out.distance = input.distance == null ? 12 : Number(input.distance)
+    if (!Number.isInteger(out.distance) || out.distance < 6 || out.distance > 24) {
+      throw new Error('retreat.distance must be from 6 to 24 blocks.')
+    }
+  } else if (tool === 'consume') {
+    exactKeys(input, ['tool', 'item'], [])
+    if (input.item != null) out.item = identifier(input.item, 'food')
+  } else if (tool === 'switch_weapon') {
+    exactKeys(input, ['tool', 'item'], [])
+    if (input.item != null) out.item = identifier(input.item, 'weapon')
+  } else if (tool === 'goto') {
+    exactKeys(input, ['tool', 'x', 'y', 'z', 'radius'], ['x', 'y', 'z'])
+    out.x = coordinate(input.x, 'goto.x')
+    out.y = coordinate(input.y, 'goto.y')
+    out.z = coordinate(input.z, 'goto.z')
+    out.radius = input.radius == null ? 2 : Number(input.radius)
+    if (out.y < -64 || out.y > 320) throw new Error('goto.y is outside the supported world height.')
+    if (!Number.isInteger(out.radius) || out.radius < 1 || out.radius > 8) {
+      throw new Error('goto.radius must be from 1 to 8.')
+    }
   } else if (tool === 'interact') {
     exactKeys(input, ['tool', 'block'], ['block'])
     out.block = identifier(input.block, 'block')
