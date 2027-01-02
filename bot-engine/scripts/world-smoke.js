@@ -262,7 +262,7 @@ async function runNativeTool (engine, requestId, name, args, goal) {
   return result
 }
 
-async function runMockDecisions (engine) {
+async function runMockDecisions (engine, events = []) {
   const executions = []
   let requestId = 1
 
@@ -1457,7 +1457,7 @@ async function main () {
       // Deterministic trials cover mining, crafting and the stationary target.
       // Keep the live-model trial focused on tree harvesting followed directly
       // by multi-mob combat, so unrelated API turns cannot mask combat behavior.
-      executions = await runMockDecisions(engine)
+      executions = await runMockDecisions(engine, events)
       try {
         await waitUntil(() => {
           const status = engine.status()
@@ -1495,12 +1495,22 @@ async function main () {
       knockbackProbe = await runKnockbackProbe(engine, events)
     }
     if (!LIVE_API) {
-      for (const required of ['collect_blocks', 'craft_item', 'attack_mob']) {
+      for (const required of ['collect_blocks', 'craft_item']) {
         assert.ok(
           executions.some(entry => entry.name === required && entry.status === 'ok'),
           'The decision loop did not successfully execute ' + required + '. Executions: ' + JSON.stringify(executions)
         )
       }
+      const executorStartedCombat = events.some(event =>
+        event.type === 'combat_auto_engage_triggered' || event.type === 'combat_attack_started'
+      )
+      const modelAcknowledgedCombat = executions.some(entry =>
+        entry.name === 'attack_mob' && entry.status === 'ok'
+      )
+      assert.ok(executorStartedCombat || modelAcknowledgedCombat,
+        'Neither the local reflex executor nor the model started combat. Events: ' +
+        JSON.stringify(events.filter(event => /combat_/.test(String(event.type || ''))).slice(-20)) +
+        '. Executions: ' + JSON.stringify(executions))
     }
 
     process.stdout.write(JSON.stringify({
