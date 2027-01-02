@@ -219,3 +219,39 @@ test('TUEFTLER places a cobweb near an opponent under a serialized tactical acti
   assert.equal(tacticalLock, false)
   assert.ok(events.some(event => event.tactic === 'cobweb_trap_placed'))
 })
+
+test('three hostile targets trigger a measured multi-threat orbit instead of straight backstep only', async () => {
+  const { bot, target } = createCombatBot(2)
+  target.position = new Position(0.5, 64, -1.2)
+  const flankA = {
+    id: 8, name: 'zombie', type: 'mob', kind: 'Hostile mobs', isValid: true,
+    position: new Position(2.5, 64, 0.5)
+  }
+  const flankB = {
+    id: 9, name: 'zombie', type: 'mob', kind: 'Hostile mobs', isValid: true,
+    position: new Position(-1.5, 64, 0.5)
+  }
+  bot.entities[8] = flankA
+  bot.entities[9] = flankB
+  const events = []
+  bot.on('synCombatTactic', event => events.push(event))
+  bot.pvp.attack = async entity => {
+    this.target = entity
+    bot.pvp.target = entity
+    setTimeout(() => {
+      delete bot.entities[entity.id]
+      bot.pvp.target = null
+      bot.emit('entityDead', entity)
+      bot.emit('entityGone', entity)
+      bot.emit('stoppedAttacking')
+    }, 720)
+  }
+
+  const result = await attackMob(bot, { target: 'zombie' }, new AbortController().signal,
+    () => ({ mode: 'auto', range: 2.8 }))
+  assert.equal(result.outcome, 'target_killed')
+  assert.ok(events.some(event => event.tactic === 'multi_threat_orbit'))
+  assert.ok(bot.controlHistory.some(entry =>
+    (entry.key === 'left' || entry.key === 'right') && entry.value === true
+  ), 'the multi-threat controller should produce lateral movement')
+})
