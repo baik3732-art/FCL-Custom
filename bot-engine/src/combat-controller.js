@@ -202,6 +202,10 @@ class CombatController {
     this._activeTargetEntity = null
     this.fightStyle = null
     this._fightStyleApplied = false
+    if (targetType === 'player') {
+      this.strategy.style = null
+      this.strategy.mode = 'auto'
+    }
     if (error) {
       this.emit('combat_attack_failed', {
         target,
@@ -523,8 +527,15 @@ class CombatController {
     if (this._abortController) this._abortController.abort()
     this._abortController = null
     this._runPromise = null
+    const stoppedPlayerTarget = Boolean(this._activeTargetEntity)
     this.targetName = ''
     this._activeTargetEntity = null
+    if (stoppedPlayerTarget) {
+      this.fightStyle = null
+      this._fightStyleApplied = false
+      this.strategy.style = null
+      this.strategy.mode = 'auto'
+    }
     try {
       const target = this.bot.pvp && this.bot.pvp.target
       if (target && this.bot.pvp.forceStop) this.bot.pvp.forceStop()
