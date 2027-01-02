@@ -214,6 +214,21 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           targetEntityId: entity.id == null ? null : entity.id
         })
       })
+      currentBot.on('death', () => {
+        emit('combat_bot_died', { health: Number(currentBot.health) })
+      })
+      currentBot.on('respawn', () => {
+        emit('combat_bot_respawned', {
+          health: Number(currentBot.health),
+          position: currentBot.entity && currentBot.entity.position
+            ? {
+                x: currentBot.entity.position.x,
+                y: currentBot.entity.position.y,
+                z: currentBot.entity.position.z
+              }
+            : null
+        })
+      })
     }
     combatController = new CombatController(currentBot, {
       runAttack: (target, signal, strategyProvider) =>
@@ -663,7 +678,23 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       // Mindcraft-inspired always-on reflexes run on physics ticks and never wait for the LLM.
       reflexController = installMindcraftReflexes(bot, {
         onEvent: event => emit(event.type, event),
-        shouldDeferShield: () => Boolean(combatController && combatController.ownsControls())
+        shouldDeferShield: attacker => {
+          const target = bot.pvp && bot.pvp.target
+          if (!target) return false
+          if (target === attacker) return true
+          if (target.username || String(target.type || '').toLowerCase() === 'player') return true
+          if (combatController && combatController.state === COMBAT_STATE.FIGHT &&
+              bot.pvp && typeof bot.pvp.forceStop === 'function') {
+            try { bot.pvp.forceStop() } catch (_) {}
+            emit('combat_pvp_paused_for_flank_defense', {
+              activeTarget: String(target.name || target.type || 'mob'),
+              incomingAttacker: String(attacker && (attacker.name || attacker.type) || 'hostile'),
+              attackerId: attacker && attacker.id != null ? attacker.id : null
+            })
+            return 'pause'
+          }
+          return true
+        }
       })
       createCombatController(bot)
       bot.pvp.movements = movements
