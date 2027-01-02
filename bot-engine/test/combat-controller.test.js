@@ -99,7 +99,7 @@ test('low-health escape uses hysteresis and never exits merely because a timer e
   assert.equal(controller.state, STATE.LOW_HP_ESCAPE)
 
   now = 100000
-  bot.health = 15
+  bot.health = 17
   controller.tick()
   assert.equal(controller.state, STATE.LOW_HP_ESCAPE,
     'a distant timeout must not release escape while a hostile is still close')
