@@ -118,7 +118,7 @@ function selectFightStyle (state = {}) {
   const hasTrap = ['cobweb', 'water_bucket'].some(name => inventory.has(name))
   const hasCombatKit = hasCombatWeapon || hasMobility || hasTrap
 
-  if (authorized && (Number.isFinite(health) && health < 10 || Number.isFinite(food) && food < 8 || nearbyThreats >= 3 || !hasCombatKit)) {
+  if (authorized && (Number.isFinite(health) && health < 6 || Number.isFinite(food) && food < 8 || nearbyThreats >= 3 || !hasCombatKit)) {
     return { style: 'KONTER', reason: '低资源或多威胁下优先盾牌与低风险反击', guidance: FIGHT_STYLE_GUIDANCE.KONTER }
   }
   if (authorized && hasMobility) {
