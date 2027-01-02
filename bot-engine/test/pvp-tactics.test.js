@@ -52,7 +52,7 @@ test('orbit helpers reject missing positions and normalize angle wraparound', ()
 
 test('authorized PvP selects a counter style below ten HP without triggering emergency retreat', () => {
   const result = selectFightStyle({
-    health: 8,
+    health: 5.9,
     food: 20,
     pvp: { enabled: true, allowedTargets: ['Alex'] },
     nearbyEntities: [{ name: 'Alex', type: 'player', distance: 4 }],
