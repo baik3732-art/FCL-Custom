@@ -315,7 +315,7 @@ async function runMockDecisions (engine, events = []) {
     const result = await runNativeTool(engine, requestId++, call.name, call.args, call.goal)
     const execution = { name: call.name, status: result.status, result: result.result || null, error: result.error || null }
     executions.push(execution)
-    process.stdout.write(JSON.stringify({ mockDecisionTurn: turn + 1, ...execution }) + '\\n')
+    process.stdout.write(JSON.stringify({ mockDecisionTurn: turn + 1, ...execution }) + '\n')
   }
 
   return executions
@@ -783,7 +783,7 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
       action.reward = rewardState.events.slice(-3)
       action.rewardScore = rewardState.score
       actions.push(action)
-      process.stdout.write(JSON.stringify({ autonomousSurvivalTurn: action }) + '\\n')
+      process.stdout.write(JSON.stringify({ autonomousSurvivalTurn: action }) + '\n')
       engine.finishNativeToolRun(requestId)
       if (Number(after.health) <= 0) break
     }
@@ -866,7 +866,7 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
       event.at >= startedAt && String(event.type || '').startsWith('reflex_')
     ).slice(-30)
   }
-  process.stdout.write(JSON.stringify({ autonomousSurvivalBenchmark: result }, null, 2) + '\\n')
+  process.stdout.write(JSON.stringify({ autonomousSurvivalBenchmark: result }, null, 2) + '\n')
   if (process.env.SYN_AUTONOMY_REPORT) {
     fs.writeFileSync(process.env.SYN_AUTONOMY_REPORT, JSON.stringify(result, null, 2) + '\n', 'utf8')
   }
@@ -960,7 +960,7 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
   )
 
   const encounterObservation = engine.status()
-  process.stdout.write(JSON.stringify({ liveCombatStart: true, equipment: before.equipment || [], health: before.health, food: before.food, serverZombieCount: countServerZombies() }) + '\\n')
+  process.stdout.write(JSON.stringify({ liveCombatStart: true, equipment: before.equipment || [], health: before.health, food: before.food, serverZombieCount: countServerZombies() }) + '\n')
   const messages = [
     {
       role: 'system',
@@ -1127,7 +1127,7 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
           type: 'model_ended_without_tool_call',
           hasTextReply: Boolean(decision.trim())
         })
-        process.stdout.write(JSON.stringify({ liveCombatTurn: turn, toolCalls: 0, decision }) + '\\n')
+        process.stdout.write(JSON.stringify({ liveCombatTurn: turn, toolCalls: 0, decision }) + '\n')
         engine.finishNativeToolRun(requestId)
         break
       }
@@ -1178,7 +1178,7 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
           controllerActiveAfter: Boolean(statusAfter.combat && statusAfter.combat.controller && statusAfter.combat.controller.active)
         }
         actions.push(actionRecord)
-        process.stdout.write(JSON.stringify({ liveCombatTurn: turn, ...actionRecord }) + '\\n')
+        process.stdout.write(JSON.stringify({ liveCombatTurn: turn, ...actionRecord }) + '\n')
         // The next request receives this result in compact recentActions.
       }
 
@@ -1770,7 +1770,7 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 3
   while (totalKills < 30 && Date.now() < deadline && Number(engine.status().health) > 0 && !deathObserved()) {
     waveNumber++
     const spawnCount = Math.min(waveSize, 30 - totalKills)
-    process.stdout.write('[script-only PvP] wave ' + waveNumber + '/' + Math.ceil(30 / waveSize) + ' spawning ' + spawnCount + ' zombie(s)\\n')
+    process.stdout.write('[script-only PvP] wave ' + waveNumber + '/' + Math.ceil(30 / waveSize) + ' spawning ' + spawnCount + ' zombie(s)\n')
     const position = engine.status().position || origin
     const spawns = Array.from({ length: spawnCount }, (_, index) => {
       const angle = (Math.PI * 2 * index) / spawnCount
@@ -1838,7 +1838,7 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 3
       foodAtEnd: Number(engine.status().food),
       outcome: remaining === 0 ? 'CLEARED' : (deathObserved() ? 'BOT_DIED' : 'NOT_CLEARED')
     })
-    process.stdout.write('[script-only PvP] wave ' + waveNumber + ' result=' + (remaining === 0 ? 'CLEARED' : 'NOT_CLEARED') + ' kills=' + killedThisWave + ' health=' + Number(engine.status().health) + '\\n')
+    process.stdout.write('[script-only PvP] wave ' + waveNumber + ' result=' + (remaining === 0 ? 'CLEARED' : 'NOT_CLEARED') + ' kills=' + killedThisWave + ' health=' + Number(engine.status().health) + '\n')
     if (remaining > 0 || Number(engine.status().health) <= 0 || deathObserved()) {
       outcome = deathObserved() || Number(engine.status().health) <= 0 ? 'DEATH' : 'INCOMPLETE'
       break
@@ -2155,7 +2155,7 @@ async function main () {
             position: engine.status().position,
             fixture
           }
-        }) + '\\n')
+        }) + '\n')
         throw error
       }
     }
