@@ -70,6 +70,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let reflexController = null
   let combatController = null
   let lastCombatReviewAt = 0
+  let recentCombatRejections = []
   const permissionGate = new PermissionGate()
   const nativeToolStallGuard = new NativeToolStallGuard()
   const urgentReplanReasons = new Set()
@@ -95,6 +96,19 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (now - (lastEventAt.get(type) || 0) < EVENT_THROTTLE_MS) return
     lastEventAt.set(type, now)
     emit(type, detail)
+  }
+
+  function recordCombatRejection (detail) {
+    const entry = {
+      at: Date.now(),
+      tool: String(detail.tool || 'unknown').slice(0, 64),
+      state: String(detail.state || COMBAT_STATE.IDLE),
+      reason: String(detail.reason || 'permission_denied').slice(0, 80)
+    }
+    recentCombatRejections.push(entry)
+    if (recentCombatRejections.length > 24) recentCombatRejections = recentCombatRejections.slice(-24)
+    emit('combat_permission_denied', entry)
+    return entry
   }
 
   function setState (next, detail = {}) {
@@ -280,7 +294,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       combatController ? combatController.state : COMBAT_STATE.IDLE)
     if (!authority.ok) {
       const failure = authority.message
-      emit('combat_permission_denied', {
+      recordCombatRejection({
         tool: toolNameByStep[step.tool] || step.tool,
         state: combatController ? combatController.state : COMBAT_STATE.IDLE,
         reason: authority.reason,
@@ -1579,6 +1593,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     nativeToolRunRequestId = 0
     nativeToolRunHadAction = false
     deferredCombatDecision = false
+    recentCombatRejections = []
     if (reflexController) { reflexController.stop(); reflexController = null }
     if (combatController) { combatController.stop(); combatController = null }
     interruptAutonomousAction()
@@ -1749,11 +1764,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const combatState = combatController ? combatController.state : COMBAT_STATE.IDLE
     const authority = permissionGate.check(name, combatState)
     if (!authority.ok) {
-      emit('combat_permission_denied', {
+      recordCombatRejection({
         requestId: responseId,
         tool: String(name || ''),
         state: combatState,
-        reason: authority.reason
+        reason: authority.reason,
+        source: 'native_tool'
       })
       return {
         status: 'blocked',
@@ -1971,6 +1987,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
             target: null,
             strategy: { mode: 'auto', range: 2.8 }
           },
+          recentRejections: recentCombatRejections.slice(-12),
           targetActive: Boolean(target),
           targetName: target ? String(target.name || target.username || target.type || 'unknown') : null,
           targetDistance: target && target.position && pos
