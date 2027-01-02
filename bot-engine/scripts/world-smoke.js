@@ -882,7 +882,7 @@ async function prepareCombatArena (engine, referencePosition, label = 'combat') 
   return engine.status().position
 }
 
-async function runLiveApiCombatDecisions (engine, events = []) {
+async function runLiveApiCombatDecisions (engine, events = [], preparation = null) {
   API_USAGE.length = 0
   const allowedNames = new Set([
     'attack_mob',
@@ -954,7 +954,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
     },
     {
       role: 'user',
-      content: 'Begin the live combat decision test now. Current authoritative observation: ' + JSON.stringify({ ...before, serverZombieCount: countServerZombies() })
+      content: 'Begin the 30-zombie siege. Preparation phase results from the same bot session: ' + JSON.stringify(preparation ? { timeLimitSeconds: preparation.timeLimitSeconds, stageSnapshots: preparation.stageSnapshots, actions: preparation.actions, finalInventory: preparation.finalInventory, finalEquipment: preparation.finalEquipment, healthAtEnd: preparation.healthAtEnd, foodAtEnd: preparation.foodAtEnd, rewardSystem: preparation.rewardSystem } : null) + '. Current authoritative observation: ' + JSON.stringify({ ...before, serverZombieCount: countServerZombies() })
     }
   ]
 
@@ -1708,7 +1708,7 @@ async function main () {
       const preparationApiUsage = preparation.apiUsage || []
       let siege
       if (Number(engine.status().health) > 0) {
-        siege = await runLiveApiCombatDecisions(engine, events)
+        siege = await runLiveApiCombatDecisions(engine, events, preparation)
       } else {
         siege = {
           outcome: 'NOT_STARTED_PLAYER_DIED',
