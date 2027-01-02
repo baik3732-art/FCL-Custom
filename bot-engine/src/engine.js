@@ -211,7 +211,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         else if (typeof currentBot.removeListener === 'function') currentBot.removeListener('synCombatTactic', onTactic)
       }
     }
+    const persistedOpponentHistory = experienceMemory.context('PvP opponent tactical memory', 10).recent
     combatController = new CombatController(currentBot, {
+      opponentHistory: persistedOpponentHistory,
       runAttack: (target, signal, strategyProvider, targetEntity) =>
         agentTools.attackMob(
           currentBot,
@@ -266,6 +268,30 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       },
       onEvent: event => {
         emit(event.type, event)
+        if (event && (
+          event.type === 'combat_style_changed' ||
+          event.type === 'combat_style_selected' ||
+          ['combat_attack_finished', 'combat_attack_failed'].includes(event.type)
+        )) {
+          const profiles = combatController && combatController.fightStyleDirector &&
+            combatController.fightStyleDirector.exportMemory
+            ? combatController.fightStyleDirector.exportMemory()
+            : []
+          for (const profile of profiles) {
+            if (!profile || !profile.opponent || !Array.isArray(profile.rememberedPatterns) ||
+                !profile.rememberedPatterns.length) continue
+            experienceMemory.record({
+              goal: 'PvP opponent tactical memory',
+              mode: 'experiment',
+              step: { tool: 'combat_style_memory', item: profile.opponent },
+              outcome: 'interrupted',
+              result: {
+                opponent: profile.opponent,
+                rememberedPatterns: profile.rememberedPatterns
+              }
+            })
+          }
+        }
         if (event && ['combat_attack_finished', 'combat_attack_failed'].includes(event.type) &&
             event.targetType === 'player' &&
             String(manualPvpTarget).toLowerCase() === String(event.target || '').toLowerCase()) {
