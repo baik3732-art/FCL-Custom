@@ -966,6 +966,15 @@ class SynMinecraftBotService : Service() {
                             JSONObject()
                                 .put("status", "failed")
                                 .put("error", "工具参数 JSON 无效：" + argumentError)
+                        } else if ((0 until tools.length()).none { toolIndex ->
+                                tools.optJSONObject(toolIndex)
+                                    ?.optJSONObject("function")
+                                    ?.optString("name") == toolName
+                            }) {
+                            JSONObject()
+                                .put("status", "blocked")
+                                .put("name", toolName)
+                                .put("error", "该工具当前未加载。请先通过 load_tool_group 加载所需能力，再重新决策。")
                         } else when (toolName) {
                             "load_tool_group" -> {
                                 val groups = parsed.optJSONArray("groups")
