@@ -720,7 +720,7 @@ function isCrossbowLoaded (item) {
   try {
     const data = JSON.stringify(item && (item.nbt || item.components) || {})
     return /charged_projectiles/i.test(data) ||
-      /["']Charged["']\\s*:\\s*(?:1|true)/i.test(data)
+      /["']Charged["']\s*:\s*(?:1|true)/i.test(data)
   } catch (_) {
     return false
   }
