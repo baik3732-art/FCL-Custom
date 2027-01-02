@@ -3,7 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
-const { executeAgentStep, withTargetBlocksDigging } = require('../src/agent-tools')
+const { executeAgentStep, runMeleeSpacing, withTargetBlocksDigging } = require('../src/agent-tools')
 
 function createAttackBot (target, onAttack) {
   const bot = new EventEmitter()
@@ -959,4 +959,33 @@ test('W-Tap resets sprint only after a confirmed hit and re-engages on a safe ap
     'W-Tap should re-press forward after the reset window, even from a strafe')
   assert.ok(afterHit.some(entry => entry.key === 'sprint' && entry.value === true),
     'W-Tap should re-engage sprint after the reset window')
+})
+
+
+test('authorized player entities can use the same close-range spacing controller as mobs', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    offset (x, y, z) { return new Position(this.x + x, this.y + y, this.z + z) }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+    clone () { return new Position(this.x, this.y, this.z) }
+  }
+  const bot = new EventEmitter()
+  bot.entity = { position: new Position(0.5, 64, 0.5), yaw: 0, onGround: true }
+  const player = { id: 101, type: 'player', username: 'Alex', name: 'Alex', position: new Position(3.1, 64, 0.5), height: 1.8, isValid: true }
+  bot.entities = { 101: player }
+  bot.pvp = { target: player }
+  const controls = []
+  bot.setControlState = (key, value) => { controls.push({ key, value }) }
+  bot.lookAt = async () => {}
+  bot.blockAt = position => position.y < 64 ? { name: 'stone', boundingBox: 'block' } : { name: 'air', boundingBox: 'empty' }
+  bot.pathfinder = { setGoal: () => {} }
+  let stop = false
+  const task = runMeleeSpacing(bot, player, () => stop, undefined,
+    () => ({ mode: 'circle', range: 2.6 }))
+  await new Promise(resolve => setTimeout(resolve, 180))
+  stop = true
+  await task
+  assert.ok(controls.some(entry => (entry.key === 'left' || entry.key === 'right') && entry.value),
+    'player PvP should receive active lateral movement instead of stationary plugin pursuit')
+  assert.equal(bot.listenerCount('entityHurt'), 0, 'spacing must remove its hit listener after completion')
 })
