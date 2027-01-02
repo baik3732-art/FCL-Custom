@@ -1,4 +1,4 @@
-name: SYN Continuous Preparation + 30-Zombie Siege
+name: SYN Script-only 30-Zombie PvP
 
 on:
   pull_request:
@@ -11,19 +11,19 @@ permissions:
   contents: read
 
 jobs:
-  autonomous-survival:
-    name: Autonomous preparation — 180 seconds + 30-zombie siege
+  script-only-pvp:
+    name: Full iron kit — 30 zombies, no model API
     runs-on: ubuntu-latest
     timeout-minutes: 18
     env:
-      MC_SERVER_CONTAINER: syn-autonomous-survival-${{ github.run_id }}
+      MC_SERVER_CONTAINER: syn-script-pvp-30-${{ github.run_id }}
       MC_HOST: 127.0.0.1
       MC_PORT: 25565
-      MC_USERNAME: SynAutonomousBot
-      SYN_API_BASE_URL: ${{ secrets.SYN_API_BASE_URL || 'https://www.xishuapi.com/v1' }}
-      SYN_API_MODEL: gpt-6.2-sol # user-requested model for the next live benchmark
-      SYN_API_KEY: ${{ secrets.SYN_API_KEY }}
-      SYN_AUTONOMY_REPORT: autonomous-survival-report.json
+      MC_USERNAME: SynScriptPvPBot
+      SYN_AUTONOMY_REPORT: syn-script-pvp-30-report.json
+      SYN_API_KEY: ""
+      SYN_API_BASE_URL: ""
+      SYN_API_MODEL: ""
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -33,14 +33,6 @@ jobs:
         with:
           node-version: "24.12.0"
 
-      - name: Verify the live API secret is available
-        run: |
-          if [ -z "$SYN_API_KEY" ]; then
-            echo "::error::SYN_API_KEY is not configured. This experiment must use the live model API, not a mock."
-            exit 1
-          fi
-          echo "Live API configuration is present; the key will not be printed."
-
       - name: Install the pinned SYN engine dependencies
         working-directory: bot-engine
         run: npm install --no-audit --no-fund
@@ -49,26 +41,26 @@ jobs:
         working-directory: bot-engine
         run: npm run apply:upstream-patches
 
-      - name: Run engine policy tests
+      - name: Run engine unit tests
         working-directory: bot-engine
         run: npm test
 
-      - name: Start a disposable naturally generated Minecraft Java 26.1 survival server
+      - name: Start disposable hard-difficulty Minecraft Java 26.1 server
         run: |
           docker run --detach --name "$MC_SERVER_CONTAINER" --publish 25565:25565 \
             --env EULA=TRUE --env VERSION=26.1 --env TYPE=VANILLA \
-            --env ONLINE_MODE=FALSE --env MODE=survival --env DIFFICULTY=normal \
+            --env ONLINE_MODE=FALSE --env MODE=survival --env DIFFICULTY=hard \
             --env LEVEL_TYPE=default --env GENERATE_STRUCTURES=true \
             --env SPAWN_PROTECTION=0 --env ENABLE_RCON=true \
             --env RCON_PASSWORD=syn-ci-rcon --env INIT_MEMORY=1G --env MAX_MEMORY=2G \
             itzg/minecraft-server:java25
 
-      - name: Wait for the natural world and RCON
+      - name: Wait for Minecraft and RCON
         run: |
           for attempt in $(seq 1 120); do
             if docker logs "$MC_SERVER_CONTAINER" 2>&1 | grep -q "Done ("; then
               if docker exec "$MC_SERVER_CONTAINER" rcon-cli list >/dev/null 2>&1; then
-                echo "Naturally generated survival world is ready."
+                echo "Hard-difficulty Java 26.1 world is ready."
                 exit 0
               fi
             fi
@@ -82,23 +74,27 @@ jobs:
           docker logs "$MC_SERVER_CONTAINER" || true
           echo "Timed out waiting for the temporary Minecraft server."
 
-      - name: Run continuous live-model preparation and 30-zombie siege
+      - name: Run 30-zombie siege using only local combat scripts
         working-directory: bot-engine
         env:
           NODE_OPTIONS: --dns-result-order=ipv4first
-        run: npm run test:world:autonomy:api
+        run: |
+          test -z "$SYN_API_KEY"
+          test -z "$SYN_API_BASE_URL"
+          test -z "$SYN_API_MODEL"
+          npm run test:world:script-pvp-30
 
-      - name: Upload the staged survival and siege report
+      - name: Upload combat strategy report
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: syn-6.2-sol-preparation-30-zombie-siege-report
-          path: bot-engine/autonomous-survival-report.json
+          name: syn-script-only-30-zombie-pvp-report
+          path: bot-engine/syn-script-pvp-30-report.json
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Collect server logs and remove the temporary world
+      - name: Collect server logs and remove temporary world
         if: always()
         run: |
-          docker logs --tail 240 "$MC_SERVER_CONTAINER" || true
+          docker logs --tail 300 "$MC_SERVER_CONTAINER" || true
           docker rm --force "$MC_SERVER_CONTAINER" || true
