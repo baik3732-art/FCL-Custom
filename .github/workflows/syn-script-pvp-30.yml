@@ -1,0 +1,100 @@
+name: SYN Script-only 30-Zombie PvP
+
+on:
+  pull_request:
+    paths:
+      - "bot-engine/**"
+      - ".github/workflows/syn-script-pvp-30.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  script-only-pvp:
+    name: Full iron kit — 30 zombies, no model API
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      MC_SERVER_CONTAINER: syn-script-pvp-30-${{ github.run_id }}
+      MC_HOST: 127.0.0.1
+      MC_PORT: 25565
+      MC_USERNAME: SynScriptPvPBot
+      SYN_AUTONOMY_REPORT: syn-script-pvp-30-report.json
+      SYN_API_KEY: ""
+      SYN_API_BASE_URL: ""
+      SYN_API_MODEL: ""
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.12.0"
+
+      - name: Install the pinned SYN engine dependencies
+        working-directory: bot-engine
+        run: npm install --no-audit --no-fund
+
+      - name: Apply the pinned Pathfinder recovery patch
+        working-directory: bot-engine
+        run: npm run apply:upstream-patches
+
+      - name: Run engine unit tests
+        working-directory: bot-engine
+        run: npm test
+
+      - name: Start disposable hard-difficulty Minecraft Java 26.1 server
+        run: |
+          docker run --detach --name "$MC_SERVER_CONTAINER" --publish 25565:25565 \
+            --env EULA=TRUE --env VERSION=26.1 --env TYPE=VANILLA \
+            --env ONLINE_MODE=FALSE --env MODE=survival --env DIFFICULTY=hard \
+            --env LEVEL_TYPE=default --env GENERATE_STRUCTURES=true \
+            --env SPAWN_PROTECTION=0 --env ENABLE_RCON=true \
+            --env RCON_PASSWORD=syn-ci-rcon --env INIT_MEMORY=1G --env MAX_MEMORY=2G \
+            itzg/minecraft-server:java25
+
+      - name: Wait for Minecraft and RCON
+        run: |
+          for attempt in $(seq 1 120); do
+            if docker logs "$MC_SERVER_CONTAINER" 2>&1 | grep -q "Done ("; then
+              if docker exec "$MC_SERVER_CONTAINER" rcon-cli list >/dev/null 2>&1; then
+                echo "Hard-difficulty Java 26.1 world is ready."
+                exit 0
+              fi
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' "$MC_SERVER_CONTAINER" 2>/dev/null || true)" != "true" ]; then
+              docker logs "$MC_SERVER_CONTAINER" || true
+              echo "Minecraft server exited before readiness."
+              exit 1
+            fi
+            sleep 5
+          done
+          docker logs "$MC_SERVER_CONTAINER" || true
+          echo "Timed out waiting for the temporary Minecraft server."
+
+      - name: Run 30-zombie siege using only local combat scripts
+        working-directory: bot-engine
+        env:
+          NODE_OPTIONS: --dns-result-order=ipv4first
+        run: |
+          test -z "$SYN_API_KEY"
+          test -z "$SYN_API_BASE_URL"
+          test -z "$SYN_API_MODEL"
+          npm run test:world:script-pvp-30
+
+      - name: Upload combat strategy report
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: syn-script-only-30-zombie-pvp-report
+          path: bot-engine/syn-script-pvp-30-report.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Collect server logs and remove temporary world
+        if: always()
+        run: |
+          docker logs --tail 300 "$MC_SERVER_CONTAINER" || true
+          docker rm --force "$MC_SERVER_CONTAINER" || true
