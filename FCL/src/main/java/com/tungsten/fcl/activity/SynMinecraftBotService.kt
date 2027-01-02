@@ -840,7 +840,22 @@ class SynMinecraftBotService : Service() {
 
         val observation = source.optJSONObject("observation")
         if (observation != null) {
-            compact.put("observation", compactPlannerObservation(observation))
+            val compactObservation = compactPlannerObservation(observation)
+            // Voyager examples are static and already present in the initial context.
+            compactObservation.optJSONObject("learning")?.remove("voyagerSkillLibrary")
+            // Keep the dynamic combat hint, but do not repeat the entire catalog after every action.
+            val combatKnowledge = compactObservation.optJSONObject("combatKnowledge")
+            val entries = combatKnowledge?.optJSONArray("entries")
+            if (entries != null) {
+                while (entries.length() > 3) entries.remove(entries.length() - 1)
+                for (index in 0 until entries.length()) {
+                    val entry = entries.optJSONObject(index) ?: continue
+                    if (entry.has("guidance")) {
+                        entry.put("guidance", entry.optString("guidance").take(280))
+                    }
+                }
+            }
+            compact.put("observation", compactObservation)
         }
         return compact
     }
