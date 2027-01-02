@@ -130,6 +130,10 @@ function selectMultiThreatStep ({
     ? clamp(Number(preferredRange), 2.2, 4.2)
     : 2.8
   const amount = clamp(Number(stepDistance) || 0.85, 0.5, 1.2)
+  const radialX = Number(self.x) - Number(target.x)
+  const radialZ = Number(self.z) - Number(target.z)
+  const radialLength = Math.hypot(radialX, radialZ) || 1
+  const tangent = { x: -radialZ / radialLength, z: radialX / radialLength }
   const candidates = []
   for (let sector = 0; sector < 24; sector++) {
     const angle = sector * Math.PI * 2 / 24
@@ -145,8 +149,12 @@ function selectMultiThreatStep ({
     // close melee distance while maximizing the clearance from the whole pack.
     if (nextTargetRange > 4.2) continue
     const rangePenalty = Math.abs(nextTargetRange - targetRange)
-    const score = nearestClearance * 10 + meanClearance * 1.5 - rangePenalty * 4
-    candidates.push({ direction, angle, score, nearestClearance, meanClearance, nextTargetRange })
+    const lateralCommitment = Math.abs(direction.x * tangent.x + direction.z * tangent.z)
+    // Prefer a genuine orbit/tangent step over another straight backstep.
+    // This is the behavior missing from the previous multi-zombie trial.
+    const score = nearestClearance * 10 + meanClearance * 1.5 -
+      rangePenalty * 4 + lateralCommitment * 18
+    candidates.push({ direction, angle, score, nearestClearance, meanClearance, nextTargetRange, lateralCommitment })
   }
   candidates.sort((a, b) => b.score - a.score)
   return candidates.length ? { ...candidates[0], threatCount: threats.length } : null
