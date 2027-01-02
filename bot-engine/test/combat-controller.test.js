@@ -206,3 +206,31 @@ test('critical-health reflex starts at the safer ten-point threshold during near
   controller.tick()
   assert.equal(controller.state, STATE.LOW_HP_ESCAPE)
 })
+
+test('nearby hostile proximity starts one executor-owned attack before the model request', async () => {
+  const bot = createBot()
+  bot.entities[1] = {
+    id: 1, type: 'mob', name: 'zombie',
+    position: { x: 8, y: 64, z: 0, distanceTo (other) {
+      return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z)
+    } }
+  }
+  let starts = 0
+  const controller = new CombatController(bot, {
+    runAttack: () => {
+      starts++
+      return new Promise(() => {})
+    }
+  })
+  controller.tick()
+  controller.tick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(controller.state, STATE.FIGHT)
+  assert.equal(controller.snapshot().active, true)
+  assert.equal(starts, 1, 'nearby hostile reflex starts only one background attack')
+  const modelRequest = await controller.engage('zombie')
+  assert.equal(modelRequest.alreadyActive, true)
+  assert.equal(modelRequest.executorOwned, true)
+  assert.equal(starts, 1, 'model acknowledgement must not create a duplicate attack loop')
+  controller.stop()
+})
