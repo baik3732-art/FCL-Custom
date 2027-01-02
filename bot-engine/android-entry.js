@@ -60,10 +60,6 @@ async function handleRequest (request) {
       return engine.setHome()
     case 'display_name':
       return engine.setDisplayName(payload.name)
-    case 'pvp_policy':
-      return engine.setPvpPolicy(payload.enabled === true, payload.allowedTargets)
-    case 'attack_player':
-      return engine.attackPlayer(payload.username)
     case 'chat':
       return engine.sendChat(payload.message)
     case 'status':
