@@ -907,3 +907,52 @@ test('multi-target tree harvest restores safeToBreak when collection throws', as
   assert.equal(movements.safeToBreak, original)
   assert.equal(movements.canDig, false)
 })
+
+
+test('W-Tap resets sprint only after a confirmed hit and re-engages on a safe approach', async () => {
+  class Position {
+    constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
+    offset (x, y, z) { return new Position(this.x + x, this.y + y, this.z + z) }
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+    clone () { return new Position(this.x, this.y, this.z) }
+  }
+  const bot = new EventEmitter()
+  bot.entity = { position: new Position(0.5, 64, 0.5), yaw: 0, onGround: true }
+  const target = { id: 91, type: 'hostile', kind: 'Hostile mobs', name: 'zombie', position: new Position(3.7, 64, 0.5), height: 1.95, isValid: true }
+  bot.entities = { 91: target }
+  bot.inventory = { items: () => [] }
+  bot.controls = {}
+  const transitions = []
+  bot.setControlState = (key, value) => {
+    bot.controls[key] = value
+    if (key === 'forward' || key === 'sprint') transitions.push({ key, value, at: Date.now() })
+  }
+  bot.lookAt = async () => {}
+  bot.blockAt = position => position.y < 64 ? { name: 'stone', boundingBox: 'block' } : { name: 'air', boundingBox: 'empty' }
+  bot.pathfinder = { setGoal: () => {} }
+  bot.pvp = {
+    target: undefined,
+    attack: async entity => {
+      bot.pvp.target = entity
+      setTimeout(() => bot.emit('entityHurt', entity, bot.entity), 100)
+      setTimeout(() => {
+        delete bot.entities[entity.id]
+        bot.pvp.target = undefined
+        bot.emit('entityDead', entity)
+        bot.emit('entityGone', entity)
+        setTimeout(() => bot.emit('stoppedAttacking'), 10)
+      }, 350)
+    },
+    forceStop: () => { bot.pvp.target = undefined }
+  }
+  await executeAgentStep(bot, { tool: 'attack', target: 'zombie' }, {
+    strategyProvider: () => ({ mode: 'aggressive', range: 2.6 })
+  })
+  const sprint = transitions.filter(entry => entry.key === 'sprint')
+  const firstOn = sprint.findIndex(entry => entry.value === true)
+  const reset = sprint.findIndex((entry, index) => index > firstOn && entry.value === false)
+  const reengage = sprint.findIndex((entry, index) => index > reset && entry.value === true)
+  assert.ok(firstOn >= 0, 'aggressive approach should start sprinting')
+  assert.ok(reset > firstOn, 'confirmed target hit should release sprint')
+  assert.ok(reengage > reset, 'sprint should be re-engaged after the reset window')
+})
