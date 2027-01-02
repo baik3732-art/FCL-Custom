@@ -3,7 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
-const { attackMob } = require('../src/agent-tools')
+const { attackMob, equipBestMeleeWeapon } = require('../src/agent-tools')
 
 class Position {
   constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
@@ -95,4 +95,52 @@ test('damage from another entity cannot trigger the bot W-Tap sequence', async (
   assert.ok(!tactics.some(event => event.tactic === 'w_tap'))
   assert.ok(!tactics.some(event => event.tactic === 'confirmed_hit'))
   assert.equal(bot._client.listenerCount('damage_event'), 0, 'target packet listener must be detached')
+})
+
+test('explicitly selected player targets use the same verified-hit and spacing executor', async () => {
+  const { bot, target } = createCombatBot(2)
+  const player = {
+    ...target,
+    type: 'player',
+    kind: 'Players',
+    name: undefined,
+    username: 'Alex',
+    equipment: []
+  }
+  bot.entities[player.id] = player
+  const tactics = []
+  bot.on('synCombatTactic', event => tactics.push(event))
+
+  const result = await attackMob(bot, {
+    target: 'Alex',
+    targetEntity: player
+  }, new AbortController().signal, () => ({ mode: 'auto', range: 2.8 }))
+
+  assert.equal(result.outcome, 'target_killed')
+  assert.equal(result.target, 'alex')
+  assert.ok(tactics.some(event => event.tactic === 'confirmed_hit'))
+  assert.equal(bot._client.listenerCount('damage_event'), 0)
+})
+
+test('axe is equipped when a directly targeted player visibly carries a shield', async () => {
+  const { bot, target } = createCombatBot(2)
+  const ironSword = { name: 'iron_sword', type: 1, count: 1 }
+  const ironAxe = { name: 'iron_axe', type: 2, count: 1 }
+  bot.inventory.items = () => [ironSword, ironAxe]
+  bot.heldItem = ironSword
+  const equipped = []
+  bot.equip = async item => {
+    equipped.push(item.name)
+    bot.heldItem = item
+  }
+  const shieldedPlayer = {
+    ...target,
+    type: 'player',
+    username: 'Alex',
+    equipment: [{ name: 'shield' }]
+  }
+
+  const selected = await equipBestMeleeWeapon(bot, shieldedPlayer)
+  assert.equal(selected, 'iron_axe')
+  assert.deepEqual(equipped, ['iron_axe'])
 })
