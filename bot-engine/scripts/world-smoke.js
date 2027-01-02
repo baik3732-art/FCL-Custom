@@ -20,6 +20,7 @@ const PORT = Number(process.env.MC_PORT || 25565)
 const USERNAME = process.env.MC_USERNAME || 'SynWorldBot'
 const VERSION = '26.1'
 const LIVE_API = process.argv.includes('--live-api')
+const API_USAGE = []
 
 function sleep (ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
@@ -341,7 +342,8 @@ async function requestModel (messages, tools) {
           messages,
           tools,
           tool_choice: 'auto',
-          parallel_tool_calls: false
+          parallel_tool_calls: false,
+          max_tokens: 768
         }),
         signal: AbortSignal.timeout(90000)
       })
@@ -374,6 +376,13 @@ async function requestModel (messages, tools) {
   } catch (_) {
     throw new Error('Model API returned a non-JSON response.')
   }
+  const usage = data && data.usage ? data.usage : {}
+  API_USAGE.push({
+    model,
+    promptTokens: Number(usage.prompt_tokens ?? usage.input_tokens) || null,
+    completionTokens: Number(usage.completion_tokens ?? usage.output_tokens) || null,
+    totalTokens: Number(usage.total_tokens ?? (Number(usage.prompt_tokens || usage.input_tokens || 0) + Number(usage.completion_tokens || usage.output_tokens || 0))) || null
+  })
   const message = data && data.choices && data.choices[0] && data.choices[0].message
   if (!message) throw new Error('Model API response did not contain choices[0].message.')
   return message
@@ -579,21 +588,22 @@ async function prepareCombatArena (engine, referencePosition, label = 'combat') 
 async function runLiveApiCombatDecisions (engine, events = []) {
   const allowedNames = new Set([
     'attack_mob',
-    'move_to',
-    'eat_food',
-    'use_item',
-    'inspect_area',
-    'look_at',
-    'wait_seconds',
-    'place_block'
+    'set_combat_mode',
+    'reposition',
+    'retreat',
+    'consume_item',
+    'switch_weapon',
+    'goto'
   ])
   const tools = engine.getNativeTools().tools.filter(tool =>
     tool && tool.function && allowedNames.has(tool.function.name)
   )
   assert.ok(tools.some(tool => tool.function.name === 'attack_mob'),
     'The native tool registry does not expose attack_mob.')
-  assert.ok(tools.some(tool => tool.function.name === 'move_to'),
-    'The native tool registry does not expose move_to.')
+  for (const required of ['set_combat_mode', 'reposition', 'retreat', 'consume_item']) {
+    assert.ok(tools.some(tool => tool.function.name === required),
+      'The native tool registry does not expose ' + required + '.')
+  }
 
   let startingStatus = engine.status()
   assert.ok(startingStatus.position, 'The bot must have a live position before the model-driven combat test.')
@@ -644,13 +654,13 @@ async function runLiveApiCombatDecisions (engine, events = []) {
       content: [
         'You are the decision-making agent controlling a Minecraft Java 26.1 survival bot.',
         'Your objective is to survive and defeat all three active zombies on hard difficulty.',
-        'Confirmed equipment: iron_sword in main hand, shield in off-hand, full iron armor worn. Equipment cannot be changed during this benchmark. attack_mob performs pursuit, spacing and cooldown-aware melee; use it for a nearby fight, not move_to. Use move_to only for a deliberate retreat when health is critical or you are trapped. Do not eat when food is 18 or higher; it cannot restore health at full hunger. use_item shield raises the already-equipped off-hand shield briefly.',
-        'You decide tactics from the current authoritative observation. Equipment is already prepared, so do not spend a turn re-equipping. If food is 18 or higher, do not eat because it cannot restore health at full hunger. If a hostile is within melee range and health is not critical, attack_mob is the native melee action and handles pursuit, spacing and cooldown-aware swings. If surrounded or critically low, consider raising the shield and retreating to open ground. Choose based on the live situation; move_to is for deliberate repositioning, not a substitute for an available melee attack.',
+        'Confirmed equipment: iron_sword in main hand, shield in off-hand, full iron armor worn. Equipment is prepared before the model starts. attack_mob is a high-level request that immediately starts the local CombatController; the controller owns every attack tick, pursuit, cooldown and spacing loop in the background. Do not call attack or aim primitives; none are exposed.',
+        'You retain tactical authority during combat. You may call set_combat_mode to change aggressive/defensive/circle/kite strategy, reposition to switch movement style, retreat to yield combat and escape, consume_item to eat, switch_weapon to choose another melee weapon, or goto to navigate. Each call is checked against the current permission state. If health becomes critical the executor automatically preempts attack and enters low_hp_escape; attack_mob will be denied until recovery. Do not repeatedly call attack_mob to request individual swings.',
         'Do not run blindly out of range: the observation includes a server-wide zombie count. A zombie outside the nearby entity list is still alive until the server count reaches zero.',
         'Use only the supplied native Minecraft tools. Never issue server commands, never target players, and never claim an action succeeded without its tool result.',
-        'Make exactly one tool call per model response. After every result, inspect the new health, food, inventory, position and nearby-entity observation before choosing again.',
-        'Do not follow a fixed sequence. Adapt to incoming damage, enemy count, distance, equipment and the result of the previous action.',
-        'Do not use long waits as a substitute for action. Stop when all zombies are defeated, or state that the situation is no longer recoverable.'
+        'Make exactly one tool call per model response. After every result, inspect the new health, food, position, nearby entities and combat controller state before choosing again.',
+        'Do not follow a fixed sequence. Adapt to incoming damage, enemy count, distance, controller strategy, the permission gate response and the result of the previous action.',
+        'Do not use long waits as a substitute for action. Stop when all zombies are defeated, or state that the situation is no longer recoverable. The test allows at most six model decisions to keep API usage bounded.'
       ].join(' ')
     },
     {
@@ -694,7 +704,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   let apiError = null
   let modelTurns = 0
   try {
-    for (let turn = 1; turn <= 8 &&
+    for (let turn = 1; turn <= 6 &&
       countServerZombies() > 0 &&
       Number(engine.status().health) > 0 &&
       Date.now() - startedAt < 300000; turn++) {
@@ -819,6 +829,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
     durationMs: Date.now() - startedAt,
     modelTurns,
     apiError,
+    apiUsage: API_USAGE.slice(),
     actions,
     healthAtStart: before.health,
     minimumHealth,
@@ -1380,6 +1391,7 @@ async function main () {
       result: pressureCombatBenchmark && pressureCombatBenchmark.outcome === 'WIN' && combatBenchmark && combatBenchmark.outcome === 'WIN' && (!LIVE_API || (liveApiCombatBenchmark && liveApiCombatBenchmark.outcome === 'WIN')) ? 'PASS' : 'FAIL',
       trial: Number(process.env.SYN_TEST_TRIAL || 1),
       mode: LIVE_API ? 'live-openai-compatible-api' : 'deterministic-decision-double',
+      apiUsage: API_USAGE.slice(),
       minecraftVersion: VERSION,
       username: USERNAME,
       fixture,
