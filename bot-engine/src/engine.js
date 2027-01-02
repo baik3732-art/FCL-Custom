@@ -319,6 +319,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       return false
     }
     const beforeObservation = learningSnapshot()
+    const beforeRewardStatus = status()
     const index = ++autonomousStepIndex
     const controller = new AbortController()
     autonomousController = controller
@@ -364,11 +365,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     }
 
     const afterObservation = learningSnapshot()
+    const afterRewardStatus = status()
     const rewardActionName = ({ collect: 'collect_blocks', craft: 'craft_item', equip: 'equip_item' })[step.tool] || step.tool
     const rewardState = rewardTracker.observeAction({
       action: { name: rewardActionName, args: step, status: failure ? 'failed' : 'ok' },
-      before: beforeObservation,
-      after: afterObservation
+      before: beforeRewardStatus,
+      after: afterRewardStatus
     })
     if (rewardState.events.length) emit('reward_updated', { reward: rewardState })
 
@@ -1810,6 +1812,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     }
 
     const before = learningSnapshot()
+    const beforeRewardStatus = status()
     const stallCheck = nativeToolStallGuard.check(name, args, before)
     if (stallCheck.blocked) {
       emit('native_tool_stall_blocked', {
@@ -1867,6 +1870,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const interrupted = controller.signal.aborted || superseded
     const outcome = interrupted ? 'interrupted' : (failure ? 'action_failed' : 'action_succeeded')
     const after = learningSnapshot()
+    const afterRewardStatus = status()
     const stall = nativeToolStallGuard.record(
       name, args, interrupted ? 'cancelled' : (failure ? 'failed' : 'ok'), failure, before, after
     )
@@ -1891,8 +1895,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const toolStatus = interrupted ? 'cancelled' : (failure ? 'failed' : 'ok')
     const rewardState = rewardTracker.observeAction({
       action: { name, args, status: toolStatus },
-      before,
-      after
+      before: beforeRewardStatus,
+      after: afterRewardStatus
     })
     if (rewardState.events.length) emit('reward_updated', { reward: rewardState })
     emit('native_tool_finished', {
