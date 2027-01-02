@@ -524,7 +524,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         // The following supervisor tick must not replace this hit-specific
         // decision with a duplicate generic nearby-hostile request.
         urgentReplanReasons.add('nearby_hostile_mob')
-        if (Number.isFinite(bot.health) && bot.health <= 8) urgentReplanReasons.add('critical_health')
+        if (Number.isFinite(bot.health) && bot.health < 6) urgentReplanReasons.add('critical_health')
         emit('damage_packet_received', packetSummary)
         emit('threat_detected', {
           target: damage.sourceName,
