@@ -387,6 +387,11 @@ test('critical-health retreat raises the off-hand shield and faces the nearest a
   assert.equal(raised, 1, 'shield should be raised immediately on emergency retreat')
   assert.deepEqual(bot.lastLookAt, { x: 4, y: 64.8, z: 0 }, 'shield should face the nearest attacker while pathfinding away')
   assert.ok(events.some(event => event.type === 'combat_escape_shield_raised'))
+  // A temporary empty equipment snapshot must not drop an already-raised shield.
+  bot.entity.equipment = []
+  controller.maintainEscapeShield(hostile)
+  assert.equal(released, 0, 'transient equipment snapshots must not release the escape shield')
+  assert.equal(controller._escapeShieldActive, true)
   controller.releaseEscapeShield()
   assert.equal(released, 1, 'shield use must be released when the escape controller ends')
   controller.stop()
