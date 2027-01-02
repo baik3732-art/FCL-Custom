@@ -509,11 +509,44 @@ class SynMinecraftBotService : Service() {
             val tools = JSONArray()
                 .put(JSONObject("""{"type":"function","function":{"name":"load_tool_group","description":"按需加载 Minecraft 原生工具组，可一次加载多个组：world=观察与导航，gathering=采集/拾取/钓鱼，crafting=制作/装备/放置，combat=怪物战斗/战术/撤退，survival=进食，storage=容器存取。只加载当前决策需要的能力。","parameters":{"type":"object","properties":{"groups":{"type":"array","minItems":1,"maxItems":3,"uniqueItems":true,"items":{"type":"string","enum":["world","gathering","crafting","combat","survival","storage"]}}},"required":["groups"],"additionalProperties":false}}}"""))
                 .put(JSONObject("""{"type":"function","function":{"name":"minecraft_knowledge_search","description":"搜索 Minecraft Java 版或当前模组版本的机制、配方、物品用途和实体行为。只有实时观察与已有知识不足时才调用。","parameters":{"type":"object","properties":{"query":{"type":"string","minLength":3,"maxLength":500}},"required":["query"],"additionalProperties":false}}}"""))
+            val validToolGroups = setOf("world", "gathering", "crafting", "combat", "survival", "storage")
+            val cachedToolGroups = preferences()
+                .getStringSet(KEY_ACTIVE_NATIVE_TOOL_GROUPS, emptySet())
+                .orEmpty()
+                .filter { it in validToolGroups }
+                .distinct()
+                .take(3)
+            val initialToolGroups = linkedSetOf<String>()
+            val initialToolNames = mutableSetOf<String>()
+            for (index in 0 until tools.length()) {
+                val name = tools.optJSONObject(index)?.optJSONObject("function")?.optString("name", "").orEmpty()
+                if (name.isNotBlank()) initialToolNames.add(name)
+            }
+            for (group in cachedToolGroups) {
+                val response = runCatching {
+                    node.request("native_tools", JSONObject().put("group", group), 5_000L)
+                }.getOrNull()
+                val groupTools = response?.optJSONArray("tools") ?: continue
+                for (index in 0 until groupTools.length()) {
+                    val definition = groupTools.optJSONObject(index) ?: continue
+                    val name = definition.optJSONObject("function")?.optString("name", "").orEmpty()
+                    if (name.isNotBlank() && initialToolNames.add(name)) tools.put(definition)
+                }
+                if (groupTools.length() > 0) initialToolGroups.add(group)
+            }
+            if (initialToolGroups != cachedToolGroups.toSet()) {
+                preferences().edit()
+                    .putStringSet(KEY_ACTIVE_NATIVE_TOOL_GROUPS, HashSet(initialToolGroups))
+                    .apply()
+            }
+
             val messages = JSONArray()
                 .put(JSONObject().put("role", "system").put("content", if (systemPrompt.contains("load_tool_group")) systemPrompt else systemPrompt + "\n\n" + nativeToolProtocol))
                 .put(JSONObject().put("role", "user").put("content", context.toString()))
 
-                val nativeReply = requestAiNativeToolLoop(apiKey, model, messages, tools, node, requestId, prompt)
+                val nativeReply = requestAiNativeToolLoop(
+                    apiKey, model, messages, tools, node, requestId, prompt, initialToolGroups
+                )
                 if (requestId == plannerRequestSequence.get() && nativeReply.isNotBlank()) {
                     nodeRequestChat(nativeReply)
                 }
@@ -921,12 +954,13 @@ class SynMinecraftBotService : Service() {
         tools: JSONArray,
         node: SynMinecraftBotNodeClient,
         requestId: Long,
-        goal: String
+        goal: String,
+        initialToolGroups: Set<String>
     ): String {
         val maxToolCalls = 12
         val maxTurns = 18
         val initialMessageCount = messages.length()
-        val loadedToolGroups = mutableSetOf<String>()
+        val loadedToolGroups = initialToolGroups.toMutableSet()
         var toolGroupLoadCalls = 0
         var executedToolCalls = 0
         var knowledgeSearchCalls = 0
@@ -1193,6 +1227,9 @@ class SynMinecraftBotService : Service() {
                                             }
                                             loadedToolGroups.clear()
                                             loadedToolGroups.addAll(successfulGroups)
+                                            preferences().edit()
+                                                .putStringSet(KEY_ACTIVE_NATIVE_TOOL_GROUPS, HashSet(successfulGroups))
+                                                .apply()
                                         }
                                         val removed = JSONArray()
                                         previousGroups.filterNot { it in successfulGroups }.forEach { removed.put(it) }
@@ -1880,6 +1917,7 @@ class SynMinecraftBotService : Service() {
         private const val KEY_LABEL = "label"
         private const val KEY_UPDATED = "updated_at"
         private const val KEY_CHAT = "chat"
+        private const val KEY_ACTIVE_NATIVE_TOOL_GROUPS = "active_native_tool_groups"
         private const val MAX_CHAT_MESSAGES = 80
 
         private const val CHANNEL_ID = "syn_minecraft_bot"
