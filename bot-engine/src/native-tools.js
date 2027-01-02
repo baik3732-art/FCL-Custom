@@ -98,6 +98,46 @@ const definitions = [
     parameters: parameters({ target: identifier }, ['target'])
   },
   {
+    name: 'set_combat_mode', step: 'combat_mode',
+    description: '调整本地 CombatController 的战术参数。只改变攻击执行器的策略，不直接攻击、瞄准或发送逐 tick 指令。模式可选 auto、aggressive、defensive、circle、kite；range 为期望近战距离。',
+    parameters: parameters({
+      mode: { type: 'string', enum: ['auto', 'aggressive', 'defensive', 'circle', 'kite'] },
+      range: { type: 'number', minimum: 2, maximum: 4.2 }
+    }, ['mode'])
+  },
+  {
+    name: 'reposition', step: 'reposition',
+    description: '调用本地走位脚本调整战斗姿态：circle 环绕、backstep 后撤、left/right 侧移、kite 风筝。脚本层负责实际移动。',
+    parameters: parameters({
+      mode: { type: 'string', enum: ['circle', 'backstep', 'left', 'right', 'kite'] }
+    }, ['mode'])
+  },
+  {
+    name: 'retreat', step: 'retreat',
+    description: '立即停止当前生物追击，并由本地寻路器选择远离附近敌人的安全方向撤退。低血量时优先使用。',
+    parameters: parameters({
+      distance: { type: 'integer', minimum: 6, maximum: 24 }
+    }, [])
+  },
+  {
+    name: 'consume_item', step: 'consume',
+    description: '调用本地物品脚本吃掉指定食物；不传 item 时由执行器挑选可用食物。',
+    parameters: parameters({ item: identifier }, [])
+  },
+  {
+    name: 'switch_weapon', step: 'switch_weapon',
+    description: '由本地装备脚本切换近战武器；不传 item 时自动选择当前背包中评分最高的剑或斧。',
+    parameters: parameters({ item: identifier }, [])
+  },
+  {
+    name: 'goto', step: 'goto',
+    description: '调用本地寻路脚本移动到指定坐标附近。它会停止冲突的近战追击；低血量状态下仍保留撤退权限。',
+    parameters: parameters({
+      x: coordinate, y: yCoordinate, z: coordinate,
+      radius: { type: 'integer', minimum: 1, maximum: 8 }
+    }, ['x', 'y', 'z'])
+  },
+  {
     name: 'interact_block', step: 'interact',
     description: '与附近指定方块交互，例如箱子、门、拉杆或按钮。',
     parameters: parameters({ block: identifier }, ['block'])
