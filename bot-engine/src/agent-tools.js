@@ -750,6 +750,19 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   let lastPvpTargetActive = Boolean(bot.pvp && bot.pvp.target === target)
   let side = 1
   let nextSideSwitch = Date.now() + 700
+  let lastTargetHitAt = 0
+  let sprintResetUntil = 0
+  const onTargetHurt = (entity, source) => {
+    if (entity !== target || (source && source !== bot.entity)) return
+    const at = Date.now()
+    if (at - lastTargetHitAt < 180) return
+    lastTargetHitAt = at
+    sprintResetUntil = at + 60
+    try { bot.setControlState('forward', false) } catch (_) {}
+    try { bot.setControlState('sprint', false) } catch (_) {}
+    try { bot.emit('synSprintReset', { target: String(target.name || target.type || 'unknown'), at }) } catch (_) {}
+  }
+  if (typeof bot.on === 'function') bot.on('entityHurt', onTargetHurt)
   let lastPosition = bot.entity.position.clone ? bot.entity.position.clone() : null
   let stuckSince = 0
   const movementLocked = () => {
@@ -849,6 +862,17 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
         else if (canStep(reverse, 0.7)) back = true
       }
 
+      // W-Tap is hit-triggered: release forward+sprint briefly after a confirmed
+      // hit, then re-press sprint on the next safe approach step. Never run it
+      // from a blind timer or while another controller owns movement.
+      if (sprintResetUntil && now < sprintResetUntil) {
+        forward = false
+        sprint = false
+      } else if (sprintResetUntil && now <= sprintResetUntil + 220) {
+        if (forward && distance > 2.35 && canStep(ahead, 0.8)) sprint = true
+        sprintResetUntil = 0
+      } else if (sprintResetUntil) sprintResetUntil = 0
+
       const moved = lastPosition &&
         Math.hypot(me.x - lastPosition.x, me.z - lastPosition.z) > 0.06
       if (forward && !moved) {
@@ -868,6 +892,7 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   } catch (error) {
     if (!(signal && signal.aborted) && !shouldStop()) throw error
   } finally {
+    if (typeof bot.removeListener === 'function') bot.removeListener('entityHurt', onTargetHurt)
     // An aborted attack may have been superseded by CombatController's
     // emergency retreat or another owner. Never clear its new path/keys.
     if (!(signal && signal.aborted) && !movementLocked()) releaseCombatControls(bot)
