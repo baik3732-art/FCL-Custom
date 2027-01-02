@@ -95,10 +95,14 @@ test('fight repositioning is local and requires a measured current position', ()
 
 test('low-health escape allows only healing or safe escape items, not offensive actions', () => {
   const gate = new PermissionGate()
+  assert.equal(gate.check('equip_item', STATE.LOW_HP_ESCAPE,
+    { item: 'totem_of_undying', slot: 'off-hand' }).ok, true)
+  assert.equal(gate.check('equip_item', STATE.LOW_HP_ESCAPE,
+    { item: 'netherite_sword', slot: 'hand' }).ok, false)
   for (const item of ['golden_apple', 'enchanted_golden_apple', 'ender_pearl', 'chorus_fruit']) {
     assert.equal(gate.check('use_item', STATE.LOW_HP_ESCAPE, { item }).ok, true, item)
   }
-  for (const item of ['bow', 'crossbow', 'wind_charge', 'lava_bucket', 'tnt']) {
+  for (const item of ['bow', 'crossbow', 'wind_charge', 'totem_of_undying', 'lava_bucket', 'tnt']) {
     const result = gate.check('use_item', STATE.LOW_HP_ESCAPE, { item })
     assert.equal(result.ok, false, item)
     assert.equal(result.reason, 'unsafe_escape_item')
