@@ -587,8 +587,46 @@ class SynMinecraftBotService : Service() {
                 result.put(key, value)
             }
         }
-        compactKnowledge("learning", 4)
-        compactKnowledge("combatKnowledge", 4)
+        val learning = source.optJSONObject("learning")
+        if (learning != null) {
+            val compactLearning = JSONObject()
+            for (key in listOf("persistent", "totalAttempts", "successfulActions", "failedActions")) {
+                if (learning.has(key)) compactLearning.put(key, learning.opt(key))
+            }
+            val recent = learning.optJSONArray("recent")
+            if (recent != null) {
+                val selected = JSONArray()
+                for (index in maxOf(0, recent.length() - 3) until recent.length()) {
+                    selected.put(recent.opt(index))
+                }
+                compactLearning.put("recent", selected)
+            }
+            val voyager = learning.optJSONObject("voyagerSkillLibrary")
+            if (voyager != null) {
+                val compactVoyager = JSONObject()
+                for (key in listOf("available", "totalSkills")) {
+                    if (voyager.has(key)) compactVoyager.put(key, voyager.opt(key))
+                }
+                val matches = voyager.optJSONArray("matches")
+                if (matches != null) {
+                    val selected = JSONArray()
+                    for (index in 0 until minOf(matches.length(), 2)) {
+                        val match = matches.optJSONObject(index) ?: continue
+                        val compactMatch = JSONObject()
+                        for (key in listOf("source", "trial", "name", "description")) {
+                            if (match.has(key)) compactMatch.put(key, match.opt(key))
+                        }
+                        selected.put(compactMatch)
+                    }
+                    compactVoyager.put("matches", selected)
+                }
+                compactLearning.put("voyagerSkillLibrary", compactVoyager)
+            }
+            result.put("learning", compactLearning)
+        }
+
+        val combatKnowledge = source.optJSONObject("combatKnowledge")
+        if (combatKnowledge != null) result.put("combatKnowledge", combatKnowledge)
         return result
     }
 
