@@ -1762,6 +1762,11 @@ async function main () {
           apiError: null
         }
       }
+      const siegeModelParticipated = Boolean(
+        siege && !siege.apiError && Number(siege.modelTurns) > 0 &&
+        Number(siege.strategyScriptCalls) >= 1 &&
+        Number(siege.backgroundAttackRequests) >= 1
+      )
       const combined = {
         controller: 'continuous-preparation-then-30-zombie-siege',
         model: process.env.SYN_API_MODEL,
@@ -1769,8 +1774,15 @@ async function main () {
         inventoryContinuity: true,
         preparation,
         siege,
+        validation: {
+          preparationApiCompleted: preparation.outcome === 'SURVIVED',
+          siegeApiCompleted: Boolean(siege && !siege.apiError && Number(siege.modelTurns) > 0),
+          modelChangedCombatStrategy: Boolean(siege && Number(siege.strategyScriptCalls) >= 1),
+          modelRequestedExecutorOwnedAttack: Boolean(siege && Number(siege.backgroundAttackRequests) >= 1),
+          siegeModelParticipated
+        },
         apiUsage: [...preparationApiUsage, ...(siege.apiUsage || [])],
-        outcome: preparation.outcome === 'SURVIVED' && siege.outcome === 'WIN'
+        outcome: preparation.outcome === 'SURVIVED' && siege.outcome === 'WIN' && siegeModelParticipated
           ? 'WIN'
           : (siege.outcome === 'DEATH' || siege.outcome === 'NOT_STARTED_PLAYER_DIED' ? 'DEATH' : 'INCOMPLETE')
       }
