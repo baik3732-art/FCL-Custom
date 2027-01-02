@@ -676,7 +676,7 @@ function releaseCombatControls (bot) {
 // The model chooses whether to attack. While that action is active, the PVP
 // plugin owns target tracking and attack cooldown; this layer adds safe
 // spacing and lateral movement instead of walking straight into the target.
-async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvider, isMovementLocked = () => false) {
+async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvider, isMovementLocked = () => false, isTacticalActionActive = () => false) {
   if (!target || !target.position ||
       ![target.position.x, target.position.y, target.position.z].every(Number.isFinite) ||
       !bot.entity || !bot.entity.position || typeof bot.setControlState !== 'function' ||
@@ -750,6 +750,13 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   try {
     while (!shouldStop() && !(signal && signal.aborted) &&
       bot.entities && bot.entities[target.id] === target && target.isValid !== false) {
+      if (isTacticalActionActive()) {
+        // A bounded equipment/item/block action temporarily owns the controls.
+        // The attack executor re-engages the same target after this action.
+        releaseCombatControls(bot)
+        await delay(50, signal)
+        continue
+      }
       if (movementLocked()) {
         await delay(50, signal)
         continue
@@ -923,7 +930,7 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   }
 }
 
-async function attackMob (bot, step, signal, strategyProvider, isMovementLocked = () => false) {
+async function attackMob (bot, step, signal, strategyProvider, isMovementLocked = () => false, isTacticalActionActive = () => false) {
   const targetName = registryName(step.target)
   const target = Object.values(bot.entities || {})
     .filter(entity => isAttackableMobEntity(entity, bot) &&
@@ -976,7 +983,8 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
     () => stopSpacing,
     signal,
     strategyProvider,
-    isMovementLocked
+    isMovementLocked,
+    isTacticalActionActive
   ).catch(() => {
     // Optional strafe failure must not cancel a valid attack. Fall back to
     // the PVP plugin's ordinary follow goal if the target is still present.
@@ -990,6 +998,10 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
   const combatDeadline = Date.now() + 60000
   try {
     while (!(signal && signal.aborted) && Date.now() < combatDeadline) {
+    if (isTacticalActionActive()) {
+      await delay(50, signal)
+      continue
+    }
     if (bot.entities && bot.entities[target.entity.id] !== target.entity) {
       outcome = 'target_lost'
       break
