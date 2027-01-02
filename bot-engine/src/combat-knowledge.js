@@ -117,7 +117,7 @@ function retrieveCombatKnowledge (state = {}, options = {}) {
     signals,
     selectedStyle: {
       ...selectedStyle,
-      targetType: authorizedPlayerNearby ? 'authorized_player_pvp' : 'mob_pve',
+      targetType: signals.includes('authorized_player_pvp') ? 'authorized_player_pvp' : 'mob_pve',
       styleSwitchLimit: 2,
       switchOnlyWhenEvidenceShowsDisadvantage: true
     },
