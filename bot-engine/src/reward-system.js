@@ -2,6 +2,12 @@
 
 // Rewards are computed from authoritative before/after game state, never from model claims.
 const RESOURCE_REWARD = 4
+const MINERAL_REWARD = 20
+const MINERAL_ITEMS = new Set([
+  'coal', 'charcoal', 'raw_iron', 'iron_ingot', 'raw_copper', 'copper_ingot',
+  'raw_gold', 'gold_ingot', 'diamond', 'emerald', 'lapis_lazuli', 'redstone',
+  'quartz', 'netherite_scrap', 'ancient_debris'
+])
 const CRAFT_REWARD = 10
 const EQUIP_REWARD = 8
 const MAX_SCORE = 100
@@ -22,6 +28,7 @@ class RewardTracker {
     this.score = 0
     this.events = []
     this.rewardedResources = new Set()
+    this.rewardedMinerals = new Set()
     this.rewardedCrafts = new Set()
     this.rewardedEquipment = new Set()
     this.lastPosition = null
@@ -45,9 +52,16 @@ class RewardTracker {
       if (delta > 0) gained.push({ name, count: delta })
     }
 
-    // A material type is rewarded once per run; repeated farming cannot be used to grind points.
+    // First acquisition of each mineral is a separate 20-point milestone.
+    // Mineral items do not also receive the ordinary 4-point resource award.
     for (const item of gained) {
-      if (!this.rewardedResources.has(item.name)) {
+      if (MINERAL_ITEMS.has(item.name)) {
+        if (!this.rewardedMinerals.has(item.name)) {
+          this.rewardedMinerals.add(item.name)
+          this.rewardedResources.add(item.name)
+          this.award('mineral_acquired', MINERAL_REWARD, { item: item.name, count: item.count })
+        }
+      } else if (!this.rewardedResources.has(item.name)) {
         this.rewardedResources.add(item.name)
         this.award('resource_acquired', RESOURCE_REWARD, { item: item.name, count: item.count })
       }
