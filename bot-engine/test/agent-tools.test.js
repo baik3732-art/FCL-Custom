@@ -991,3 +991,23 @@ test('authorized player entities can use the same close-range spacing controller
     'player PvP should receive active lateral movement instead of stationary plugin pursuit')
   assert.equal(bot.listenerCount('entityHurt'), 0, 'spacing must remove its hit listener after completion')
 })
+
+test('prefers an axe for one isolated zombie but a sword for clustered hostiles', () => {
+  const { chooseCombatWeapon } = require('../src/agent-tools')
+  const position = (x, y = 64, z = 0) => ({
+    x, y, z,
+    distanceTo (other) { return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z) }
+  })
+  const bot = {
+    entity: { position: position(0) },
+    inventory: { items: () => [{ name: 'iron_sword' }, { name: 'iron_axe' }] },
+    entities: {}
+  }
+  const firstZombie = { id: 1, name: 'zombie', type: 'hostile', position: position(2.5), isValid: true }
+  bot.entities[1] = firstZombie
+  assert.equal(chooseCombatWeapon(bot, firstZombie, 'auto').name, 'iron_axe')
+
+  const secondZombie = { id: 2, name: 'zombie', type: 'hostile', position: position(-2.5), isValid: true }
+  bot.entities[2] = secondZombie
+  assert.equal(chooseCombatWeapon(bot, firstZombie, 'auto').name, 'iron_sword')
+})
