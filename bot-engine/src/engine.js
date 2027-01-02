@@ -184,7 +184,16 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     combatController = new CombatController(currentBot, {
       runAttack: (target, signal, strategyProvider) =>
         agentTools.attackMob(currentBot, { target }, signal, strategyProvider),
-      consumeFood: item => agentTools.executeAgentStep(currentBot, { tool: 'eat', ...(item ? { item } : {}) }),
+      consumeFood: async item => {
+        const deadline = Date.now() + 4000
+        while (autonomousStepBusy && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 40))
+        }
+        if (autonomousStepBusy) {
+          throw new Error('The interrupted Minecraft action has not released controls; food use was deferred.')
+        }
+        return agentTools.executeAgentStep(currentBot, { tool: 'eat', ...(item ? { item } : {}) })
+      },
       onEvent: event => {
         if (event.type === 'combat_attack_started') lastCombatReviewAt = Date.now()
         emit(event.type, event)
