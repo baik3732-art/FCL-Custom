@@ -629,7 +629,8 @@ function chooseCombatWeapon (bot, target, mode = 'auto') {
   const shieldOpponent = Boolean(target && (target.username || target.type === 'player') &&
     (target.usingHeldItem || target.isBlocking || target.blocking))
   const preferSword = clustered
-  const preferAxe = shieldOpponent || (!clustered && (mode === 'kite' || mode === 'backstep' || distance > 2.7))
+  const preferAxe = shieldOpponent || mode === 'kite' || mode === 'backstep' ||
+    (!clustered && Number.isFinite(distance) && distance > 2.7)
   const score = item => {
     const name = String(item.name || '').toLowerCase()
     const axe = name.endsWith('_axe')
