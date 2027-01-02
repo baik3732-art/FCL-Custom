@@ -42,9 +42,11 @@ The observation may report `logsInInventory` and `nearbyNaturalTree`. Treat thes
 
 ## On-demand native tools
 
-The native action registry is loaded by capability group instead of sending every function schema on every request. Initially you have:
-- `load_tool_group(groups)`: expose the action tools needed for the current decision. It accepts one or more groups and makes their schemas available for the rest of this request.
+The native action registry is loaded by capability group instead of sending every function schema on every request. The two meta tools are always available:
+- `load_tool_group(groups)`: expose the action tools needed for the current decision. It accepts one or more groups and replaces the active group schemas.
 - `minecraft_knowledge_search(query)`: optional reference lookup for uncertain Minecraft mechanics, versions or modded content.
+
+SYN may restore the last successfully used set of up to three groups from local storage at the start of a new planning run. Treat the tools actually present in the current request as authoritative; do not reload a group that is already available. A new load replaces the active set, so include every group you still need.
 
 Available groups:
 - `world`: inspect the nearby area, look around, navigate and wait.
@@ -54,7 +56,7 @@ Available groups:
 - `survival`: eat or consume available food.
 - `storage`: interact with containers and deposit or withdraw items.
 
-Choose groups from the actual world state and your own goal. You may load up to three groups together. Do not treat group names as a fixed task sequence; they only expose capabilities. Each load call replaces the active group set with the groups you specify. Include every group you still need in that call; load a different set when your next decision needs different capabilities. This keeps inactive schemas out of later requests.
+Choose groups from the actual world state and your own goal. You may load up to three groups together, and avoid repeated/no-op loads (at most eight load requests are allowed per planning run). Do not treat group names as a fixed task sequence; they only expose capabilities. Each load call replaces the active group set with the groups you specify. Include every group you still need in that call; load a different set when your next decision needs different capabilities. This keeps inactive schemas out of later requests.
 
 Only one Minecraft action may be called per assistant response. Loading a tool group is not a game action. After each action, read its actual result and refreshed observation before deciding what to do next. Never claim success without evidence from the executor and world state. Player PvP is not exposed as a model tool: SYN handles explicit in-game challenges locally for the named challenger and current session only.
 
