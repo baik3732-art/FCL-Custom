@@ -1065,6 +1065,19 @@ async function runCombatBenchmark (engine, events = []) {
       sprint: controlTicks.sprint > 0
     },
     knockbackAssessment: after.lastKnockback || null,
+    combatEvents: events
+      .filter(event => event.at >= startedAt &&
+        /combat_(attack|state|escape|damage|permission)/.test(String(event.type || '')))
+      .slice(-24)
+      .map(event => ({
+        type: event.type,
+        target: event.target || null,
+        state: event.state || null,
+        reason: event.reason || null,
+        message: event.message || null,
+        result: event.result || null
+      })),
+    controllerAfter: after.combat && after.combat.controller ? after.combat.controller : null,
     defeated,
     alive
   }
