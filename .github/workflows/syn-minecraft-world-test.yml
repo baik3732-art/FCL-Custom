@@ -34,6 +34,10 @@ jobs:
       MC_HOST: 127.0.0.1
       MC_PORT: 25565
       MC_USERNAME: SynWorldBot
+      # The key is only injected into the isolated live-test process from Actions Secrets.
+      SYN_API_BASE_URL: ${{ secrets.SYN_API_BASE_URL || 'https://www.xishuapi.com/v1' }}
+      SYN_API_MODEL: ${{ secrets.SYN_API_MODEL || 'chatGPT5.6' }}
+      SYN_API_KEY: ${{ secrets.SYN_API_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -80,17 +84,14 @@ jobs:
           exit 1
 
       - name: Run the real-world SYN executor test (no API key required)
-        if: matrix.trial != 1 || github.event_name != 'workflow_dispatch' || !inputs.live_api
+        if: matrix.trial != 1 || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.live_api) || (github.event_name == 'pull_request' && env.SYN_API_KEY == '') || (github.event_name == 'workflow_dispatch' && inputs.live_api && env.SYN_API_KEY == '')
         working-directory: bot-engine
         run: npm run test:world
 
       - name: Run one live-model tool-calling and autonomous combat test (once, to limit API usage)
-        if: matrix.trial == 1 && github.event_name == 'workflow_dispatch' && inputs.live_api
+        if: matrix.trial == 1 && env.SYN_API_KEY != '' && ((github.event_name == 'workflow_dispatch' && inputs.live_api) || github.event_name == 'pull_request')
         working-directory: bot-engine
         env:
-          SYN_API_BASE_URL: ${{ secrets.SYN_API_BASE_URL }}
-          SYN_API_MODEL: ${{ secrets.SYN_API_MODEL }}
-          SYN_API_KEY: ${{ secrets.SYN_API_KEY }}
           NODE_OPTIONS: --dns-result-order=ipv4first
         run: npm run test:world:api
 
