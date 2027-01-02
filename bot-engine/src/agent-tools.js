@@ -951,10 +951,13 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
   if (targetName === 'creeper' && !hasEquippedOffhandShield(bot)) {
     throw new Error('Melee pursuit of a creeper is disabled unless a shield is equipped in the off-hand; choose a ranged action or retreat.')
   }
-  // Wait for a temporary defensive reflex to release movement/item control.
-  while (isMovementLocked()) await delay(50, signal)
+  // A bounded tactical item action may start at the same time as a fight.
+  // Do not begin/restart pursuit until it has released item and movement control.
+  while (isMovementLocked() || isTacticalActionActive()) await delay(50, signal)
   if (signal && signal.aborted) throw new Error('Action cancelled.')
   await equipBestMeleeWeapon(bot)
+  while (isTacticalActionActive()) await delay(50, signal)
+  if (signal && signal.aborted) throw new Error('Action cancelled.')
   const startOperation = Promise.resolve(bot.pvp.attack(target.entity)).then(value => {
     // PVP.attack() may be waiting for a previous target to stop. If this
     // action was cancelled during that wait, do not let its late completion
