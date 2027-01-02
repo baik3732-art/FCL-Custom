@@ -2,7 +2,7 @@
 
 const { STATE } = require('./combat-permission')
 
-const HP_ENTER = 10
+const HP_ENTER = 6
 const HP_EXIT = 16
 const FIGHT_ENTER = 6
 const FIGHT_EXIT = 32
