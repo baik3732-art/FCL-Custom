@@ -356,7 +356,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       currentBot,
       target,
       () => controller.signal.aborted || currentBot.pvp.target !== target ||
-        !manualPvpTarget || !policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy),
+        !manualPvpTarget ||
+        manualPvpTarget.toLowerCase() !== String(target.username || target.name || '').toLowerCase(),
       controller.signal,
       () => combatController ? { ...combatController.strategy } : { mode: 'defensive', range: 2.6 },
       () => Boolean(reflexController && reflexController.isMovementLocked && reflexController.isMovementLocked())
@@ -864,28 +865,25 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         emit('nickname_proposed', { player: username, nickname: text.replace(/^!syn\s+name\s+/i, '').trim() })
         return
       }
+      // A direct PvP invitation is itself an explicit request. It does not
+      // require the bot's name or a separate allow checkbox, and authorizes
+      // only this challenger for the current live session.
+      if (policy.isExplicitPvpChallenge(text)) {
+        manualPvpTarget = username
+        emit('pvp_challenge_accepted', { player: username, inGame: true, sessionOnly: true })
+        void attackPlayer(username).then(() => {
+          try { bot.chat('接受你的游戏内 PVP。') } catch (_) {}
+        }).catch(error => {
+          emit('pvp_challenge_unavailable', {
+            player: username,
+            message: String(error && error.message || error).slice(0, 180)
+          })
+          try { bot.chat('我接受游戏内 PVP；请靠近到我能看见你。') } catch (_) {}
+        })
+        return
+      }
       const prompt = policy.extractAddressedPrompt(bot.username, displayName, text)
       if (prompt) {
-        if (policy.isExplicitPvpChallenge(prompt)) {
-          // A direct challenge is explicit in-game consent. Authorize only the
-          // challenger for this live session; never broaden PvP to bystanders.
-          pvpPolicy = {
-            enabled: true,
-            allowedTargets: [...new Set([...pvpPolicy.allowedTargets, username])].slice(-8)
-          }
-          manualPvpTarget = username
-          emit('pvp_challenge_accepted', { player: username, inGame: true, sessionOnly: true })
-          void attackPlayer(username).then(() => {
-            try { bot.chat('接受你的游戏内 PVP。') } catch (_) {}
-          }).catch(error => {
-            emit('pvp_challenge_unavailable', {
-              player: username,
-              message: String(error && error.message || error).slice(0, 180)
-            })
-            try { bot.chat('我接受游戏内 PVP；请靠近到我能看见你。') } catch (_) {}
-          })
-          return
-        }
         const localWoodTask = policy.parseLocalWoodMission(prompt)
         if (localWoodTask) { void handleLocalWoodRequest(username, localWoodTask); return }
         emit('ai_request', { player: username, prompt: prompt.slice(0, 500) })
@@ -1045,19 +1043,20 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       .map(value => String(value).trim())
       .filter(value => /^[A-Za-z0-9_]{3,16}$/.test(value)))].slice(0, 8)
     pvpPolicy = { enabled: enabled === true, allowedTargets: targets }
-    if (!pvpPolicy.enabled) {
-      manualPvpTarget = ''
-      void stopCombat()
-    }
+    // Legacy UI policy payload is retained for IPC compatibility only.
+    // Player PvP is now session-scoped and starts only from a direct challenge
+    // or an explicit in-app attack action; a stale checkbox cannot block it.
     emit('pvp_policy', { ...pvpPolicy })
     return { ...pvpPolicy }
   }
 
   async function attackPlayer (username) {
     const name = String(username || '').trim()
-    if (!policy.isExplicitPlayerTarget(name, pvpPolicy)) {
-      throw new Error('PvP is disabled or this player was not explicitly approved in SYN.')
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) {
+      throw new Error('Invalid Minecraft player name.')
     }
+    // This function is only reached through an explicit in-app target action
+    // or the player's direct in-game PvP challenge. No global allow checkbox.
     const current = requireBot()
     const entry = Object.entries(current.players).find(([playerName]) => playerName.toLowerCase() === name.toLowerCase())
     const player = entry && entry[1]
