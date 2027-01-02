@@ -113,10 +113,12 @@ function selectFightStyle (state = {}) {
     .filter(entity => entity && Number.isFinite(Number(entity.distance)) && Number(entity.distance) <= 10).length
   const hasShield = [...inventory].some(name => name.includes('shield'))
   const hasRanged = [...inventory].some(name => /(?:bow|crossbow|trident|spear)$/.test(name))
-  const hasMobility = inventory.has('mace') && inventory.has('wind_charge') || inventory.has('elytra')
-  const hasTrap = ['cobweb', 'lava_bucket', 'water_bucket'].some(name => inventory.has(name))
+  const hasCombatWeapon = [...inventory].some(name => /(?:sword|axe|bow|crossbow|trident|spear|mace)$/.test(name))
+  const hasCombatKit = hasCombatWeapon || hasMobility || hasTrap
+  const hasMobility = inventory.has('mace') && inventory.has('wind_charge')
+  const hasTrap = ['cobweb', 'water_bucket'].some(name => inventory.has(name))
 
-  if (authorized && (Number.isFinite(health) && health < 10 || Number.isFinite(food) && food < 8 || nearbyThreats >= 3 || ![...inventory].some(name => /(?:sword|axe)$/.test(name)))) {
+  if (authorized && (Number.isFinite(health) && health < 10 || Number.isFinite(food) && food < 8 || nearbyThreats >= 3 || !hasCombatKit)) {
     return { style: 'KONTER', reason: '低资源或多威胁下优先盾牌与低风险反击', guidance: FIGHT_STYLE_GUIDANCE.KONTER }
   }
   if (authorized && hasMobility) {
