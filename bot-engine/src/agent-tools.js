@@ -839,6 +839,62 @@ async function runRangedTactics (bot, target, shouldStop, signal, strategyProvid
   }
 }
 
+async function runTerrainTactics (bot, target, shouldStop, signal, strategyProvider, withTacticalAction = null) {
+  if (!target || !(target.type === 'player' || target.username) ||
+      !bot.inventory || typeof bot.inventory.items !== 'function') return
+  let lastWebAt = 0
+  let lastFailureAt = 0
+  while (!shouldStop() && !(signal && signal.aborted) &&
+      bot.entities && bot.entities[target.id] === target && target.isValid !== false) {
+    const strategy = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
+    const style = String(strategy.style || '').toUpperCase()
+    const items = bot.inventory.items()
+    const web = items.find(item => String(item.name || '').toLowerCase() === 'cobweb')
+    if (style === 'TUEFTLER' && web && target.position && bot.entity && bot.entity.position) {
+      const distance = target.position.distanceTo(bot.entity.position)
+      const now = Date.now()
+      if (distance >= 2.2 && distance <= 4.8 && now - lastWebAt >= 2200) {
+        lastWebAt = now
+        const step = {
+          item: 'cobweb',
+          x: Math.floor(target.position.x),
+          y: Math.floor(target.position.y),
+          z: Math.floor(target.position.z)
+        }
+        const action = () => placeBlock(bot, step, signal)
+        try {
+          if (typeof withTacticalAction === 'function') {
+            await withTacticalAction('place_block', action)
+          } else {
+            await action()
+          }
+          try {
+            bot.emit('synCombatTactic', {
+              target: String(target.username || target.name || 'player'),
+              targetId: target.id,
+              tactic: 'cobweb_trap_placed',
+              position: { x: step.x, y: step.y, z: step.z }
+            })
+          } catch (_) {}
+        } catch (error) {
+          if (now - lastFailureAt > 2500) {
+            lastFailureAt = now
+            try {
+              bot.emit('synCombatTactic', {
+                target: String(target.username || target.name || 'player'),
+                targetId: target.id,
+                tactic: 'terrain_trap_failed',
+                reason: String(error && error.message || error).slice(0, 120)
+              })
+            } catch (_) {}
+          }
+        }
+      }
+    }
+    await delay(180, signal)
+  }
+}
+
 async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvider, isMovementLocked = () => false, isTacticalActionActive = () => false) {
   if (!target || !target.position ||
       ![target.position.x, target.position.y, target.position.z].every(Number.isFinite) ||
@@ -1185,7 +1241,7 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   }
 }
 
-async function attackMob (bot, step, signal, strategyProvider, isMovementLocked = () => false, isTacticalActionActive = () => false) {
+async function attackMob (bot, step, signal, strategyProvider, isMovementLocked = () => false, isTacticalActionActive = () => false, withTacticalAction = null) {
   const explicitEntity = step && step.targetEntity
   const requestedName = step && step.target
     ? step.target
@@ -1254,6 +1310,14 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
     signal,
     strategyProvider,
     isTacticalActionActive
+  ).catch(() => {})
+  const terrainTask = runTerrainTactics(
+    bot,
+    target.entity,
+    () => stopRanged || stopSpacing,
+    signal,
+    strategyProvider,
+    withTacticalAction
   ).catch(() => {})
   const spacingTask = runMeleeSpacing(
     bot,
@@ -1343,7 +1407,7 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
   } finally {
     stopSpacing = true
     stopRanged = true
-    await Promise.all([spacingTask, rangedTask])
+    await Promise.all([spacingTask, rangedTask, terrainTask])
   }
   // Cancellation means a higher-priority controller may already own the
   // path (for example, low-health retreat). Only clean up our own controls
@@ -1590,4 +1654,4 @@ async function waitFor (step, signal) {
   return { tool: 'wait', seconds: step.seconds }
 }
 
-module.exports = { attackMob, executeAgentStep, equipBestMeleeWeapon, equipMeleeWeapon, runRangedTactics, selectRangedWeapon, withTargetBlocksDigging }
+module.exports = { attackMob, executeAgentStep, equipBestMeleeWeapon, equipMeleeWeapon, runRangedTactics, runTerrainTactics, selectRangedWeapon, withTargetBlocksDigging }
