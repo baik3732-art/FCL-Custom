@@ -885,12 +885,17 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       emit('player_chat', { player: username, message: text.slice(0, 240) })
       if (text.toLowerCase() === '!syn status') {
         recordChatFilter('handled', 'status_command', username, text)
-        bot.chat('我在线。自主任务由 SYN 工作模式控制。')
+        bot.chat(
+          '我在线。聊天统计：收到 ' + chatFilterStats.received +
+          '，交给 AI ' + chatFilterStats.routed +
+          '，本地处理 ' + chatFilterStats.handled +
+          '，已过滤 ' + chatFilterStats.ignored + '。'
+        )
         return
       }
       if (text.toLowerCase() === '!syn help') {
         recordChatFilter('handled', 'help_command', username, text)
-        bot.chat('可以在 SYN 工作模式中给我安排任务。普通公屏不会触发 AI 请求。')
+        bot.chat('提到我的名字或使用 !syn ask 内容即可开始对话；首次称呼后 60 秒内可连续发最多 4 条消息，无需重复名字。普通公屏仍过滤。明确邀请我进行游戏内 PvP 时，我只会对挑战者在本次会话接受。')
         return
       }
       if (/^!syn\s+name\s+/i.test(text)) {
