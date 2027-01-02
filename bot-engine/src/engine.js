@@ -1824,9 +1824,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         return
       }
 
-      const currentThreat = manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)
-        ? null
-        : nearestHostile()
+      const playerPvpActive = Boolean(
+        manualPvpTarget && bot.pvp && bot.pvp.target && bot.pvp.target.type === 'player'
+      )
+      const currentThreat = playerPvpActive ? null : nearestHostile()
       if (!currentThreat) {
         urgentReplanReasons.delete('nearby_hostile_mob')
         urgentReplanReasons.delete('retreat_from_threat')
@@ -1841,9 +1842,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         return
       }
 
-      // Player PvP remains an explicit SYN-authorized order. Mineflayer PVP
-      // executes the approved target; no local jump/strafe policy is installed.
-      if (manualPvpTarget && policy.isExplicitPlayerTarget(manualPvpTarget, pvpPolicy)) {
+      // Player PvP remains scoped to the challenger whose attack was successfully started.
+      // Mineflayer PVP executes that target; no global allowlist or model-selected target is used.
+      if (manualPvpTarget) {
         const entry = Object.entries(bot.players).find(([name]) => name.toLowerCase() === manualPvpTarget.toLowerCase())
         const player = entry && entry[1]
         if (player && player.entity) {
