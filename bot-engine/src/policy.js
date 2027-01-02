@@ -263,7 +263,7 @@ function isExplicitPvpChallenge (prompt) {
   const text = String(prompt || '').trim()
   if (!text) return false
   if (/(?:\b(?:don't|do not|not|no|stop|cancel|avoid)\b|不要|别|不想|停止|取消)/i.test(text)) return false
-  return /(?:\b(?:fight me|duel me|pvp me|pvp with me|duel with me|let'?s pvp|can we pvp|want to pvp|challenge me)\b|\bchallenge\b.{0,24}\bpvp\b|(?:和我(?:打|pvp|决斗)|跟我(?:打|pvp|决斗)|我想(?:跟你|和你)(?:打|pvp|决斗)|来(?:和我)?(?:打|pvp|决斗)))/i.test(text)
+  return /(?:\b(?:fight me|duel me|pvp me|pvp with me|duel with me|let'?s pvp|can we pvp|want to pvp|challenge me)\b|\bchallenge\b.{0,24}\bpvp\b|(?:(?:和|跟)我(?:打|pvp|决斗)|我(?:想|要)?(?:跟你|和你)(?:打|pvp|决斗)|来(?:(?:和|跟)我)?(?:打|pvp|决斗)))/i.test(text)
 }
 
 function parseLocalWoodMission (prompt) {
