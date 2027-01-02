@@ -20,19 +20,16 @@ const HOSTILE_ENTITY_NAMES = new Set([
 ])
 
 function hasOffhandShield (bot) {
+  let index = -1
   try {
-    const index = typeof bot.getEquipmentDestSlot === 'function'
-      ? bot.getEquipmentDestSlot('off-hand')
-      : -1
-    const slot = bot.inventory && Array.isArray(bot.inventory.slots) && index >= 0
-      ? bot.inventory.slots[index]
-      : null
-    if (slot && /shield/.test(String(slot.name || ''))) return true
-    const equipment = bot.entity && Array.isArray(bot.entity.equipment) ? bot.entity.equipment : []
-    return equipment.some(item => item && /shield/.test(String(item.name || '')))
-  } catch (_) {
-    return false
-  }
+    if (typeof bot.getEquipmentDestSlot === 'function') index = bot.getEquipmentDestSlot('off-hand')
+  } catch (_) {}
+  const slot = bot.inventory && Array.isArray(bot.inventory.slots) && index >= 0
+    ? bot.inventory.slots[index]
+    : null
+  if (slot && /shield/.test(String(slot.name || ''))) return true
+  const equipment = bot.entity && Array.isArray(bot.entity.equipment) ? bot.entity.equipment : []
+  return equipment.some(item => item && /shield/.test(String(item.name || '')))
 }
 
 function distanceTo (a, b) {
@@ -296,11 +293,14 @@ class CombatController {
 
   maintainEscapeShield (attacker) {
     const bot = this.bot
-    if (!hasOffhandShield(bot) || typeof bot.activateItem !== 'function') {
-      this.releaseEscapeShield()
-      return false
-    }
-    if (!this._escapeShieldActive) {
+    if (this._escapeShieldActive) {
+      // Once the escape owner has raised the shield, do not drop it because a
+      // transient inventory/equipment snapshot misses the off-hand slot.
+      if (bot.usingHeldItem === false && hasOffhandShield(bot) && typeof bot.activateItem === 'function') {
+        try { bot.activateItem(true) } catch (_) {}
+      }
+    } else {
+      if (!hasOffhandShield(bot) || typeof bot.activateItem !== 'function') return false
       try {
         const result = bot.activateItem(true)
         this._escapeShieldActive = true
