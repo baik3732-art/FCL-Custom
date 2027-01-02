@@ -48,6 +48,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let displayName = ''
   let chatSessionPlayer = ''
   let chatSessionExpiresAt = 0
+  let chatSessionMessagesRemaining = 4
   let explorationOrigin = null
   let explorationIndex = 0
   let explorationGoal = null
@@ -918,6 +919,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (prompt) {
         chatSessionPlayer = username
         chatSessionExpiresAt = Date.now() + 60_000
+        chatSessionMessagesRemaining = 4
         const localWoodTask = policy.parseLocalWoodMission(prompt)
         if (localWoodTask) {
           recordChatFilter('handled', 'local_wood_request', username, text, prompt)
@@ -929,8 +931,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         emit('ai_request', { player: username, prompt: prompt.slice(0, 500) })
         return
       }
-      if (policy.isActiveChatFollowUp(chatSessionPlayer, chatSessionExpiresAt, username)) {
-        chatSessionExpiresAt = Date.now() + 60_000
+      if (chatSessionMessagesRemaining > 0 &&
+        policy.isActiveChatFollowUp(chatSessionPlayer, chatSessionExpiresAt, username)) {
+        chatSessionMessagesRemaining--
         recordChatFilter('routed', 'active_chat_followup', username, text, text)
         emit('ai_request', { player: username, prompt: text.slice(0, 500) })
         return
@@ -938,6 +941,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       if (Date.now() > chatSessionExpiresAt) {
         chatSessionPlayer = ''
         chatSessionExpiresAt = 0
+        chatSessionMessagesRemaining = 0
       }
       const names = [bot.username, displayName].filter(Boolean)
       const looksLikeMention = names.some(name => text.toLocaleLowerCase().includes(String(name).toLocaleLowerCase()))
@@ -972,6 +976,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.on('end', reason => {
       chatSessionPlayer = ''
       chatSessionExpiresAt = 0
+      chatSessionMessagesRemaining = 0
       if (detachCombatPacketListeners) {
         detachCombatPacketListeners()
         detachCombatPacketListeners = null
