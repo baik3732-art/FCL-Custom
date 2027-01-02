@@ -11,6 +11,7 @@ const nativeTools = require('./native-tools')
 const { attachCombatPacketListeners } = require('./combat-network')
 const { NativeToolStallGuard } = require('./native-tool-stall-guard')
 const { CombatController } = require('./combat-controller')
+const { RewardTracker } = require('./reward-system')
 const { PermissionGate, STATE: COMBAT_STATE } = require('./combat-permission')
 
 const LOOP_MS = 1000
@@ -72,6 +73,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let lastCombatReviewAt = 0
   let recentCombatRejections = []
   const permissionGate = new PermissionGate()
+  // One tracker per live bot engine session. It survives mission changes and
+  // feeds verified progress back through status() to every subsequent planner turn.
+  const rewardTracker = new RewardTracker()
   const nativeToolStallGuard = new NativeToolStallGuard()
   const urgentReplanReasons = new Set()
   let lastWoodScan = 0
@@ -358,6 +362,15 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       autonomousStepBusy = false
       if (autonomousController === controller) autonomousController = null
     }
+
+    const afterObservation = learningSnapshot()
+    const rewardActionName = ({ collect: 'collect_blocks', craft: 'craft_item', equip: 'equip_item' })[step.tool] || step.tool
+    const rewardState = rewardTracker.observeAction({
+      action: { name: rewardActionName, args: step, status: failure ? 'failed' : 'ok' },
+      before: beforeObservation,
+      after: afterObservation
+    })
+    if (rewardState.events.length) emit('reward_updated', { reward: rewardState })
 
     const experience = experienceMemory.record({
       goal: autonomousGoal,
@@ -1876,6 +1889,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     })
 
     const toolStatus = interrupted ? 'cancelled' : (failure ? 'failed' : 'ok')
+    const rewardState = rewardTracker.observeAction({
+      action: { name, args, status: toolStatus },
+      before,
+      after
+    })
+    if (rewardState.events.length) emit('reward_updated', { reward: rewardState })
     emit('native_tool_finished', {
       requestId: responseId,
       name,
@@ -1936,6 +1955,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const snapshot = {
       state,
       mission: { ...mission },
+      // Exposed in every planner observation so rewards influence the next decision,
+      // not merely a benchmark's final report.
+      reward: rewardTracker.snapshot(),
       username: current ? current.username : '',
       version: current ? current.version : policy.TARGET_VERSION,
       health: current && Number.isFinite(current.health) ? current.health : null,
