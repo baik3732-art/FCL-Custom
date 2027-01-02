@@ -147,3 +147,26 @@ test('environmental critical health plus a nearby hostile also activates escape'
   controller.tick()
   assert.equal(controller.state, STATE.LOW_HP_ESCAPE)
 })
+
+test('reposition supports directional strafes and backstep while fighting', async () => {
+  const bot = createBot()
+  const controller = new CombatController(bot, { runAttack: () => new Promise(() => {}) })
+  await controller.engage('zombie')
+  for (const mode of ['circle', 'backstep', 'left', 'right', 'kite']) {
+    const result = controller.reposition(mode)
+    assert.equal(result.reposition, mode)
+    assert.equal(controller.strategy.mode, mode)
+  }
+  controller.stop()
+})
+
+test('low-health reposition refreshes the retreat path instead of changing to an attack strategy', async () => {
+  const bot = createBot()
+  bot.health = 4
+  const controller = new CombatController(bot, { runAttack: () => new Promise(() => {}) })
+  controller.onDamage({ sourceName: 'zombie' })
+  assert.equal(controller.state, STATE.LOW_HP_ESCAPE)
+  const result = controller.reposition('backstep')
+  assert.equal(result.state, STATE.LOW_HP_ESCAPE)
+  assert.equal(result.reposition, 'backstep')
+})
