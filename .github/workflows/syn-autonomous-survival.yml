@@ -23,7 +23,7 @@ jobs:
       SYN_API_BASE_URL: ${{ secrets.SYN_API_BASE_URL || 'https://www.xishuapi.com/v1' }}
       SYN_API_MODEL: ${{ secrets.SYN_API_MODEL || 'chatGPT5.6' }}
       SYN_API_KEY: ${{ secrets.SYN_API_KEY }}
-      SYN_AUTONOMY_REPORT: bot-engine/autonomous-survival-report.json
+      SYN_AUTONOMY_REPORT: autonomous-survival-report.json
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
