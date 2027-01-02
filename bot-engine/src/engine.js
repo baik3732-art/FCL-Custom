@@ -1079,7 +1079,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       attackers: assessment.attackers.slice(),
       latestDamageReceivedAt: assessment.latestDamageReceivedAt,
       latestDamagePacket: assessment.latestDamagePacket,
-      damagePacketReceivedAt: assessment.damagePacketReceivedAt,
+      damagePacketReceivedAt: assessment.latestDamageReceivedAt || assessment.damagePacketReceivedAt,
       velocityPacketsDuringSample: Math.max(0, combatNetworkStats.velocityPacketCount - assessment.velocityPacketCountAtStart),
       velocityPacketAtHit: assessment.velocityPacketAtHit,
       latestVelocityPacket: combatNetworkStats.lastVelocityPacket,
