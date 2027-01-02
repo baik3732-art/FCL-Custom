@@ -368,7 +368,7 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     const afterRewardStatus = status()
     const rewardActionName = ({ collect: 'collect_blocks', craft: 'craft_item', equip: 'equip_item' })[step.tool] || step.tool
     const rewardState = rewardTracker.observeAction({
-      action: { name: rewardActionName, args: step, status: failure ? 'failed' : 'ok' },
+      action: { name: rewardActionName, args: step, status: controller.signal.aborted ? 'cancelled' : (failure ? 'failed' : 'ok') },
       before: beforeRewardStatus,
       after: afterRewardStatus
     })
