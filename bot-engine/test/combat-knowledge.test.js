@@ -163,3 +163,17 @@ test('engine places the compact knowledge block before large observation fields'
   assert.equal(status.combatKnowledge.active, false)
   assert.ok(JSON.stringify(status).slice(0, 9000).includes('"combatKnowledge"'))
 })
+
+
+test('critical-health knowledge is emitted strictly below three hearts', () => {
+  const exactlyThree = deriveCombatSignals(observation({
+    health: 6,
+    nearbyEntities: [{ name: 'zombie', type: 'mob', distance: 3 }]
+  }))
+  assert.ok(!exactlyThree.includes('critical_health'))
+  const belowThree = deriveCombatSignals(observation({
+    health: 5.9,
+    nearbyEntities: [{ name: 'zombie', type: 'mob', distance: 3 }]
+  }))
+  assert.ok(belowThree.includes('critical_health'))
+})
