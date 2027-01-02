@@ -214,7 +214,21 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         // consume_item is itself counted as an active native step.
         return agentTools.executeAgentStep(currentBot, { tool: 'eat', ...(item ? { item } : {}) })
       },
-      onEvent: event => emit(event.type, event)
+      onEvent: event => {
+        if (event && event.type === 'combat_auto_engage_triggered' && autonomousStepBusy) {
+          // A close-range hostile is a local emergency: stop the current gather/move
+          // action immediately so the combat executor can take the controls.
+          autonomousPaused = true
+          autonomousSteps = []
+          interruptAutonomousAction()
+          emit('combat_preempted_autonomous_action', {
+            target: event.target || null,
+            distance: event.distance == null ? null : event.distance,
+            reason: 'close_hostile_reflex'
+          })
+        }
+        emit(event.type, event)
+      }
     })
     return combatController
   }
