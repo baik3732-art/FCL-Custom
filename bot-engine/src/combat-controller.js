@@ -126,14 +126,15 @@ class CombatController {
     }
   }
 
-  async engage (targetName) {
+  async engage (targetName, targetEntity = null) {
     const name = String(targetName || '').trim().toLowerCase().replace(/^minecraft:/, '')
     if (!/^[a-z0-9_.-]{1,64}$/.test(name)) throw new Error('Combat target name is invalid.')
     if (this._ended) throw new Error('Combat controller has stopped.')
     if (this.state === STATE.LOW_HP_ESCAPE) {
       throw new Error('Attack request rejected while low-health escape is active.')
     }
-    if (this._runPromise && this.targetName === name) {
+    if (this._runPromise && this.targetName === name &&
+        (!targetEntity || !this._activeTargetEntity || this._activeTargetEntity.id === targetEntity.id)) {
       return { started: true, alreadyActive: true, target: name, strategy: { ...this.strategy }, executorOwned: true }
     }
     if (this._runPromise) this.stopAttack('retarget')
@@ -141,12 +142,13 @@ class CombatController {
     this._ownsNavigation = false
     this.navigationDestination = null
     this.targetName = name
-    this.setState(STATE.FIGHT, { target: name })
+    this._activeTargetEntity = targetEntity || null
+    this.setState(STATE.FIGHT, { target: name, targetType: targetEntity ? 'player' : 'mob' })
     const sequence = ++this._sequence
     const abortController = new AbortController()
     this._abortController = abortController
     const run = Promise.resolve().then(() =>
-      this.runAttack(name, abortController.signal, () => ({ ...this.strategy }))
+      this.runAttack(name, abortController.signal, () => ({ ...this.strategy }), targetEntity)
     )
     this._runPromise = run
     run.then(
@@ -163,6 +165,7 @@ class CombatController {
     this._abortController = null
     const target = this.targetName
     this.targetName = ''
+    this._activeTargetEntity = null
     if (error) {
       this.emit('combat_attack_failed', {
         target,
