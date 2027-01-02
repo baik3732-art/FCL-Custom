@@ -797,6 +797,7 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   let weaponSwitchPending = false
   let nextCriticalJumpAt = 0
   let criticalJumpActive = false
+  let criticalJumpLeftGround = false
   const triggerSprintReset = () => {
     let locked = false
     try { locked = typeof isMovementLocked === 'function' && isMovementLocked() === true } catch (_) { locked = true }
@@ -976,13 +977,16 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
         !bot.entity.isClimbing && !bot.entity.isInWeb && !bot.entity.vehicle
       if (criticalJumpActive) {
         sprint = false
-        if (bot.entity.onGround && Number.isFinite(verticalVelocity) && verticalVelocity <= 0.02) {
+        if (!bot.entity.onGround) criticalJumpLeftGround = true
+        else if (criticalJumpLeftGround) {
           criticalJumpActive = false
+          criticalJumpLeftGround = false
         }
       }
       if (!criticalJumpActive && canAttemptCritical && bot.entity.onGround && now >= nextCriticalJumpAt &&
           !back && !isMovementLocked()) {
         criticalJumpActive = true
+        criticalJumpLeftGround = false
         nextCriticalJumpAt = now + 1150
         jump = true
         sprint = false
