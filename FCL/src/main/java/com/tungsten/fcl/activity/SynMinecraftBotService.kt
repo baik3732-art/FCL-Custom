@@ -753,7 +753,7 @@ class SynMinecraftBotService : Service() {
                     ?.optJSONObject("combat")
                     ?.optJSONObject("controller")
                     ?.optString("state", "")
-                if (returnedState.isNotBlank()) {
+                if (!returnedState.isNullOrBlank()) {
                     combatReviewActive = returnedState == "fight" || returnedState == "low_hp_escape"
                 }
                 if (requestId != plannerRequestSequence.get() || stopRequested) return ""
