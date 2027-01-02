@@ -946,6 +946,11 @@ async function attackMob (bot, step, signal, strategyProvider, isMovementLocked 
       break
     }
     if (!bot.pvp.target) {
+      // A flank-hit shield reflex may temporarily stop PVP so the bot can
+      // face and block the attacker. Do not restart the swing loop until the
+      // shield reflex releases its item/movement lock.
+      while (isMovementLocked()) await delay(50, signal)
+      if (signal && signal.aborted) throw new Error('Action cancelled.')
       const strategy = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
       const mode = String(strategy.mode || 'auto').toLowerCase()
       const preferredRange = Number.isFinite(Number(strategy.range))
