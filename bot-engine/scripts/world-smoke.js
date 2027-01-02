@@ -912,22 +912,24 @@ async function runLiveApiCombatDecisions (engine, events = [], preparation = nul
   rcon('kill', '@e[type=minecraft:zombie]')
   rcon('difficulty', 'hard')
   rcon('time', 'set', 'midnight')
-  await prepareCombatArena(engine, startingStatus.position, '30-zombie siege')
+  // Keep the real terrain and the bot's current location. Only the hostile
+  // population is controlled; spreadplayers places the spawned zombies on
+  // valid nearby ground instead of flattening the world or teleporting the bot.
   startingStatus = engine.status()
-
   const origin = startingStatus.position
   const spawns = Array.from({ length: 30 }, (_, index) => {
     const angle = (Math.PI * 2 * index) / 30
     return {
-      x: Number((Math.floor(origin.x) + Math.cos(angle) * 15).toFixed(2)),
-      y: Math.floor(origin.y),
-      z: Number((Math.floor(origin.z) + Math.sin(angle) * 15).toFixed(2))
+      x: Number((origin.x + Math.cos(angle) * 10).toFixed(2)),
+      y: Number(origin.y.toFixed(2)),
+      z: Number((origin.z + Math.sin(angle) * 10).toFixed(2))
     }
   })
   const startedAt = Date.now()
   for (const spawn of spawns) {
     rcon('summon', 'minecraft:zombie', spawn.x, spawn.y, spawn.z, '{PersistenceRequired:1b,CanPickUpLoot:0b}')
   }
+  rcon('spreadplayers', origin.x, origin.z, '3.5', '24', 'false', '@e[type=minecraft:zombie]')
   await waitUntil(
     () => countServerZombies() >= spawns.length && engine.status().nearbyEntities.some(entity => entity.name === 'zombie'),
     '30 active zombies for the model-driven hard-difficulty siege',
