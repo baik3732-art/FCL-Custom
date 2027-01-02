@@ -728,7 +728,12 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
         if (!tools.some(tool => tool.function.name === name)) {
           throw new Error('Tool is not available in this autonomous survival test: ' + name)
         }
-        result = await engine.executeNativeTool(name, args, requestId, 'Autonomous survival: model-selected action')
+        result = await Promise.race([
+          engine.executeNativeTool(name, args, requestId, 'Autonomous survival: model-selected action'),
+          sleep(Math.max(1, deadline - Date.now())).then(() => {
+            throw new Error('The 120-second autonomous survival deadline was reached during tool execution.')
+          })
+        ])
       } catch (error) {
         result = { status: 'failed', error: String(error && error.message || error).slice(0, 260) }
       }
