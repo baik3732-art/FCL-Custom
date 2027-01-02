@@ -46,6 +46,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
   let experienceMemory = createExperienceMemory('')
   let autonomousPlanMode = 'experiment'
   let displayName = ''
+  let chatSessionPlayer = ''
+  let chatSessionExpiresAt = 0
   let explorationOrigin = null
   let explorationIndex = 0
   let explorationGoal = null
@@ -914,6 +916,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       }
       const prompt = policy.extractAddressedPrompt(bot.username, displayName, text)
       if (prompt) {
+        chatSessionPlayer = username
+        chatSessionExpiresAt = Date.now() + 60_000
         const localWoodTask = policy.parseLocalWoodMission(prompt)
         if (localWoodTask) {
           recordChatFilter('handled', 'local_wood_request', username, text, prompt)
@@ -924,6 +928,16 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         recordChatFilter('routed', reason, username, text, prompt)
         emit('ai_request', { player: username, prompt: prompt.slice(0, 500) })
         return
+      }
+      if (username === chatSessionPlayer && Date.now() <= chatSessionExpiresAt) {
+        chatSessionExpiresAt = Date.now() + 60_000
+        recordChatFilter('routed', 'active_chat_followup', username, text, text)
+        emit('ai_request', { player: username, prompt: text.slice(0, 500) })
+        return
+      }
+      if (Date.now() > chatSessionExpiresAt) {
+        chatSessionPlayer = ''
+        chatSessionExpiresAt = 0
       }
       const names = [bot.username, displayName].filter(Boolean)
       const looksLikeMention = names.some(name => text.toLocaleLowerCase().includes(String(name).toLocaleLowerCase()))
@@ -956,6 +970,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     bot.on('kicked', reason => emit('kicked', { reason: String(reason).slice(0, 300) }))
     bot.on('error', error => emit('error', { message: String(error && error.message || error).slice(0, 300) }))
     bot.on('end', reason => {
+      chatSessionPlayer = ''
+      chatSessionExpiresAt = 0
       if (detachCombatPacketListeners) {
         detachCombatPacketListeners()
         detachCombatPacketListeners = null
