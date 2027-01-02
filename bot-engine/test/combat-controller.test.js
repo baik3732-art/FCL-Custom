@@ -232,6 +232,55 @@ test('physics ticks trigger defensive local combat only inside close range', asy
   assert.equal(bot.listenerCount('physicsTick'), 0, 'controller removes its physics listener on stop')
 })
 
+test('close creepers are not blindly pursued without an off-hand shield', async () => {
+  const bot = createBot()
+  bot.entities[31] = {
+    id: 31, type: 'mob', name: 'creeper',
+    position: { x: 3.5, y: 64, z: 0, distanceTo (other) {
+      return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z)
+    } }
+  }
+  let starts = 0
+  let deferred = 0
+  const controller = new CombatController(bot, {
+    runAttack: () => { starts++; return new Promise(() => {}) },
+    onEvent: event => { if (event.type === 'combat_auto_engage_deferred') deferred++ }
+  })
+  bot.emit('physicsTick')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(starts, 0)
+  assert.equal(deferred, 1)
+  controller.stop()
+})
+
+test('failed local attack attempts are throttled instead of retried every physics tick', async () => {
+  const bot = createBot()
+  bot.entities[32] = {
+    id: 32, type: 'mob', name: 'zombie',
+    position: { x: 4, y: 64, z: 0, distanceTo (other) {
+      return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z)
+    } }
+  }
+  let now = 1000
+  let starts = 0
+  const controller = new CombatController(bot, {
+    now: () => now,
+    runAttack: () => { starts++; return Promise.reject(new Error('temporary failure')) }
+  })
+  bot.emit('physicsTick')
+  await new Promise(resolve => setImmediate(resolve))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(starts, 1)
+  bot.emit('physicsTick')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(starts, 1, 'a failed attack should observe the 1.5 second retry backoff')
+  now += 1501
+  bot.emit('physicsTick')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(starts, 2)
+  controller.stop()
+})
+
 test('nearby hostile proximity starts one executor-owned attack before the model request', async () => {
   const bot = createBot()
   bot.entities[1] = {
