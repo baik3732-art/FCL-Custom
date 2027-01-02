@@ -172,16 +172,16 @@ test('rapid hits are aggregated instead of being dropped during the knockback sa
   client.emit('damage_event', {
     entityId: 1,
     sourceTypeId: 28,
-    sourceCauseId: 3,
-    sourceDirectId: 3
+    sourceCauseId: 2,
+    sourceDirectId: 2
   })
   for (let i = 0; i < 7; i++) bot.emit('physicsTick')
 
   client.emit('damage_event', {
     entityId: 1,
     sourceTypeId: 34,
-    sourceCauseId: 4,
-    sourceDirectId: 4
+    sourceCauseId: 3,
+    sourceDirectId: 3
   })
   for (let i = 0; i < 8; i++) bot.emit('physicsTick')
   await new Promise(resolve => setImmediate(resolve))
