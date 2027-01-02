@@ -2,7 +2,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { orbitControls, relativeOrbitStep, createFightStyleDirector, predictProjectileDodge, selectFightStyle, wrapAngle } = require('../src/pvp-tactics')
+const { orbitControls, relativeOrbitStep, createFightStyleDirector, predictProjectileDodge, selectFightStyle, selectMultiThreatStep, wrapAngle } = require('../src/pvp-tactics')
 
 test('orbit step follows a target-relative tangent and reports the actual polar angle', () => {
   const step = relativeOrbitStep({
@@ -217,4 +217,36 @@ test('projectile trajectory ignores arrows that miss or are moving away', () => 
   })
   assert.equal(miss, null)
   assert.equal(away, null)
+})
+
+test('multi-threat step selects a safe lateral opening while keeping the primary target in melee reach', () => {
+  const result = selectMultiThreatStep({
+    self: { x: 0, z: 0 },
+    target: { x: 2, z: 0 },
+    hostiles: [
+      { position: { x: 2, z: 0 } },
+      { position: { x: -2, z: 0 } },
+      { position: { x: 0, z: 2 } }
+    ],
+    safeStep: () => true,
+    preferredRange: 2.8,
+    stepDistance: 0.85
+  })
+  assert.ok(result)
+  assert.equal(result.threatCount, 3)
+  assert.ok(result.nextTargetRange <= 4.2)
+  assert.ok(result.nearestClearance > 1.0)
+  assert.ok(Math.abs(result.direction.x) + Math.abs(result.direction.z) > 0.99)
+})
+
+test('multi-threat step returns null for a single attacker or unsafe surroundings', () => {
+  assert.equal(selectMultiThreatStep({
+    self: { x: 0, z: 0 }, target: { x: 2, z: 0 },
+    hostiles: [{ position: { x: 2, z: 0 } }]
+  }), null)
+  assert.equal(selectMultiThreatStep({
+    self: { x: 0, z: 0 }, target: { x: 2, z: 0 },
+    hostiles: [{ position: { x: 2, z: 0 } }, { position: { x: -2, z: 0 } }],
+    safeStep: () => false
+  }), null)
 })
