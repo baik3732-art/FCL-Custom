@@ -111,6 +111,47 @@ function relativeOrbitStep ({ self, target, side = 1, preferredRange = 2.8 } = {
  * follows the target, so the tangent normally maps to a lateral key while
  * radial correction can add a small forward/back component.
  */
+function selectMultiThreatStep ({
+  self,
+  target,
+  hostiles = [],
+  safeStep = () => true,
+  preferredRange = 2.8,
+  stepDistance = 0.85
+} = {}) {
+  if (!self || !target ||
+      ![self.x, self.z, target.x, target.z].every(value => Number.isFinite(Number(value)))) return null
+  const threats = hostiles.filter(entity => entity && entity.position &&
+    [entity.position.x, entity.position.z].every(value => Number.isFinite(Number(value))) &&
+    Math.hypot(Number(entity.position.x) - Number(self.x), Number(entity.position.z) - Number(self.z)) <= 8)
+  if (threats.length < 2) return null
+
+  const targetRange = Number.isFinite(Number(preferredRange))
+    ? clamp(Number(preferredRange), 2.2, 4.2)
+    : 2.8
+  const amount = clamp(Number(stepDistance) || 0.85, 0.5, 1.2)
+  const candidates = []
+  for (let sector = 0; sector < 24; sector++) {
+    const angle = sector * Math.PI * 2 / 24
+    const direction = { x: Math.cos(angle), z: Math.sin(angle) }
+    if (!safeStep(direction, amount)) continue
+    const next = { x: Number(self.x) + direction.x * amount, z: Number(self.z) + direction.z * amount }
+    const clearances = threats.map(entity =>
+      Math.hypot(next.x - Number(entity.position.x), next.z - Number(entity.position.z)))
+    const nearestClearance = Math.min(...clearances)
+    const meanClearance = clearances.reduce((sum, value) => sum + value, 0) / clearances.length
+    const nextTargetRange = Math.hypot(next.x - Number(target.x), next.z - Number(target.z))
+    // Do not turn this into a full retreat: keep the current target within
+    // close melee distance while maximizing the clearance from the whole pack.
+    if (nextTargetRange > 4.2) continue
+    const rangePenalty = Math.abs(nextTargetRange - targetRange)
+    const score = nearestClearance * 10 + meanClearance * 1.5 - rangePenalty * 4
+    candidates.push({ direction, angle, score, nearestClearance, meanClearance, nextTargetRange })
+  }
+  candidates.sort((a, b) => b.score - a.score)
+  return candidates.length ? { ...candidates[0], threatCount: threats.length } : null
+}
+
 function orbitControls ({ direction, yaw = 0, threshold = 0.34 } = {}) {
   if (!direction || ![direction.x, direction.z].every(Number.isFinite)) {
     return { forward: false, back: false, left: false, right: false }
@@ -365,4 +406,4 @@ function createFightStyleDirector ({
   }
 }
 
-module.exports = { FIGHT_STYLE_GUIDANCE, FIGHT_STYLE_MODE, createFightStyleDirector, inferOpponentCounter, stateItemNames, orbitControls, predictProjectileDodge, relativeOrbitStep, selectFightStyle, wrapAngle }
+module.exports = { selectMultiThreatStep, FIGHT_STYLE_GUIDANCE, FIGHT_STYLE_MODE, createFightStyleDirector, inferOpponentCounter, stateItemNames, orbitControls, predictProjectileDodge, relativeOrbitStep, selectFightStyle, wrapAngle }
