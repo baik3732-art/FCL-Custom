@@ -71,6 +71,7 @@ class CombatController {
     this._runPromise = null
     this._eating = false
     this._eatPromise = null
+    this._escapeShieldActive = false
     this._ownsNavigation = false
     this.navigationDestination = null
     this._ended = false
@@ -270,11 +271,13 @@ class CombatController {
     if (this.state !== STATE.LOW_HP_ESCAPE) return
 
     const nearest = this.nearestHostile()
+    this.maintainEscapeShield(nearest.entity)
     const noHit = this.now() - this.lastHitAt >= NO_HIT_MS
     const healed = Number.isFinite(health) && health >= HP_EXIT
     if (healed && noHit && nearest.distance > SAFE_DISTANCE) {
       this.clearEscapeGoal()
       this.escapeDestination = null
+      this.releaseEscapeShield()
       this.setState(STATE.IDLE, { reason: 'safe_recovered', health, nearestDistance: nearest.distance })
       this.emit('combat_escape_completed', { health, nearestDistance: nearest.distance })
     }
@@ -291,6 +294,46 @@ class CombatController {
     return best
   }
 
+  maintainEscapeShield (attacker) {
+    const bot = this.bot
+    if (!hasOffhandShield(bot) || typeof bot.activateItem !== 'function') {
+      this.releaseEscapeShield()
+      return false
+    }
+    if (!this._escapeShieldActive) {
+      try {
+        const result = bot.activateItem(true)
+        this._escapeShieldActive = true
+        this.emit('combat_escape_shield_raised', { attacker: attacker && (attacker.name || attacker.username) || null })
+        if (result && typeof result.catch === 'function') {
+          result.catch(error => {
+            this._escapeShieldActive = false
+            this.emit('combat_escape_shield_failed', { message: String(error && error.message || error).slice(0, 140) })
+          })
+        }
+      } catch (error) {
+        this._escapeShieldActive = false
+        this.emit('combat_escape_shield_failed', { message: String(error && error.message || error).slice(0, 140) })
+      }
+    }
+    if (this._escapeShieldActive && attacker && attacker.position && typeof bot.lookAt === 'function') {
+      try {
+        const p = attacker.position
+        const aim = typeof p.offset === 'function' ? p.offset(0, 0.8, 0) : { x: p.x, y: p.y + 0.8, z: p.z }
+        const result = bot.lookAt(aim, true)
+        if (result && typeof result.catch === 'function') result.catch(() => {})
+      } catch (_) {}
+    }
+    return this._escapeShieldActive
+  }
+
+  releaseEscapeShield () {
+    if (!this._escapeShieldActive) return
+    try { if (typeof this.bot.deactivateItem === 'function') this.bot.deactivateItem() } catch (_) {}
+    this._escapeShieldActive = false
+    this.emit('combat_escape_shield_released')
+  }
+
   enterLowHealthEscape (reason = 'critical_health') {
     if (this.state === STATE.LOW_HP_ESCAPE || this._ended) return
     this.setState(STATE.LOW_HP_ESCAPE, { reason })
@@ -298,6 +341,7 @@ class CombatController {
     this.lastHitAt = Math.max(this.lastHitAt, this.escapeStartedAt)
     this.stopAttack('low_health_escape', true)
     this.startRetreat(12)
+    this.maintainEscapeShield(this.nearestHostile().entity)
     void this.consumeAvailableFood().catch(() => {})
     this.emit('combat_low_health_escape_started', { health: this.bot.health, reason })
   }
@@ -313,6 +357,7 @@ class CombatController {
     this.lastHitAt = Math.max(this.lastHitAt, this.escapeStartedAt)
     this.stopAttack('model_requested_retreat', true)
     const result = this.startRetreat(distance)
+    this.maintainEscapeShield(this.nearestHostile().entity)
     void this.consumeAvailableFood().catch(() => {})
     this.emit('combat_retreat_requested', result)
     return result
@@ -456,6 +501,7 @@ class CombatController {
 
   stop () {
     this._ended = true
+    this.releaseEscapeShield()
     if (this._tickListener && typeof this.bot.removeListener === 'function') {
       this.bot.removeListener('physicsTick', this._tickListener)
       this._tickListener = null
