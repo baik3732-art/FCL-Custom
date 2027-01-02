@@ -218,8 +218,8 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         if (event && event.type === 'combat_auto_engage_triggered' && autonomousStepBusy) {
           // A close-range hostile is a local emergency: stop the current gather/move
           // action immediately so the combat executor can take the controls.
-          autonomousPaused = true
-          autonomousSteps = []
+          // Preserve the remaining plan. The interrupted step is cancelled,
+          // then queued work may resume after the local fight releases control.
           interruptAutonomousAction()
           emit('combat_preempted_autonomous_action', {
             target: event.target || null,
