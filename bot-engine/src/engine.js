@@ -213,7 +213,25 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         // consume_item is itself counted as an active native step.
         return agentTools.executeAgentStep(currentBot, { tool: 'eat', ...(item ? { item } : {}) })
       },
-      onEvent: event => emit(event.type, event)
+      onEvent: event => {
+        emit(event.type, event)
+        // A locally detected hostile must take control immediately. Without
+        // this handoff, an in-flight harvest/move can keep issuing pathfinder
+        // and movement commands while the combat executor is trying to close
+        // distance, making the bot appear to wait until the mob reaches melee.
+        if (event.type === 'combat_attack_started' && autonomousStepBusy) {
+          const interruptedGoal = autonomousGoal
+          autonomousSteps = []
+          autonomousGoal = ''
+          pendingAutonomousPlan = null
+          interruptAutonomousAction()
+          emit('combat_preempted_autonomous_action', {
+            reason: 'nearby_hostile_engaged',
+            target: event.target,
+            interruptedGoal: interruptedGoal || null
+          })
+        }
+      }
     })
     return combatController
   }
