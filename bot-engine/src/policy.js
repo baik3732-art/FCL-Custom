@@ -233,8 +233,8 @@ function extractAddressedPrompt (username, displayName, message) {
   const names = [...new Set([displayName, username]
     .map(value => String(value || '').trim())
     .filter(Boolean))].sort((a, b) => b.length - a.length)
-  const prefixBoundary = /[\s，,:：、。！？!?；;@]/u
-  const suffixBoundary = /[\s，,:：、。！？!?；;]/u
+  const prefixBoundary = /[\s，,:：、。！？!?；;@+~*>\-]/u
+  const suffixBoundary = /[\s，,:：、。！？!?；;+~*>\-]/u
   const normalized = text.toLocaleLowerCase()
 
   for (const name of names) {
