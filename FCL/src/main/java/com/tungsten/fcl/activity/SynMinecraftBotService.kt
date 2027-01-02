@@ -1379,10 +1379,15 @@ remove service PvP actions            ACTION_DISCONNECT -> {
     }
 
     private suspend fun nodeRequestChat(message: String) {
-        val cleaned = message.replace(Regex("[\\r\\n]+"), " ").trim().take(220)
+        val cleaned = message.replace(Regex("[\\r\\n]+"), " ").trim()
         if (cleaned.isBlank() || cleaned.startsWith("/")) return
-        runCatching {
-            nodeClient?.request("chat", JSONObject().put("message", cleaned))
+        val chunks = splitMinecraftChatMessage(cleaned)
+        for ((index, chunk) in chunks.withIndex()) {
+            if (index > 0) delay(650L)
+            if (stopRequested) return
+            runCatching {
+                nodeClient?.request("chat", JSONObject().put("message", chunk))
+            }.onFailure { return }
         }
     }
 
@@ -1767,42 +1772,80 @@ remove service PvP actions            ACTION_DISCONNECT -> {
     }
 
     private fun requestAiReply(apiKey: String, model: String, messages: JSONArray): String {
-        val content = requestAiWithOptionalWebSearch(apiKey, model, messages, 128, 512 * 1024, 170)
+        val content = requestAiWithOptionalWebSearch(apiKey, model, messages, 512, 512 * 1024, 1_600)
         val cleaned = content.replace(Regex("[\\r\\n\\t]+"), " ")
             .replace(Regex("§."), "")
             .trim()
         if (cleaned.isBlank()) throw IllegalStateException("AI returned an empty response")
-        return cleaned.take(170)
+        return cleaned.take(1_600)
+    }
+
+    private fun splitMinecraftChatMessage(message: String, limit: Int = 220): List<String> {
+        val chunks = mutableListOf<String>()
+        var remaining = message.trim()
+        val boundaries = charArrayOf('。', '！', '？', '!', '?', '；', ';', '，', '、', ' ')
+        while (remaining.isNotEmpty()) {
+            if (remaining.length <= limit) {
+                chunks.add(remaining)
+                break
+            }
+            var end = remaining.lastIndexOfAny(boundaries, limit - 1)
+            if (end >= limit * 2 / 3) end += 1 else end = limit
+            if (end > 0 && end < remaining.length && Character.isHighSurrogate(remaining[end - 1])) {
+                end -= 1
+            }
+            if (end <= 0) end = minOf(limit, remaining.length)
+            val chunk = remaining.substring(0, end).trim()
+            if (chunk.isNotEmpty()) chunks.add(chunk)
+            remaining = remaining.substring(end).trimStart()
+        }
+        return chunks
     }
 
     private fun sendChatInternal(message: String): Boolean {
         val cleaned = message.replace(Regex("[\\r\\n]+"), " ")
             .replace(Regex("§."), "")
             .trim()
-            .take(240)
         if (cleaned.isBlank() || cleaned.startsWith("/")) return false
+        val chunks = splitMinecraftChatMessage(cleaned)
+        if (chunks.isEmpty()) return false
+        val speaker = currentDisplayName().ifBlank { "SYN" }
         if (autonomousMode) {
-            dispatchNodeAction("chat", JSONObject().put("message", cleaned))
-            appendChat(currentDisplayName().ifBlank { "SYN" }, cleaned)
+            scope.launch {
+                chunks.forEachIndexed { index, chunk ->
+                    if (index > 0) delay(650L)
+                    if (stopRequested) return@launch
+                    dispatchNodeAction("chat", JSONObject().put("message", chunk))
+                    appendChat(speaker, chunk)
+                }
+            }
             return true
         }
         val current = clientSession ?: return false
         if (!current.isConnected) return false
-        return runCatching {
-            current.send(
-                ServerboundChatPacket(
-                    cleaned,
-                    Instant.now().toEpochMilli(),
-                    ThreadLocalRandom.current().nextLong(),
-                    null,
-                    0,
-                    BitSet(),
-                    0
-                )
-            )
-            appendChat(currentDisplayName().ifBlank { "SYN" }, cleaned)
-            true
-        }.getOrDefault(false)
+        scope.launch {
+            chunks.forEachIndexed { index, chunk ->
+                if (index > 0) delay(650L)
+                if (!current.isConnected) return@launch
+                runCatching {
+                    current.send(
+                        ServerboundChatPacket(
+                            chunk,
+                            Instant.now().toEpochMilli(),
+                            ThreadLocalRandom.current().nextLong(),
+                            null,
+                            0,
+                            BitSet(),
+                            0
+                        )
+                    )
+                    appendChat(speaker, chunk)
+                }.onFailure {
+                    return@launch
+                }
+            }
+        }
+        return true
     }
 
     private fun currentDisplayName(): String =
