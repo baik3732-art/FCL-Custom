@@ -851,7 +851,7 @@ async function prepareCombatArena (engine, referencePosition, label = 'combat') 
   const centerZ = Math.floor(referencePosition.z)
   const floorY = -61
   // Keep the bot and every combat target on the same cleared floor; do not let the tree task's elevation contaminate combat results.
-  const radius = 9
+  const radius = 22
   rcon('fill', centerX - radius, floorY, centerZ - radius, centerX + radius, floorY, centerZ + radius, 'stone')
   rcon('fill', centerX - radius, floorY + 1, centerZ - radius, centerX + radius, floorY + 6, centerZ + radius, 'air')
   rcon('tp', USERNAME, centerX + 0.5, floorY + 1, centerZ + 0.5)
@@ -925,7 +925,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
       content: [
         'You are the decision-making agent controlling a Minecraft Java 26.1 survival bot.',
         'Your objective is to survive and defeat all 30 active zombies on hard difficulty using only the equipment and supplies visible in the current inventory/equipment observation. No equipment or food was granted for this encounter.',
-        'Confirmed equipment: iron_sword in main hand, shield in off-hand, full iron armor worn. Equipment is prepared before the model starts. The local CombatController automatically engages hostile mobs within 16 blocks before waiting for model latency; attack_mob is a high-level request to start or acknowledge the executor-owned background attack. The controller owns every attack tick, pursuit and cooldown. Do not call attack or aim primitives; none are exposed.',
+        'Your current equipment is exactly the equipment listed in the live observation; do not assume you have a sword, shield, armor or food unless it is actually shown. The local CombatController automatically engages hostile mobs within 16 blocks before waiting for model latency; attack_mob is a high-level request to start or acknowledge the executor-owned background attack. The controller owns every attack tick, pursuit and cooldown. Do not call attack or aim primitives; none are exposed.',
         'You retain tactical authority during combat. You may call set_combat_mode to change aggressive/defensive/circle/kite strategy, reposition to switch movement style, retreat to yield combat and escape, consume_item to eat, switch_weapon to choose another melee weapon, or goto to navigate. Each call is checked against the current permission state. If health becomes critical the executor automatically preempts attack and enters low_hp_escape; attack_mob will be denied until recovery. Do not repeatedly call attack_mob to request individual swings.',
         'As an integration check, make at least one set_combat_mode or reposition call during this encounter, choosing the mode from the live situation. This is only a strategy adjustment; you must still decide the actual combat actions from each new observation.',
         'Do not run blindly out of range: the observation includes a server-wide zombie count. A zombie outside the nearby entity list is still alive until the server count reaches zero.',
@@ -1686,12 +1686,40 @@ async function main () {
     }, 'the SYN bot to join Minecraft Java ' + VERSION, 60000)
 
     if (AUTONOMOUS_SURVIVAL) {
-      assert.ok(LIVE_API, 'The no-task autonomous survival benchmark requires the live model API.')
-      const result = await runAutonomousSurvivalBenchmark(engine, events)
-      assert.notEqual(result.outcome, 'API_ERROR_ALIVE',
-        'The autonomous survival benchmark could not complete its live API decisions: ' + JSON.stringify(result))
-      assert.equal(result.outcome, 'SURVIVED',
-        'The autonomous survival bot did not survive the two-minute world test: ' + JSON.stringify(result))
+      assert.ok(LIVE_API, 'The staged survival benchmark requires the live model API.')
+      const preparation = await runAutonomousSurvivalBenchmark(engine, events)
+      const preparationApiUsage = preparation.apiUsage || []
+      let siege
+      if (Number(engine.status().health) > 0) {
+        siege = await runLiveApiCombatDecisions(engine, events)
+      } else {
+        siege = {
+          outcome: 'NOT_STARTED_PLAYER_DIED',
+          enemiesSpawned: 0,
+          enemiesRemaining: null,
+          healthAtStart: preparation.healthAtEnd,
+          healthAtEnd: engine.status().health,
+          apiError: null
+        }
+      }
+      const combined = {
+        controller: 'continuous-preparation-then-30-zombie-siege',
+        model: process.env.SYN_API_MODEL,
+        worldContinuity: true,
+        inventoryContinuity: true,
+        preparation,
+        siege,
+        apiUsage: [...preparationApiUsage, ...(siege.apiUsage || [])],
+        outcome: preparation.outcome === 'SURVIVED' && siege.outcome === 'WIN'
+          ? 'WIN'
+          : (siege.outcome === 'DEATH' || siege.outcome === 'NOT_STARTED_PLAYER_DIED' ? 'DEATH' : 'INCOMPLETE')
+      }
+      if (process.env.SYN_AUTONOMY_REPORT) {
+        fs.writeFileSync(process.env.SYN_AUTONOMY_REPORT, JSON.stringify(combined, null, 2) + '\\n', 'utf8')
+      }
+      process.stdout.write(JSON.stringify({ stagedAutonomousSurvivalBenchmark: combined }, null, 2) + '\\n')
+      assert.equal(combined.outcome, 'WIN',
+        'The continuous preparation plus 30-zombie siege benchmark did not pass: ' + JSON.stringify(combined))
       return
     }
 
