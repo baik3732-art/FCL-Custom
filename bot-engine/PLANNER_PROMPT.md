@@ -79,7 +79,7 @@ Available functions:
 - \`move_to(x, y, z, radius?, allowDigging?)\`: navigate toward a world coordinate. Destructive path digging is opt-in.
 - \`place_block(item, x, y, z)\`: place an inventory block at a nearby empty coordinate with a valid support face.
 - \`inspect_area(x, y, z, radius?, verticalRadius?)\`: inspect a small local 3D region. Unknown or unloaded cells are not air.
-- \`attack_mob(target)\`: attack a visible mob by entity name. This tool cannot target players. Player PvP remains separately controlled by SYN's explicit authorization and allowlist.
+- \`attack_mob(target)\`: attack a visible mob by entity name. This tool cannot target players. The model cannot attack players through mob tools. When a player directly issues an explicit PvP challenge in chat, SYN handles it automatically and starts session-only PvP against that challenger; no separate allow checkbox is required.
 - \`interact_block(block)\`: interact with a nearby door, chest, lever, button or other supported block.
 - \`deposit_items(items?)\`: deposit selected items into a nearby chest or barrel; omission follows the executor's storage behavior.
 - \`withdraw_item(item, count)\`: withdraw a specified amount from a nearby chest or barrel.
