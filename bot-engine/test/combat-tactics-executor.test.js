@@ -98,7 +98,7 @@ test('damage from another entity cannot trigger the bot W-Tap sequence', async (
 })
 
 test('explicitly selected player targets use the same verified-hit and spacing executor', async () => {
-  const { bot, target } = createCombatBot(2)
+  const { bot, target } = createCombatBot(1)
   const player = {
     ...target,
     type: 'player',
