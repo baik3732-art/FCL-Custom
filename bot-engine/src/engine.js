@@ -893,6 +893,9 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (player.entity === current.entity) throw new Error('The bot cannot target itself.')
     manualPvpTarget = entry[0]
     await cancelMining()
+    if (combatController && combatController.state === COMBAT_STATE.FIGHT) {
+      combatController.stopAttack('explicit_player_pvp')
+    }
     await current.pvp.attack(player.entity)
     setState('pvp_engaged', { target: name, force: true })
     return { target: name }
