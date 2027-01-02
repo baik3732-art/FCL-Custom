@@ -6,6 +6,7 @@ const HP_ENTER = 10
 const HP_EXIT = 16
 const FIGHT_ENTER = 6
 const FIGHT_EXIT = 32
+const REFLEX_SCAN_INTERVAL_MS = 100
 const SAFE_DISTANCE = 24
 const NO_HIT_MS = 4000
 const COMBAT_MODES = new Set(['auto', 'aggressive', 'defensive', 'circle', 'kite', 'backstep', 'left', 'right'])
@@ -74,6 +75,7 @@ class CombatController {
     this.navigationDestination = null
     this._ended = false
     this._nextAutoEngageAt = 0
+    this._lastReflexScanAt = 0
     this._tickListener = () => this.tick()
     if (typeof bot.on === 'function') bot.on('physicsTick', this._tickListener)
   }
@@ -215,6 +217,9 @@ class CombatController {
 
   tick () {
     if (this._ended || !this.bot.entity || !this.bot.entity.position) return
+    const now = this.now()
+    if (now - this._lastReflexScanAt < REFLEX_SCAN_INTERVAL_MS) return
+    this._lastReflexScanAt = now
     const health = Number(this.bot.health)
     const nearestThreat = this.nearestHostile()
     if (this.state !== STATE.LOW_HP_ESCAPE && Number.isFinite(health) &&
