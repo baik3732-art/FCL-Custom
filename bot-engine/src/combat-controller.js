@@ -7,6 +7,14 @@ const HP_EXIT = 12
 const SAFE_DISTANCE = 24
 const NO_HIT_MS = 4000
 const COMBAT_MODES = new Set(['auto', 'aggressive', 'defensive', 'circle', 'kite', 'backstep', 'left', 'right'])
+const HOSTILE_ENTITY_NAMES = new Set([
+  'blaze', 'breeze', 'cave_spider', 'creeper', 'drowned', 'elder_guardian',
+  'enderman', 'endermite', 'evoker', 'ghast', 'guardian', 'hoglin', 'husk',
+  'magma_cube', 'phantom', 'piglin_brute', 'pillager', 'ravager', 'shulker',
+  'silverfish', 'skeleton', 'slime', 'spider', 'stray', 'vex', 'vindicator',
+  'warden', 'witch', 'wither_skeleton', 'zoglin', 'zombie',
+  'zombie_villager', 'zombified_piglin'
+])
 
 function distanceTo (a, b) {
   if (!a || !b) return Infinity
@@ -18,8 +26,10 @@ function distanceTo (a, b) {
 
 function isHostile (entity) {
   if (!entity || entity.username || String(entity.type || '').toLowerCase() === 'player') return false
-  return String(entity.type || '').toLowerCase() === 'hostile' ||
-    String(entity.kind || '') === 'Hostile mobs'
+  const type = String(entity.type || '').toLowerCase()
+  const kind = String(entity.kind || '')
+  const name = String(entity.name || entity.mobType || '').toLowerCase().replace(/^minecraft:/, '')
+  return type === 'hostile' || kind === 'Hostile mobs' || HOSTILE_ENTITY_NAMES.has(name)
 }
 
 class CombatController {
