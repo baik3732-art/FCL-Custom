@@ -41,6 +41,7 @@ class CombatController {
     this._abortController = null
     this._runPromise = null
     this._eating = false
+    this._eatPromise = null
     this._ownsNavigation = false
     this.navigationDestination = null
     this._ended = false
@@ -290,15 +291,27 @@ class CombatController {
     return !/lava|fire|magma|cactus|powder_snow|cobweb|sweet_berry/.test(String(floor.name || '') + ' ' + String(feet.name || '') + ' ' + String(head.name || ''))
   }
 
-  consumeAvailableFood () {
-    if (this._eating || !this.consumeFood || this._ended) return
+  consumeAvailableFood (item) {
+    if (this._eating) return this._eatPromise || Promise.resolve({ alreadyEating: true })
+    if (!this.consumeFood || this._ended) return Promise.resolve({ consumed: false, reason: 'unavailable' })
     this._eating = true
-    Promise.resolve().then(() => this.consumeFood())
-      .then(result => this.emit('combat_escape_food_used', { result }))
-      .catch(error => this.emit('combat_escape_food_failed', {
-        message: String(error && error.message || error).slice(0, 160)
-      }))
-      .finally(() => { this._eating = false })
+    this._eatPromise = Promise.resolve()
+      .then(() => this.consumeFood(item))
+      .then(result => {
+        this.emit('combat_escape_food_used', { result })
+        return result
+      })
+      .catch(error => {
+        this.emit('combat_escape_food_failed', {
+          message: String(error && error.message || error).slice(0, 160)
+        })
+        throw error
+      })
+      .finally(() => {
+        this._eating = false
+        this._eatPromise = null
+      })
+    return this._eatPromise
   }
 
   clearEscapeGoal () {
