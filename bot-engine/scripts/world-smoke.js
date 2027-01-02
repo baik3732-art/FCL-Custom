@@ -810,6 +810,9 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
     ).slice(-30)
   }
   process.stdout.write(JSON.stringify({ autonomousSurvivalBenchmark: result }, null, 2) + '\\n')
+  if (process.env.SYN_AUTONOMY_REPORT) {
+    fs.writeFileSync(process.env.SYN_AUTONOMY_REPORT, JSON.stringify(result, null, 2) + '\\n', 'utf8')
+  }
   return result
 }
 
