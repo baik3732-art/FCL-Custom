@@ -574,7 +574,7 @@ async function equipBestMeleeWeapon (bot, target = null) {
   const pool = axes.length ? axes : candidates
   const best = pool.sort((a, b) => meleeWeaponScore(b.name) - meleeWeaponScore(a.name))[0]
   if (!best) return null
-  if (bot.heldItem && meleeWeaponScore(bot.heldItem.name) >= meleeWeaponScore(best.name)) {
+  if (bot.heldItem && (!shieldedTarget || /_axe$/.test(bot.heldItem.name)) && meleeWeaponScore(bot.heldItem.name) >= meleeWeaponScore(best.name)) {
     return bot.heldItem.name
   }
   await bot.equip(best, 'hand')
@@ -724,7 +724,7 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   const emitTactic = detail => {
     try {
       if (typeof bot.emit === 'function') bot.emit('synCombatTactic', {
-        target: String(target.name || target.type || 'unknown'),
+        target: String(target.username || target.name || target.type || 'unknown'),
         targetId: target.id == null ? null : target.id,
         ...detail
       })
