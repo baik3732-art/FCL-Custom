@@ -782,9 +782,16 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
       const mode = String(strategy.mode || 'auto').toLowerCase()
       const requestedRange = Number(strategy.range)
       const baseRange = Number.isFinite(requestedRange) ? Math.max(2, Math.min(4.2, requestedRange)) : 2.8
+      const pluginAttackRange = Number(bot.pvp && bot.pvp.attackRange)
+      const attackReach = Number.isFinite(pluginAttackRange) && pluginAttackRange > 0
+        ? pluginAttackRange
+        : 3.0
+      // Defensive spacing must remain inside the PVP plugin's actual attack
+      // reach. Holding at 3.2 blocks while the default plugin only swings at <=3.0.
+      const attackReadyRange = Math.max(2.2, attackReach - 0.35)
       const preferredRange = mode === 'aggressive'
-        ? Math.min(baseRange, 2.65)
-        : (mode === 'defensive' || mode === 'kite' ? Math.max(baseRange, 3.2) : baseRange)
+        ? Math.min(baseRange, 2.65, attackReadyRange)
+        : Math.min(baseRange, attackReadyRange)
       const farRange = preferredRange + 0.25
       const closeRange = preferredRange - 0.35
 
