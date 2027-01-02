@@ -103,10 +103,7 @@ class SynMinecraftBotService : Service() {
                     return START_NOT_STICKY
                 }
                 autonomousMode = intent.getBooleanExtra(EXTRA_AUTONOMOUS, false)
-                val pvpEnabled = intent.getBooleanExtra(EXTRA_PVP_ENABLED, false)
-                val pvpTargets = runCatching { JSONArray(intent.getStringExtra(EXTRA_PVP_TARGETS).orEmpty()) }
-                    .getOrDefault(JSONArray())
-                saveConfig(config!!, autonomousMode, pvpEnabled, pvpTargets)
+                saveConfig(config!!, autonomousMode)
                 startAsForeground(if (autonomousMode) "正在启动自主 AI 玩家…" else "正在连接 Minecraft 服务器…")
                 startConnection(config)
             }
@@ -127,22 +124,7 @@ class SynMinecraftBotService : Service() {
                 startAsForeground("正在记录机器人基地位置…")
                 dispatchNodeAction("home")
             }
-            ACTION_SET_PVP -> {
-                startAsForeground("正在更新机器人 PvP 规则…")
-                val targets = runCatching { JSONArray(intent.getStringExtra(EXTRA_PVP_TARGETS).orEmpty()) }
-                    .getOrDefault(JSONArray())
-                dispatchNodeAction(
-                    "pvp_policy",
-                    JSONObject().put("enabled", intent.getBooleanExtra(EXTRA_PVP_ENABLED, false))
-                        .put("allowedTargets", targets)
-                )
-            }
-            ACTION_ATTACK_PLAYER -> {
-                startAsForeground("正在准备已授权 PvP 目标…")
-                val target = intent.getStringExtra(EXTRA_PLAYER_TARGET).orEmpty()
-                dispatchNodeAction("attack_player", JSONObject().put("username", target))
-            }
-            ACTION_DISCONNECT -> {
+remove service PvP actions            ACTION_DISCONNECT -> {
                 startAsForeground("正在停止 SYN Minecraft 机器人…")
                 stopRequested = true
                 preferences().edit().putBoolean(KEY_ACTIVE, false).apply()
@@ -213,12 +195,6 @@ class SynMinecraftBotService : Service() {
                     preferences().edit().putBoolean(KEY_NODE_READY, true).apply()
                 }
                 current.request("connect", nodeConnectionPayload(config), 30_000L)
-                current.request(
-                    "pvp_policy",
-                    JSONObject()
-                        .put("enabled", preferences().getBoolean(KEY_PVP_ENABLED, false))
-                        .put("allowedTargets", JSONArray(preferences().getString(KEY_PVP_TARGETS, "[]")))
-                )
                 connecting.set(false)
                 // spawn may arrive before these IPC requests finish. Do not overwrite
                 // the authoritative connected state with a late "connecting" update.
@@ -1891,9 +1867,7 @@ class SynMinecraftBotService : Service() {
 
     private fun saveConfig(
         config: SynMinecraftBotPolicy.ConnectionConfig,
-        autonomous: Boolean,
-        pvpEnabled: Boolean,
-        pvpTargets: JSONArray
+        autonomous: Boolean
     ) {
         preferences().edit()
             .putString(KEY_HOST, config.host.trim())
@@ -1902,8 +1876,9 @@ class SynMinecraftBotService : Service() {
             .putString(KEY_DISPLAY_NAME, config.displayName.trim())
             .putBoolean(KEY_OFFLINE_CONFIRMED, config.serverOfflineModeConfirmed)
             .putBoolean(KEY_AUTONOMOUS, autonomous)
-            .putBoolean(KEY_PVP_ENABLED, pvpEnabled)
-            .putString(KEY_PVP_TARGETS, pvpTargets.toString())
+            // Clear preferences from the removed global PvP checkbox/allowlist.
+            .remove("pvp_enabled")
+            .remove("pvp_targets")
             .putBoolean(KEY_NODE_READY, false)
             .putBoolean(KEY_ACTIVE, true)
             .putString(KEY_NODE_STATE, "starting_node")
@@ -1954,8 +1929,6 @@ class SynMinecraftBotService : Service() {
         private const val KEY_NODE_READY = "node_runtime_ready"
         private const val KEY_NODE_STATE = "node_state"
         private const val KEY_MISSION = "mission"
-        private const val KEY_PVP_ENABLED = "pvp_enabled"
-        private const val KEY_PVP_TARGETS = "pvp_targets"
         private const val KEY_STATE = "state"
         private const val KEY_LABEL = "label"
         private const val KEY_UPDATED = "updated_at"
@@ -1970,8 +1943,6 @@ class SynMinecraftBotService : Service() {
         private const val ACTION_DISCONNECT = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_DISCONNECT"
         private const val ACTION_SET_MISSION = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_SET_MISSION"
         private const val ACTION_SET_HOME = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_SET_HOME"
-        private const val ACTION_SET_PVP = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_SET_PVP"
-        private const val ACTION_ATTACK_PLAYER = "com.tungsten.fcl.action.SYN_MINECRAFT_BOT_ATTACK_PLAYER"
         private const val EXTRA_HOST = "host"
         private const val EXTRA_PORT = "port"
         private const val EXTRA_USERNAME = "username"
@@ -1980,16 +1951,11 @@ class SynMinecraftBotService : Service() {
         private const val EXTRA_MESSAGE = "message"
         private const val EXTRA_AUTONOMOUS = "autonomous"
         private const val EXTRA_MISSION = "mission"
-        private const val EXTRA_PVP_ENABLED = "pvp_enabled"
-        private const val EXTRA_PVP_TARGETS = "pvp_targets"
-        private const val EXTRA_PLAYER_TARGET = "player_target"
 
         fun connect(
             context: Context,
             config: SynMinecraftBotPolicy.ConnectionConfig,
-            autonomous: Boolean = false,
-            pvpEnabled: Boolean = false,
-            pvpTargets: JSONArray = JSONArray()
+            autonomous: Boolean = false
         ): String? {
             val error = SynMinecraftBotPolicy.validate(config)
             if (error != null) return error
@@ -2001,8 +1967,6 @@ class SynMinecraftBotService : Service() {
                 putExtra(EXTRA_DISPLAY_NAME, config.displayName)
                 putExtra(EXTRA_OFFLINE_CONFIRMED, config.serverOfflineModeConfirmed)
                 putExtra(EXTRA_AUTONOMOUS, autonomous)
-                putExtra(EXTRA_PVP_ENABLED, pvpEnabled)
-                putExtra(EXTRA_PVP_TARGETS, pvpTargets.toString())
             }
             ContextCompat.startForegroundService(context, intent)
             return null
@@ -2062,44 +2026,6 @@ class SynMinecraftBotService : Service() {
             return true
         }
 
-        fun setPvpPolicy(context: Context, enabled: Boolean, targets: JSONArray): Boolean {
-            val current = status(context)
-            if (!current.optBoolean("autonomous", false) || !current.optBoolean("active", false) || targets.length() > 8) return false
-            if (!isReadyBotState(current.optString("state"))) return false
-            for (index in 0 until targets.length()) {
-                if (!targets.optString(index).matches(Regex("[A-Za-z0-9_]{3,16}"))) return false
-            }
-            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(KEY_PVP_ENABLED, enabled)
-                .putString(KEY_PVP_TARGETS, targets.toString())
-                .apply()
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, SynMinecraftBotService::class.java)
-                    .setAction(ACTION_SET_PVP)
-                    .putExtra(EXTRA_PVP_ENABLED, enabled)
-                    .putExtra(EXTRA_PVP_TARGETS, targets.toString())
-            )
-            return true
-        }
-
-        fun attackPlayer(context: Context, username: String): Boolean {
-            val current = status(context)
-            if (!current.optBoolean("autonomous", false) || !current.optBoolean("pvp_enabled", false)) return false
-            if (!isReadyBotState(current.optString("state"))) return false
-            if (!username.matches(Regex("[A-Za-z0-9_]{3,16}"))) return false
-            val allowed = runCatching { JSONArray(current.optString("pvp_targets", "[]")) }.getOrDefault(JSONArray())
-            if ((0 until allowed.length()).none { allowed.optString(it).equals(username, ignoreCase = true) }) return false
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, SynMinecraftBotService::class.java)
-                    .setAction(ACTION_ATTACK_PLAYER)
-                    .putExtra(EXTRA_PLAYER_TARGET, username)
-            )
-            return true
-        }
-
         fun disconnect(context: Context) {
             ContextCompat.startForegroundService(
                 context,
@@ -2133,8 +2059,6 @@ class SynMinecraftBotService : Service() {
                 .put("active", prefs.getBoolean(KEY_ACTIVE, false))
                 .put("autonomous", prefs.getBoolean(KEY_AUTONOMOUS, false))
                 .put("mission", prefs.getString(KEY_MISSION, "idle"))
-                .put("pvp_enabled", prefs.getBoolean(KEY_PVP_ENABLED, false))
-                .put("pvp_targets", prefs.getString(KEY_PVP_TARGETS, "[]"))
                 .put("updated_at", prefs.getLong(KEY_UPDATED, 0L))
         }
 
