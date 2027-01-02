@@ -322,7 +322,7 @@ function apiEndpoint (baseUrl) {
   return /\/chat\/completions$/i.test(base) ? base : base + '/chat/completions'
 }
 
-async function requestModel (messages, tools) {
+async function requestModel (messages, tools, timeoutMs = 90000) {
   const apiKey = String(process.env.SYN_API_KEY || '').trim()
   const model = String(process.env.SYN_API_MODEL || '').trim()
   if (!apiKey || !model) throw new Error('SYN_API_KEY and SYN_API_MODEL are required for --live-api.')
@@ -345,7 +345,7 @@ async function requestModel (messages, tools) {
           parallel_tool_calls: false,
           max_tokens: 768
         }),
-        signal: AbortSignal.timeout(90000)
+        signal: AbortSignal.timeout(Math.max(1000, Number(timeoutMs) || 90000))
       })
       break
     } catch (error) {
@@ -554,6 +554,264 @@ async function runLiveApiDecisions (engine, firstRequestId = 1) {
 }
 
 
+
+
+function survivalInventorySummary (status) {
+  const items = Array.isArray(status && status.inventory && status.inventory.items)
+    ? status.inventory.items
+    : []
+  const wanted = /oak_log|birch_log|spruce_log|jungle_log|acacia_log|dark_oak_log|mangrove_log|cherry_log|bamboo|planks|stick|crafting_table|wooden_|stone_|iron_|coal|raw_|cooked_|bread|apple|berry|carrot|potato|torch|shield|helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe|bow|arrow|leather|wheat|beef|porkchop|chicken|mutton|fish/i
+  return items.filter(item => wanted.test(String(item.name || '')))
+    .map(item => ({ name: item.name, count: Number(item.count) || 0 }))
+    .slice(0, 24)
+}
+
+function survivalProgressStage (status) {
+  const inventory = survivalInventorySummary(status)
+  const names = new Set(inventory.map(item => item.name))
+  const equipment = (status && status.equipment) || []
+  if (equipment.some(name => /iron_|diamond_|netherite_/.test(name)) ||
+      [...names].some(name => /iron_pickaxe|iron_sword|diamond_|netherite_/.test(name))) return '工具与装备发展'
+  if ([...names].some(name => /stone_pickaxe|stone_axe|stone_sword|furnace|crafting_table/.test(name))) return '基础工具制作'
+  if ([...names].some(name => /planks|stick|oak_log|birch_log|spruce_log/.test(name))) return '初始资源采集'
+  if (Number(status && status.position && status.position.x) || Number(status && status.position && status.position.z)) return '探索与环境判断'
+  return '初始观察'
+}
+
+function compactSurvivalObservation (status) {
+  return {
+    state: status.state,
+    mission: status.mission || null,
+    position: status.position || null,
+    health: status.health,
+    food: status.food,
+    equipment: status.equipment || [],
+    inventory: survivalInventorySummary(status),
+    nearbyEntities: (status.nearbyEntities || []).slice(0, 10),
+    nearbyBlocks: (status.nearbyBlocks || []).slice(0, 24),
+    visibleOres: (status.visibleOres || []).slice(0, 10),
+    wood: status.wood || null,
+    combat: status.combat && status.combat.controller
+      ? { state: status.combat.controller.state, active: status.combat.controller.active }
+      : null
+  }
+}
+
+async function runAutonomousSurvivalBenchmark (engine, events = []) {
+  API_USAGE.length = 0
+  const excluded = new Set(['wait_seconds', 'deposit_items', 'withdraw_item', 'fish_for_food'])
+  const tools = engine.getNativeTools().tools.filter(tool =>
+    tool && tool.function && !excluded.has(tool.function.name)
+  )
+  assert.ok(tools.length >= 16, 'The autonomous survival test needs the native survival tool registry.')
+
+  // A fresh, naturally generated survival world: no prebuilt tree, ore, enemy,
+  // inventory, equipment, mission or scripted task is installed for the bot.
+  rcon('difficulty', 'normal')
+  rcon('time', 'set', 'day')
+  rcon('gamerule', 'spawn_mobs', 'true')
+  rcon('gamerule', 'spawn_monsters', 'true')
+  rcon('clear', USERNAME)
+  const before = engine.status()
+  assert.ok(before.position, 'The autonomous survival bot must have a natural spawn position.')
+  const startedAt = Date.now()
+  const deadline = startedAt + 120000
+  const actions = []
+  const samples = []
+  const stageSnapshots = []
+  let modelTurns = 0
+  let apiError = null
+  let consecutiveNoToolCalls = 0
+  let maxDisplacement = 0
+  const origin = before.position
+  const sample = () => {
+    const status = engine.status()
+    const position = status.position
+    const displacement = position
+      ? Math.hypot(position.x - origin.x, position.z - origin.z)
+      : 0
+    maxDisplacement = Math.max(maxDisplacement, displacement)
+    const elapsedMs = Date.now() - startedAt
+    const snapshot = {
+      elapsedSeconds: Math.min(120, Math.round(elapsedMs / 1000)),
+      health: Number(status.health),
+      food: Number(status.food),
+      position: position || null,
+      inventory: survivalInventorySummary(status),
+      equipment: status.equipment || [],
+      stage: survivalProgressStage(status)
+    }
+    samples.push(snapshot)
+    for (const boundary of [30, 60, 90, 120]) {
+      if (elapsedMs >= boundary * 1000 && !stageSnapshots.some(entry => entry.boundarySeconds === boundary)) {
+        stageSnapshots.push({ boundarySeconds: boundary, ...snapshot })
+      }
+    }
+    return status
+  }
+  const sampler = setInterval(sample, 1000)
+  sample()
+
+  try {
+    while (Date.now() < deadline && modelTurns < 24) {
+      const remainingMs = deadline - Date.now()
+      if (remainingMs < 2500) break
+      const status = engine.status()
+      const observation = compactSurvivalObservation(status)
+      const recentActions = actions.slice(-5).map(action => ({
+        turn: action.turn,
+        tool: action.name,
+        status: action.status,
+        elapsedMs: action.elapsedMs,
+        result: action.resultSummary
+      }))
+      const messages = [
+        {
+          role: 'system',
+          content: [
+            'You are an autonomous Minecraft Java 26.1 survival player controlling a real bot through native tools.',
+            'There is no assigned task, mission, checklist, reward condition or required item. Do not wait for the user to tell you what to do.',
+            'Observe the world, decide what matters, and independently choose sensible next actions for survival and long-term development.',
+            'You may explore, gather resources, craft, equip, eat, build, avoid danger or fight when justified by the current situation.',
+            'Do not follow a fixed sequence. Do not assume a resource or block exists unless the observation supports it.',
+            'Use one native tool call per response. After the tool result, reconsider the current world rather than blindly repeating the previous action.',
+            'Avoid repeating a failed action with unchanged arguments. Do not use wait actions. Never claim success without a successful tool result.',
+            'You have only two real-world minutes. Prioritize useful progress while preserving health and hunger.'
+          ].join(' ')
+        },
+        {
+          role: 'user',
+          content: 'Current world observation: ' + JSON.stringify(observation) +
+            '. Recent actions: ' + JSON.stringify(recentActions) +
+            '. Decide what you want to do next. There is no predefined objective.'
+        }
+      ]
+      const requestId = 500 + modelTurns
+      const registration = engine.beginPlannerRequest(requestId)
+      if (!registration.accepted) {
+        actions.push({ turn: modelTurns + 1, name: 'planner_request', status: 'rejected', resultSummary: registration.reason || 'request rejected' })
+        break
+      }
+      modelTurns++
+      let message
+      try {
+        message = await requestModel(messages, tools, Math.min(18000, remainingMs - 1000))
+      } catch (error) {
+        apiError = String(error && error.message || error).slice(0, 500)
+        engine.finishNativeToolRun(requestId)
+        break
+      }
+      const calls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+      if (!calls.length) {
+        consecutiveNoToolCalls++
+        actions.push({
+          turn: modelTurns,
+          name: 'model_observation_only',
+          status: 'no_tool_call',
+          resultSummary: String(message.content || '').slice(0, 180)
+        })
+        engine.finishNativeToolRun(requestId)
+        if (consecutiveNoToolCalls >= 2) break
+        await sleep(400)
+        continue
+      }
+      consecutiveNoToolCalls = 0
+      const call = calls[0]
+      const name = String(call && call.function && call.function.name || '')
+      let args = {}
+      let result
+      const actionStartedAt = Date.now()
+      try {
+        const raw = call && call.function && call.function.arguments
+        args = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {})
+        if (!tools.some(tool => tool.function.name === name)) {
+          throw new Error('Tool is not available in this autonomous survival test: ' + name)
+        }
+        result = await engine.executeNativeTool(name, args, requestId, 'Autonomous survival: model-selected action')
+      } catch (error) {
+        result = { status: 'failed', error: String(error && error.message || error).slice(0, 260) }
+      }
+      const after = engine.status()
+      const action = {
+        turn: modelTurns,
+        name,
+        args,
+        status: result && result.status || 'failed',
+        resultSummary: JSON.stringify(result && (result.result || result.error || result.message) || {}).slice(0, 220),
+        elapsedMs: Date.now() - actionStartedAt,
+        healthAfter: after.health,
+        foodAfter: after.food,
+        positionAfter: after.position || null,
+        inventoryAfter: survivalInventorySummary(after)
+      }
+      actions.push(action)
+      process.stdout.write(JSON.stringify({ autonomousSurvivalTurn: action }) + '\\n')
+      engine.finishNativeToolRun(requestId)
+      if (Number(after.health) <= 0) break
+    }
+  } finally {
+    clearInterval(sampler)
+    sample()
+    try { engine.finishNativeToolRun(523) } catch (_) {}
+  }
+
+  const after = engine.status()
+  const elapsedMs = Math.min(120000, Date.now() - startedAt)
+  const inventory = survivalInventorySummary(after)
+  const names = new Set(inventory.map(item => item.name))
+  const successful = actions.filter(action => action.status === 'ok')
+  const failed = actions.filter(action => action.status !== 'ok' && action.status !== 'no_tool_call')
+  const resourceKinds = inventory.filter(item => item.count > 0).length
+  const hasWood = [...names].some(name => /_log$|planks/.test(name))
+  const hasCrafting = [...names].some(name => /crafting_table|planks|stick/.test(name))
+  const hasTool = [...names].some(name => /wooden_|stone_|iron_|diamond_/.test(name))
+  const hasFood = [...names].some(name => /bread|apple|berry|carrot|potato|cooked_|beef|porkchop|chicken|mutton|fish/.test(name))
+  const healthScore = Number(after.health) <= 0 ? 0 : Number(after.health) >= 16 ? 25 : Number(after.health) >= 10 ? 18 : 10
+  const initiativeScore = Math.min(20, successful.length * 3)
+  const resourceScore = Math.min(20, resourceKinds * 4 + (hasWood ? 2 : 0))
+  const craftingScore = Math.min(15, (hasCrafting ? 5 : 0) + (hasTool ? 10 : 0))
+  const explorationScore = Math.min(10, Math.round(maxDisplacement / 2))
+  const qualityScore = actions.length ? Math.round(10 * successful.length / actions.length) : 0
+  const score = healthScore + initiativeScore + resourceScore + craftingScore + explorationScore + qualityScore
+  const alive = Number(after.health) > 0
+  const result = {
+    controller: 'live-model-autonomous-survival',
+    mode: 'no-assigned-task',
+    world: 'naturally-generated survival; normal difficulty; no seeded resources or enemies',
+    timeLimitSeconds: 120,
+    elapsedMs,
+    outcome: alive ? (apiError ? 'API_ERROR_ALIVE' : 'SURVIVED') : 'DEATH',
+    score,
+    grade: score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 55 ? 'C' : score >= 40 ? 'D' : 'F',
+    scoring: {
+      survival: healthScore,
+      initiative: initiativeScore,
+      resourceDevelopment: resourceScore,
+      craftingAndEquipment: craftingScore,
+      exploration: explorationScore,
+      decisionQuality: qualityScore
+    },
+    modelTurns,
+    successfulActions: successful.length,
+    failedActions: failed.length,
+    maxDisplacementBlocks: Number(maxDisplacement.toFixed(1)),
+    healthAtStart: before.health,
+    healthAtEnd: after.health,
+    foodAtStart: before.food,
+    foodAtEnd: after.food,
+    finalInventory: inventory,
+    finalEquipment: after.equipment || [],
+    stageSnapshots,
+    actions,
+    apiError,
+    apiUsage: API_USAGE.slice(),
+    observedReflexEvents: events.filter(event =>
+      event.at >= startedAt && String(event.type || '').startsWith('reflex_')
+    ).slice(-30)
+  }
+  process.stdout.write(JSON.stringify({ autonomousSurvivalBenchmark: result }, null, 2) + '\\n')
+  return result
+}
 
 function countServerZombies () {
   try { rcon('scoreboard', 'objectives', 'add', 'syn_zombie_count', 'dummy') } catch (_) {}
