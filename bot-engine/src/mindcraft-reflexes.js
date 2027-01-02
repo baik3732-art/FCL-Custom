@@ -75,7 +75,7 @@ function emitFallbackEvent (bot, damage, attacker) {
   }
 }
 
-function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
+function installMindcraftReflexes (bot, { onEvent = () => {}, shouldDeferShield = () => false } = {}) {
   if (!bot || typeof bot.on !== 'function') throw new Error('A Mineflayer bot is required.')
   let tick = 0
   let wayOut = null
@@ -149,6 +149,21 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
     if (ended) return false
     if (shieldBlockActive) {
       await retargetActiveShield(attacker)
+      return false
+    }
+    let combatOwnsControls = Boolean(bot.pvp && bot.pvp.target)
+    try { combatOwnsControls = combatOwnsControls || shouldDeferShield() === true } catch (_) { combatOwnsControls = true }
+    if (combatOwnsControls) {
+      // The PVP plugin already times shield release/re-raise around its own
+      // attacks. During combat or retreat, a second shield loop would race
+      // its item state and direct movement controls.
+      emit('reflex_shield_deferred_to_combat_owner', {
+        attacker: String(attacker.name || attacker.type || 'hostile'),
+        attackerId: attacker.id == null ? null : attacker.id,
+        pvpTarget: bot.pvp && bot.pvp.target
+          ? String(bot.pvp.target.name || bot.pvp.target.type || 'unknown')
+          : null
+      })
       return false
     }
     if (Date.now() - lastShieldBlockAt < SHIELD_REFLEX_COOLDOWN_MS) {
@@ -472,7 +487,7 @@ function installMindcraftReflexes (bot, { onEvent = () => {} } = {}) {
   }
   bot.on('physicsTick', onPhysicsTick)
   bot.once('end', onEnd)
-  return { stop: onEnd, onDamage }
+  return { stop: onEnd, onDamage, isMovementLocked: () => shieldBlockActive }
 }
 
 module.exports = { HOLLOW_BLOCKS, installMindcraftReflexes }
