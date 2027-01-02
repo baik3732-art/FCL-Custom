@@ -586,6 +586,7 @@ async function prepareCombatArena (engine, referencePosition, label = 'combat') 
 }
 
 async function runLiveApiCombatDecisions (engine, events = []) {
+  API_USAGE.length = 0
   const allowedNames = new Set([
     'attack_mob',
     'set_combat_mode',
@@ -670,6 +671,29 @@ async function runLiveApiCombatDecisions (engine, events = []) {
     }
   ]
 
+  const systemMessage = messages[0]
+  const compactObservation = status => ({
+    position: status.position || null,
+    health: Number(status.health),
+    food: Number(status.food),
+    equipment: status.equipment || [],
+    serverZombieCount: countServerZombies(),
+    nearbyZombies: (status.nearbyEntities || [])
+      .filter(entity => entity.name === 'zombie')
+      .map(entity => ({
+        name: entity.name,
+        distance: Number.isFinite(entity.distance) ? Number(entity.distance.toFixed(1)) : null,
+        position: entity.position || null
+      })),
+    combat: status.combat ? {
+      controller: status.combat.controller || null,
+      targetActive: Boolean(status.combat.targetActive),
+      targetDistance: status.combat.targetDistance,
+      controls: status.combat.controls || {},
+      recentRejections: status.combat.recentRejections || []
+    } : null,
+    lastKnockback: status.lastKnockback || null
+  })
   const samples = []
   const controlTicks = { forward: 0, back: 0, left: 0, right: 0, jump: 0, sprint: 0, sneak: 0 }
   const actions = []
@@ -710,16 +734,31 @@ async function runLiveApiCombatDecisions (engine, events = []) {
       Number(engine.status().health) > 0 &&
       Date.now() - startedAt < 300000; turn++) {
       if (turn > 1) {
-        // Match the production combat planner's 2.5-second rate limit and
-        // send a fresh observation after the background executor has run.
+        // Match the production combat planner's 2.5-second rate limit.
         await sleep(2500)
-        const fresh = engine.status()
-        messages.push({
-          role: 'user',
-          content: 'Fresh combat observation after the 2.5-second decision interval: ' +
-            JSON.stringify({ ...fresh, serverZombieCount: countServerZombies() })
-        })
       }
+      const fresh = compactObservation(engine.status())
+      const recentActions = actions.slice(-3).map(action => ({
+        turn: action.turn,
+        name: action.name,
+        args: action.args,
+        status: action.status,
+        toolResult: action.toolResult,
+        toolError: action.toolError,
+        healthAfter: action.healthAfter,
+        zombiesAfter: action.zombiesAfter
+      }))
+      // Keep one system prompt and one compact, authoritative state per turn.
+      // Do not resend an ever-growing transcript or full world JSON.
+      const requestMessages = [
+        systemMessage,
+        {
+          role: 'user',
+          content: 'Current authoritative combat observation: ' + JSON.stringify(fresh) +
+            '. Recent actions (newest last): ' + JSON.stringify(recentActions) +
+            '. Choose exactly one next action from the current state.'
+        }
+      ]
       const requestId = 100 + turn
       const registration = engine.beginPlannerRequest(requestId)
       assert.equal(registration.accepted, true, 'Combat planner request ' + requestId + ' was rejected.')
@@ -727,14 +766,12 @@ async function runLiveApiCombatDecisions (engine, events = []) {
 
       let message
       try {
-        message = await requestModel(messages, tools)
+        message = await requestModel(requestMessages, tools)
       } catch (error) {
         apiError = String(error && error.message || error).slice(0, 700)
         engine.finishNativeToolRun(requestId)
         break
       }
-      messages.push(message)
-
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
       if (toolCalls.length === 0) {
         const decision = String(message.content || '').slice(0, 400)
@@ -754,11 +791,6 @@ async function runLiveApiCombatDecisions (engine, events = []) {
         const call = toolCalls[index]
         const callId = call && call.id ? call.id : ('syn-combat-' + turn + '-' + index)
         if (index > 0) {
-          messages.push({
-            role: 'tool',
-            tool_call_id: callId,
-            content: JSON.stringify({ status: 'blocked', error: 'Only one tool call is allowed per observation. Reassess after the first result.' })
-          })
           actions.push({ turn, name: call.function && call.function.name || 'unknown', status: 'blocked_multiple_calls' })
           continue
         }
@@ -800,19 +832,11 @@ async function runLiveApiCombatDecisions (engine, events = []) {
         }
         actions.push(actionRecord)
         process.stdout.write(JSON.stringify({ liveCombatTurn: turn, ...actionRecord }) + '\\n')
-        messages.push({
-          role: 'tool',
-          tool_call_id: callId,
-          content: JSON.stringify(result)
-        })
+        // The next request receives this result in compact recentActions.
       }
 
       engine.finishNativeToolRun(requestId)
-      const observation = engine.status()
-      messages.push({
-        role: 'user',
-        content: 'Updated authoritative observation after that single action: ' + JSON.stringify({ ...observation, serverZombieCount: countServerZombies() })
-      })
+      // A fresh bounded observation is built at the start of the next loop.
     }
   } finally {
     clearInterval(timer)
