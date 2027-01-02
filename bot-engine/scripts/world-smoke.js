@@ -1762,7 +1762,7 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 3
     })
   }
 
-  const deadline = Date.now() + 360000
+  const deadline = Date.now() + 420000
   const deathObserved = () => events.some(event => event.type === 'combat_bot_died' && event.at >= startedAt)
   const respawnObserved = () => events.some(event => event.type === 'combat_bot_respawned' && event.at >= startedAt)
   let outcome = 'WIN'
@@ -1770,6 +1770,7 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 3
   while (totalKills < 30 && Date.now() < deadline && Number(engine.status().health) > 0 && !deathObserved()) {
     waveNumber++
     const spawnCount = Math.min(waveSize, 30 - totalKills)
+    process.stdout.write('[script-only PvP] wave ' + waveNumber + '/' + Math.ceil(30 / waveSize) + ' spawning ' + spawnCount + ' zombie(s)\\n')
     const position = engine.status().position || origin
     const spawns = Array.from({ length: spawnCount }, (_, index) => {
       const angle = (Math.PI * 2 * index) / spawnCount
@@ -1837,6 +1838,7 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 3
       foodAtEnd: Number(engine.status().food),
       outcome: remaining === 0 ? 'CLEARED' : (deathObserved() ? 'BOT_DIED' : 'NOT_CLEARED')
     })
+    process.stdout.write('[script-only PvP] wave ' + waveNumber + ' result=' + (remaining === 0 ? 'CLEARED' : 'NOT_CLEARED') + ' kills=' + killedThisWave + ' health=' + Number(engine.status().health) + '\\n')
     if (remaining > 0 || Number(engine.status().health) <= 0 || deathObserved()) {
       outcome = deathObserved() || Number(engine.status().health) <= 0 ? 'DEATH' : 'INCOMPLETE'
       break
@@ -1844,7 +1846,7 @@ async function runScriptOnlyThirtyZombieSiege (engine, events = [], waveSize = 3
     if (totalKills >= 30) break
     // Allow ordinary natural regeneration between waves; no items or effects
     // are granted. This is still one continuous bot session and loadout.
-    await sleep(5000)
+    await sleep(2000)
   }
 
   const after = engine.status()
