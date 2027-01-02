@@ -54,6 +54,8 @@ class CombatController {
     this._runPromise = null
     this._eating = false
     this._eatPromise = null
+    this._tacticalActionDepth = 0
+    this._tacticalActionName = ''
     this._ownsNavigation = false
     this.navigationDestination = null
     this._ended = false
@@ -72,6 +74,45 @@ class CombatController {
 
   ownsControls () {
     return this.state === STATE.FIGHT || this.state === STATE.LOW_HP_ESCAPE || this._ownsNavigation
+  }
+
+  isTacticalActionActive () {
+    return this._tacticalActionDepth > 0
+  }
+
+  async withTacticalAction (name, operation) {
+    if (typeof operation !== 'function') throw new Error('A tactical action callback is required.')
+    if (this.state !== STATE.FIGHT) return operation()
+    const actionName = String(name || 'combat_item_action').slice(0, 64)
+    const first = this._tacticalActionDepth === 0
+    this._tacticalActionDepth++
+    this._tacticalActionName = actionName
+    if (first) {
+      this.emit('combat_tactical_action_started', { action: actionName })
+      // Release the low-level PVP follow loop while the selected item action
+      // owns the hand or navigation controls. attackMob will re-engage the
+      // same still-live target after this lock is released.
+      try {
+        if (this.bot.pvp && this.bot.pvp.target && this.bot.pvp.forceStop) this.bot.pvp.forceStop()
+      } catch (_) {}
+    }
+    try {
+      const result = await operation()
+      this.emit('combat_tactical_action_finished', { action: actionName })
+      return result
+    } catch (error) {
+      this.emit('combat_tactical_action_failed', {
+        action: actionName,
+        message: String(error && error.message || error).slice(0, 180)
+      })
+      throw error
+    } finally {
+      this._tacticalActionDepth = Math.max(0, this._tacticalActionDepth - 1)
+      if (this._tacticalActionDepth === 0) {
+        this._tacticalActionName = ''
+        this.emit('combat_tactical_action_released', { action: actionName })
+      }
+    }
   }
 
   snapshot () {
