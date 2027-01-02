@@ -2,7 +2,7 @@
 
 const policy = require('./policy')
 const navigation = require('./navigation')
-const { orbitControls, relativeOrbitStep, wrapAngle } = require('./pvp-tactics')
+const { orbitControls, predictProjectileDodge, relativeOrbitStep, wrapAngle } = require('./pvp-tactics')
 
 const DANGEROUS_BLOCKS = new Set([
   'air', 'cave_air', 'void_air', 'structure_void', 'barrier', 'bedrock',
@@ -862,6 +862,9 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   let wTapReleaseUntil = 0
   let wTapResumeUntil = 0
   let wTapCooldownUntil = 0
+  let projectileEvasionUntil = 0
+  let projectileEvasionDirection = null
+  let lastProjectileDodgeAt = 0
 
   const movementLocked = () => {
     try { return typeof isMovementLocked === 'function' && isMovementLocked() === true } catch (_) { return true }
@@ -1086,6 +1089,70 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
         left = false
         strafeRight = false
         sprint = allowSprint && forward
+      }
+
+      // Predict whether a nearby arrow/trident/fireball is on a collision
+      // course with the bot. Dodge only when the projected miss distance is
+      // inside the player's hit radius; do not zig-zag for distant projectiles.
+      const projectileNames = new Set([
+        'arrow', 'spectral_arrow', 'trident', 'fireball', 'small_fireball',
+        'snowball', 'egg', 'shulker_bullet', 'wind_charge', 'dragon_fireball'
+      ])
+      let incoming = null
+      if (now - lastProjectileDodgeAt >= 120) {
+        for (const projectile of Object.values(bot.entities || {})) {
+          if (!projectile || !projectile.position || !projectile.velocity ||
+              !projectileNames.has(String(projectile.name || '').toLowerCase())) continue
+          const prediction = predictProjectileDodge({
+            botPosition: me,
+            projectilePosition: projectile.position,
+            velocity: projectile.velocity,
+            maxTicks: 7,
+            hitRadius: 0.95
+          })
+          if (!prediction) continue
+          incoming = { projectile, prediction }
+          break
+        }
+      }
+      if (incoming) {
+        const directions = [
+          incoming.prediction.direction,
+          incoming.prediction.oppositeDirection
+        ]
+        const targetAway = {
+          x: me.x - target.position.x,
+          z: me.z - target.position.z
+        }
+        let selected = null
+        for (const direction of directions) {
+          if (!canStep(direction, 0.9)) continue
+          const score = direction.x * targetAway.x + direction.z * targetAway.z
+          if (!selected || score > selected.score) selected = { direction, score }
+        }
+        if (selected) {
+          projectileEvasionDirection = selected.direction
+          projectileEvasionUntil = now + 220
+          lastProjectileDodgeAt = now
+          emitTactic({
+            tactic: 'projectile_dodge',
+            projectile: String(incoming.projectile.name),
+            projectileId: incoming.projectile.id == null ? null : incoming.projectile.id,
+            timeToImpactTicks: Number(incoming.prediction.timeTicks.toFixed(2)),
+            predictedMissDistance: Number(incoming.prediction.closestDistance.toFixed(2))
+          })
+        }
+      }
+      if (projectileEvasionDirection && now < projectileEvasionUntil) {
+        const dodgeKeys = orbitControls({ direction: projectileEvasionDirection, yaw })
+        forward = dodgeKeys.forward
+        back = dodgeKeys.back
+        left = dodgeKeys.left
+        strafeRight = dodgeKeys.right
+        sprint = false
+        jump = false
+      } else {
+        projectileEvasionDirection = null
       }
 
       const moved = lastPosition &&
