@@ -42,7 +42,9 @@ jobs:
         run: |
           branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
           for run_id in $(gh run list --workflow syn-autonomous-survival.yml --branch "$branch" --limit 100 --json databaseId,status --jq '.[] | select(.status == "queued" or .status == "in_progress") | .databaseId'); do
-            if [ "$run_id" != "$GITHUB_RUN_ID" ]; then
+            # Run IDs increase monotonically. Cancel only older runs; otherwise
+            # an earlier queued run can race and cancel a newer run on the same branch.
+            if [ "$run_id" -lt "$GITHUB_RUN_ID" ]; then
               echo "Cancelling superseded siege run $run_id"
               gh run cancel "$run_id" --repo "$GITHUB_REPOSITORY" || true
             fi
