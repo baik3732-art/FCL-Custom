@@ -806,7 +806,12 @@ class SynMinecraftBotService : Service() {
         }
 
         if (source.has("result")) {
-            compact.put("result", compactNativeToolValue(source.opt("result")))
+            val actionResult = source.opt("result")
+            compact.put(
+                "result",
+                if (actionResult is String) actionResult.take(1_800)
+                else compactNativeToolValue(actionResult)
+            )
         }
 
         val before = source.optJSONObject("before")
