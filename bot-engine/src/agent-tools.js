@@ -2,6 +2,7 @@
 
 const policy = require('./policy')
 const navigation = require('./navigation')
+const { orbitControls, relativeOrbitStep, wrapAngle } = require('./pvp-tactics')
 
 const DANGEROUS_BLOCKS = new Set([
   'air', 'cave_air', 'void_air', 'structure_void', 'barrier', 'bedrock',
@@ -684,13 +685,68 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
   const { goals } = require('mineflayer-pathfinder')
   let directMode = false
   let lastPvpTargetActive = Boolean(bot.pvp && bot.pvp.target === target)
-  let side = 1
-  let nextSideSwitch = Date.now() + 700
+  let orbitSide = 1
+  let previousOrbitAngle = null
+  let lastOrbitProgressAt = Date.now()
   let lastPosition = bot.entity.position.clone ? bot.entity.position.clone() : null
   let stuckSince = 0
+  let lastSprintCommand = false
+  let lastSprintCommandAt = 0
+  let lastConfirmedHitAt = 0
+  let confirmedHitCount = 0
+  let wTapReleaseUntil = 0
+  let wTapResumeUntil = 0
+  let wTapCooldownUntil = 0
+
   const movementLocked = () => {
     try { return typeof isMovementLocked === 'function' && isMovementLocked() === true } catch (_) { return true }
   }
+  const emitTactic = detail => {
+    try {
+      if (typeof bot.emit === 'function') bot.emit('synCombatTactic', {
+        target: String(target.name || target.type || 'unknown'),
+        targetId: target.id == null ? null : target.id,
+        ...detail
+      })
+    } catch (_) {}
+  }
+  const protocolClient = bot._client && typeof bot._client.on === 'function' ? bot._client : null
+  const decodeEntityId = value => {
+    const encoded = Number(value)
+    return Number.isSafeInteger(encoded) && encoded > 0 ? encoded - 1 : null
+  }
+  const onTargetDamage = packet => {
+    if (!packet || Number(packet.entityId) !== Number(target.id)) return
+    const localId = Number(bot.entity && bot.entity.id)
+    if (!Number.isSafeInteger(localId)) return
+    const causeId = decodeEntityId(packet.sourceCauseId)
+    const directId = decodeEntityId(packet.sourceDirectId)
+    if (causeId !== localId && directId !== localId) return
+
+    const now = Date.now()
+    if (now - lastConfirmedHitAt < 90) return
+    lastConfirmedHitAt = now
+    confirmedHitCount++
+    emitTactic({ tactic: 'confirmed_hit', confirmedHitCount, source: 'server_damage_event' })
+
+    // Sprint is cancelled by a valid sprint knockback hit. Releasing W and
+    // sprint briefly, then pressing them again, restores the next sprint hit.
+    // This only runs after the server confirms that this bot hurt this target.
+    if (lastSprintCommand && now - lastSprintCommandAt <= 350 && now >= wTapCooldownUntil) {
+      wTapReleaseUntil = now + 70
+      wTapResumeUntil = now + 230
+      wTapCooldownUntil = now + 320
+      emitTactic({
+        tactic: 'w_tap',
+        phase: 'release_then_reaccelerate',
+        confirmedHitCount,
+        releaseMs: 70,
+        resumeMs: 160
+      })
+    }
+  }
+  if (protocolClient) protocolClient.on('damage_event', onTargetDamage)
+
   try {
     while (!shouldStop() && !(signal && signal.aborted) &&
       bot.entities && bot.entities[target.id] === target && target.isValid !== false) {
@@ -710,7 +766,7 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
       const pvpTargetActive = Boolean(bot.pvp && bot.pvp.target === target)
       if (directMode && pvpTargetActive && !lastPvpTargetActive) {
         // A transient PVP stop/restart can reinstall GoalFollow; reclaim the
-        // close-range movement lane before issuing manual strafe controls.
+        // close-range movement lane before issuing manual movement controls.
         bot.pathfinder.setGoal(null)
       }
       lastPvpTargetActive = pvpTargetActive
@@ -738,7 +794,8 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
       }
 
       // In melee range, take movement away from GoalFollow. The PVP plugin
-      // remains active and continues its cooldown-aware physics-tick attacks.
+      // remains authoritative for cooldown-aware attacks; SYN controls only
+      // safe positioning and confirmed-hit sprint resets.
       if (!directMode) {
         releaseCombatControls(bot)
         bot.pathfinder.setGoal(null)
@@ -747,14 +804,18 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
       await bot.lookAt(target.position.offset(0, (Number(target.height) || 1.8) * 0.8, 0), true)
       const yaw = Number(bot.entity.yaw) || 0
       const ahead = { x: -Math.sin(yaw), z: -Math.cos(yaw) }
+      const reverse = { x: -ahead.x, z: -ahead.z }
       const right = { x: -ahead.z, z: ahead.x }
+      const leftVector = { x: -right.x, z: -right.z }
       const makePosition = (x, z) => new me.constructor(x, me.y, z)
       const canStep = (direction, amount) => safeCombatStand(bot,
         makePosition(me.x + direction.x * amount, me.z + direction.z * amount))
       let forward = false, back = false, left = false, strafeRight = false, sprint = false, jump = false
 
-      const reverse = { x: -ahead.x, z: -ahead.z }
-      const leftVector = { x: -right.x, z: -right.z }
+      const allowSprint = mode !== 'defensive' && mode !== 'kite' &&
+        (!Number.isFinite(Number(bot.health)) || Number(bot.health) >= 6) &&
+        (!Number.isFinite(Number(bot.food)) || Number(bot.food) >= 8)
+
       if (mode === 'left' && canStep(leftVector, 0.75)) {
         left = true
       } else if (mode === 'right' && canStep(right, 0.75)) {
@@ -763,26 +824,80 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
         back = true
       } else if (distance > farRange) {
         forward = canStep(ahead, 0.8)
-        sprint = mode === 'aggressive' && distance > 3.65 && forward
-      } else if (distance < closeRange) {
-        if (canStep(reverse, 0.7) && canStep(reverse, 1.35)) back = true
-        else if (canStep(right, 0.7)) strafeRight = true
-        else if (canStep(leftVector, 0.7)) left = true
+        sprint = allowSprint && forward
+      } else if (distance < closeRange && canStep(reverse, 0.7) && canStep(reverse, 1.35)) {
+        back = true
       } else {
-        if (now >= nextSideSwitch) {
-          side *= -1
-          nextSideSwitch = now + (mode === 'aggressive' ? 450 : mode === 'defensive' || mode === 'kite' ? 520 : 650)
+        const orbitAngle = Math.atan2(me.z - target.position.z, me.x - target.position.x)
+        if (previousOrbitAngle != null) {
+          const angleDelta = wrapAngle(orbitAngle - previousOrbitAngle)
+          if (Math.abs(angleDelta) > 0.002 && angleDelta * orbitSide > 0) {
+            lastOrbitProgressAt = now
+          }
         }
-        if (side > 0 && canStep(right, 0.75)) strafeRight = true
-        else if (side < 0 && canStep(leftVector, 0.75)) left = true
-        else if (canStep(reverse, 0.7)) back = true
+        previousOrbitAngle = orbitAngle
+
+        // Switch sides only when measured angular progress stalls. This is
+        // target-relative orbiting, not a timer that blindly alternates keys.
+        if (now - lastOrbitProgressAt >= 850) {
+          orbitSide *= -1
+          lastOrbitProgressAt = now
+          emitTactic({ tactic: 'orbit_direction_changed', side: orbitSide, reason: 'no_measured_angular_progress' })
+        }
+
+        let orbit = relativeOrbitStep({
+          self: me,
+          target: target.position,
+          side: orbitSide,
+          preferredRange
+        })
+        let orbitKey = orbit && orbitControls({ direction: orbit.direction, yaw })
+        let orbitSafe = Boolean(orbit && canStep(orbit.direction, 0.75))
+        if (!orbitSafe) {
+          orbitSide *= -1
+          lastOrbitProgressAt = now
+          orbit = relativeOrbitStep({
+            self: me,
+            target: target.position,
+            side: orbitSide,
+            preferredRange
+          })
+          orbitKey = orbit && orbitControls({ direction: orbit.direction, yaw })
+          orbitSafe = Boolean(orbit && canStep(orbit.direction, 0.75))
+          emitTactic({ tactic: 'orbit_direction_changed', side: orbitSide, reason: 'blocked_step' })
+        }
+        if (orbitSafe && orbitKey) {
+          forward = orbitKey.forward && canStep(ahead, 0.45)
+          back = orbitKey.back && canStep(reverse, 0.45)
+          left = orbitKey.left && canStep(leftVector, 0.45)
+          strafeRight = orbitKey.right && canStep(right, 0.45)
+        } else if (canStep(reverse, 0.7)) {
+          back = true
+        }
+      }
+
+      // A confirmed hit briefly releases forward+sprint, then accelerates
+      // toward the displaced target again. This override is deliberately
+      // local to the active attack and never survives an abort/higher owner.
+      if (now < wTapReleaseUntil) {
+        forward = false
+        sprint = false
+        back = false
+        left = false
+        strafeRight = false
+      } else if (now < wTapResumeUntil && distance > 1.8) {
+        forward = canStep(ahead, 0.7)
+        back = false
+        left = false
+        strafeRight = false
+        sprint = allowSprint && forward
       }
 
       const moved = lastPosition &&
         Math.hypot(me.x - lastPosition.x, me.z - lastPosition.z) > 0.06
-      if (forward && !moved) {
+      if ((forward || left || strafeRight) && !moved) {
         if (!stuckSince) stuckSince = now
-        jump = Boolean(bot.entity.onGround && now - stuckSince > 300)
+        jump = Boolean(bot.entity.onGround && now - stuckSince > 300 && forward)
       } else stuckSince = 0
 
       bot.setControlState('forward', forward)
@@ -791,12 +906,17 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
       bot.setControlState('right', strafeRight)
       bot.setControlState('sprint', sprint)
       bot.setControlState('jump', jump)
+      lastSprintCommand = Boolean(sprint && forward)
+      if (lastSprintCommand) lastSprintCommandAt = now
       if (me.clone) lastPosition = me.clone()
       await delay(50, signal)
     }
   } catch (error) {
     if (!(signal && signal.aborted) && !shouldStop()) throw error
   } finally {
+    if (protocolClient) {
+      try { protocolClient.removeListener('damage_event', onTargetDamage) } catch (_) {}
+    }
     // An aborted attack may have been superseded by CombatController's
     // emergency retreat or another owner. Never clear its new path/keys.
     if (!(signal && signal.aborted) && !movementLocked()) releaseCombatControls(bot)
