@@ -153,6 +153,13 @@ class CombatController {
           ? Math.min(3.6, preferredRange - 0.2)
           : Math.max(1.6, preferredRange - 0.6)
       this.bot.pvp.attackRange = Math.min(4.2, Math.max(2.7, preferredRange + 0.2))
+      const target = this.bot.pvp.target
+      if (target && this.bot.pathfinder && typeof this.bot.pathfinder.setGoal === 'function') {
+        try {
+          const { goals } = require('mineflayer-pathfinder')
+          this.bot.pathfinder.setGoal(new goals.GoalFollow(target, this.bot.pvp.followRange), true)
+        } catch (_) {}
+      }
     }
     this.emit('combat_strategy_changed', { strategy: { ...this.strategy } })
     return { strategy: { ...this.strategy }, active: Boolean(this._runPromise) }
