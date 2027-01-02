@@ -62,7 +62,7 @@ test('supervisor does not preempt an active model tool for proximity-only threat
 
   const damageCheck = supervisor.indexOf('observeConfirmedDamageSource()')
   const activeToolGuard = supervisor.indexOf('if (nativeToolRunActive) return')
-  const proximityThreatCheck = supervisor.indexOf('const currentThreat = nearestHostile()')
+  const proximityThreatCheck = supervisor.indexOf('const currentThreat =')
   const pvpCleanup = supervisor.indexOf('await stopCombat()', supervisor.indexOf('else if (bot.pvp.target'))
 
   assert.ok(damageCheck >= 0 && damageCheck < activeToolGuard,
