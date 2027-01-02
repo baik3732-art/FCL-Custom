@@ -323,6 +323,7 @@ function createFightStyleDirector ({
   maximumProfiles = 64
 } = {}) {
   const profiles = new Map()
+  const rememberedMemory = new Map()
   let active = null
 
   function targetKey (state) {
@@ -368,7 +369,7 @@ function createFightStyleDirector ({
       lastObservedAt: -Infinity,
       switches: 0,
       samples: [],
-      memory: previous ? previous.memory : Object.create(null)
+      memory: previous ? previous.memory : (rememberedMemory.get(key) || Object.create(null))
     }
     profiles.set(key, active)
     while (profiles.size > maximumProfiles) profiles.delete(profiles.keys().next().value)
@@ -406,9 +407,57 @@ function createFightStyleDirector ({
     return { ...result, changed, previousStyle: changed ? previousStyle : null, reason: changed ? 'repeated_opponent_pattern' : null }
   }
 
+  function restore (records = []) {
+    let restored = 0
+    for (const record of Array.isArray(records) ? records : []) {
+      const result = record && record.result
+      const opponent = String(result && result.opponent || '').trim().toLowerCase()
+      if (!opponent) continue
+      const memory = Object.create(null)
+      for (const entry of Array.isArray(result.rememberedPatterns) ? result.rememberedPatterns : []) {
+        const name = String(entry && entry.name || '')
+        const count = Number(entry && entry.count)
+        if (name && Number.isFinite(count) && count > 0) memory[name] = Math.min(1000, count)
+      }
+      if (Object.keys(memory).length) {
+        rememberedMemory.set(opponent, memory)
+        restored++
+      }
+    }
+    while (rememberedMemory.size > maximumProfiles) rememberedMemory.delete(rememberedMemory.keys().next().value)
+    return restored
+  }
+
+  function exportMemory () {
+    const output = []
+    for (const [opponent, memory] of rememberedMemory) {
+      output.push({
+        opponent,
+        rememberedPatterns: Object.entries(memory)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 6)
+          .map(([name, count]) => ({ name, count }))
+      })
+    }
+    if (active && !rememberedMemory.has(active.key)) {
+      output.push({
+        opponent: active.key,
+        rememberedPatterns: Object.entries(active.memory)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 6)
+          .map(([name, count]) => ({ name, count }))
+      })
+    } else if (active) {
+      rememberedMemory.set(active.key, active.memory)
+    }
+    return output
+  }
+
   return {
     begin,
     observe,
+    restore,
+    exportMemory,
     get active () { return active ? snapshot(active) : null },
     get profileCount () { return profiles.size }
   }
