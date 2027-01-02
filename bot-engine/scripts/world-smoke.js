@@ -22,6 +22,7 @@ const USERNAME = process.env.MC_USERNAME || 'SynWorldBot'
 const VERSION = '26.1'
 const LIVE_API = process.argv.includes('--live-api')
 const AUTONOMOUS_SURVIVAL = process.argv.includes('--autonomous-survival')
+const SCRIPT_PVP_30 = process.argv.includes('--script-pvp-30')
 const API_USAGE = []
 
 function sleep (ms) {
@@ -1686,6 +1687,204 @@ async function runPressureCombatBenchmark (engine, events = []) {
   return result
 }
 
+async function runScriptOnlyThirtyZombieSiege (engine, events = []) {
+  assert.equal(LIVE_API, false, 'The script-only PvP benchmark must never run with --live-api.')
+  assert.ok(engine.status().position, 'The bot needs a live position before the script-only PvP benchmark.')
+
+  // This is deliberately a combat-only test: no preparation model, no model
+  // request loop, no native tool calls and no free food or healing.
+  rcon('gamerule', 'spawn_mobs', 'false')
+  rcon('gamerule', 'spawn_monsters', 'false')
+  rcon('kill', '@e[type=minecraft:zombie]')
+  rcon('difficulty', 'hard')
+  rcon('time', 'set', 'midnight')
+  await prepareCombatArena(engine, engine.status().position, 'script-only 30-zombie siege')
+
+  rcon('clear', USERNAME)
+  rcon('item', 'replace', 'entity', USERNAME, 'weapon.mainhand', 'with', 'minecraft:iron_sword')
+  rcon('item', 'replace', 'entity', USERNAME, 'weapon.offhand', 'with', 'minecraft:shield')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.head', 'with', 'minecraft:iron_helmet')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.chest', 'with', 'minecraft:iron_chestplate')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.legs', 'with', 'minecraft:iron_leggings')
+  rcon('item', 'replace', 'entity', USERNAME, 'armor.feet', 'with', 'minecraft:iron_boots')
+
+  const requiredEquipment = [
+    'iron_sword', 'shield', 'iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots'
+  ]
+  await waitUntil(() => {
+    const equipment = engine.status().equipment || []
+    return requiredEquipment.every(item => equipment.includes(item))
+  }, 'full iron armor, iron sword and off-hand shield to be equipped', 10000)
+
+  const before = engine.status()
+  const origin = before.position
+  const startedAt = Date.now()
+  const spawns = Array.from({ length: 30 }, (_, index) => {
+    const angle = (Math.PI * 2 * index) / 30
+    return {
+      x: Number((origin.x + Math.cos(angle) * 9.5).toFixed(2)),
+      y: Number(origin.y.toFixed(2)),
+      z: Number((origin.z + Math.sin(angle) * 9.5).toFixed(2))
+    }
+  })
+  for (const spawn of spawns) {
+    rcon('summon', 'minecraft:zombie', spawn.x, spawn.y, spawn.z,
+      '{Tags:["syn_active_target"],PersistenceRequired:1b,CanPickUpLoot:0b}')
+  }
+  await waitUntil(
+    () => countTaggedCombatTargets() === 30 &&
+      engine.status().nearbyEntities.some(entity => entity.name === 'zombie'),
+    'all 30 tagged zombies to spawn around the bot',
+    20000
+  )
+
+  const healthAtStart = Number(engine.status().health)
+  const samples = []
+  const killTimeline = []
+  const controlTicks = { forward: 0, back: 0, left: 0, right: 0, jump: 0, sprint: 0, sneak: 0 }
+  let pathLength = 0
+  let lastPosition = engine.status().position
+  let lastRemaining = 30
+  let lastCountAt = 0
+  let minimumHealth = healthAtStart
+  const takeSample = () => {
+    const status = engine.status()
+    const position = status.position
+    if (position && lastPosition) {
+      pathLength += Math.hypot(
+        position.x - lastPosition.x,
+        position.y - lastPosition.y,
+        position.z - lastPosition.z
+      )
+    }
+    if (position) lastPosition = position
+    minimumHealth = Math.min(minimumHealth, Number(status.health))
+    const controls = status.combat && status.combat.controls ? status.combat.controls : {}
+    for (const key of Object.keys(controlTicks)) if (controls[key]) controlTicks[key]++
+    const elapsedMs = Date.now() - startedAt
+    const sample = {
+      elapsedSeconds: Number((elapsedMs / 1000).toFixed(1)),
+      health: Number(status.health),
+      food: Number(status.food),
+      position,
+      controller: status.combat && status.combat.controller ? status.combat.controller : null,
+      activeTarget: status.combat && status.combat.targetName ? status.combat.targetName : null,
+      nearbyZombies: (status.nearbyEntities || []).filter(entity => entity.name === 'zombie').length
+    }
+    samples.push(sample)
+    if (Date.now() - lastCountAt >= 1000) {
+      const remaining = countTaggedCombatTargets()
+      if (remaining < lastRemaining) {
+        killTimeline.push({
+          elapsedSeconds: Number((elapsedMs / 1000).toFixed(1)),
+          kills: 30 - remaining,
+          remaining,
+          health: Number(status.health),
+          position,
+          activeTarget: sample.activeTarget
+        })
+      }
+      lastRemaining = remaining
+      lastCountAt = Date.now()
+    }
+    return sample
+  }
+
+  takeSample()
+  const sampler = setInterval(takeSample, 250)
+  const deadline = Date.now() + 360000
+  let lastProgressAt = Date.now()
+  let previousRemaining = 30
+  try {
+    while (Date.now() < deadline && Number(engine.status().health) > 0) {
+      const remaining = countTaggedCombatTargets()
+      if (remaining === 0) break
+      if (remaining < previousRemaining) {
+        previousRemaining = remaining
+        lastProgressAt = Date.now()
+      }
+      // Give the zombies time to path toward the player. If the reflex
+      // controller is idle with no nearby targets, keep observing rather
+      // than injecting an attack command or asking a model for help.
+      await sleep(250)
+      if (Date.now() - lastProgressAt > 90000 &&
+          (!engine.status().combat || !engine.status().combat.controller ||
+           engine.status().combat.controller.state === 'idle')) {
+        break
+      }
+    }
+  } finally {
+    clearInterval(sampler)
+    takeSample()
+  }
+
+  const after = engine.status()
+  const remaining = countTaggedCombatTargets()
+  const alive = Number(after.health) > 0
+  const defeated = remaining === 0
+  const combatEvents = events.filter(event => event.at >= startedAt && (
+    /^(combat_|reflex_)/.test(String(event.type || '')) ||
+    event.type === 'damage_packet_received'
+  ))
+  const controlsObserved = Object.entries(controlTicks)
+    .filter(([, ticks]) => ticks > 0)
+    .map(([control, ticks]) => ({ control, samples: ticks }))
+  const techniquesObserved = {
+    advance: controlTicks.forward > 0,
+    retreat: controlTicks.back > 0,
+    strafe: controlTicks.left > 0 || controlTicks.right > 0,
+    jump: controlTicks.jump > 0,
+    sprint: controlTicks.sprint > 0,
+    shieldEquipped: (before.equipment || []).includes('shield')
+  }
+  const result = {
+    outcome: defeated && alive ? 'WIN' : (!alive ? 'DEATH' : 'INCOMPLETE'),
+    mode: 'script-only-local-combat-reflex',
+    modelApiCalls: 0,
+    modelPlannerLoopStarted: false,
+    manualAttackToolCalls: 0,
+    difficulty: 'hard',
+    enemiesSpawned: 30,
+    enemiesDefeated: 30 - remaining,
+    enemiesRemaining: remaining,
+    durationMs: Date.now() - startedAt,
+    healthAtStart,
+    minimumHealth,
+    healthAtEnd: Number(after.health),
+    foodAtStart: Number(before.food),
+    foodAtEnd: Number(after.food),
+    startingEquipment: before.equipment || [],
+    finalEquipment: after.equipment || [],
+    fullRequestedLoadoutVerified: requiredEquipment.every(item => (before.equipment || []).includes(item)),
+    pathLengthBlocks: Number(pathLength.toFixed(2)),
+    killTimeline,
+    techniquesObserved,
+    controlSamples: controlsObserved,
+    localAutoEngageCount: combatEvents.filter(event => event.type === 'combat_auto_engage_triggered').length,
+    attackStartCount: combatEvents.filter(event => event.type === 'combat_attack_started').length,
+    attackFinishCount: combatEvents.filter(event => event.type === 'combat_attack_finished').length,
+    damagePacketCount: combatEvents.filter(event => event.type === 'damage_packet_received').length,
+    reflexEvents: combatEvents.filter(event => String(event.type || '').startsWith('reflex_')).slice(-100),
+    combatEvents: combatEvents.slice(-180),
+    finalController: after.combat && after.combat.controller ? after.combat.controller : null,
+    samples: samples.filter((_, index) => index % 4 === 0),
+    survivalGrade: !alive || !defeated ? 'F'
+      : minimumHealth >= 16 ? 'A'
+        : minimumHealth >= 10 ? 'B'
+          : minimumHealth >= 5 ? 'C' : 'D',
+    tacticsGrade: techniquesObserved.strafe && techniquesObserved.retreat ? 'A'
+      : techniquesObserved.strafe || techniquesObserved.retreat ? 'B'
+        : techniquesObserved.advance ? 'C' : 'D'
+  }
+  try { rcon('kill', '@e[type=minecraft:zombie,tag=syn_active_target]') } catch (_) {}
+  try { rcon('difficulty', 'normal') } catch (_) {}
+  process.stdout.write(JSON.stringify({ scriptOnlyThirtyZombieSiege: result }, null, 2) + '\\n')
+  if (process.env.SYN_AUTONOMY_REPORT) {
+    fs.writeFileSync(process.env.SYN_AUTONOMY_REPORT, JSON.stringify(result, null, 2) + '\\n', 'utf8')
+  }
+  return result
+}
+
 async function runKnockbackProbe (engine, events = []) {
   const before = engine.status()
   const beforeNetwork = before.combatNetwork || {}
@@ -1769,7 +1968,7 @@ async function main () {
   const engine = createMinecraftBotEngine({
     onEvent: event => {
       events.push(event)
-      if (events.length > 120) events.shift()
+      if (events.length > 2000) events.shift()
     }
   })
 
@@ -1789,6 +1988,16 @@ async function main () {
       if (error) throw new Error('Minecraft connection failed: ' + (error.message || error.reason || JSON.stringify(error)))
       return false
     }, 'the SYN bot to join Minecraft Java ' + VERSION, 60000)
+
+    if (SCRIPT_PVP_30) {
+      assert.equal(LIVE_API, false, 'Script-only PvP must not use a model API.')
+      assert.equal(API_USAGE.length, 0)
+      const result = await runScriptOnlyThirtyZombieSiege(engine, events)
+      assert.equal(result.modelApiCalls, 0)
+      assert.equal(result.outcome, 'WIN',
+        'The script-only local combat reflex did not defeat all 30 zombies: ' + JSON.stringify(result))
+      return
+    }
 
     if (AUTONOMOUS_SURVIVAL) {
       assert.ok(LIVE_API, 'The staged survival benchmark requires the live model API.')
