@@ -444,10 +444,11 @@ class SynMinecraftBotService : Service() {
                 不要编造实体、物品、方块、配方、坐标、路径或操作结果。没有有用动作时，使用自然语言回复玩家。
                 """.trimIndent()
             }
+            val compactStatus = compactPlannerObservation(status)
             val context = JSONObject()
                 .put("player", player.take(48))
-                .put("message", prompt.take(8_000))
-                .put("bot_status", status)
+                .put("message", prompt.take(2_000))
+                .put("bot_status", compactStatus)
                 .put("recent_chat", compactHistory)
                 .put("display_name", currentDisplayName())
                 .put("game", "Minecraft")
@@ -510,6 +511,86 @@ class SynMinecraftBotService : Service() {
         }
     }
 
+
+    /**
+     * Keep the observation machine-readable and decision-relevant. Full inventory is
+     * retained; noisy world samples and historical diagnostics are bounded.
+     */
+    private fun compactPlannerObservation(source: JSONObject): JSONObject {
+        val result = JSONObject()
+        val scalarKeys = listOf(
+            "state", "mission", "reward", "username", "version", "health", "food",
+            "lastKnockback", "position", "heldItem", "home", "scaffolding", "wood",
+            "exploration"
+        )
+        for (key in scalarKeys) {
+            if (source.has(key)) result.put(key, source.opt(key))
+        }
+
+        val physics = source.optJSONObject("physics")
+        if (physics != null) result.put("physics", physics)
+        val world = source.optJSONObject("world")
+        if (world != null) result.put("world", world)
+
+        val combat = source.optJSONObject("combat")
+        if (combat != null) {
+            val compactCombat = JSONObject()
+            for (key in listOf(
+                "controller", "targetActive", "shieldEquipped", "shieldActive",
+                "targetName", "targetPosition", "targetDistance"
+            )) {
+                if (combat.has(key)) compactCombat.put(key, combat.opt(key))
+            }
+            val rejections = combat.optJSONArray("recentRejections")
+            if (rejections != null) {
+                val recent = JSONArray()
+                for (index in maxOf(0, rejections.length() - 4) until rejections.length()) {
+                    recent.put(rejections.opt(index))
+                }
+                compactCombat.put("recentRejections", recent)
+            }
+            result.put("combat", compactCombat)
+        }
+
+        val inventory = source.optJSONObject("inventory")
+        if (inventory != null) result.put("inventory", inventory)
+        val equipment = source.optJSONArray("equipment")
+        if (equipment != null) result.put("equipment", equipment)
+
+        fun boundedArray(key: String, limit: Int) {
+            val input = source.optJSONArray(key) ?: return
+            val output = JSONArray()
+            for (index in 0 until minOf(input.length(), limit)) output.put(input.opt(index))
+            result.put(key, output)
+        }
+        boundedArray("nearbyEntities", 8)
+        boundedArray("visibleOres", 8)
+        boundedArray("nearbyBlocks", 12)
+
+        fun compactKnowledge(key: String, limit: Int) {
+            val value = source.opt(key) ?: return
+            if (value is JSONArray) {
+                val output = JSONArray()
+                for (index in 0 until minOf(value.length(), limit)) output.put(value.opt(index))
+                result.put(key, output)
+            } else if (value is JSONObject) {
+                val output = JSONObject()
+                val keys = value.keys()
+                var count = 0
+                while (keys.hasNext() && count < limit) {
+                    val itemKey = keys.next()
+                    output.put(itemKey, value.opt(itemKey))
+                    count++
+                }
+                result.put(key, output)
+            } else {
+                result.put(key, value)
+            }
+        }
+        compactKnowledge("learning", 4)
+        compactKnowledge("combatKnowledge", 4)
+        return result
+    }
 
     /**
      * Keep the initial request context and only the two latest complete native-tool
