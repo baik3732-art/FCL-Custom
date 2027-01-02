@@ -41,6 +41,8 @@ class CombatController {
     this._abortController = null
     this._runPromise = null
     this._eating = false
+    this._ownsNavigation = false
+    this.navigationDestination = null
     this._ended = false
   }
 
@@ -56,7 +58,7 @@ class CombatController {
   }
 
   ownsControls () {
-    return this.state === STATE.FIGHT || this.state === STATE.LOW_HP_ESCAPE
+    return this.state === STATE.FIGHT || this.state === STATE.LOW_HP_ESCAPE || this._ownsNavigation
   }
 
   snapshot () {
@@ -82,6 +84,8 @@ class CombatController {
     }
     if (this._runPromise) this.stopAttack('retarget')
 
+    this._ownsNavigation = false
+    this.navigationDestination = null
     this.targetName = name
     this.setState(STATE.FIGHT, { target: name })
     const sequence = ++this._sequence
@@ -160,6 +164,14 @@ class CombatController {
     if (this.state === STATE.FIGHT && Number.isFinite(health) && health <= HP_ENTER) {
       this.enterLowHealthEscape('critical_health')
       return
+    }
+    if (this._ownsNavigation && this.navigationDestination) {
+      const navigationDistance = distanceTo(this.bot.entity.position, this.navigationDestination)
+      if (navigationDistance <= this.navigationDestination.radius + 0.5) {
+        this._ownsNavigation = false
+        this.navigationDestination = null
+        this.emit('combat_goto_completed')
+      }
     }
     if (this.state !== STATE.LOW_HP_ESCAPE) return
 
@@ -307,6 +319,8 @@ class CombatController {
     }
     const { goals } = require('mineflayer-pathfinder')
     this.bot.pathfinder.setGoal(new goals.GoalNear(values[0], values[1], values[2], safeRadius), true)
+    this._ownsNavigation = true
+    this.navigationDestination = { x: values[0], y: values[1], z: values[2], radius: safeRadius }
     return { started: true, destination: { x: values[0], y: values[1], z: values[2] }, radius: safeRadius }
   }
 
@@ -333,6 +347,8 @@ class CombatController {
   stop () {
     this._ended = true
     this.stopAttack('controller_stopped')
+    this._ownsNavigation = false
+    this.navigationDestination = null
     this.clearEscapeGoal()
     if (this.state !== STATE.IDLE) this.setState(STATE.IDLE, { reason: 'controller_stopped' })
   }
