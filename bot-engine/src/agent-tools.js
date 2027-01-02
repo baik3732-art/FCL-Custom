@@ -896,10 +896,13 @@ async function runMeleeSpacing (bot, target, shouldStop, signal, strategyProvide
     confirmedHitCount++
     emitTactic({ tactic: 'confirmed_hit', confirmedHitCount, source: 'server_damage_event' })
 
-    // Sprint is cancelled by a valid sprint knockback hit. Releasing W and
-    // sprint briefly, then pressing them again, restores the next sprint hit.
-    // This only runs after the server confirms that this bot hurt this target.
-    if (lastSprintCommand && now - lastSprintCommandAt <= 350 && now >= wTapCooldownUntil) {
+    // Only a confirmed melee hit can trigger W-Tap. Projectile damage can
+    // also report the bot as its owner, but resetting sprint after a bow shot
+    // would be unrelated and can fight the ranged movement controller.
+    const currentStyle = typeof strategyProvider === 'function' ? strategyProvider() || {} : {}
+    const isRangedStyle = String(currentStyle.style || '').toUpperCase() === 'SCHUETZE'
+    if (!isRangedStyle && lastSprintCommand &&
+        now - lastSprintCommandAt <= 350 && now >= wTapCooldownUntil) {
       wTapReleaseUntil = now + 70
       wTapResumeUntil = now + 230
       wTapCooldownUntil = now + 320
