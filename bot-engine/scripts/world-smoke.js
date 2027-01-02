@@ -925,8 +925,14 @@ async function runLiveApiCombatDecisions (engine, events = []) {
 }
 
 function countTaggedCombatTargets () {
-  const output = rcon('execute', 'if', 'entity', '@e[type=minecraft:zombie,tag=syn_active_target,limit=1]')
-  return /successfully executed/i.test(output) ? 1 : 0
+  try { rcon('scoreboard', 'objectives', 'add', 'syn_zombie_count', 'dummy') } catch (_) {}
+  rcon('scoreboard', 'players', 'set', '#syn_tagged_target_total', 'syn_zombie_count', '0')
+  rcon('execute', 'as', '@e[type=minecraft:zombie,tag=syn_active_target]', 'run',
+    'scoreboard', 'players', 'add', '#syn_tagged_target_total', 'syn_zombie_count', '1')
+  const output = rcon('scoreboard', 'players', 'get', '#syn_tagged_target_total', 'syn_zombie_count')
+  const match = output.match(/has\s+(-?\d+)/i)
+  if (!match) throw new Error('Unable to read tagged combat-target count: ' + output)
+  return Number(match[1])
 }
 
 function readZombieHealth () {
