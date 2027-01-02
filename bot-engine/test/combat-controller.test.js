@@ -275,10 +275,11 @@ test('failed local attack attempts are throttled instead of retried every physic
   await new Promise(resolve => setImmediate(resolve))
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(starts, 1)
+  now += 101
   bot.emit('physicsTick')
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(starts, 1, 'a failed attack should observe the 1.5 second retry backoff')
-  now += 1501
+  now += 1400
   bot.emit('physicsTick')
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(starts, 2)
