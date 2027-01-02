@@ -19,7 +19,7 @@ test('autonomous prompt teaches dynamic tool loading instead of listing every sc
 
 test('autonomous prompt describes all six capability groups and the optional knowledge tool', () => {
   for (const group of ['world', 'gathering', 'crafting', 'combat', 'survival', 'storage']) {
-    assert.match(prompt, new RegExp('\\x60' + group + '\\x60'))
+    assert.ok(prompt.includes('`' + group + '`'), 'prompt is missing group ' + group)
   }
   assert.match(prompt, /minecraft_knowledge_search/)
   assert.match(prompt, /Do not load every group automatically/)
