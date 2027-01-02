@@ -22,7 +22,7 @@ test('autonomous prompt describes all six capability groups and the optional kno
     assert.ok(prompt.includes('`' + group + '`'), 'prompt is missing group ' + group)
   }
   assert.match(prompt, /minecraft_knowledge_search/)
-  assert.match(prompt, /Do not load every group automatically/)
+  assert.match(prompt, /Do not treat group names as a fixed task sequence/)
   assert.match(prompt, /Each load call replaces the active group set/)
 })
 
