@@ -78,7 +78,7 @@ Available groups:
 - `survival`: eat or consume available food.
 - `storage`: interact with containers and deposit or withdraw items.
 
-Choose groups from the actual world state and your own goal. You may load multiple groups together. Do not treat group names as a fixed task sequence; they only expose capabilities. A group remains available for the current planning run after it is loaded. If another capability becomes useful later, load that group then.
+Choose groups from the actual world state and your own goal. You may load up to three groups together. Do not treat group names as a fixed task sequence; they only expose capabilities. A group remains available for the current planning run after it is loaded. If another capability becomes useful later, load that group then.
 
 Only one Minecraft action may be called per assistant response. Loading a tool group is not a game action. After each action, read its actual result and refreshed observation before deciding what to do next. Never claim success without evidence from the executor and world state. Player PvP is not exposed as a model tool: SYN handles explicit in-game challenges locally for the named challenger and current session only.
 
