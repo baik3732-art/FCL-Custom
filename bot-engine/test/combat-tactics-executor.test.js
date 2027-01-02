@@ -3,7 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
-const { attackMob, equipBestMeleeWeapon, selectRangedWeapon } = require('../src/agent-tools')
+const { attackMob, equipBestMeleeWeapon, runTerrainTactics, selectRangedWeapon } = require('../src/agent-tools')
 
 class Position {
   constructor (x, y, z) { this.x = x; this.y = y; this.z = z }
@@ -184,4 +184,32 @@ test('melee spacing reports and evades an incoming arrow instead of blindly circ
     () => ({ mode: 'auto', range: 2.8 }))
   assert.equal(result.outcome, 'target_killed')
   assert.ok(events.some(event => event.tactic === 'projectile_dodge'))
+})
+
+test('TUEFTLER places a cobweb near an opponent under a serialized tactical action', async () => {
+  const { bot, target } = createCombatBot(2)
+  let placed = false
+  let tacticalLock = false
+  bot.equip = async item => { bot.heldItem = item }
+  bot.placeBlock = async () => { placed = true }
+  bot.inventory.items = () => [{ name: 'cobweb', type: 30, count: 2 }]
+  const events = []
+  bot.on('synCombatTactic', event => events.push(event))
+  const controller = async (name, operation) => {
+    assert.equal(name, 'place_block')
+    assert.equal(tacticalLock, false)
+    tacticalLock = true
+    try { return await operation() } finally { tacticalLock = false }
+  }
+  await runTerrainTactics(
+    bot,
+    { ...target, type: 'player', username: 'Alex' },
+    () => placed,
+    new AbortController().signal,
+    () => ({ style: 'TUEFTLER' }),
+    controller
+  )
+  assert.equal(placed, true)
+  assert.equal(tacticalLock, false)
+  assert.ok(events.some(event => event.tactic === 'cobweb_trap_placed'))
 })
