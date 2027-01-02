@@ -1774,9 +1774,9 @@ async function main () {
           : (siege.outcome === 'DEATH' || siege.outcome === 'NOT_STARTED_PLAYER_DIED' ? 'DEATH' : 'INCOMPLETE')
       }
       if (process.env.SYN_AUTONOMY_REPORT) {
-        fs.writeFileSync(process.env.SYN_AUTONOMY_REPORT, JSON.stringify(combined, null, 2) + '\\n', 'utf8')
+        fs.writeFileSync(process.env.SYN_AUTONOMY_REPORT, JSON.stringify(combined, null, 2), 'utf8')
       }
-      process.stdout.write(JSON.stringify({ stagedAutonomousSurvivalBenchmark: combined }, null, 2) + '\\n')
+      process.stdout.write(JSON.stringify({ stagedAutonomousSurvivalBenchmark: combined }, null, 2))
       assert.equal(combined.outcome, 'WIN',
         'The continuous preparation plus 30-zombie siege benchmark did not pass: ' + JSON.stringify(combined))
       return
