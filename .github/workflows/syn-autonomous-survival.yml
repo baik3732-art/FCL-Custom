@@ -21,7 +21,7 @@ jobs:
       MC_PORT: 25565
       MC_USERNAME: SynAutonomousBot
       SYN_API_BASE_URL: ${{ secrets.SYN_API_BASE_URL || 'https://www.xishuapi.com/v1' }}
-      SYN_API_MODEL: gpt-5.6-luna # exact Xishu model ID requested for this benchmark
+      SYN_API_MODEL: gpt-6.1-sol # exact Xishu model ID previously validated by the user
       SYN_API_KEY: ${{ secrets.SYN_API_KEY }}
       SYN_AUTONOMY_REPORT: autonomous-survival-report.json
     steps:
@@ -92,7 +92,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: syn-5.6-preparation-30-zombie-siege-report
+          name: syn-6.1-sol-preparation-30-zombie-siege-report
           path: bot-engine/autonomous-survival-report.json
           if-no-files-found: warn
           retention-days: 7
