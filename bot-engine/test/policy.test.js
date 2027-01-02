@@ -17,6 +17,14 @@ test('calling the bot by name works without @ and filters incidental mentions', 
   assert.equal(policy.extractAddressedPrompt('SYN_Bot', '小铁', '!syn ask 查一下村庄'), '查一下村庄')
 })
 
+test('active chat follow-ups are accepted only for the last addressed player and within the timeout', () => {
+  assert.equal(policy.isActiveChatFollowUp('Alex', 10_000, 'Alex', 9_999), true)
+  assert.equal(policy.isActiveChatFollowUp('Alex', 10_000, 'aLeX', 9_999), true)
+  assert.equal(policy.isActiveChatFollowUp('Alex', 10_000, 'Steve', 9_999), false)
+  assert.equal(policy.isActiveChatFollowUp('Alex', 10_000, 'Alex', 10_000), false)
+  assert.equal(policy.isActiveChatFollowUp('', 10_000, 'Alex', 9_999), false)
+})
+
 test('offline connection requires explicit server configuration and Java 26.1', () => {
   const valid = {
     host: 'private.example', port: 25565, username: 'SYN_Bot',
