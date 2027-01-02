@@ -921,6 +921,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
 
   try { rcon('kill', '@e[type=minecraft:zombie]') } catch (_) {}
   try { rcon('difficulty', 'normal') } catch (_) {}
+  await resetCombatFixture(engine, 'after combat benchmark')
   return result
 }
 
@@ -1307,6 +1308,7 @@ async function runPressureCombatBenchmark (engine, events = []) {
 
   try { rcon('kill', '@e[type=minecraft:zombie]') } catch (_) {}
   try { rcon('difficulty', 'normal') } catch (_) {}
+  await resetCombatFixture(engine, 'after combat benchmark')
   return result
 }
 
