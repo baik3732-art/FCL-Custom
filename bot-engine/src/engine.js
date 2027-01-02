@@ -273,13 +273,10 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           event.type === 'combat_style_selected' ||
           ['combat_attack_finished', 'combat_attack_failed'].includes(event.type)
         )) {
-          const profiles = combatController && combatController.fightStyleDirector &&
-            combatController.fightStyleDirector.exportMemory
-            ? combatController.fightStyleDirector.exportMemory()
-            : []
-          for (const profile of profiles) {
-            if (!profile || !profile.opponent || !Array.isArray(profile.rememberedPatterns) ||
-                !profile.rememberedPatterns.length) continue
+          const profile = combatController && combatController.fightStyleDirector &&
+            combatController.fightStyleDirector.active
+          if (profile && profile.opponent &&
+              Array.isArray(profile.rememberedPatterns) && profile.rememberedPatterns.length) {
             experienceMemory.record({
               goal: 'PvP opponent tactical memory',
               mode: 'experiment',
