@@ -49,7 +49,7 @@ test('attack tool uses exclusive local melee spacing while PVP owns attack timin
   bot.entity = { position: new Position(0.5, 64, 0.5), yaw: 0, onGround: true }
   const target = {
     id: 77, type: 'hostile', kind: 'Hostile mobs', name: 'zombie',
-    position: new Position(3.2, 64, 0.5), height: 1.95, isValid: true
+    position: new Position(3.7, 64, 0.5), height: 1.95, isValid: true
   }
   bot.entities = { 77: target }
   bot.inventory = { items: () => [] }
