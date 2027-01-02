@@ -236,6 +236,25 @@ test('physics ticks trigger defensive local combat only inside close range', asy
   assert.equal(bot.listenerCount('physicsTick'), 0, 'controller removes its physics listener on stop')
 })
 
+test('local mob reflex does not steal controls from an explicitly approved player PvP fight', async () => {
+  const bot = createBot()
+  bot.pvp.target = { type: 'player', username: 'Alex' }
+  bot.entities[30] = {
+    id: 30, type: 'mob', name: 'zombie',
+    position: { x: 3, y: 64, z: 0, distanceTo (other) {
+      return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z)
+    } }
+  }
+  let starts = 0
+  const controller = new CombatController(bot, {
+    runAttack: () => { starts++; return new Promise(() => {}) }
+  })
+  bot.emit('physicsTick')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(starts, 0)
+  controller.stop()
+})
+
 test('close creepers are not blindly pursued without an off-hand shield', async () => {
   const bot = createBot()
   bot.entities[31] = {
