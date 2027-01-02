@@ -216,11 +216,16 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
           attackerOnGround: Boolean(currentBot.entity && currentBot.entity.onGround),
           attackerVerticalVelocity: velocity && Number.isFinite(velocity.y) ? Number(velocity.y.toFixed(3)) : null,
           attackerSprinting: Boolean(controls.sprint),
-          attackerInWater: Boolean(currentBot.entity && currentBot.entity.isInWater)
+          attackerInWater: Boolean(currentBot.entity && currentBot.entity.isInWater),
+          criticalHitCandidate: Boolean(currentBot.entity && !currentBot.entity.onGround &&
+            velocity && Number(velocity.y) < -0.02 && !controls.sprint && !currentBot.entity.isInWater)
         })
       })
       currentBot.on('synSprintReset', detail => {
         emit('combat_wtap_triggered', detail || {})
+      })
+      currentBot.on('synCriticalJumpStarted', detail => {
+        emit('combat_critical_jump_started', detail || {})
       })
       currentBot.on('entityHurt', (entity, source) => {
         if (!entity) return
