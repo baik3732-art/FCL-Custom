@@ -236,7 +236,9 @@ class CombatController {
         this.emit('combat_goto_completed')
       }
     }
-    if (this.state === STATE.IDLE && nearestThreat.entity &&
+    const playerPvpActive = Boolean(this.bot.pvp && this.bot.pvp.target &&
+      (this.bot.pvp.target.username || String(this.bot.pvp.target.type || '').toLowerCase() === 'player'))
+    if (!playerPvpActive && this.state === STATE.IDLE && nearestThreat.entity &&
         nearestThreat.distance <= FIGHT_ENTER && Number.isFinite(health) && health > HP_ENTER &&
         this.now() >= this._nextAutoEngageAt) {
       const targetName = String(nearestThreat.entity.name || nearestThreat.entity.mobType || '')
