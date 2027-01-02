@@ -521,7 +521,7 @@ class SynMinecraftBotService : Service() {
         val scalarKeys = listOf(
             "state", "mission", "reward", "username", "version", "health", "food",
             "lastKnockback", "position", "heldItem", "home", "scaffolding", "wood",
-            "exploration"
+            "exploration", "autonomous", "nativeToolRun"
         )
         for (key in scalarKeys) {
             if (source.has(key)) result.put(key, source.opt(key))
