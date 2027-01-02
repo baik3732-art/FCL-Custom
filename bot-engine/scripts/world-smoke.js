@@ -617,7 +617,7 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
   const before = engine.status()
   assert.ok(before.position, 'The autonomous survival bot must have a natural spawn position.')
   const startedAt = Date.now()
-  const deadline = startedAt + 120000
+  const deadline = startedAt + 180000
   const actions = []
   const rewardTracker = new RewardTracker()
   const samples = []
@@ -636,7 +636,7 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
     maxDisplacement = Math.max(maxDisplacement, displacement)
     const elapsedMs = Date.now() - startedAt
     const snapshot = {
-      elapsedSeconds: Math.min(120, Math.round(elapsedMs / 1000)),
+      elapsedSeconds: Math.min(180, Math.round(elapsedMs / 1000)),
       health: Number(status.health),
       food: Number(status.food),
       position: position || null,
@@ -645,7 +645,7 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
       stage: survivalProgressStage(status)
     }
     samples.push(snapshot)
-    for (const boundary of [30, 60, 90, 120]) {
+    for (const boundary of [30, 60, 90, 120, 150, 180]) {
       if (elapsedMs >= boundary * 1000 && !stageSnapshots.some(entry => entry.boundarySeconds === boundary)) {
         stageSnapshots.push({ boundarySeconds: boundary, ...snapshot })
       }
@@ -673,10 +673,10 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
           role: 'system',
           content: [
             'You are an autonomous Minecraft Java 26.1 survival player controlling a real bot through native tools.',
-            'There is no assigned task, mission, checklist or required item. Do not wait for the user to tell you what to do.',
+            'Prepare independently for a later siege by 30 active zombies. Gather useful wood and mining resources, craft and equip what you judge necessary, and manage food and health. There is no prescribed recipe or fixed action order; use the real inventory and environment to choose your own preparation.',
             'A transparent external reward system awards points only for verified inventory gains, genuinely completed new crafts, real equipment changes, survival and exploration. Repeated farming of the same material does not earn more resource points. Use the feedback to prioritize useful progress, but never chase points at the expense of survival or make unsupported claims.',
             'Observe the world, decide what matters, and independently choose sensible next actions for survival and long-term development.',
-            'You may explore, gather resources, craft, equip, eat, build, avoid danger or fight when justified by the current situation.',
+            'You may explore, gather wood, mine ores, craft, equip, eat, build and assess danger. The later siege will use only the equipment and supplies you actually prepared; the test will not give you free weapons, armor or food.',
             'Do not follow a fixed sequence. Do not assume a resource or block exists unless the observation supports it.',
             'Manage the remaining time deliberately: choose actions for useful progress per second, and avoid starting a long action when there is not enough time to finish it.',
             'Gather only the amount of a resource that is useful for the next likely step. When the inventory already contains enough materials for a useful craft, stop gathering that resource and consider crafting or equipping instead.',
@@ -740,7 +740,7 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
         result = await Promise.race([
           engine.executeNativeTool(name, args, requestId, 'Autonomous survival: model-selected action'),
           sleep(Math.max(1, deadline - Date.now())).then(() => {
-            throw new Error('The 120-second autonomous survival deadline was reached during tool execution.')
+            throw new Error('The 180-second preparation deadline was reached during tool execution.')
           })
         ])
       } catch (error) {
@@ -773,7 +773,7 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
   }
 
   const after = engine.status()
-  const elapsedMs = Math.min(120000, Date.now() - startedAt)
+  const elapsedMs = Math.min(180000, Date.now() - startedAt)
   const inventory = survivalInventorySummary(after)
   const rewardSystem = finalSurvivalReward({ health: after.health, maxDisplacementBlocks: maxDisplacement, tracker: rewardTracker })
   const names = new Set(inventory.map(item => item.name))
@@ -796,7 +796,7 @@ async function runAutonomousSurvivalBenchmark (engine, events = []) {
     controller: 'live-model-autonomous-survival',
     mode: 'no-assigned-task',
     world: 'naturally-generated survival; normal difficulty; no seeded resources or enemies',
-    timeLimitSeconds: 120,
+    timeLimitSeconds: 180,
     elapsedMs,
     outcome: alive ? (apiError ? 'API_ERROR_ALIVE' : 'SURVIVED') : 'DEATH',
     score,
@@ -889,42 +889,31 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   let startingStatus = engine.status()
   assert.ok(startingStatus.position, 'The bot must have a live position before the model-driven combat test.')
 
-  // Keep the encounter reproducible: the iron sword, shield and full iron armor are equipped before the model starts.
+  // Preserve the exact inventory and equipment produced by the preparation phase.
+  // No sword, shield, armor, food or healing is granted for this encounter.
   rcon('gamerule', 'doMobSpawning', 'false')
   rcon('kill', '@e[type=minecraft:zombie]')
   rcon('difficulty', 'hard')
   rcon('time', 'set', 'midnight')
-  // Remove any effect left by another test process before measuring survival.
-  rcon('effect', 'clear', USERNAME)
-  await prepareCombatArena(engine, startingStatus.position, 'live-model combat')
-  rcon('effect', 'give', USERNAME, 'minecraft:instant_health', '1', '4', 'true')
-  rcon('item', 'replace', 'entity', USERNAME, 'weapon.mainhand', 'with', 'minecraft:iron_sword')
-  rcon('item', 'replace', 'entity', USERNAME, 'weapon.offhand', 'with', 'minecraft:shield')
-  rcon('item', 'replace', 'entity', USERNAME, 'armor.head', 'with', 'minecraft:iron_helmet')
-  rcon('item', 'replace', 'entity', USERNAME, 'armor.chest', 'with', 'minecraft:iron_chestplate')
-  rcon('item', 'replace', 'entity', USERNAME, 'armor.legs', 'with', 'minecraft:iron_leggings')
-  rcon('item', 'replace', 'entity', USERNAME, 'armor.feet', 'with', 'minecraft:iron_boots')
-  rcon('give', USERNAME, 'minecraft:cooked_beef', '8')
-  await waitUntil(() => {
-    const equipment = engine.status().equipment || []
-    return equipment.includes('iron_sword') && equipment.includes('shield') &&
-      equipment.includes('iron_helmet') && equipment.includes('iron_chestplate')
-  }, 'the iron sword, shield and iron armor to be equipped', 5000)
+  await prepareCombatArena(engine, startingStatus.position, '30-zombie siege')
   startingStatus = engine.status()
 
   const origin = startingStatus.position
-  const spawns = [
-    { x: Math.floor(origin.x) + 8.5, y: Math.floor(origin.y), z: Math.floor(origin.z) + 0.5 },
-    { x: Math.floor(origin.x) - 8.5, y: Math.floor(origin.y), z: Math.floor(origin.z) + 0.5 },
-    { x: Math.floor(origin.x) + 0.5, y: Math.floor(origin.y), z: Math.floor(origin.z) + 8.5 }
-  ]
+  const spawns = Array.from({ length: 30 }, (_, index) => {
+    const angle = (Math.PI * 2 * index) / 30
+    return {
+      x: Number((Math.floor(origin.x) + Math.cos(angle) * 15).toFixed(2)),
+      y: Math.floor(origin.y),
+      z: Number((Math.floor(origin.z) + Math.sin(angle) * 15).toFixed(2))
+    }
+  })
   const startedAt = Date.now()
   for (const spawn of spawns) {
-    rcon('summon', 'minecraft:zombie', spawn.x, spawn.y, spawn.z, '{PersistenceRequired:1b}')
+    rcon('summon', 'minecraft:zombie', spawn.x, spawn.y, spawn.z, '{PersistenceRequired:1b,CanPickUpLoot:0b}')
   }
   await waitUntil(
     () => countServerZombies() >= spawns.length && engine.status().nearbyEntities.some(entity => entity.name === 'zombie'),
-    'three active zombies for the model-driven hard-difficulty fight',
+    '30 active zombies for the model-driven hard-difficulty siege',
     15000
   )
 
@@ -935,7 +924,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
       role: 'system',
       content: [
         'You are the decision-making agent controlling a Minecraft Java 26.1 survival bot.',
-        'Your objective is to survive and defeat all three active zombies on hard difficulty.',
+        'Your objective is to survive and defeat all 30 active zombies on hard difficulty using only the equipment and supplies visible in the current inventory/equipment observation. No equipment or food was granted for this encounter.',
         'Confirmed equipment: iron_sword in main hand, shield in off-hand, full iron armor worn. Equipment is prepared before the model starts. The local CombatController automatically engages hostile mobs within 16 blocks before waiting for model latency; attack_mob is a high-level request to start or acknowledge the executor-owned background attack. The controller owns every attack tick, pursuit and cooldown. Do not call attack or aim primitives; none are exposed.',
         'You retain tactical authority during combat. You may call set_combat_mode to change aggressive/defensive/circle/kite strategy, reposition to switch movement style, retreat to yield combat and escape, consume_item to eat, switch_weapon to choose another melee weapon, or goto to navigate. Each call is checked against the current permission state. If health becomes critical the executor automatically preempts attack and enters low_hp_escape; attack_mob will be denied until recovery. Do not repeatedly call attack_mob to request individual swings.',
         'As an integration check, make at least one set_combat_mode or reposition call during this encounter, choosing the mode from the live situation. This is only a strategy adjustment; you must still decide the actual combat actions from each new observation.',
@@ -1010,7 +999,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   let apiError = null
   let modelTurns = 0
   try {
-    for (let turn = 1; turn <= 8 &&
+    for (let turn = 1; turn <= 16 &&
       countServerZombies() > 0 &&
       Number(engine.status().health) > 0 &&
       Date.now() - startedAt < 300000; turn++) {
@@ -1194,7 +1183,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
     startingEquipment: startingStatus.equipment || [],
     reflexEvents: events.filter(event => event.at >= startedAt && String(event.type || '').startsWith('reflex_')).slice(-40),
     instrumentationLimitations: [
-      'The model chooses each high-level tool call from a fresh world observation; Mineflayer performs the low-level pursuit and hit timing after attack_mob is selected.',
+      'The model chooses each high-level tool call from a fresh world observation; Mineflayer performs the low-level pursuit and hit timing after attack_mob is selected. The siege begins with the preparation phase's actual inventory and equipment; no combat supplies are injected.',
       'Jump and strafe are reported only when those control states are observed; move_to does not itself guarantee a dodge or critical hit.'
     ]
   }
