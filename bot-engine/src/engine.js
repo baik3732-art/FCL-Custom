@@ -305,8 +305,11 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
       withdraw: 'withdraw_item', pickup: 'pickup_drops', fish: 'fish_for_food',
       eat: 'eat_food', look: 'look_at', wait: 'wait_seconds'
     }
+    const currentPosition = bot && bot.entity && bot.entity.position
     const authority = permissionGate.check(toolNameByStep[step.tool] || step.tool,
-      combatController ? combatController.state : COMBAT_STATE.IDLE)
+      combatController ? combatController.state : COMBAT_STATE.IDLE,
+      step,
+      { position: currentPosition ? { x: currentPosition.x, y: currentPosition.y, z: currentPosition.z } : null })
     if (!authority.ok) {
       const failure = authority.message
       recordCombatRejection({
@@ -1789,8 +1792,12 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
     if (responseId !== latestPlannerRequestId) {
       throw new Error('This native tool call is stale and was not executed.')
     }
+    const step = nativeTools.normalizeNativeToolCall(name, args)
     const combatState = combatController ? combatController.state : COMBAT_STATE.IDLE
-    const authority = permissionGate.check(name, combatState)
+    const currentPosition = bot && bot.entity && bot.entity.position
+    const authority = permissionGate.check(name, combatState, step, {
+      position: currentPosition ? { x: currentPosition.x, y: currentPosition.y, z: currentPosition.z } : null
+    })
     if (!authority.ok) {
       recordCombatRejection({
         requestId: responseId,
@@ -1808,7 +1815,6 @@ function createMinecraftBotEngine ({ onEvent = () => {} } = {}) {
         observation: status(goal)
       }
     }
-    const step = nativeTools.normalizeNativeToolCall(name, args)
     requireBot()
 
     if (autonomousStepBusy) {
