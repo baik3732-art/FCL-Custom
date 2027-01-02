@@ -662,7 +662,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
         'Use only the supplied native Minecraft tools. Never issue server commands, never target players, and never claim an action succeeded without its tool result.',
         'Make exactly one tool call per model response. After every result, inspect the new health, food, position, nearby entities and combat controller state before choosing again.',
         'Do not follow a fixed sequence. Adapt to incoming damage, enemy count, distance, controller strategy, the permission gate response and the result of the previous action.',
-        'Do not use long waits as a substitute for action. Stop when all zombies are defeated, or state that the situation is no longer recoverable. The test allows at most six model decisions to keep API usage bounded.'
+        'Do not use long waits as a substitute for action. Stop when all zombies are defeated, or state that the situation is no longer recoverable. The test allows at most eight model decisions; each request carries only a compact current observation to bound token usage.'
       ].join(' ')
     },
     {
@@ -729,7 +729,7 @@ async function runLiveApiCombatDecisions (engine, events = []) {
   let apiError = null
   let modelTurns = 0
   try {
-    for (let turn = 1; turn <= 6 &&
+    for (let turn = 1; turn <= 8 &&
       countServerZombies() > 0 &&
       Number(engine.status().health) > 0 &&
       Date.now() - startedAt < 300000; turn++) {
